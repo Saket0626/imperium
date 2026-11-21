@@ -129,6 +129,45 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-recovery-reconnect
 ```
 
+### Keep one connection for an attempt
+
+Each Google operation now holds the connection revision it starts with.
+Access-token refresh performed by that attempt advances its own revision.
+A conflicting connection change ends the attempt before it can use the
+replacement credentials. Cached and newly verified results also check
+the bound revision. The credential store tests that revision in the same
+transaction that writes a verified receipt.
+
+Two matched repetitions per operation exercised the point after
+reservation and before dispatch. The prior wheel sent two fixture emails
+and created two fixture events using a replacement connection. The new
+source and exact wheel each made zero writes at that boundary. A second
+boundary switched the connection after the independent provider read.
+The old wheel returned verified results. The new code kept the outcome
+uncertain and retained the operation. Reconnecting the original fixture
+identity and explicitly reconciling found each original effect with one
+GET and one total business write. Refresh within the same attempt still
+successfully sends once.
+
+The source passed 134 focused tests. The exact wheel passed 213 and
+matched 155 paths. Six separate abrupt child-exit trials recovered
+the original synthetic Gmail message after its acceptance. Each kept
+one exact send and used only GET for recovery.
+
+These tests use synthetic credentials and mailbox/calendar contents.
+The owner connection and its existing live evidence are recorded
+separately. [Live Google evidence](google-live-evidence.md)
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_google test_pilot_receipts test_pilot_google_review test_pilot_management test_pilot_presence test_pilot_privacy -q
+.\.venv\Scripts\python.exe .vance/probe-google-connection-fence.py
+.\.venv\Scripts\python.exe ops/probe_recovery_handoff.py --runs 2 --output .vance/google-connection-fence-crash-new.json
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-connection-fence
+$env:PYTHONPATH = '.vance/wheels/google-connection-fence/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-google-connection-fence.py
+```
+
 ## Reproducible checks and next proof
 
 From the repository root:

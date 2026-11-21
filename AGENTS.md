@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/google-provider.md and PROJECT_STATE.
+  Google operations hold one connection revision through dispatch and
+  verification. Their own refresh advances it. A connection switch
+  stops dispatch or leaves an accepted effect for read-only recovery.
+
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   Signed phone speech checks briefly retained submitted audio before ASR.
   Filtered echo gets a conservative text check when partial words change.

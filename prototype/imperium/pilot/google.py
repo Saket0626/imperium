@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from email import policy
 from email.message import EmailMessage
@@ -168,6 +169,15 @@ def _require_authorized(authorized):
         permitted = False
     if not permitted:
         raise ProviderError("permission-revoked")
+
+
+@dataclass
+class _GoogleAuthority:
+    permitted: Callable[[], bool]
+    revision: int
+
+    def __call__(self):
+        return self.permitted()
 
 
 def _validate(value, schema):
@@ -396,7 +406,7 @@ class EncryptedTokenStore:
                 return {"state": "new"}
             return {"state": row[1], "payload": self._decode(row[2]) if row[2] else None}
 
-    def finish(self, account_id, operation_id, digest, state, payload=None):
+    def finish(self, account_id, operation_id, digest, state, payload=None, *, expected_revision=None):
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute(
@@ -404,6 +414,14 @@ class EncryptedTokenStore:
                 (account_id, operation_id),
             ).fetchone():
                 return  # A late response cannot recreate erased receipt content.
+            if (
+                expected_revision is not None
+                and not db.execute(
+                    "SELECT 1 FROM connections WHERE account=? AND revision=? AND revoked=0",
+                    (account_id, expected_revision),
+                ).fetchone()
+            ):
+                raise ProviderError("connection-changed", uncertain=True)
             previous = db.execute(
                 "SELECT state FROM operations WHERE account=? AND operation_id=? AND digest=?",
                 (account_id, operation_id, digest),
@@ -600,9 +618,35 @@ class GoogleConnector:
         if self._owns_session:
             self.session.close()
 
+    def _connection(self, authorized):
+        record = self.tokens.load(self.account_id)
+        if record["_revision"] != authorized.revision:
+            raise ProviderError("connection-changed")
+        return record
+
+    def _saved_evidence(self, payload, authorized):
+        _require_authorized(authorized)
+        self._connection(authorized)
+        return Evidence(**payload)
+
+    def _finish_verified(self, operation_id, digest, evidence, authorized):
+        try:
+            _require_authorized(authorized)
+        except ProviderError as error:
+            raise ProviderError(error.code, uncertain=True) from None
+        self.tokens.finish(
+            self.account_id,
+            operation_id,
+            digest,
+            "verified",
+            evidence.as_dict(),
+            expected_revision=authorized.revision,
+        )
+        return evidence
+
     def _credentials(self, scopes, authorized):
         _require_authorized(authorized)
-        record = self.tokens.load(self.account_id)
+        record = self._connection(authorized)
         if not set(scopes).issubset(set(record["scopes"])):
             raise ProviderError("google-scope-missing")
         if record["expires_at"] > self.clock() + 60:
@@ -646,8 +690,8 @@ class GoogleConnector:
         if result.get("refresh_token"):
             record["refresh_token"] = result["refresh_token"]
         _require_authorized(authorized)
-        self.tokens.save(self.account_id, record, expected_revision=record["_revision"])
-        return self.tokens.load(self.account_id)
+        authorized.revision = self.tokens.save(self.account_id, record, expected_revision=record["_revision"])
+        return self._connection(authorized)
 
     def _call(self, scopes, authorized, method, url, *, mutation=False, **kwargs):
         record = self._credentials(scopes, authorized)
@@ -680,13 +724,14 @@ class GoogleConnector:
         _validate(args, CAPABILITIES[operation]["parameters"])
         if CAPABILITIES[operation]["mutation"] and self.tokens.erased(self.account_id, operation_id):
             raise ProviderError("operation-content-erased")
+        _require_authorized(authorized)
+        authorized = _GoogleAuthority(authorized, self.tokens.revision(self.account_id))
         identity = self._credentials(CAPABILITIES[operation]["scopes"], authorized)
         digest = _digest({"operation": operation, "args": args, "subject": identity["subject"]})
         if CAPABILITIES[operation]["mutation"]:
             saved = self.tokens.operation(self.account_id, operation_id, digest)
             if saved and saved["state"] == "verified":
-                _require_authorized(authorized)
-                return Evidence(**saved["payload"])
+                return self._saved_evidence(saved["payload"], authorized)
         if operation == "gmail.search":
             return self._search(args, authorized)
         if operation == "gmail.read":
@@ -710,13 +755,14 @@ class GoogleConnector:
         _validate(args, CAPABILITIES[operation]["parameters"])
         _require_authorized(authorized)
         identity = self.tokens.load(self.account_id)
+        authorized = _GoogleAuthority(authorized, identity["_revision"])
         digest = _digest({"operation": operation, "args": args, "subject": identity["subject"]})
         saved = self.tokens.operation(self.account_id, operation_id, digest)
         if saved is None:
             raise ProviderError("operation-not-recorded", uncertain=True)
         self._credentials(CAPABILITIES[operation]["scopes"], authorized)
         if saved["state"] == "verified":
-            return Evidence(**saved["payload"])
+            return self._saved_evidence(saved["payload"], authorized)
         operation_hash = _digest([self.account_id, operation_id])
         if operation in ("gmail.send", "gmail.reply"):
             thread_id = None
@@ -767,8 +813,7 @@ class GoogleConnector:
                 "invitation_delivery": "unknown",
             },
         )
-        self.tokens.finish(self.account_id, operation_id, digest, "verified", evidence.as_dict())
-        return evidence
+        return self._finish_verified(operation_id, digest, evidence, authorized)
 
     def _get_message(self, message_id, authorized, *, format="full"):
         if type(message_id) is not str or not _MESSAGE_IDENTIFIER.fullmatch(message_id):
@@ -956,7 +1001,7 @@ class GoogleConnector:
                 operation_hash=operation_hash,
                 require_operation_marker=True,
             )
-            self.tokens.finish(self.account_id, operation_id, digest, "verified", evidence.as_dict())
+            return self._finish_verified(operation_id, digest, evidence, authorized)
         except (KeyError, TypeError, ProviderError, sqlite3.Error, OSError):
             try:
                 self.tokens.finish(self.account_id, operation_id, digest, "uncertain", receipt)
@@ -965,7 +1010,6 @@ class GoogleConnector:
                 # fails, subsequent execution can only reconcile, never resend.
                 pass
             raise ProviderError("gmail-send-unverified", uncertain=True) from None
-        return evidence
 
     def _verify_mail(
         self,
@@ -1022,6 +1066,7 @@ class GoogleConnector:
             }
             if any(name.casefold() in forbidden or name.casefold().startswith("resent-") for name in message):
                 raise ValueError()
+            parameters = message.get_params() or ()
             if (
                 message.defects
                 or any(getattr(header, "defects", ()) for header in message.values())
@@ -1029,15 +1074,15 @@ class GoogleConnector:
                 or message.get_content_type() != "text/plain"
                 or message.get_content_charset() != "utf-8"
                 or message["MIME-Version"] != "1.0"
-                or len(message.get_params()) != 2
-                or message.get_params()[1][0].casefold() != "charset"
+                or len(parameters) != 2
+                or parameters[1][0].casefold() != "charset"
                 or str(message["Content-Transfer-Encoding"]).strip().casefold()
                 not in {"7bit", "8bit", "base64", "quoted-printable"}
             ):
                 raise ValueError()
             for header, expected in (
                 ("To", args["to"]),
-                ("From", self.tokens.load(self.account_id)["email"]),
+                ("From", self._connection(authorized)["email"]),
             ):
                 addresses = getaddresses([str(message[header])])
                 if (
@@ -1102,8 +1147,7 @@ class GoogleConnector:
         if saved is None:
             raise ProviderError("gmail-outcome-unknown", uncertain=True)
         if saved["state"] == "verified":
-            _require_authorized(authorized)
-            return Evidence(**saved["payload"])
+            return self._saved_evidence(saved["payload"], authorized)
         receipt = saved.get("payload")
         require_operation_marker = receipt is not None
         if receipt is not None:
@@ -1162,12 +1206,11 @@ class GoogleConnector:
                 operation_hash=operation_hash,
                 require_operation_marker=require_operation_marker,
             )
-            self.tokens.finish(self.account_id, operation_id, digest, "verified", evidence.as_dict())
+            return self._finish_verified(operation_id, digest, evidence, authorized)
         except (ProviderError, sqlite3.Error, OSError) as error:
             if isinstance(error, ProviderError) and error.uncertain:
                 raise
             raise ProviderError("gmail-outcome-unknown", uncertain=True) from None
-        return evidence
 
     @staticmethod
     def _instant(text):
@@ -1410,5 +1453,4 @@ class GoogleConnector:
                 "invitation_delivery": "unknown",
             },
         )
-        self.tokens.finish(self.account_id, operation_id, digest, "verified", evidence.as_dict())
-        return evidence
+        return self._finish_verified(operation_id, digest, evidence, authorized)

@@ -420,10 +420,10 @@ class GoogleTests(unittest.TestCase):
             with self.subTest(failure=failure.__name__):
                 operation_id = "verified-write-" + failure.__name__
 
-                def fail_verified(account, task, digest, state, payload=None):
+                def fail_verified(account, task, digest, state, payload=None, **options):
                     if state == "verified":
                         raise failure("synthetic verified receipt write failure")
-                    return finish(account, task, digest, state, payload)
+                    return finish(account, task, digest, state, payload, **options)
 
                 with patch.object(self.tokens, "finish", side_effect=fail_verified):
                     with self.assertRaises(ProviderError) as send:
@@ -803,6 +803,98 @@ class GoogleTests(unittest.TestCase):
         self.tokens.save("owner", self.record | {"subject": "different-google-subject"})
         with self.assertRaisesRegex(ProviderError, "operation-id-reused"):
             self.execute("gmail.send", self.email_args())
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_connection_replacement_before_dispatch_cannot_send_or_book(self):
+        for operation, args in (("gmail.send", self.email_args()), ("calendar.create", self.event_args())):
+            with self.subTest(operation=operation):
+                self.tokens.save("owner", self.record)
+                reserve = self.tokens.operation
+
+                def swap(*parameters, **options):
+                    result = reserve(*parameters, **options)
+                    if options.get("reserve"):
+                        self.tokens.save(
+                            "owner",
+                            self.record
+                            | {
+                                "subject": "replacement-subject",
+                                "email": "other@example.test",
+                                "access_token": "replacement-access",
+                            },
+                        )
+                    return result
+
+                with patch.object(self.tokens, "operation", side_effect=swap):
+                    with self.assertRaisesRegex(ProviderError, "connection-changed"):
+                        self.execute(operation, args, operation_id=operation)
+                self.assertEqual((self.http.send_count, self.http.create_count), (0, 0))
+                self.assertFalse(any(call[0] == "POST" for call in self.http.calls))
+
+    def test_connection_replacement_before_verification_commit_preserves_only_acceptance(self):
+        verify = self.connector._verify_mail
+
+        def replace_after_read(*parameters, **options):
+            evidence = verify(*parameters, **options)
+            self.tokens.save("owner", self.record | {"access_token": "replacement-access"})
+            return evidence
+
+        args = self.email_args()
+        with patch.object(self.connector, "_verify_mail", side_effect=replace_after_read):
+            with self.assertRaisesRegex(ProviderError, "gmail-send-unverified") as error:
+                self.execute("gmail.send", args)
+        self.assertTrue(error.exception.uncertain)
+        self.assertEqual(self.http.send_count, 1)
+        checked_at = len(self.http.calls)
+        recovered = self.connector.reconcile("gmail.send", args, "task1", lambda: True)
+        self.assertTrue(recovered.verified)
+        self.assertEqual(recovered.external_id, "sent1")
+        self.assertEqual([call[0] for call in self.http.calls[checked_at:]], ["GET"])
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_refresh_within_the_same_attempt_can_send_once(self):
+        self.tokens.save("owner", self.record | {"expires_at": 900})
+        evidence = self.execute("gmail.send", self.email_args())
+        self.assertTrue(evidence.verified)
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(sum(url == TOKEN_URL for _, url, _ in self.http.calls), 1)
+        send = next(options for _, url, options in self.http.calls if url.endswith("/messages/send"))
+        self.assertEqual(send["headers"]["Authorization"], "Bearer fresh-test-token")
+
+    def test_calendar_connection_loss_before_journaling_leaves_outcome_uncertain(self):
+        verify = self.connector._verify_event
+
+        def revoke_after_read(*parameters):
+            verify(*parameters)
+            self.tokens.revoke("owner")
+
+        args = self.event_args()
+        with patch.object(self.connector, "_verify_event", side_effect=revoke_after_read):
+            with self.assertRaisesRegex(ProviderError, "connection-changed") as error:
+                self.execute("calendar.create", args)
+        self.assertTrue(error.exception.uncertain)
+        self.assertEqual(self.http.create_count, 1)
+        self.tokens.save("owner", self.record)
+        checked_at = len(self.http.calls)
+        receipt = self.connector.reconcile("calendar.create", args, "task1", lambda: True)
+        self.assertTrue(receipt.verified)
+        self.assertEqual([call[0] for call in self.http.calls[checked_at:]], ["GET"])
+        self.assertEqual(self.http.create_count, 1)
+
+    def test_cached_receipt_stays_with_the_connection_opened_for_the_attempt(self):
+        self.execute("gmail.send", self.email_args())
+        lookup = self.tokens.operation
+
+        def replace_after_lookup(*parameters, **options):
+            result = lookup(*parameters, **options)
+            self.tokens.save("owner", self.record | {"subject": "replacement-subject"})
+            return result
+
+        before = len(self.http.calls)
+        with patch.object(self.tokens, "operation", side_effect=replace_after_lookup):
+            with self.assertRaisesRegex(ProviderError, "connection-changed"):
+                self.execute("gmail.send", self.email_args())
+        self.assertEqual(len(self.http.calls), before)
         self.assertEqual(self.http.send_count, 1)
 
     def test_reconcile_missing_journal_never_submits(self):

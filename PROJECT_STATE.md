@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Active increment — bind Google attempts to a connection revision
+
+The Gmail and Calendar connector binds each attempt to the revision it
+opens. An OAuth refresh performed by that attempt advances the revision.
+Replacement credentials stop further use of that attempt. Verified receipt
+writes check the active revision in the same SQLite transaction. The
+accepted send marker can still be saved and reconciled.
+
+- In four matched dispatch fixtures, the prior wheel used replacement
+  credentials for a Gmail or Calendar write. The updated source and
+  wheel each made zero writes across the same four fixtures.
+- In four later-change fixtures per build, each updated attempt kept
+  its single effect uncertain. Explicit reconciliation on the original
+  fixture connection verified it with one GET. Cached receipt reads and
+  normal in-attempt refresh are also covered.
+- The source passed 134 focused tests and the exact wheel passed 213
+  with 155 matching paths. Six abrupt child exits preserved one exact
+  fixture send each and recovered by GET. Lint, format, targeted typing,
+  compilation and dependency checks passed.
+- Owner disabled, real provider requests zero, $0. The saved Bandwidth
+  rejection and the original uncertain SMS retain their previous state.
+
+See [Google connection evidence](docs/google-provider.md#keep-one-connection-for-an-attempt).
+The live handset continues to depend on account-specific diagnosis of
+the saved Bandwidth 403.
+
 ## Active increment — phone playback echo
 
 The signed Bandwidth host subtracts high-confidence matches to its own
