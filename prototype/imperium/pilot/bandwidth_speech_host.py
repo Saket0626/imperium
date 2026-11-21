@@ -164,6 +164,7 @@ class _Capture:
     cursor: int = 0
     voiced: int = 0
     next_check: int = _PATIENCE_MS
+    patience_ms: int | None = None
     finishing_at: float | None = None
     cleared_echo_until: float = 0.0
     playback_filtered: bool = False
@@ -193,15 +194,16 @@ class _Capture:
         )
 
     def endpoint_patience(self):
+        base = self.patience_ms or _PATIENCE_MS
         if not self.watch:
-            return _PATIENCE_MS
+            return base
         tokens = words(self.endpoint.text)
         waiting = self.gate.confirmed and tokens == ["wait"]
         # Some decoders need more context to surface a short "wait".
         unresolved = (
             not self.gate.confirmed and not tokens and _SPEECH_SAMPLES <= self.voiced <= _SHORT_WATCH_SAMPLES
         )
-        return _WAIT_FOLLOWUP_MS if waiting or unresolved else _PATIENCE_MS
+        return max(base, _WAIT_FOLLOWUP_MS) if waiting or unresolved else base
 
     def backchannel_quiet(self):
         cursor = self.endpoint.cursor
@@ -451,23 +453,6 @@ class _Call:
             )
         capture.cursor += packet.samples
 
-    def _start_analysis(self, capture):
-        if self.analysis is None:
-            return
-        try:
-            with self.session.store.db(timeout=0) as db:
-                row = db.execute(
-                    "SELECT preferences FROM accounts WHERE id=? AND enabled=1 AND epoch=?",
-                    (self.session.account_id, self.session.epoch),
-                ).fetchone()
-            if row is not None:
-                prefs = json.loads(row["preferences"])
-                capture.analysis_communication = validate_communication(prefs.get("communication", {}))
-        except (sqlite3.OperationalError, ValueError):
-            # A busy or unavailable optional settings read keeps natural delivery.
-            pass
-        capture.analysis_binding = self.analysis.start(capture.analysis_communication)
-
     def receive(self, frame):
         now = time.monotonic()
         self._discard_capture_echo(now)
@@ -500,9 +485,14 @@ class _Call:
             if not voiced:
                 return
             self._cancel_readback()
-            context, muted, review_required = voice_capture_policy(
-                self.session.store, self.session.account_id
-            )
+            with self.session.store.read_db() as db:
+                context, muted, review_required = voice_capture_policy(
+                    self.session.store, self.session.account_id, db=db
+                )
+                row = db.execute(
+                    "SELECT preferences FROM accounts WHERE id=? AND enabled=1 AND epoch=?",
+                    (self.session.account_id, self.session.epoch),
+                ).fetchone()
             if muted or review_required:
                 self._reset_capture()
                 self._clear()
@@ -513,6 +503,8 @@ class _Call:
                 self.future[1]["caller_resumed"] = True
             watch = bool(self.future or self.playback or time.monotonic() < self.echo_until)
             restatement = now < self.restatement_until
+            prefs = json.loads(row["preferences"]) if row else {}
+            communication = validate_communication(prefs.get("communication", {}))
             capture = _Capture(
                 secrets.token_hex(12),
                 started,
@@ -525,6 +517,7 @@ class _Call:
                 frame.captured_at + frame.duration,
                 watch,
                 self.reference if watch else "",
+                patience_ms=communication["voice"]["patience_ms"],
                 readback_pcm=bytearray()
                 if watch and self.readback_decoder is not None and not restatement
                 else None,
@@ -532,7 +525,9 @@ class _Call:
             )
             self.recognition.start(capture.id, frame.binding, ordered_host=False)
             self.capture = capture
-            self._start_analysis(capture)
+            if self.analysis is not None:
+                capture.analysis_communication = communication
+                capture.analysis_binding = self.analysis.start(communication)
             for packet in self.preroll:
                 self._feed(capture, packet)
             self.preroll.clear()
@@ -548,7 +543,7 @@ class _Call:
             capture.last_voice_end = end
             capture.last_voice_at = frame.captured_at + frame.duration
             capture.voiced += frame.samples
-            capture.next_check = _PATIENCE_MS
+            capture.next_check = capture.patience_ms or _PATIENCE_MS
         quiet_ms = (end - capture.last_voice_end) // 16
         if end - capture.start > _TURN_SAMPLES:
             self._reset_capture()

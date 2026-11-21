@@ -90,6 +90,24 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(reset["communication"]["voice"]["speed"], 0.7)
         self.assertEqual(reset_preferences(reset, include_voice=True)["communication"], DEFAULT_COMMUNICATION)
 
+    def test_voice_patience_has_channel_defaults_and_preserves_voice_and_wording(self):
+        before = {"communication": {"wording_profile": "butler", "voice": {"speed": 0.8}}}
+        self.assertIsNone(validate_communication(before["communication"])["voice"]["patience_ms"])
+        saved = parse_preference_command("voice patience 1200", before, channel="sms")
+        self.assertFalse(saved["external_work_authority"])
+        after = parse_preference_command("style reset", saved["preferences"])["preferences"]
+        self.assertEqual(after["communication"]["voice"]["patience_ms"], 1200)
+        self.assertEqual(after["communication"]["voice"]["speed"], 0.8)
+        reset = parse_preference_command("voice patience default", after, channel="voice")
+        self.assertIsNone(reset["preferences"]["communication"]["voice"]["patience_ms"])
+        invalid_command = parse_preference_command("voice patience 499", after)
+        self.assertEqual(invalid_command["kind"], "guidance")
+        self.assertEqual(invalid_command["preferences"], after)
+        self.assertIsNone(parse_preference_command("please tell me about voice patience 1200", before))
+        for invalid in (False, 499, 2501, 1200.0, "1200"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "invalid-voice-setting"):
+                validate_communication({"voice": {"patience_ms": invalid}})
+
     def test_pronunciation_save_preview_and_reset_preserve_independent_settings(self):
         prefs = {
             "communication": {

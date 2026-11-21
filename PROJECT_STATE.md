@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — save the voice turn pause
+
+- Authenticated text and the shared voice lab support `voice patience`
+  with 500–2,500 ms or `default`. The phone reads it per new capture.
+  The browser loads it from account voice settings and supports a
+  temporary override in the current tab.
+- Two signed local clock replays at 520 ms delivered a verified
+  word packet in 917–944 ms. Both replays with an 840 ms pause
+  stayed in one turn at 1,200 ms. Both shorter settings split them.
+  The normal phone and browser settings are 720 and 1,100 ms.
+  The final wheel passed 297 tests and seven browser suites passed.
+- Next voice acceptance needs real device playback and a full owner
+  conversation. Bandwidth outbound authorization still gates the
+  handset SMS round trip. Owner runtime disabled, $0.
+  [Timing evidence](docs/speech-pipeline-timing.md#save-how-long-vance-waits-for-the-end-of-a-voice-turn)
+
 ## Active increment — keep shared-room recognition local
 
 - In six matched 8 kHz μ-law replays, the previous wheel sent

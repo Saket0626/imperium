@@ -3,6 +3,7 @@
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass
 from hashlib import sha256
 from itertools import product
@@ -100,13 +101,16 @@ def cases(synthesize, voice):
     )
 
 
-def trial(model, synthesize, case, patience, *, decoder_factory=None):
+def trial(model, synthesize, case, patience, *, decoder_factory=None, use_saved_patience=False):
     fixture = BandwidthVoiceTests()
     fixture.setUp(now=_CLOCK)
     fixture.model.plan = {"reply": "I can check that.", "action": None}
     fixture.store.set_preferences(
         "owner", {"communication": {"voice": {"voice_id": "sapi:Microsoft David Desktop"}}}
     )
+    if use_saved_patience:
+        result = fixture.store.set_preferences("owner", command=f"voice patience {patience}", channel="sms")
+        assert result["preferences"]["communication"]["voice"]["patience_ms"] == patience
     stop = Event()
     packets: list[tuple[float, bytes]] = []
     sent_at: list[float] = []
@@ -133,7 +137,9 @@ def trial(model, synthesize, case, patience, *, decoder_factory=None):
 
     try:
         with (
-            patch.object(bandwidth_speech_host, "_PATIENCE_MS", patience),
+            nullcontext()
+            if use_saved_patience
+            else patch.object(bandwidth_speech_host, "_PATIENCE_MS", patience),
             fixture.stream_speech(
                 decoder_factory or (lambda: OfflineRecognizer(model, include_word_confidence=True)),
                 synthesize,
@@ -180,6 +186,7 @@ def trial(model, synthesize, case, patience, *, decoder_factory=None):
             "input_sha256": sha256(waveform).hexdigest(),
             "spliced_gap_ms": case.gap_ms,
             "patience_ms": patience,
+            "saved_patience": use_saved_patience,
             "transcript": turns,
             "complete_in_one_turn": normalized == [case.expected],
             "readbacks": readbacks,
@@ -203,7 +210,10 @@ def main():
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
-        "--patience", choices=(520, 620, 720, 920), type=int, nargs="+", default=(520, 720, 920)
+        "--patience", choices=(520, 620, 720, 920, 1200), type=int, nargs="+", default=(520, 720, 920)
+    )
+    parser.add_argument(
+        "--use-saved-patience", action="store_true", help="Save the choice via the owner preference path"
     )
     parser.add_argument("--voice", type=int, choices=(0, 1), action="append")
     parser.add_argument("--case", choices=_CASE_NAMES, action="append")
@@ -228,7 +238,9 @@ def main():
                 if args.case and case.name not in args.case:
                     continue
                 for (label, model), patience in reversed(arms) if reverse else arms:
-                    result = trial(model, synthesize, case, patience) | {
+                    result = trial(
+                        model, synthesize, case, patience, use_saved_patience=args.use_saved_patience
+                    ) | {
                         "voice_index": voice_index,
                         "model": label,
                     }

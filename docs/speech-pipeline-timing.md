@@ -1,5 +1,54 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Save how long VANCE waits for the end of a voice turn
+
+Type `voice patience 1200` in an authenticated text thread or in the
+voice lab to wait for at least 1.2 seconds of quiet. The supported
+range is 500–2,500 ms. `voice patience default` restores the channel's
+normal pause of 720 ms for streaming phone or 1,100 ms for browser.
+The setting is independent of wording, voice speed and pronunciation.
+
+The phone reads the preference when each capture starts. The browser
+loads it on connection and refreshes it with the current voice settings
+in a reply. Editing the browser's silence control takes precedence in
+that tab. A saved pause still allows ordinary phrase-completion guards.
+It takes precedence over optional analysis suggestions in the browser.
+An explicit Finish remains available. The phone still waits for possible
+continuation after a short interruption such as “wait.”
+
+The signed SMS fixture saves the choice only after authentication, then
+the shared voice session resets it. Neither edit creates an external
+action. The phone comparison saves each setting through the preference
+handler and exercises the signed local WebSocket without overriding the
+endpoint timer in code. Vosk decodes two synthetic voices, with exact
+input bytes matched across the settings. A fresh decoder checks for the
+first spoken reply word in the received audio packets.
+
+| Saved pause | Exact clock turns | Exact turns with an 840 ms mid-sentence pause | First verified clock word packet, median / p95 |
+| --- | ---: | ---: | ---: |
+| 520 ms | 2/2 | 0/2 | 931 / 944 ms |
+| 720 ms | 2/2 | 0/2 | 1,063 / 1,068 ms |
+| 1,200 ms | 2/2 | 2/2 | 1,564 / 1,574 ms |
+
+The four unsuccessful paused clips split into two turns. Each timing
+pair uses two observations and the nearest-rank p95. A faster clock
+response does not establish a safe shorter default for conversation.
+The final package passed 297 tests. Seven browser source suites passed,
+and all 156 packaged runtime paths matched source.
+
+These are digital local packet measurements. Real device playback,
+listener timing and the carrier call still need verification. A shorter
+pause helps quick questions finish sooner and can split a longer thought.
+Spending was $0 and the owner runtime stayed disabled.
+
+```powershell
+$wheel = Get-Item .vance/wheels/voice-saved-patience-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+$env:OPENBLAS_NUM_THREADS = '1'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_endpoints.py --source wheel --model .vance/vosk-acoustic-window/6 --use-saved-patience --patience 520 720 1200 --case clock --case complete-sounding-prefix-840 --voice 0 --voice 1 --output .vance/NEW-saved-patience.jsonl
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.bandwidth_speech_host as host; assert '.whl' in host.__file__; unittest.main(module=None)" -q test_pilot_profiles test_pilot_voice_capture test_pilot_voice_endpoint test_pilot_local_voice test_pilot_company_controls test_pilot_voice_analysis test_pilot_bandwidth_voice test_pilot_bandwidth_integration test_pilot_windows_phone_synth
+```
+
 ## Keep delayed readback echo out of a new caller turn
 
 The signed local fixture replayed the prompt it received at 55 percent

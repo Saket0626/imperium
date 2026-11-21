@@ -54,6 +54,7 @@ DEFAULT_COMMUNICATION: dict[str, Any] = {
         "language": None,
         "speed": 1.0,
         "speed_explicit": False,
+        "patience_ms": None,
         "expressiveness": 0.5,
         "pronunciations": {},
     },
@@ -123,6 +124,9 @@ def validate_communication(value) -> dict[str, Any]:
         _text(result["voice"][name], 96, nullable=True)
     _number(result["voice"]["speed"], 0.5, 2.0)
     _number(result["voice"]["expressiveness"], 0.0, 1.0)
+    patience = result["voice"]["patience_ms"]
+    if patience is not None and (type(patience) is not int or not 500 <= patience <= 2500):
+        raise ValueError("invalid-voice-setting")
     pronunciations = result["voice"]["pronunciations"]
     if type(pronunciations) is not dict or len(pronunciations) > 64:
         raise ValueError("invalid-pronunciations")
@@ -450,6 +454,20 @@ def parse_preference_command(text, preferences, channel="sms"):
             result, {"communication": {"voice": {"speed": 1.0, "speed_explicit": False}}}
         )
         reply = "Voice speed reset to normal. Opt-in analysis may suggest small temporary changes where supported."
+    elif match := re.fullmatch(r"voice patience (default|[0-9]{1,6})", command):
+        patience = None if match[1] == "default" else int(match[1])
+        if patience is not None and not 500 <= patience <= 2500:
+            kind = "guidance"
+            reply = (
+                "Choose a voice patience between 500 and 2500 milliseconds, or use voice patience default."
+            )
+        else:
+            result = update_preferences(result, {"communication": {"voice": {"patience_ms": patience}}})
+            reply = (
+                "Restored the usual pause before a voice turn ends."
+                if patience is None
+                else f"I'll wait at least {patience / 1000:g} seconds of quiet before ending a voice turn."
+            )
     elif command == "talk slower" or re.fullmatch(r"voice speed [0-9]+(?:\.[0-9]+)?", command):
         current = validate_communication(result.get("communication", {}))["voice"]["speed"]
         speed = max(0.5, round(current - 0.1, 2)) if command == "talk slower" else float(command.split()[-1])

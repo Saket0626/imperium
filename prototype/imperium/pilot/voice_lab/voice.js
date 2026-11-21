@@ -6,7 +6,7 @@ let generation=0, heard=0, reply='', playEpoch=0, pending=false, connected=false
 let stream=null, audio=null, node=null, transcribing=false, voicedMs=0, silenceMs=0, hadSpeech=false;
 let preroll=[], turnStart=0, endSpeech=0, lastVoice=0, samples=[], sample=null, voices=[];
 let preferredVoice=null,confirmedVoice=null;
-let captureId=null, extraSilence=0, explicitPatience=false;
+let captureId=null, extraSilence=0, explicitPatience=false, savedPatience=null;
 let wireCapture=null,finishing=false,micEpoch=0,micStarting=false,awaitingTranscript=null,submittedRequest=null;
 let recognitionInterruptions=false;
 let recognitionAvailable=false;
@@ -38,8 +38,16 @@ function newSample(currentGeneration){
   sampleClocks.set(value,{origin,turnAt:now,playbackAt:null,replyAt:null,requestedAt:null,startedAt:null,cancelledAt:null,cancelEvent:false});return value;
 }
 function clearActivity(){activitySamples=[];endpointSamples=[];el('activity-state').textContent='Local speech timing cleared. Microphone is off.';}
-function endThreshold(){return Math.max(500,Math.min(2500,Math.round(Number(el('patience').value)||1100)))+(explicitPatience?0:extraSilence);}
+function basePatience(){return Math.max(500,Math.min(2500,Math.round(Number(el('patience').value)||1100)));}
+function patienceAllowance(){return explicitPatience||savedPatience!==null?0:extraSilence;}
+function endThreshold(){return basePatience()+patienceAllowance();}
 function invalidateEnd(){if(wireCapture){wireCapture.endPending=null;wireCapture.speechRevision++;}}
+function updateSavedPatience(voice){
+  if(explicitPatience||!voice||!Object.hasOwn(voice,'patience_ms'))return;
+  const next=voice.patience_ms;
+  if(next!==null&&(!Number.isSafeInteger(next)||next<500||next>2500))return;
+  if(next!==savedPatience){savedPatience=next;el('patience').value=String(next??1100);invalidateEnd();}
+}
 function endpointActivity(speech,ms){
   const capture=wireCapture;
   if(!capture?.auto||!endpointEnabled||!transcribing||!hadSpeech||silenceMs<lateActivityAfterMs)return speech;
@@ -58,7 +66,7 @@ function requestEndpoint(){
   const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
   capture.endPending={id,revision:capture.speechRevision,sentAt:now};capture.nextCheckAt=now+200;
   send({type:'mic-end-check',capture:capture.id,check:id,cursor:Math.max(0,capture.next-capture.origin),silence_ms:Math.floor(silenceMs),
-    patience_ms:Math.max(500,Math.min(2500,Math.round(Number(el('patience').value)||1100))),explicit:explicitPatience,extra_ms:explicitPatience?0:extraSilence});
+    patience_ms:basePatience(),explicit:explicitPatience,extra_ms:patienceAllowance()});
 }
 function cancelCapture(){
   if(submittedRequest)send({type:'cancel-reply',request:submittedRequest.id});
@@ -221,7 +229,7 @@ function loadVoices(){
   if(voices.length&&el('speak').disabled){el('speak').disabled=companyMuted;el('speak').checked=speechRequested&&!companyMuted;}
   if(!voices.length){el('speak').checked=false;el('speak').disabled=true;el('voice').append(new Option('No installed local voices',''));}
 }
-function voicePreference(value){preferredVoice=value?.voice_id||null;if(preferredVoice&&voices.some(v=>v.voiceURI===preferredVoice))el('voice').value=preferredVoice;confirmedVoice=el('voice').value;}
+function voicePreference(value){preferredVoice=value?.voice_id||null;if(preferredVoice&&voices.some(v=>v.voiceURI===preferredVoice))el('voice').value=preferredVoice;confirmedVoice=el('voice').value;updateSavedPatience(value);}
 speechSynthesis.addEventListener('voiceschanged',loadVoices);loadVoices();
 function codepoints(text){return Array.from(text).length;}
 function speechChunks(text, pronunciations){
@@ -495,6 +503,7 @@ ws.onmessage=({data})=>{
   if(value.type==='reply'){
     if(value.request&&value.request!==submittedRequest?.id)return;
     if(value.generation!==generation||!pending)return;
+    updateSavedPatience(value.voice);
     if(value.action_state==='proposed'&&/^[a-f0-9]{32}$/.test(value.action_id??''))
       workProgressTarget={generation,action:value.action_id,request:value.request??null,speed:value.voice?.speed||1,
         offeredAt:null,preparedAt:null,eligible:false,played:false};

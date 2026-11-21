@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest saved voice pause evidence in docs/speech-pipeline-timing.md.
+  The phone reads the shared preference per capture. Browser voice
+  settings load it and support a temporary tab override. Two short
+  signed clock trials reached a verified packet within one second.
+  The longer pause kept both 840 ms phrase gaps in one turn.
+  Live listening remains open. Owner disabled, $0.
+
 - Latest shared-room analysis evidence in docs/drycrew-speech-review.md.
   Six matched room replays preserve local transcript review and transmit
   zero frames to the optional analysis fixture. Dry-crew room policy also

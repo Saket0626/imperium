@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {harness} from './test_voice_capture.mjs';
 
 const tone=(n,amp=.2)=>Float32Array.from({length:n},(_,i)=>amp*Math.sin(2*Math.PI*320*i/16000));
-async function setup(explicit=false){
-  const h=harness();h.receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',interruption_protocol:'vance-recognition-interruption-v1',endpoint_protocol:'vance-asr-endpoint-v1',expires_in:60});
+async function setup(explicit=false, voice={}){
+  const h=harness();h.receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',interruption_protocol:'vance-recognition-interruption-v1',endpoint_protocol:'vance-asr-endpoint-v1',expires_in:60,voice});
   h.element('auto').checked=true;if(explicit){h.element('patience').value='500';h.element('patience').oninput();}
   await h.element('mic').onclick();h.feed(tone(8000));return h;
 }
@@ -56,6 +56,20 @@ const before=explicit.events.filter(e=>e.type==='mic-end-check').length;explicit
 assert.equal(explicit.events.filter(e=>e.type==='mic-end-check').length,before);explicit.element('finish').onclick();
 assert.equal(explicit.events.filter(e=>e.type==='mic-finish').length,1);
 
+const saved=await setup(false,{patience_ms:1400});
+saved.receive({type:'capture',capture:'room'});
+saved.receive({type:'cadence',capture:'room',extra_silence_ms:200});
+saved.feed(new Float32Array(19200));
+assert.equal(saved.events.filter(e=>e.type==='mic-end-check').length,0);
+saved.feed(new Float32Array(4400));
+const savedCheck=saved.events.findLast(e=>e.type==='mic-end-check');
+assert.equal(savedCheck.patience_ms,1400);assert.equal(savedCheck.extra_ms,0);assert.equal(savedCheck.explicit,false);
+saved.receive({type:'voice-selected',voice:{patience_ms:null}});
+assert.equal(saved.element('patience').value,'1100');
+const localOverride=await setup(true,{patience_ms:1400});
+localOverride.receive({type:'voice-selected',voice:{patience_ms:1700}});localOverride.feed(new Float32Array(9600));
+assert.equal(localOverride.events.findLast(e=>e.type==='mic-end-check').patience_ms,500);
+
 const progress=harness();progress.element('text').value='A fixture question';progress.element('form').onsubmit({preventDefault(){}});
 const request=progress.events.find(e=>e.type==='text').request;
 progress.receive({type:'turn',generation:1,request,text:'A fixture question'});
@@ -67,5 +81,5 @@ progress.receive({type:'progress',generation:1,request,stage:'reply',message:'st
 
 export const report={passed:true,checks:['automatic-end-waits-for-server-suggestion','unfinished-phrase-defers-without-flushing','matching-finish-preserves-tail-path','speech-resumption-rejects-late-finish',
  'click-starts-a-fresh-check-without-resetting-patience','sustained-quiet-new-speech-resets-patience',
- 'manual-finish-remains-immediate','recognized-quiet-speech-keeps-patience','explicit-patience-preserved','bounded-checks-fall-back-to-manual','reply-progress-is-status-only-and-stale-fenced'],
+ 'manual-finish-remains-immediate','recognized-quiet-speech-keeps-patience','explicit-patience-preserved','saved-patience-retains-phrase-guards-and-local-override','bounded-checks-fall-back-to-manual','reply-progress-is-status-only-and-stale-fenced'],
  evidence:'browser/worklet source VM, controlled ASR/decisions; no native UI or acoustic proof'};

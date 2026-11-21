@@ -149,6 +149,27 @@ class BandwidthIntegrationTests(unittest.TestCase):
             providers = {r[0] for r in db.execute("SELECT DISTINCT provider FROM usage")}
         self.assertEqual(providers, {"bandwidth-attempt", "bandwidth"})
 
+    def test_authenticated_text_saves_voice_patience_and_shared_voice_can_reset_it(self):
+        from imperium.pilot.local_voice import LocalVoiceSession
+
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        setting = self.event("voice patience 1200")
+        self.assertTrue(self.post([setting], auth=False).startswith("403"))
+        self.assertTrue(self.post([setting]).startswith("200"))
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(
+            self.store.account("owner")["preferences"]["communication"]["voice"]["patience_ms"], 1200
+        )
+
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        command = "voice patience default"
+        reply = session.generate(command, *session.begin(command))
+        self.assertIsNone(reply["voice"]["patience_ms"])
+        self.assertIsNone(reply["action_id"])
+        self.assertIsNone(self.store.account("owner")["preferences"]["communication"]["voice"]["patience_ms"])
+
     def test_signed_handset_thread_matches_exact_work_and_honest_uncertainty(self):
         self.now = datetime.fromisoformat("2026-11-19T17:00:00+00:00").timestamp()
         tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
