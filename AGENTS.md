@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest private Mac route check in docs/messaging-channels.md.
+  Read one selected chat and optional native GUID without loading the
+  pilot. Exact account, service, participant and link checks preserve
+  uncertainty about handset delivery. The live Mac run remains open.
+  Owner disabled, $0.
+
 - Latest saved voice pause evidence in docs/speech-pipeline-timing.md.
   The phone reads the shared preference per capture. Browser voice
   settings load it and support a temporary tab override. Two short

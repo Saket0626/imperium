@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — inspect one private Mac iMessage route
+
+- `imessage-readiness` checks the exact account, iMessage service,
+  sole participant and optional native message GUID in an explicitly
+  selected Messages database. It reports bounded status labels. The
+  pilot account and message bodies are outside the command's reads.
+- Synthetic schema fixtures cover wrong aliases, groups, unrelated and
+  duplicate GUIDs, carrier rows and fresh WAL delivery flags. A local
+  delivery flag still leaves handset delivery unverified. The final
+  package passed 178 tests and matched all 157 runtime paths.
+- Next, verify the schema on an available approved Mac and correlate
+  one distinct authorized native submission with the handset. Owner
+  runtime disabled, $0. RCS and Bandwidth SMS stay open.
+  [Mac route check](docs/messaging-channels.md#check-one-private-mac-imessage-route-before-enabling-a-relay)
+
 ## Active increment — save the voice turn pause
 
 - Authenticated text and the shared voice lab support `voice patience`

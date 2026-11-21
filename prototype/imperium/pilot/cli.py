@@ -279,6 +279,9 @@ def parser():
     rcs_check.add_argument(
         "--check-provider", action="store_true", help="Read the configured tester, launch and capabilities"
     )
+    imessage_check = sub.add_parser("imessage-readiness", help="Read metadata for one selected Messages chat")
+    imessage_check.add_argument("--database", required=True, type=Path, help="Explicit Messages SQLite path")
+    imessage_check.add_argument("--binding-file", required=True, help="Private JSON route and optional GUID")
     bandwidth_sms = sub.add_parser("bandwidth-sms-check", help="Read provider metadata for one saved SMS")
     bandwidth_sms.add_argument("account")
     message = bandwidth_sms.add_mutually_exclusive_group(required=True)
@@ -402,6 +405,11 @@ def parser():
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
+        if args.command == "imessage-readiness":
+            from .mac_messages import inspect_readiness
+
+            print(json.dumps(inspect_readiness(args.database, _json_file(args.binding_file)), indent=2))
+            return 0
         config = read_config(args.config)
         state = Path(config["state_directory"])
         database = state / "pilot.sqlite3"

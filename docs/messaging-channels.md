@@ -24,6 +24,67 @@ activation; its documentation says even pre-launch test traffic is charged.
 No such setup is authorized under the $0 budget.
 [Bandwidth RCS requirements](https://www.bandwidth.com/support/en/articles/12823130-launching-rcs-for-business-with-bandwidth).
 
+## Check one private Mac iMessage route before enabling a relay
+
+`imessage-readiness` reads one exact direct chat from an explicitly
+selected Messages SQLite file. A private binding supplies the peer's
+exact phone number or iMessage email and the exact local account login
+as recorded by Messages. The check matches the direct-chat GUID, local
+account, iMessage service and sole participant in one read transaction.
+Messages stores the account login as routing metadata. AppleScript
+cannot select a particular outgoing alias within the same Apple ID.
+[Messages database observations](https://github.com/openclaw/imsg/blob/main/docs/groups.md)
+
+Keep the binding file locally outside the repository. This is a
+synthetic example of the two required fields and the optional exact
+native GUID for a message under review.
+
+```json
+{
+  "participant": "+13125550101",
+  "account_login": "E:assistant@example.test",
+  "message_guid": "C7FBB45F-AB56-4CE1-8B51-A2967247389E"
+}
+```
+
+```bash
+vance imessage-readiness --database "$HOME/Library/Messages/chat.db" \
+  --binding-file "$HOME/vance-private/imessage-binding.json"
+```
+
+If the Mac offers folder-specific privacy permission, use the selected
+Messages folder. The command works independently of the pilot config and
+reports only status labels. It selects routing and delivery fields, with
+message bodies and attachments outside the query. An unrecognized
+schema, ambiguous membership, wrong sender, mixed service or message
+linked to several chats prevents a match. The underlying database layout
+is implementation-specific and still needs a check on the approved Mac.
+[Apple folder access guidance](https://support.apple.com/en-us/149699)
+
+An incoming row can report `inbound-observed`. An outgoing row can report
+`outbound-pending`, `outbound-sent-locally`, `outbound-delivery-marked` or
+`outbound-error-recorded`. A delivery mark requires both a positive date
+and a matching delivery flag. The handset result stays `unverified`.
+The artificial Mac-schema fixture updates delivery flags in the WAL and
+checks that the read observes the latest commit without modifying it.
+Source passed 159 focused tests. The exact wheel passed 178, and all
+157 runtime files matched source. The tests ran on Windows with synthetic
+Messages databases. No Mac account, provider write or spending occurred.
+
+```powershell
+$wheel = Get-Item .vance/wheels/mac-imessage-readiness/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.mac_messages as native; assert '.whl' in native.__file__; unittest.main(module=None)" -q test_pilot_mac_messages test_pilot_messages test_pilot_rbm_runtime test_pilot_rbm test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_context_handoff test_pilot_sms_parts
+```
+
+The next personal pilot step is a read on the available Mac followed by
+one approved direct iMessage test. A live adapter needs the exact native
+GUID tied to its durable VANCE dispatch and actual handset evidence. The
+reviewed AppleScript tool supports explicit iMessage selection, and its
+post-send history lookup can match identical or synced text without
+proving which operation created the row. Preserve uncertainty when that
+correlation is missing. [AppleScript tool delivery contract](https://github.com/openclaw/imsg/blob/main/docs/send.md)
+
 ## Shared pilot wiring
 
 The pilot now accepts an explicit in-process `MessagesChannel` binding for an

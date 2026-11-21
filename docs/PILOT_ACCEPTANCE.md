@@ -16,6 +16,7 @@ The [handset checkpoint](bandwidth-provider.md#november-16-owner-handset-checkpo
 preserves the original uncertain SMS and the later distinct rejection.
 [Google connector evidence](google-live-evidence.md),
 [native messaging](messaging-channels.md),
+[single-chat Mac preflight](messaging-channels.md#check-one-private-mac-imessage-route-before-enabling-a-relay),
 [voice listening](voice-listening-evaluation.md),
 [Hume access](hume-integration.md) and
 [offline analogs](company-offline-analogs.md) record their respective boundaries.
