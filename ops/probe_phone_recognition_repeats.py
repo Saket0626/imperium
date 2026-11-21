@@ -121,10 +121,28 @@ def trace_call(
     watch_feeds = []
     original_frame = phone_lab.media_frame
     original_decode = bandwidth_speech_host._Call._decode
+    receive_frame = bandwidth_speech_host._Call.receive
     send_to_decoder = bandwidth_speech_host._Call._send_to_decoder
     provisional_capture = None
     primary_cue = None
     playback_pcm = bytearray()
+    tail_frames = filtered_tail_frames = 0
+
+    def receive(call, frame):
+        nonlocal tail_frames, filtered_tail_frames
+        capture = call.capture
+        tail = (
+            capture
+            and capture.watch
+            and capture.gate.confirmed
+            and call.clears
+            and capture.finishing_at is None
+        )
+        filtered_before = call.echo.frames
+        receive_frame(call, frame)
+        if tail:
+            tail_frames += 1
+            filtered_tail_frames += call.echo.frames - filtered_before
 
     def send(call, capture, frame, size):
         nonlocal provisional_capture
@@ -189,6 +207,7 @@ def trace_call(
 
     with (
         patch.object(phone_lab, "media_frame", frame),
+        patch.object(bandwidth_speech_host._Call, "receive", receive),
         patch.object(bandwidth_speech_host._Call, "_decode", decode),
         nullcontext() if attenuation else patch.object(PhoneEcho, "reduce", lambda _, frame, now: frame),
         patch.object(bandwidth_speech_host._Call, "_send_to_decoder", send)
@@ -245,6 +264,7 @@ def trace_call(
         "control_complete": not (turns or result["clear_events"]) and result["first_reply_complete"]
         if expected is None
         else None,
+        "post_clear_capture_audio": {"frames": tail_frames, "filtered_frames": filtered_tail_frames},
         "watch": watch_feeds,
     }
 
@@ -257,7 +277,7 @@ def main():
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
     parser.add_argument("--repeat", type=int, choices=range(1, 9), default=4)
     parser.add_argument("--echo", choices=("returned", "caller-only", "fixed"), default="returned")
-    parser.add_argument("--echo-ms", type=int, choices=(480, 640, 800), default=640)
+    parser.add_argument("--echo-ms", type=int, choices=(480, 640, 800, 1000), default=640)
     parser.add_argument("--echo-gain", type=float, choices=(0.25, 0.29, 0.35, 0.46, 0.55), default=0.35)
     parser.add_argument(
         "--echo-schedule", choices=("steady", "lag-then-catch-up", "jump-then-hold"), default="steady"

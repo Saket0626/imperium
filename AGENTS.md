@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest phone tail evidence in docs/speech-pipeline-timing.md.
+  Recognition clears playback while the same capture can filter
+  returning audio for 300 ms. One exact Friday turn used 10
+  filtered frames. All three controls kept playing. Quiet words
+  and repeatable correction still need work. Owner disabled, $0.
+
 - Latest Build evidence in docs/bandwidth-provider.md. Dashboard showed
   2,995 trial credits, and the read-only catalog listed Messaging and SMS.
   The saved send and current messaging-settings reads still show 403.

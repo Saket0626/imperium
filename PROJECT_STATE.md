@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — filter delayed phone echo after a recognized interruption
+
+- The signed phone host now preserves the prior submitted waveform
+  for the still-open capture after the clear. The 300 ms filter
+  window expires on idle polling and ends sooner at capture finish
+  or cancellation. The regression passed from source and wheel.
+- One exact Friday correction used 10 post-clear filtered frames.
+  Two later clears still needed a repeat. One quiet utterance
+  entered history with a confidently misheard opening. Three
+  controls preserved their full replies. The separate Calendar
+  rehearsal verified one exact fixture event and follow-up text.
+- Next, measure how to detect high-confidence substitutions on
+  mixed input while preserving genuinely spoken corrections.
+  Physical handset timing and quiet speech acceptance remain
+  open. Owner runtime disabled, $0.
+  [Phone echo evidence](docs/speech-pipeline-timing.md#filter-returned-phone-audio-after-playback-clears)
+
 ## Active increment — distinguish the Build SMS listing from send access
 
 - The signed-in dashboard showed 2,995 trial credits. The account catalog

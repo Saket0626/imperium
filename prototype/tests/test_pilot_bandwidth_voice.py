@@ -10,6 +10,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 from queue import Empty, SimpleQueue
+from random import Random
 import re
 import socket
 import sqlite3
@@ -29,12 +30,13 @@ from imperium.pilot.bandwidth import BandwidthAdapter
 from imperium.pilot.bandwidth_media import BandwidthMediaError, BandwidthMediaOffer
 from imperium.pilot.bandwidth_speech_host import BandwidthSpeechHost, _Call, _Capture, _SpokenReply
 from imperium.pilot.bandwidth_speech import speak as render_speech
-from imperium.pilot.audio import decode_mulaw
+from imperium.pilot.audio import Mulaw16k, PcmFrame, TurnBinding, decode_mulaw
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.lifecycle import run_web
 from imperium.pilot.local_voice import LocalVoiceSession
+from imperium.pilot.phone_echo import PhoneEcho
 from imperium.pilot.recognition import RecognitionError, RecognitionResult, RecognitionWorker
 from imperium.pilot.service import Application
 from imperium.pilot.sqlite_reads import scoped_readers
@@ -1536,6 +1538,70 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_final_echo_after_interruption_requests_a_repeat(self):
         self.stream_ambiguous_echo_repeat(contaminated=False)
+
+    def test_playback_clear_filters_returned_audio_only_during_the_current_capture(self):
+        for ending in ("expiry", "cancel", "finish"):
+            with self.subTest(ending=ending):
+                call = object.__new__(_Call)
+                capture = _Capture("repair", 0, 0, (), 0, 0, 10, 1920, 10.12, True, "I can check")
+                capture.voiced = 1920
+                call.capture = capture
+                call.recognition = SimpleNamespace(
+                    current=lambda _: True,
+                    cancel=lambda: None,
+                    offer=lambda *_: True,
+                    finish=lambda _: True,
+                )
+                cleared = []
+                call.stream = SimpleNamespace(interrupt=lambda: cleared.append("carrier"))
+                call.session = SimpleNamespace(interrupt=lambda: cleared.append("session"))
+                call.future = call.pending = call.analysis = call.recovery = None
+                call.preroll = SimpleNamespace(clear=lambda: None)
+                call.echo_until = 10.6
+                call.reference, call.playback = capture.reference, b"queued"
+                call.playback_yield = None
+                call.received_frames = call.max_media_lag_ms = call.clears = call.last_filtered_sample = 0
+                call.interruptions = []
+                call.echo = PhoneEcho()
+                reference = Random(21).randbytes(640)
+                call.echo.submitted(reference, 10)
+                binding = TurnBinding("session", "owner-route", "call", 0)
+                pcm = Mulaw16k().feed(reference[33:194], source_start=0)
+                audible = struct.pack(
+                    "<320h", *(round(sample * 0.5) for (sample,) in struct.iter_unpack("<h", pcm))
+                )
+                packet = PcmFrame(binding, 1920, 10.12, audible)
+                with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.15):
+                    call._decode(RecognitionResult(1, capture.id, "feed", 1920, text="wait", ready_at=10.12))
+                    call.receive(packet)
+                self.assertEqual(cleared, ["carrier", "session"])
+                self.assertEqual(call.playback, b"")
+                self.assertIsNone(call.pending)
+                self.assertEqual(capture.voiced, 1920)
+                self.assertLessEqual(
+                    max(abs(sample) for (sample,) in struct.iter_unpack("<h", capture.buffer)), 1
+                )
+
+                if ending == "cancel":
+                    call._reset_capture()
+                else:
+                    quiet = PcmFrame(binding, 2240, 10.14, bytes(640))
+                    if ending == "finish":
+                        # A finished capture drops the reference even if the
+                        # recognition worker has yet to reply with its flush.
+                        capture.next_check = 1
+                        with (
+                            patch.object(capture.endpoint, "check", return_value={"finish": True}),
+                            patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.17),
+                        ):
+                            call.receive(quiet)
+                        self.assertEqual(capture.finishing_at, 10.17)
+                    else:
+                        with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.46):
+                            call.receive(quiet)
+                self.assertFalse(call.echo.reference)
+                self.assertEqual(call.last_filtered_sample, 0)
+                self.assertEqual(cleared, ["carrier", "session"])
 
     def test_contaminated_interruption_waits_for_quiet_and_requests_a_repeat(self):
         self.stream_ambiguous_echo_repeat(contaminated=True)

@@ -1,5 +1,80 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Filter returned phone audio after playback clears
+
+The send queue was already cleared when audio from a previously
+submitted packet arrived at the phone host. A fixed-clock regression
+sent an exact returned waveform after a recognized “wait.” On the
+previous build the still-open recognizer received it as 20 ms more
+speech. The current build removes that waveform from the same
+capture and still sends one carrier clear immediately. Submitted
+reference audio remains eligible for filtering for 300 ms after the
+clear. It expires on a media frame or idle poll and is discarded
+earlier on capture finish or cancellation. Capture retention
+applies only to recognition-triggered clears.
+
+A separate offline comparison tried recovering one shifted packet
+using both halves of the same waveform and a recent gain. This
+lowered quiet-clip waveform error at all four shifted settings, and
+one additional quiet transcript matched the caller-only reference.
+In the signed louder comparison it still asked the quiet caller to
+repeat and falsely cleared the injected-echo control. That filter
+remains an experiment. The checked-in change keeps the existing
+attenuation and preserves its reference briefly through a clear.
+
+The signed harness now counts how many audio frames arrive and how
+many are filtered while the interrupted capture is still open.
+Fixed returned input can use a one-second prefix. The replay logs
+keep separate hashes of the reply prefix, scheduled echo and
+combined phone input. Timing ends at local receipt of the clear.
+
+The earlier wheel admitted one of two exact Friday corrections.
+The current wheel admitted one of three completed corrections
+and filtered 10 returned frames on that exact turn. The other two
+clears arrived after the returned prefix and the caller got a
+repeat request. Quiet wording was wrong on both earlier-wheel
+trials and all three completed current-wheel trials. One current
+run admitted the wrong opening with every word score above 0.92.
+That preserved counterexample makes confidence alone insufficient
+for judging transcript fidelity. An initial current-wheel series
+also recorded an opening repeat and a transport closure without
+usable overlap evidence. Both attempts are preserved.
+
+| Local receipt of clear | Earlier median | Earlier p95 | Earlier n | Current median | Current p95 | Current n |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Friday correction | 805 ms | 859 ms | 2 | 1,281 ms | 1,515 ms | 3 |
+| Quiet request | 2,266 ms | 2,781 ms | 2 | 2,781 ms | 3,063 ms | 3 |
+
+The measurements start at the fixture's first voiced packet. The
+samples are small and include both exact and failed transcriptions.
+The retained reference takes effect after the measured clear.
+
+All three current-wheel controls played the complete first reply.
+The separate signed Calendar rehearsal recorded one verified
+Friday fixture write from 3 to 4 PM Central with matching follow-up
+text. It graded four of five received reply openings and recorded
+two clears. The source and wheel each passed 63 focused checks,
+including exact Calendar approval and RCS review, and 66 further
+RCS provider and runtime checks. The broader source suite ran
+167 checks successfully and had one import error from a mistyped
+RCS test module. The 66 passing RCS tests used the actual module
+names. All 156 wheel runtime paths matched source. Lint, format,
+typing, compilation and dependencies passed. These were local
+synthetic calls at $0. Physical playback, the 300 ms interruption
+target, and quiet-speech acceptance remain open.
+
+```powershell
+$previous = Get-Item .vance/wheels/bandwidth-account-products-final/vance_pilot-0.1.0-py3-none-any.whl
+$current = Get-Item .vance/wheels/phone-capture-tail/vance_pilot-0.1.0-py3-none-any.whl
+$common = @('--source','wheel','--model','.vance/vosk-acoustic-window/6','--waveforms','.vance/interruption-baseline-waveforms.json','--echo','fixed','--echo-ms','1000','--echo-gain','0.35')
+$env:PYTHONPATH = $previous.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_recognition_repeats.py @common --case correction --case quiet --repeat 2 --output .vance/NEW-capture-tail-before.jsonl
+$env:PYTHONPATH = $current.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_recognition_repeats.py @common --case correction --case quiet --repeat 2 --output .vance/NEW-capture-tail-after.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_recognition_repeats.py @common --case backchannel --case injected-assistant-echo --case continuous-noise --repeat 1 --output .vance/NEW-capture-tail-controls.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720
+```
+
 ## Compare early decoder words and protect the mixed backchannel
 
 The signed probe can copy the frames submitted to Vosk for the

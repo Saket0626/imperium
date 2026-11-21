@@ -45,6 +45,7 @@ _PLAY_CHUNK = 320
 _PLAY_MAX_BYTES = 8000 * 45
 _TICK_SECONDS = 0.02
 _PLAYBACK_READ_GRACE = 0.25
+_ECHO_TAIL_SECONDS = 0.3
 _HANDOFF_POLL_SECONDS = 0.25
 _HANDOFF_NOTICES = {
     "failed": "text_handoff_failed",
@@ -114,6 +115,7 @@ class _Capture:
     voiced: int = 0
     next_check: int = _PATIENCE_MS
     finishing_at: float | None = None
+    cleared_echo_until: float = 0.0
     playback_filtered: bool = False
     playback_mixed: bool = False
     needs_repeat: bool = False
@@ -293,12 +295,20 @@ class _Call:
             self.preroll_samples -= self.preroll.popleft().samples
 
     def _reset_capture(self):
+        self._discard_capture_echo()
         self.capture = None
         self.recognition.cancel()
         if self.analysis is not None:
             self.analysis.invalidate()
         self.preroll.clear()
         self.preroll_samples = 0
+
+    def _discard_capture_echo(self, now=None):
+        capture = self.capture
+        if capture and capture.cleared_echo_until and (now is None or now >= capture.cleared_echo_until):
+            capture.cleared_echo_until = 0.0
+            self.echo.reset()
+            self.last_filtered_sample = 0
 
     def _recover_recognition(self, code, frame=None):
         capture = self.capture
@@ -390,6 +400,7 @@ class _Call:
 
     def receive(self, frame):
         now = time.monotonic()
+        self._discard_capture_echo(now)
         self.received_frames += 1
         self.max_media_lag_ms = max(self.max_media_lag_ms, (now - frame.captured_at - frame.duration) * 1000)
         cleaned = self.echo.reduce(frame, now)
@@ -482,10 +493,13 @@ class _Call:
             if not self.recognition.finish(capture.id):
                 raise RecognitionError("capture-recognition-refused")
             capture.finishing_at = time.monotonic()
+            self._discard_capture_echo()
 
-    def _clear(self):
+    def _clear(self, *, keep_capture_echo=False):
         self.handoff = None
         if not (self.future or self.playback or self.reference or self.pending):
+            if not keep_capture_echo:
+                self._discard_capture_echo()
             return
         self.stream.interrupt()
         submitted_at = time.monotonic()
@@ -496,8 +510,16 @@ class _Call:
         self.playback, self.reference = b"", ""
         self.playback_yield = None
         self.echo_until = 0.0
-        self.echo.reset()
-        self.last_filtered_sample = 0
+        capture = self.capture
+        if keep_capture_echo and capture and capture.finishing_at is None and self.echo.reference:
+            # Already-submitted packets can still return while the caller
+            # finishes this utterance. Never carry them into a new capture.
+            capture.cleared_echo_until = submitted_at + _ECHO_TAIL_SECONDS
+        else:
+            if capture:
+                capture.cleared_echo_until = 0.0
+            self.echo.reset()
+            self.last_filtered_sample = 0
         if self.analysis is not None:
             self.analysis.invalidate()
         self.session.interrupt()
@@ -530,7 +552,7 @@ class _Call:
                 word_confidences=word_confidences,
             )
             if decision is not None:
-                submitted_at = self._clear()
+                submitted_at = self._clear(keep_capture_echo=result.kind == "feed")
                 if submitted_at is not None:
                     assert result.ready_at is not None
                     relative_end = result.source_end_sample or capture.cursor
@@ -991,7 +1013,7 @@ class _Call:
         # Keep the sample cadence across late polls, but recover at most one
         # poll of delay per chunk. Do not enqueue a backlog after a stall.
         self.play_at = max(self.play_at, sent_at - _TICK_SECONDS) + duration
-        self.echo_until = max(sent_at + duration, self.stream.estimated_playback_end) + 0.3
+        self.echo_until = max(sent_at + duration, self.stream.estimated_playback_end) + _ECHO_TAIL_SECONDS
         self.metrics["submitted_chunks"] += 1
         self.metrics["submitted_samples"] += len(chunk)
         self.metrics["submission_span_ms"] = (sent_at - self.playback_started_at) * 1000
@@ -1051,6 +1073,7 @@ class _Call:
         # ticks have no such check. Playback and turn admission still recheck.
         if not packet_authorized and not self.stream.active():
             raise BandwidthMediaError("bandwidth-media-session-unavailable")
+        self._discard_capture_echo(time.monotonic())
         if self.recovery is not None and time.monotonic() >= self.recovery.deadline:
             raise RecognitionError(self.recovery.error)
         for result in self.recognition.drain():
