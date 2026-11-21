@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  A short activity hold pauses early but returns old audio before clear
+  and also pauses on acknowledgments or echo. The ordinary runtime keeps
+  its existing path. The probe verifies rendered order and can require
+  the whole uncleared reply. Owner disabled, $0.
+
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   A quieter mixed return needs two consistent fits before subtraction.
   The source and exact wheel removed both mixed false clears and kept
   genuine corrections. Source 163, wheel 201, owner disabled, $0.

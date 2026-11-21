@@ -1,5 +1,83 @@
 # Recognition-confirmed local interruption
 
+## Ordinary playback pause experiment
+
+The signed local replay started the reply before the caller stimulus.
+It used post-filter audio, Vosk, the existing Silero activity worker,
+and Windows synthesis. The test adapter could withhold one sequence of
+outgoing packets briefly and then resume the same queue. Recognition
+still controlled the clear. The activity worker received synthetic
+frames only and did not control the work executor.
+
+| Returned-packet replay, five matched cases | Quiet input | Friday correction | Pauses on three negative controls |
+| --- | --- | --- | ---: |
+| Control with no added hold | Clear received at 860 ms | Clear received at 812 ms | 0/3 |
+| Hold capped at 850 ms | First hold at 94 ms, clear at 860 ms | First hold at 94 ms, release at 672 ms, clear at 797 ms | 2/3 |
+| Hold capped at 240 ms | First hold at 47 ms, release at 297 ms, clear at 875 ms | First hold at 110 ms, release at 375 ms, clear at 813 ms | 2/3 |
+
+The timestamps use the client's first voiced fixture packet as their
+reference. At the longer setting, both intended interruptions had sent
+their last old packet before the hold at 63 ms. The correction sent more
+old packets after release. The acknowledgment and injected echo entered
+the longer hold for 781 and 859 ms. At the shorter setting the same two
+controls paused for 250 and 266 ms. Continuous noise caused no hold in
+these runs. This measures packet delivery around a pause. A temporary
+gap does not meet the 300 ms sustained playback-stop target.
+
+Every recorded first-reply sequence was an exact prefix of the rendered
+audio. In the longer experiment the initial quiet tail expired before
+one acknowledgment reply could finish. The matched control and shorter
+hold used a reply-duration deadline and all three uncleared replies
+reached the client byte-for-byte.
+
+The published replay now records the first reply's received sample count
+and hash, and asserts that its packets form the rendered prefix. Add
+`--finish-reply` to let an uncleared reply finish under a bounded deadline.
+On the existing exact wheel the two negative controls each received all
+50,472 samples and the correction cleared once. None of these checks
+measures sound at the handset.
+
+A separate five-case replay used two installed synthetic voices for
+“yes”, “uh-huh”, “mm-hm”, “hold on a moment” and a Friday correction.
+Both intended interruptions cleared in both arms. The short hold
+paused on all three acknowledgments. Vosk mistook two acknowledgments
+for new turns in both arms, including the control with no hold. These
+failures are separate from the earlier matched echo and noise controls.
+The independent trace reproduced a clear on the partial “I'll have”
+during “uh-huh” and on the final “mmm ohio” during “mm-hm”. Both had
+matched mixed playback. The during-render probe still kept its isolated
+acknowledgment and joined the 600 ms continuation into one repair turn.
+The runtime retains recognition-confirmed interruption. On this evidence
+an ordinary activity pause introduced audible-gap risk without a reliable
+continued stop.
+
+The `ordinary-phone-pause-*` evidence keeps exact stimulus and reply
+hashes, recognition traces, the work-free signed test output and both
+hold caps. The spectrum probe compares candidate acoustic features
+against the initial and additional voices. It shows overlap between
+acknowledgments and intentional controls in the early high-frequency
+ratios. A separate intent cue needs evaluation before it can drive an
+ordinary pause. The dedicated post-backchannel continuation behavior
+remains available under its prior conditions.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+$probe = @('--model','.vance/assets/vosk-model-small-en-us-0.15','--activity','.vance/assets/silero-vad-066409f/silero_vad.onnx','--waveforms','.vance/interruption-baseline-waveforms.json','--return-echo')
+$cases = @('--case','quiet','--case','correction','--case','backchannel','--case','injected-assistant-echo','--case','continuous-noise')
+.\.vance\activity-env\Scripts\python.exe .vance/probe-ordinary-phone-pause-bounded.py @probe @cases
+.\.vance\activity-env\Scripts\python.exe .vance/probe-ordinary-phone-pause-bounded.py @probe @cases --pause --hold-ms 240
+.\.vance\activity-env\Scripts\python.exe .vance/probe-ordinary-phone-pause-heldout.py @probe
+.\.vance\activity-env\Scripts\python.exe .vance/probe-ordinary-phone-pause-heldout.py @probe --pause --hold-ms 240
+$wheel = Get-Item .vance/wheels/known-phone-echo-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/assets/vosk-model-small-en-us-0.15 --waveforms .vance/interruption-baseline-waveforms.json --playing-onset --finish-reply --return-echo --case backchannel --case continuous-noise --case correction
+```
+
+The focused audio regressions passed all 36 tests. Ruff, formatting,
+typing and compilation passed for the probe. The owner task stayed
+disabled, the earlier SMS journal and runtime configuration hashes
+matched, and there were zero external requests and $0 in spending.
+
 ## Match mixed phone playback across successive frames
 
 At `05792d5`, the two remaining synthetic false clears mixed actual

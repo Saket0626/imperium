@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — measure reversible pauses in ordinary phone playback
+
+The signed local experiment measured first holds from 47 to 110 ms
+on two intended inputs. The longer hold kept the quiet reply suspended
+to clear. A correction resumed old packets before clear. Both hold caps
+also paused on an acknowledgment and injected echo. A short cap reduced
+those pauses to 250–266 ms. Ordinary playback keeps its prior path.
+
+- Both arms cleared two genuine held-out phrases. Two of three additional
+  acknowledgments caused false recognition clears in both arms. The
+  trace reproduced a short wrong partial and a wrong final transcript
+  with mixed playback. Separate intent evidence and carrier listening
+  remain open, as does the 300 ms sustained stop target.
+- The checked-in probe now verifies the received reply prefix. With
+  `--finish-reply`, two exact wheel controls each received all 50,472
+  samples and a genuine correction cleared once. The during-render
+  acknowledgment and continuation cases still pass. Source audio tests
+  passed 36, owner task disabled, no live requests, $0.
+- [Replay comparison and reproduction](docs/recognition-interruption.md#ordinary-playback-pause-experiment).
+  The handset and Bandwidth SMS send dependencies remain open.
+
 ## Active increment — match quieter returned phone playback across frames
 
 The returned-noise trace found known alignments at 84–89% explained

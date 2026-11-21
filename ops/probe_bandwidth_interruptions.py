@@ -22,7 +22,9 @@ from probe_voice_interruptions import REPLY, load_cases, stats
 from test_pilot_bandwidth_voice import BandwidthVoiceTests, media_frame, stream_event
 
 
-def trial(model, synthesize, opening, case, stimulus, *, during_render=False, return_echo=False):
+def trial(
+    model, synthesize, opening, case, stimulus, *, during_render=False, return_echo=False, finish_reply=False
+):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
 
@@ -32,10 +34,12 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False, re
     first_audio, stop = Event(), Event()
     first_rendered, release_render = Event(), Event()
     events = {"audio": 0, "clear": 0}
-    clips = []
+    clips: list[tuple[str, str]] = []
+    first_clip = b""
+    received_first = bytearray()
     first_reply_packets = []
     clear_receipts = []
-    returned = SimpleQueue()
+    returned: SimpleQueue[bytes] = SimpleQueue()
     returned_samples = 0
     resumed_input_at = None
     receive_frame = bandwidth_speech_host._Call.receive
@@ -46,7 +50,10 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False, re
             release_render.set()
 
     def render(reply, token):
+        nonlocal first_clip
         clip = synthesize(reply, token)
+        if not clips:
+            first_clip = clip
         clips.append((reply["text"], sha256(clip).hexdigest()))
         if during_render and len(clips) == 1:
             first_rendered.set()
@@ -63,10 +70,12 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False, re
             except ConnectionClosed:
                 return
             if message["eventType"] == "playAudio":
-                if not events["clear"] and "resume_byte" in case:
-                    first_reply_packets.append(time.monotonic())
-                    if return_echo:
-                        payload = base64.b64decode(message["media"]["payload"], validate=True)
+                if not events["clear"]:
+                    payload = base64.b64decode(message["media"]["payload"], validate=True)
+                    received_first.extend(payload)
+                    if "resume_byte" in case:
+                        first_reply_packets.append(time.monotonic())
+                    if return_echo and "resume_byte" in case:
                         for offset in range(0, len(payload), 160):
                             returned.put(payload[offset : offset + 160])
                 events["audio"] += 1
@@ -120,6 +129,11 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False, re
                 released_with_capture = release_render.is_set()
                 release_render.set()
                 send(quiet * 60)
+                if finish_reply:
+                    deadline = time.monotonic() + len(first_clip) / 8000 + 1
+                    while not events["clear"] and len(received_first) < len(first_clip):
+                        assert time.monotonic() < deadline, "uncleared first reply did not finish"
+                        send(quiet)
                 client.send(json.dumps(stream_event("stop")))
                 assert host.done.wait(4)
             finally:
@@ -129,6 +143,7 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False, re
         assert host.report["outcome"] == "carrier-stop", host.report
         assert clips[0][0] == REPLY, clips[0][0]
         assert fixture.actions() == [] and fixture.payloads == []
+        assert first_clip.startswith(received_first), "first reply changed order or repeated before clear"
         with fixture.store.db() as db:
             rows = db.execute("SELECT role,content FROM messages ORDER BY id").fetchall()
         assert all(row["role"] == "user" for row in rows)
@@ -161,6 +176,9 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False, re
             "input_pcm16_sha256": case["sha256"],
             "phone_pcmu_sha256": sha256(stimulus).hexdigest(),
             "reply_audio_sha256": clips[0][1],
+            "received_before_clear_samples": len(received_first),
+            "received_before_clear_sha256": sha256(received_first).hexdigest(),
+            "first_reply_complete": received_first == first_clip,
             "observed_interrupt": events["clear"] > 0,
             "clear_events": events["clear"],
             "submitted_audio_chunks": events["audio"],
@@ -222,6 +240,11 @@ def main():
         action="store_true",
         help="Time the first voiced input frame while the first reply is already playing",
     )
+    parser.add_argument(
+        "--finish-reply",
+        action="store_true",
+        help="Let an uncleared first reply finish and verify its complete audio",
+    )
     parser.add_argument("--return-echo", action="store_true", help="Return a quiet copy of received packets")
     parser.add_argument(
         "--backchannel-impulse", action="store_true", help="Add a short click after a backchannel"
@@ -281,6 +304,7 @@ def main():
                 stimulus,
                 during_render=args.during_render,
                 return_echo=args.return_echo,
+                finish_reply=args.finish_reply,
             )
             for _ in range(args.repeat)
             for case, stimulus in rows
@@ -299,6 +323,7 @@ def main():
                 "decode_ms": args.decode_ms,
                 "during_render": args.during_render,
                 "playing_onset": args.playing_onset,
+                "finish_reply": args.finish_reply,
                 "return_echo": args.return_echo,
                 "positive": sum(row["expected_interrupt"] for row in scored),
                 "negative": sum(not row["expected_interrupt"] for row in scored),
