@@ -1,5 +1,57 @@
 # Recognition-confirmed local interruption
 
+## Ask for a repeat if the final words may include playback
+
+A partial transcript can stop a reply before the decoder has settled
+on the words. The phone host now checks the final wording against the
+playback reference captured when the caller started speaking. It also
+keeps a capture marked as contaminated open until the usual endpoint.
+Both cases use the existing, context-bound repeat prompt after quiet.
+The ambiguous words stay out of conversation history, reasoning and
+action review.
+
+Two signed loopback cases reproduced the failure on the previous wheel.
+In one, the decoder confirmed an interruption on a different partial,
+then settled on wording from the assistant's reply. In the other, an
+echo-like prefix led into a correction and the older host dropped that
+capture immediately. The updated cases each produced one clear, one
+spoken repeat request, no extra model request and zero external effects.
+The correction and exact-approval regressions also passed.
+
+The matched-origin probe returns one exact 8,000-byte PCMU prefix in one
+call and feeds the same bytes during first-reply synthesis in another.
+The returned arm starts after at least 240 ms of submitted playback and
+checks that each packet arrived on the local WebSocket before sending
+it back. The independent arm verifies that the client
+has received zero reply bytes when input starts. It measures clears,
+audio completion, matched echo frames, and saved caller turns separately.
+This evidence uses synthetic speech and a loopback media transport.
+
+Both wheels ran each condition twice with matching input and synthesized
+reply hashes across all eight runs. The returned input matched 39 frames
+per run, produced zero clears and left the reply complete. The independent
+input matched zero frames and produced one clear and one repeat request
+per run. Only the opening remained in the journal in either condition.
+These outcomes distinguish an observed echo reference from independent
+speech without establishing who is speaking. Real room audio and handset
+timing are still open.
+
+The source and exact wheel each passed 62 focused tests, and all 156
+runtime files matched the shipped source. The separate packaged Calendar
+replay verified one Friday fixture event after exact approval and the
+matching follow-up text. Owner disabled, no provider requests, $0.
+
+```powershell
+$model = '.vance/vosk-acoustic-window/6'
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model $model --matched-origins --repeat 2 --jitter
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-matched-origin
+$wheel = Get-Item .vance/wheels/phone-matched-origin/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model $model --matched-origins --repeat 2 --jitter
+.\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --model $model --source wheel --analysis off
+```
+
 ## Ask for a repeat when interruption audio has no returned echo
 
 In the signed PCMU replay, both the names-and-times clip and the

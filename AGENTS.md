@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- Latest signed-in Bandwidth evidence is in docs/bandwidth-provider.md.
+  Trial credits and the fixed owner SMS pair are shown. The assigned
+  number lists Voice only. The private support draft contains the saved
+  403 and asks about SMS enablement and minimum credential access.
+
+- Latest voice increment in docs/recognition-interruption.md. A final
+  transcript matching playback or marked as contaminated requests a
+  repeat after quiet. Source and wheel each passed 62 checks. Owner
+  disabled, $0.
+
 - Latest increment in docs/streaming-recognizer-comparison.md and
   PROJECT_STATE. The full Calendar call passed with 40 ms and 100 ms
   decoder packets at fixed backchannel stability. A recording injected

@@ -1491,6 +1491,70 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_decoder_backlog_reasks_and_accepts_only_fresh_speech(self):
         self.recover_from_decoder_stall("backlog")
 
+    def test_final_echo_after_interruption_requests_a_repeat(self):
+        self.stream_ambiguous_echo_repeat(contaminated=False)
+
+    def test_contaminated_interruption_waits_for_quiet_and_requests_a_repeat(self):
+        self.stream_ambiguous_echo_repeat(contaminated=True)
+
+    def stream_ambiguous_echo_repeat(self, *, contaminated):
+        opening = "Tell me something."
+        reply = "I can check that for you. Tell me what you want to do next."
+        repeat = render_event("transcript_readback", preferences={}, channel="voice")
+        partial = "Thursday at nine"
+        echo = "i can check that for you"
+        self.model.plan = {"reply": reply, "action": None}
+        words_by_marker = {b"\xa0": opening, b"\x90": echo if contaminated else partial}
+        if contaminated:
+            words_by_marker[b"\x85"] = echo + " actually friday"
+
+        class Decoder(SpeechFixture):
+            def flush(self):
+                return echo if self.text == partial else self.text
+
+        spoken = []
+        marker, repeat_marker = b"\x08" * 320, b"\x28" * 320
+
+        def synthesize(value, token):
+            token.check()
+            text = value["text"]
+            spoken.append(text)
+            return repeat_marker if text == repeat else marker * 70
+
+        with (
+            self.stream_speech(lambda: Decoder(words_by_marker), synthesize, simulated_source=True) as (
+                host,
+                client,
+            ),
+            paced_carrier(client) as (send, stop_media),
+        ):
+            send(b"\xa0" * (160 * 15))
+            packet = json.loads(client.recv(timeout=5))
+            self.assertEqual(base64.b64decode(packet["media"]["payload"]), marker)
+            if contaminated:
+                send(b"\x90" * (160 * 16) + b"\x85" * (160 * 25))
+            else:
+                send(b"\x90" * (160 * 24))
+            while json.loads(client.recv(timeout=4))["eventType"] != "clear":
+                pass
+            packet = json.loads(client.recv(timeout=4))
+            self.assertEqual(base64.b64decode(packet["media"]["payload"]), repeat_marker)
+            stop_media()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(4))
+
+        self.assertEqual(spoken, [reply, repeat])
+        self.assertEqual(host.report["clear_submissions"], 1)
+        self.assertEqual(host.report["turns"], 2)
+        self.assertEqual(host.report["timing"][-1]["kind"], "transcript-readback")
+        with self.store.db() as db:
+            self.assertEqual(
+                [tuple(row) for row in db.execute("SELECT role,content FROM messages")], [("user", opening)]
+            )
+        self.assertEqual(len(self.model.contexts), 1)
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
+
     def test_stale_in_decoder_queue_reasks_and_accepts_only_fresh_speech(self):
         self.recover_from_decoder_stall("stale")
 

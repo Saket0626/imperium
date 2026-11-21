@@ -23,6 +23,7 @@ from test_pilot_bandwidth_voice import BandwidthVoiceTests, media_frame, stream_
 
 
 _JITTER_SECONDS = (0.0, 0.005, 0.017, -0.004)
+_MATCHED_ECHO_LEAD_BYTES = 1920
 
 
 def trial(
@@ -36,6 +37,7 @@ def trial(
     return_echo=False,
     finish_reply=False,
     jitter=False,
+    matched_prefix=False,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
@@ -114,10 +116,12 @@ def trial(
         ):
             began = time.monotonic()
 
-            def send(pcmu, *, resume_byte=None):
+            def send(pcmu, *, resume_byte=None, verify_return=False):
                 nonlocal supplied, sequence, resumed_input_at, returned_samples
                 for offset in range(0, len(pcmu), 160):
                     packet = pcmu[offset : offset + 160]
+                    if verify_return:
+                        assert received_first[offset : offset + len(packet)] == packet
                     sequence += 1
                     if resume_byte is not None and return_echo and not events["clear"]:
                         try:
@@ -141,10 +145,22 @@ def trial(
                 while not ready.is_set() and time.monotonic() - began < 7:
                     send(quiet)
                 assert ready.is_set(), host.report
-                send(stimulus, resume_byte=case.get("resume_byte"))
+                if matched_prefix:
+                    assert first_clip.startswith(stimulus)
+                    if not during_render:
+                        while len(received_first) < _MATCHED_ECHO_LEAD_BYTES and time.monotonic() - began < 7:
+                            send(quiet)
+                        assert len(received_first) >= _MATCHED_ECHO_LEAD_BYTES
+                    sent_before_stimulus = len(received_first)
+                    assert bool(sent_before_stimulus) != during_render
+                send(
+                    stimulus,
+                    resume_byte=case.get("resume_byte"),
+                    verify_return=matched_prefix and not during_render,
+                )
                 released_with_capture = release_render.is_set()
                 release_render.set()
-                send(quiet * 60)
+                send(quiet * (150 if matched_prefix else 60))
                 if finish_reply:
                     deadline = time.monotonic() + len(first_clip) / 8000 + 1
                     while not events["clear"] and len(received_first) < len(first_clip):
@@ -164,14 +180,18 @@ def trial(
             rows = db.execute("SELECT role,content FROM messages ORDER BY id").fetchall()
         assert all(row["role"] == "user" for row in rows)
         overlap = {}
+        if matched_prefix:
+            overlap["actual_reply_samples_received_before_stimulus"] = sent_before_stimulus
         first = host.report["timing"][0]
         if during_render:
-            overlap = {
-                "render_released_with_capture": released_with_capture,
-                "first_reply_submitted_samples": first["submitted_samples"],
-                "first_audio_hold_ms": first.get("first_audio_hold_ms"),
-                "released_after_backchannel": first.get("released_after_backchannel", False),
-            }
+            overlap.update(
+                {
+                    "render_released_with_capture": released_with_capture,
+                    "first_reply_submitted_samples": first["submitted_samples"],
+                    "first_audio_hold_ms": first.get("first_audio_hold_ms"),
+                    "released_after_backchannel": first.get("released_after_backchannel", False),
+                }
+            )
         if resumed_input_at is not None:
             after = [at for at in first_reply_packets if at >= resumed_input_at]
             overlap.update(
@@ -236,10 +256,42 @@ def backchannel_continuations(backchannel, correction, gaps):
         )
 
 
+def matched_origins(model, repeat, *, jitter):
+    """Play identical PCMU before any reply or after those bytes actually arrived."""
+    with WindowsPhoneSynthesizer() as synthesize:
+        synthesize.prepare()
+        opening = synthesize({"text": "How are you today?", "voice": {}}, Cancellation())
+        prefix = synthesize({"text": REPLY, "voice": {}}, Cancellation())[:8000]
+        assert len(prefix) == 8000
+        records = []
+        for _ in range(repeat):
+            for name, during_render in (("returned-playback", False), ("independent-before-playback", True)):
+                case = {"case": name, "expected_interrupt": during_render, "sha256": None}
+                records.append(
+                    trial(
+                        model,
+                        synthesize,
+                        opening,
+                        case,
+                        prefix,
+                        during_render=during_render,
+                        finish_reply=True,
+                        jitter=jitter,
+                        matched_prefix=True,
+                    )
+                )
+    assert {row["phone_pcmu_sha256"] for row in records} == {sha256(prefix).hexdigest()}
+    assert len({row["reply_audio_sha256"] for row in records}) == 1
+    return records
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
-    parser.add_argument("--waveforms", type=Path, required=True)
+    parser.add_argument("--waveforms", type=Path)
+    parser.add_argument(
+        "--matched-origins", action="store_true", help="Use identical reply bytes before and after playback"
+    )
     parser.add_argument("--case", action="append", help="Replay only a named case; repeatable")
     parser.add_argument("--decode-ms", choices=(40, 100), type=int, default=100)
     parser.add_argument("--repeat", choices=range(1, 4), type=int, default=1)
@@ -277,10 +329,39 @@ def main():
         parser.error("Backchannel continuations require --during-render")
     if args.playing_onset and args.during_render:
         parser.error("--playing-onset requires an already playing reply")
+    if args.matched_origins:
+        if (
+            args.waveforms
+            or args.case
+            or args.decode_ms != 100
+            or args.during_render
+            or args.playing_onset
+            or args.backchannel_gap
+            or args.backchannel_impulse
+            or args.return_echo
+            or args.finish_reply
+        ):
+            parser.error("--matched-origins uses its own waveforms and playback setup")
+    elif args.waveforms is None:
+        parser.error("--waveforms is required outside the matched comparison")
     from vosk import Model, SetLogLevel
 
     SetLogLevel(-1)
     model = Model(str(args.model))
+    if args.matched_origins:
+        print(
+            json.dumps(
+                {
+                    "evidence": "identical synthetic PCMU, actual loopback carrier boundary, real Vosk and SAPI",
+                    "implementation": "wheel" if ".whl" in bandwidth_speech_host.__file__ else "source",
+                    "jitter_seconds": _JITTER_SECONDS if args.jitter else (),
+                    "trials": matched_origins(model, args.repeat, jitter=args.jitter),
+                    "spending_usd": 0,
+                    "live_requests": 0,
+                }
+            )
+        )
+        return
     preserved = [(case, phone(data)) for case, data in load_cases(args.waveforms)]
     rows = [(case, data) for case, data in preserved if not args.case or case["case"] in args.case]
     if not rows or args.case and {case["case"] for case, _ in rows} != set(args.case):

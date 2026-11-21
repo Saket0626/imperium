@@ -30,7 +30,7 @@ from .recognition import RecognitionError, RecognitionWorker
 from .sqlite_reads import scoped_readers
 from .store import VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE, VOICE_HANDOFF_TTL
 from .voice_endpoint import EndpointPolicy
-from .voice_interruption import InterruptionGate, is_backchannel, uncertain_transcript, words
+from .voice_interruption import InterruptionGate, echo_prefix, is_backchannel, uncertain_transcript, words
 from .voice_analysis import CaptureAnalysis, FIXTURES
 
 
@@ -115,6 +115,7 @@ class _Capture:
     finishing_at: float | None = None
     playback_filtered: bool = False
     playback_mixed: bool = False
+    needs_repeat: bool = False
     resumed_after_pause: bool = False
     analysis_binding: TurnBinding | None = None
     analysis_communication: dict | None = field(default=None, repr=False)
@@ -537,11 +538,7 @@ class _Call:
                             "transcript_review_required": decision["review_required"],
                         }
                     )
-                if decision["review_required"]:
-                    # Never feed a transcript that appears to contain our own
-                    # playback to the model. The owner can repeat it in quiet.
-                    self._reset_capture()
-                    return
+                capture.needs_repeat = decision["review_required"]
         if result.kind == "flush":
             accepted = (
                 capture.voiced >= _SPEECH_SAMPLES
@@ -551,8 +548,13 @@ class _Call:
             )
             if accepted:
                 assert capture.finishing_at is not None
-                # A confirmed interruption can be garbled even on a line with no returned playback.
-                readback = capture.watch and uncertain_transcript(tokens, word_confidences)
+                # A partial can stop playback while the final words
+                # still match the assistant's own reply or need another listen.
+                readback = capture.watch and (
+                    capture.needs_repeat
+                    or echo_prefix(tokens, words(capture.reference))
+                    or uncertain_transcript(tokens, word_confidences)
+                )
                 self.pending = (
                     None if readback else text,
                     capture,

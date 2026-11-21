@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — verify the signed-in Bandwidth account and protect interruption history
+
+The signed-in Build dashboard shows 2,995 credits, no payment method,
+and automatic recharge disabled. The trial's Quick Start lists the
+expected number and verified handset. The exact number in inventory
+shows Voice only, and the credential shows Basic access plus HTTP
+application management. The preserved outbound 403 still needs a provider
+trace. The local support draft asks about SMS enablement and minimum
+credential scope on the existing free trial.
+
+- [Signed-in Bandwidth evidence](docs/bandwidth-provider.md#november-21-signed-in-account-evidence).
+  Account and messaging settings were inspected without a send or write.
+- [Ambiguous interruption evidence](docs/recognition-interruption.md#ask-for-a-repeat-if-the-final-words-may-include-playback).
+  The phone host waits for quiet and asks for a repeat when a capture
+  matches playback after a clear or was marked as containing echo.
+  The source and exact wheel each passed 62 checks. Owner disabled, $0.
+
 ## Active increment — test shorter decoder packets through full calls
 
 The replay tools compare decoder packet size while keeping the decoder's

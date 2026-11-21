@@ -1070,6 +1070,26 @@ occurred during this recheck.
 [Dashboard test announcement](https://www.bandwidth.com/release-notes/messaging-is-live-on-bandwidth-build/) ·
 [Registration reference](https://dev.bandwidth.com/tools/cli/reference/band_account_register/).
 
+### November 21 signed-in account evidence
+
+The owner signed in and the Build dashboard showed 2,995 trial credits,
+automatic recharge disabled, and no payment method on file. Messaging
+Quick Start showed February 14, 2027 as the SMS trial end. It listed the
+expected Build number, verified handset and existing messaging application
+on the Platform Free Trial campaign. Its send example used the same Build
+endpoint as the saved rejection. The existing credential still shows
+Basic access and HTTP application management, with expiration on December 16.
+
+The assigned number is In service. My Numbers lists Voice as its only
+capability and the number details expose Voice configuration. The provider
+requires an SMS-enabled number for the trial API. The dashboard discrepancy
+narrows the question to SMS enablement on this number and the credential's
+messaging access. It does not determine which check rejected the request.
+The support draft now includes these observations and the saved request ID.
+No message was submitted, and no dashboard settings or billing changed.
+[Build trial requirements](https://dev.bandwidth.com/docs/messaging/build-free-trial/) ·
+[Messaging HTTP errors](https://dev.bandwidth.com/docs/messaging/errors/).
+
 The public incident timing was checked against the saved 403. The reply
 was rejected at 01:41 UTC on November 17. Bandwidth's ticketing incident
 ended at 19:58 UTC the previous day and affected support and Help Center.
