@@ -248,7 +248,7 @@ def build(config, *, with_reasoning=True, rbm_role=None):
     if rbm_role is not None and "rbm" in config:
         from .rbm_runtime import channels
 
-        messages = channels(store, config, rbm_role)
+        messages = channels(store, config, rbm_role, local_token_store=token_store)
     return Pilot(
         store,
         reasoner=reasoner,

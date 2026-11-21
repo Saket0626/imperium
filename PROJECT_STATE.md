@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — recheck RCS authority after credential refresh
+
+A signed STOP, a signed launch update and a pending Google disconnect
+each let a reserved reply reach the previous package's message POST
+when they arrived during RCS OAuth. The configured worker now rechecks
+the reservation, lease, tester grant and disconnect marker after
+credentials refresh and before dispatch.
+
+- Zero fixture POSTs followed those three changes. The healthy case
+  submitted once, saved its request correlation and accepted one
+  matching delivery despite a duplicate callback. HTTP 401 stayed final.
+- Source and the exact wheel each passed 191 tests. The five SDK
+  scenarios passed four repetitions, and all 155 paths matched source.
+- [Transport evidence](docs/messaging-channels.md#recheck-rcs-authority-after-oauth).
+  Owner disabled, $0. RCS partner, agent, handset and ingress access
+  remain open. Bandwidth trial SMS send authorization is separate.
+
 ## Active increment — recheck queued text during Google disconnect
 
 The prior package handed off old text in three isolated cases.

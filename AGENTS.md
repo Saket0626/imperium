@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/messaging-channels.md and PROJECT_STATE.
+  The configured worker checks the RCS reservation and authority
+  again after SDK OAuth. Google disconnect, signed launch and STOP
+  block each fixture POST. Healthy delivery and 401 keep their
+  exact states. Owner disabled, $0.
+
 - Latest increment in docs/privacy-lifecycle.md and PROJECT_STATE.
   Direct SMS, native endpoint reservation and the configured
   Bandwidth message POST check the pending Google disconnect.

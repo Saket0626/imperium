@@ -1,5 +1,6 @@
 """Configured tester-only RBM runtime and its split-process authority cache."""
 
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import sqlite3
 from google.auth.exceptions import GoogleAuthError
 import requests
 
+from . import privacy
 from .contracts import ProviderError
 from .provider_time import parse_provider_time
 from .rbm import RbmChannel, RbmTesterGrant
@@ -102,8 +104,8 @@ class TesterCache:
                 "PRIMARY KEY(scope, region))"
             )
 
-    def lookup(self):
-        with self.store.db(timeout=0.5) as db:
+    def lookup(self, *, _db=None):
+        with self.store.db(timeout=0.5) if _db is None else nullcontext(_db) as db:
             now = self.store.clock()
             row = db.execute(
                 "SELECT revision,expires,input_since FROM rbm_tester_cache "
@@ -210,7 +212,7 @@ class TesterCache:
 
 
 class ConfiguredRbm(RbmChannel):
-    def __init__(self, store, account, route, *, worker=False):
+    def __init__(self, store, account, route, *, worker=False, local_token_store=None):
         from .rbm_webhook import RbmHttp
 
         brand = route.get("brand_id")
@@ -223,6 +225,7 @@ class ConfiguredRbm(RbmChannel):
         )
         self._refresh_at = float("-inf")
         self._sessions = None
+        self._local_token_store = local_token_store
         self._brand = brand
         super().__init__(
             route["agent"],
@@ -320,11 +323,40 @@ class ConfiguredRbm(RbmChannel):
         except sqlite3.OperationalError:
             return False
 
+    def _check_message_submission(self, message_id):
+        store, account_id = self._cache.store, self._cache.account_id
+        try:
+            with store.db(timeout=0.5) as db:
+                db.execute("BEGIN")
+                task = db.execute(
+                    "SELECT id,account_id,kind,lease,json_extract(args,'$.messages_binding') AS binding "
+                    "FROM tasks WHERE account_id=? AND native_message_id=? AND kind='sms' AND stage='issuing'",
+                    (account_id, message_id),
+                ).fetchone()
+                grant = self._cache.lookup(_db=db)
+                if (
+                    task is None
+                    or grant is None
+                    or task["binding"] != self._binding(grant[0])
+                    or not store.current(task, _db=db)
+                ):
+                    raise ProviderError("rcs-binding-refused")
+                privacy.require_google_reply_current(db, self._local_token_store, account_id)
+        except sqlite3.OperationalError:
+            raise ProviderError("rcs-dispatch-unavailable", retryable=True) from None
+
     def _post_message(self, url, **kwargs):
         if self._sessions is None:
             raise ProviderError("rbm-worker-required")
+        message_id = kwargs["params"]["messageId"]
+
+        def check_authority(request):
+            # AuthorizedSession refreshes credentials before Requests prepares its auth.
+            self._check_message_submission(message_id)
+            return request
+
         try:
-            return self._sessions.messages.post(url, **kwargs)
+            return self._sessions.messages.post(url, auth=check_authority, **kwargs)
         except GoogleAuthError:
             raise ProviderError("rbm-auth-unavailable", uncertain=True) from None
 
@@ -334,7 +366,7 @@ class ConfiguredRbm(RbmChannel):
         return super().submit(expected, operation, body, authorize)
 
 
-def channels(store, config, role):
+def channels(store, config, role, *, local_token_store=None):
     if role is None:
         return {}
     entries = config.get("rbm", {})
@@ -346,7 +378,11 @@ def channels(store, config, role):
             if type(entry) is not dict:
                 raise ValueError("invalid-rbm-configuration")
             result[account_id] = ConfiguredRbm(
-                store, store.account(account_id), entry, worker=role == "worker"
+                store,
+                store.account(account_id),
+                entry,
+                worker=role == "worker",
+                local_token_store=local_token_store,
             )
     except (ValueError, KeyError, OSError, sqlite3.Error):
         for channel in result.values():

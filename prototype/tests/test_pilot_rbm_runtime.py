@@ -10,19 +10,42 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
+from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 import requests
 
 from imperium.pilot.cli import main
 from imperium.pilot.config import build
+from imperium.pilot.google import EncryptedTokenStore
 from imperium.pilot.rbm_runtime import RbmSessions, TesterCache
 from imperium.pilot.service import Application, WebhookIngress
 from imperium.pilot.store import Store, utc
 from test_pilot_rbm import AGENT, OTHER, OWNER, TOKEN
 import test_pilot_rbm as fixtures
+
+
+def service_account_json():
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
+    return json.dumps(
+        {
+            "type": "service_account",
+            "client_email": "fixture@example.test",
+            "private_key": key.decode(),
+            "token_uri": "https://oauth2.googleapis.com/token",
+        }
+    )
+
+
+def oauth_scope(request):
+    body = request.body.decode() if isinstance(request.body, bytes) else request.body
+    claim = parse_qs(body)["assertion"][0].split(".")[1]
+    data = json.loads(base64.urlsafe_b64decode(claim + "=" * (-len(claim) % 4)))
+    return data["scope"].rsplit("/", 1)[-1]
 
 
 class Response:
@@ -78,6 +101,8 @@ class Provider:
         )
 
     def post(self, url, **kwargs):
+        if "auth" in kwargs:
+            kwargs["auth"](requests.PreparedRequest())
         self.posts.append((url, kwargs))
         message_id = kwargs["params"]["messageId"]
         return Response({"name": f"phones/{OWNER}/agentMessages/{message_id}"}, self.post_status)
@@ -495,19 +520,7 @@ class RbmRuntimeTests(unittest.TestCase):
             RbmSessions(json.dumps({"type": "service_account", "token_uri": "https://example.test"}))
 
     def test_scoped_oauth_transport_does_not_replay_a_message_after_401(self):
-        key = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
-            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-        )
-        sessions = RbmSessions(
-            json.dumps(
-                {
-                    "type": "service_account",
-                    "client_email": "fixture@example.test",
-                    "private_key": key.decode(),
-                    "token_uri": "https://oauth2.googleapis.com/token",
-                }
-            )
-        )
+        sessions = RbmSessions(service_account_json())
         self.addCleanup(sessions.close)
         calls = []
 
@@ -516,10 +529,7 @@ class RbmRuntimeTests(unittest.TestCase):
             response.url, response.request = request.url, request
             response.status_code = 200
             if request.url == "https://oauth2.googleapis.com/token":
-                body = request.body.decode() if isinstance(request.body, bytes) else request.body
-                claim = parse_qs(body)["assertion"][0].split(".")[1]
-                data = json.loads(base64.urlsafe_b64decode(claim + "=" * (-len(claim) % 4)))
-                scope = data["scope"].rsplit("/", 1)[-1]
+                scope = oauth_scope(request)
                 calls.append(("token", scope))
                 result = {"access_token": "fixture-" + scope, "expires_in": 600, "token_type": "Bearer"}
             else:
@@ -547,6 +557,146 @@ class RbmRuntimeTests(unittest.TestCase):
                 ("POST", "Bearer fixture-rcsbusinessmessaging"),
             ],
         )
+
+    def sdk_dispatch(self, during_oauth=None, *, post_status=200):
+        key = Fernet.generate_key()
+        tokens = EncryptedTokenStore(Path(self.config["state_directory"]) / "google", key)
+        config = self.config | {"google": {"encryption_key_env": "VANCE_FIXTURE_GOOGLE_KEY"}}
+        token_scopes, posts = [], []
+        epoch = self.store.account("owner")["epoch"]
+
+        def send(_adapter, request, **kwargs):
+            response = requests.Response()
+            response.url, response.request = request.url, request
+            response.status_code = 200
+            url = urlsplit(request.url)
+            if request.url == "https://oauth2.googleapis.com/token":
+                scope = oauth_scope(request)
+                token_scopes.append(scope)
+                if scope == "rcsbusinessmessaging":
+                    self.assertEqual(self.store.task(operation)["stage"], "issuing")
+                    if during_oauth == "disconnect":
+                        self.assertTrue(tokens.revoke("owner"))
+                        self.assertEqual(self.store.account("owner")["epoch"], epoch)
+                    elif during_oauth == "launch":
+                        self.assertEqual(
+                            self.launch_callback(self.launch_event(self.store.clock())), "200 OK"
+                        )
+                    elif during_oauth == "stop":
+                        stop = self.text("fixture-oauth-stop", "STOP")
+                        self.assertEqual(self.request(stop.body, signature=stop.signature)[0], "200 OK")
+                        self.assertFalse(self.store.account("owner")["enabled"])
+                result = {"access_token": "fixture-" + scope, "expires_in": 600, "token_type": "Bearer"}
+            elif url.netloc == "businesscommunications.googleapis.com":
+                self.assertEqual(request.method, "GET")
+                result = self.provider.get(f"https://{url.netloc}{url.path}").json()
+            else:
+                self.assertEqual(url.netloc, "us-rcsbusinessmessaging.googleapis.com")
+                self.assertEqual(request.method, "POST")
+                self.assertEqual(request.headers.get("Authorization"), "Bearer fixture-rcsbusinessmessaging")
+                self.assertEqual(url.path, f"/v1/phones/{OWNER}/agentMessages")
+                query = parse_qs(url.query)
+                self.assertEqual(query["agentId"], ["vance-test"])
+                [message_id] = query["messageId"]
+                posts.append((message_id, json.loads(request.body)))
+                response.status_code = post_status
+                result = {"name": f"phones/{OWNER}/agentMessages/{message_id}"} if post_status == 200 else {}
+                response.headers["x-goog-request-id"] = "fixture-sdk-request"
+            response._content = json.dumps(result).encode()
+            return response
+
+        with (
+            patch.dict(
+                os.environ,
+                {"VANCE_FIXTURE_RBM_KEY": service_account_json(), "VANCE_FIXTURE_GOOGLE_KEY": key.decode()},
+            ),
+            patch.object(requests.adapters.HTTPAdapter, "send", autospec=True, side_effect=send),
+        ):
+            worker = build(config, with_reasoning=False, rbm_role="worker")
+            self.addCleanup(worker.close)
+            self.assertFalse(worker.run_once())
+            incoming = self.text("fixture-sdk-message")
+            self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
+            self.assertTrue(worker.run_once())
+            with self.store.db() as db:
+                operation = db.execute("SELECT id FROM tasks WHERE kind='sms'").fetchone()[0]
+            self.assertTrue(worker.run_once())
+            self.assertFalse(worker.run_once())
+        self.assertEqual(token_scopes, ["businesscommunications", "rcsbusinessmessaging"])
+        return operation, posts
+
+    def test_disconnect_during_sdk_oauth_blocks_rcs_reply(self):
+        operation, posts = self.sdk_dispatch("disconnect")
+        self.assertEqual(len(posts), 0)
+        task = self.store.task(operation)
+        self.assertEqual((task["state"], task["error"]), ("cancelled", "google-disconnected"))
+        with self.store.db() as db:
+            self.assertFalse(
+                db.execute(
+                    "SELECT 1 FROM activity WHERE task_id=? AND event='provider-boundary'", (operation,)
+                ).fetchone()
+            )
+
+    def test_signed_launch_change_during_sdk_oauth_blocks_rcs_reply(self):
+        operation, posts = self.sdk_dispatch("launch")
+        self.assertEqual(len(posts), 0)
+        task = self.store.task(operation)
+        self.assertEqual((task["state"], task["error"]), ("failed", "rcs-binding-refused"))
+
+    def test_signed_stop_during_sdk_oauth_blocks_rcs_reply(self):
+        operation, posts = self.sdk_dispatch("stop")
+        self.assertEqual(len(posts), 0)
+        task = self.store.task(operation)
+        self.assertEqual((task["state"], task["error"]), ("failed", "rcs-binding-refused"))
+
+    def test_sdk_401_does_not_replay_the_reserved_rcs_reply(self):
+        operation, posts = self.sdk_dispatch(post_status=401)
+        task = self.store.task(operation)
+        self.assertEqual((task["state"], task["error"]), ("failed", "rcs-rejected"))
+        self.assertEqual([message_id for message_id, _ in posts], [task["native_message_id"]])
+
+    def test_current_sdk_route_submits_exactly_once_and_accepts_its_delivery(self):
+        operation, posts = self.sdk_dispatch()
+        task = self.store.task(operation)
+        self.assertEqual(task["state"], "submitted")
+        self.assertEqual(
+            posts,
+            [
+                (
+                    task["native_message_id"],
+                    {
+                        "contentMessage": {"text": task["args"]["body"]},
+                        "messageTrafficType": "SERVICEREQUEST",
+                        "ttl": "300s",
+                    },
+                )
+            ],
+        )
+        with self.store.db() as db:
+            [observation] = db.execute(
+                "SELECT detail FROM activity WHERE task_id=? AND event='provider-boundary'", (operation,)
+            ).fetchall()
+        self.assertEqual(
+            json.loads(observation["detail"]),
+            {
+                "provider": "google-rbm",
+                "phase": "http-response",
+                "status": 200,
+                "correlations": {"x-goog-request-id": "fixture-sdk-request"},
+            },
+        )
+        receipt = fixtures.RbmTests.signed(
+            {
+                "agentId": AGENT,
+                "senderPhoneNumber": OWNER,
+                "eventType": "DELIVERED",
+                "eventId": "fixture-sdk-delivery",
+                "messageId": task["native_message_id"],
+            }
+        )
+        for _ in range(2):
+            self.assertEqual(self.request(receipt.body, signature=receipt.signature)[0], "200 OK")
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
 
     def test_signed_stop_works_without_tester_evidence(self):
         envelope = self.text("opt-out", "STOP", sendTime=utc(self.store.clock() - 3600))

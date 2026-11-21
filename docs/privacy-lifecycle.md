@@ -33,8 +33,9 @@ passed. All 155 wheel paths matched source.
 
 These are local transport boundaries. A request already handed to a
 provider still needs receipt reconciliation. The native endpoint test
-does not exercise the RCS SDK's internal OAuth refresh. The owner
-runtime stayed disabled, both protected SMS evidence hashes matched,
+covers reservation. A later [RCS SDK fixture](messaging-channels.md#recheck-rcs-authority-after-oauth)
+covers credential refresh and HTTP preparation. The owner runtime
+stayed disabled, both protected SMS evidence hashes matched,
 and spending was $0. [Live acceptance gates](PILOT_ACCEPTANCE.md#active-acceptance-gates)
 remain open.
 

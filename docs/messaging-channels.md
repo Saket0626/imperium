@@ -582,6 +582,46 @@ access, an accepted compatible handset tester, and authorized scoped HTTPS
 ingress. Test-device messaging is uncharged on the documented Google route.
 [Google tester requirements](https://developers.google.com/business-communications/rcs-business-messaging/guides/build/test).
 
+## Recheck RCS authority after OAuth
+
+The previous wheel submitted a reply after a Google disconnect, a
+signed launch update or a signed STOP during RCS credential refresh.
+All three happened after the worker had reserved the native message ID.
+A still-valid RCS service credential was enough for the old worker to
+reach the message POST.
+
+The configured worker now rechecks the exact message reservation, the
+account lease and the current tester grant as Requests prepares the
+message after Google Auth refreshes its credentials. It checks the
+pending local Google disconnect marker in the same authorization step.
+The worker reads its lease and tester grant in one SQLite snapshot and
+finishes that read before dispatch. The check preserves the SDK's
+authorization header and single-attempt policy.
+
+The tests run the configured worker, signed callback ingress, the
+installed Google Auth SDK and Requests. They replace the HTTP adapter
+with a fixture. Each revocation produced zero RCS POSTs. The current
+route submitted one exact message, recorded a sanitized request ID,
+and marked delivery from the matching signed callback. A duplicate
+callback left delivery intact. The HTTP 401 control submitted once
+and recorded rejection.
+
+Source and the exact wheel each passed 191 focused tests. All five SDK
+cases passed four repetitions from the wheel. All 155 packaged paths
+matched source. Lint, formatting, targeted typing, compilation and
+dependency checks passed. Both protected SMS evidence hashes matched.
+
+```powershell
+$wheel = Get-Item .vance/wheels/rcs-oauth-authority/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_privacy test_pilot_bandwidth_integration test_pilot_bandwidth test_pilot_profile_threads test_pilot_context_handoff test_pilot_revisions
+```
+
+The owner runtime stayed disabled and spending was $0. Live RCS
+acceptance still requires approved partner and agent access, a compatible
+accepted handset tester and scoped HTTPS ingress. Bandwidth remains a
+separate SMS acceptance gate.
+
 ## Require fresh input after RCS access recovers
 
 Google can retry callbacks after an unavailable response. The signed
