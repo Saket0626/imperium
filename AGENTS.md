@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/public-model-restart.md and PROJECT_STATE.
+  The restart lab can select the configured pinned model recipe.
+  Its b12428 cache reached managed readiness in 12.09 s and preserved
+  the ordinary reply and approved Calendar fixture. Source and wheel
+  123 each. Owner disabled, protected config hashes intact, $0.
+
 - Latest increment in docs/policy.md and PROJECT_STATE.
   Temporary SMS and RCS contact commands share ordering by selected
   channel. A delayed today command expires at the original local

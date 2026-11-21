@@ -4,6 +4,58 @@ The local startup bottleneck was prefilling the complete tool catalog. The
 previous managed run took 99.4 seconds from supervisor launch to the validated
 readiness result. That includes 84.9 seconds in the startup inference.
 
+## Match the cache to the configured local runtime
+
+The benchmark now accepts `--runtime-config`. It reads the pinned executable,
+model and inference settings from the selected configuration and checks its
+public tool catalog. The benchmark uses a new loopback port, synthetic account,
+temporary key and separate state. The fixture setup contains no owner account,
+credential values, provider routes, saved history or model cache. It verifies
+the executable and model hashes before launch.
+
+The configured pilot points to the pinned llama.cpp b12428 CPU build. The
+historical measurements below used the Ollama-bundled CPU build. The cache
+binding includes the executable hash. The new benchmark produced a separate
+seed for b12428 and the configured Qwen3-4B model.
+
+| Direct model process | Launch through validated startup | Cached prompt tokens | Calendar review |
+| --- | ---: | ---: | ---: |
+| Cold | 87.73 s | 0 | 22.40 s |
+| Restore 1 | 10.40 s | 3,710 | 22.56 s |
+| Restore 2 | 11.14 s | 3,710 | 22.65 s |
+
+Each trial independently passed the same exact Calendar fixture with fresh
+approval, provider verification and zero duplicate effects on replay. Both
+restores rejected unauthenticated restore and denied attempts to save to the
+sealed slot directory. The original seed hash matched after the three model
+ports closed. These are sequential samples from the same Windows host.
+
+The normal supervisor also restored a copy of the same 567,768,116-byte seed
+in an isolated state directory. It reached validated readiness in 12.09 s
+and reused 3,710 input tokens. The fixture received and reconciled the
+model's answer to an ordinary question 8.39 s after authenticated intake.
+That response proposed no action. The following Calendar review took 22.98 s
+and verified one exact fixture write after approval. The supervisor exited
+zero, closed all listeners and preserved the seed. The app key could read
+only the projected idle flag and was refused access to slot writes.
+
+The source and the byte-matched runtime wheel each passed 123 checks,
+including a fixture proving the copied configuration retains the same cache
+binding without copying private settings. Lint, format, compilation, typing
+and dependency checks passed. The managed test driver and reports are in the
+private evidence directory. These runs measure local restarts and one
+fixture reply. Live carrier delivery and host reboot are still open.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe ops/benchmark_model_restart.py .vance/configured-model-restart --runtime-config pilot.local.json
+```
+
+Choose a fresh output directory. The deliverable includes the staged
+`synthetic-slot/startup.bin` and its compatible `startup_cache` metadata in
+`report.json`. The owner configuration and protected SMS evidence are
+unchanged. The owner runtime remains disabled and spending was $0.
+
 ## Managed startup with a verified synthetic cache
 
 The optional managed path uses the same readiness check as a standard start.

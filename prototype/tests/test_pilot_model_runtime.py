@@ -41,6 +41,40 @@ def configuration(port=8089):
 
 
 class ModelRuntimeTests(unittest.TestCase):
+    def test_restart_lab_matches_the_configured_seed_binding_with_isolated_state(self):
+        ops = str(Path(__file__).resolve().parents[2] / "ops")
+        with patch.object(sys, "path", [ops, *sys.path]):
+            from benchmark_model_restart import fixture_runtime
+
+        config = configuration()
+        config.update(
+            version=1,
+            google={"encryption_key_env": "PRIVATE_ENV_NAME", "private_fixture": "never-copy"},
+            bandwidth={"owner": {"private_fixture": "never-copy"}},
+            public_base_url="https://must-not-be-copied.test",
+        )
+        config["reasoning"].update(system_message_mode="first-only", local_thinking=False, max_tokens=256)
+        config["reasoning"]["local_runtime"]["batch_size"] = 128
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "source.json"
+            config["state_directory"] = temp
+            runtime = config["reasoning"]["local_runtime"]
+            runtime["startup_cache"] = {"sha256": "a" * 64, "binding": "b" * 64}
+            path.write_text(json.dumps(config), encoding="utf-8")
+            selected = fixture_runtime(path)
+
+        self.assertEqual(set(selected), {"reasoning", "google"})
+        self.assertNotIn("never-copy", json.dumps(selected))
+        self.assertNotIn("PRIVATE_ENV_NAME", json.dumps(selected))
+        self.assertNotIn("startup_cache", selected["reasoning"]["local_runtime"])
+        self.assertNotIn("endpoint", selected["reasoning"])
+        self.assertEqual(selected["reasoning"]["max_tokens"], 256)
+        selected["reasoning"]["endpoint"] = "http://127.0.0.1:5000/v1/chat/completions"
+        self.assertEqual(
+            cache_binding(selected, read_model_runtime(selected)),
+            cache_binding(config, read_model_runtime(config)),
+        )
+
     def test_startup_seed_staging_requires_expected_bytes_and_public_catalog(self):
         config = configuration()
         stop = threading.Event()

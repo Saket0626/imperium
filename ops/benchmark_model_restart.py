@@ -13,7 +13,8 @@ import socket
 import subprocess
 import time
 
-from imperium.pilot.model_readiness import synthetic_probe
+from imperium.pilot.config import read_config
+from imperium.pilot.model_readiness import startup_capabilities, synthetic_probe
 from imperium.pilot.model_runtime import DEFAULT_BATCH_SIZE, model_health, model_slot_idle, read_model_runtime
 from imperium.pilot.model_startup_cache import cache_binding
 from imperium.pilot.reasoning import Cancellation, ChatReasoner
@@ -43,6 +44,61 @@ def verify_assets():
         path = (RUNTIME / item["name"]).resolve(strict=True)
         if not path.is_relative_to(RUNTIME) or sha256(path) != item["sha256"]:
             raise ValueError("Pinned runtime bundle mismatch")
+
+
+def fixture_runtime(path):
+    """Project only the local inference recipe. The fixture owns its account and state."""
+    google = {"encryption_key_env": "VANCE_UNUSED_FIXTURE_KEY"}
+    if path is None:
+        return {
+            "google": google,
+            "reasoning": {
+                "model": "vance-local",
+                "api_key_env": "VANCE_LOCAL_MODEL_KEY",
+                "local_runtime": {
+                    "executable": str(SERVER),
+                    "executable_sha256": SERVER_SHA,
+                    "model_file": str(MODEL),
+                    "model_sha256": MODEL_SHA,
+                    "threads": 6,
+                    "context_size": 8192,
+                },
+            },
+        }
+    source = read_config(path)
+    spec = read_model_runtime(source)
+    if spec is None:
+        raise ValueError("An explicitly configured local model is required")
+    selected = source["reasoning"]
+    reasoning = {
+        name: selected[name]
+        for name in (
+            "model",
+            "api_key_env",
+            "system_message_mode",
+            "local_thinking",
+            "timeout_seconds",
+            "max_tokens",
+        )
+        if name in selected
+    }
+    reasoning["local_runtime"] = {
+        name: spec[name]
+        for name in (
+            "executable",
+            "executable_sha256",
+            "model_file",
+            "model_sha256",
+            "threads",
+            "context_size",
+            "batch_size",
+        )
+        if name in spec
+    }
+    fixture = {"reasoning": reasoning, "google": google}
+    if json.dumps(startup_capabilities(fixture)) != json.dumps(startup_capabilities(source)):
+        raise ValueError("This Calendar benchmark requires the same configured tool catalog")
+    return fixture
 
 
 def seal_slot(directory):
@@ -83,7 +139,7 @@ def slot_request(port, key, action, filename=SLOT_NAME):
 
 
 @contextmanager
-def owned_model(output, slot_directory, case):
+def owned_model(output, slot_directory, case, runtime=None):
     with socket.socket() as available:
         available.bind(("127.0.0.1", 0))
         port = available.getsockname()[1]
@@ -91,28 +147,20 @@ def owned_model(output, slot_directory, case):
     keep = {"SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PATH", "LOCALAPPDATA", "USERPROFILE"}
     env = {name: value for name, value in os.environ.items() if name.upper() in keep}
     env["LLAMA_API_KEY"] = key
-    config = {
-        "reasoning": {
-            "endpoint": f"http://127.0.0.1:{port}/v1/chat/completions",
-            "model": "vance-local",
-            "api_key_env": "VANCE_LOCAL_MODEL_KEY",
-            "local_runtime": {
-                "executable": str(SERVER),
-                "model_file": str(MODEL),
-                "executable_sha256": SERVER_SHA,
-                "model_sha256": MODEL_SHA,
-                "threads": 6,
-                "context_size": 8192,
-            },
-        },
-        "google": {"encryption_key_env": "VANCE_UNUSED_FIXTURE_KEY"},
-    }
+    runtime = fixture_runtime(None) if runtime is None else runtime
+    reasoning = runtime["reasoning"].copy()
+    reasoning["endpoint"] = f"http://127.0.0.1:{port}/v1/chat/completions"
+    settings = reasoning["local_runtime"] = reasoning["local_runtime"].copy()
+    if case.get("logical_batch") is not None:
+        settings["batch_size"] = case["logical_batch"]
+    config = runtime | {"reasoning": reasoning}
+    server = Path(settings["executable"])
     command = [
-        str(SERVER),
+        str(server),
         "--model",
-        str(MODEL),
+        settings["model_file"],
         "--alias",
-        "vance-local",
+        reasoning["model"],
         "--host",
         "127.0.0.1",
         "--port",
@@ -123,9 +171,9 @@ def owned_model(output, slot_directory, case):
         "--no-ui-mcp-proxy",
         "--no-models-autoload",
         "--ctx-size",
-        "8192",
+        str(settings["context_size"]),
         "--threads",
-        "6",
+        str(settings["threads"]),
         "--n-gpu-layers",
         "0",
         "--parallel",
@@ -137,15 +185,14 @@ def owned_model(output, slot_directory, case):
     ]
     if case["prefill_threads"]:
         command += ["--threads-batch", str(case["prefill_threads"])]
-    if (logical_batch := case.get("logical_batch")) is not None:
-        command += ["--batch-size", str(logical_batch)]
-        config["reasoning"]["local_runtime"]["batch_size"] = logical_batch
+    if "batch_size" in settings:
+        command += ["--batch-size", str(settings["batch_size"])]
     with (output / f"{case['name']}-native.log").open("x", encoding="utf-8") as log:
         started = time.perf_counter()
         child = subprocess.Popen(
             command,
             env=env,
-            cwd=SERVER.parent,
+            cwd=server.parent,
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -181,8 +228,15 @@ def owned_model(output, slot_directory, case):
 def fixture_calendar_followup(config, key):
     fixture = RbmTests()
     fixture.setUp()
+    reasoning = config["reasoning"]
     reasoner = ChatReasoner(
-        config["reasoning"]["endpoint"], "vance-local", api_key=key, timeout=60, max_tokens=384
+        reasoning["endpoint"],
+        reasoning["model"],
+        api_key=key,
+        timeout=reasoning.get("timeout_seconds", 60),
+        max_tokens=reasoning.get("max_tokens", 384),
+        system_message_mode=reasoning.get("system_message_mode", "separate"),
+        local_thinking=reasoning.get("local_thinking"),
     )
     calls = []
     original = "Schedule Workshop prep tomorrow from 9 AM to 10 AM, no invitees."
@@ -190,7 +244,7 @@ def fixture_calendar_followup(config, key):
 
     class ObservedReasoner:
         def respond(self, **context):
-            metrics = {}
+            metrics: dict[str, object] = {}
             plan, usage = reasoner.respond(**context, metrics=metrics)
             assert any(message["content"] == original for message in context["history"])
             calls.append({"metrics": metrics, "plan": plan, "usage": usage})
@@ -240,14 +294,22 @@ def fixture_calendar_followup(config, key):
 
 
 def trial(
-    output, report, name, *, create_seed=False, restore=False, prefill_threads=None, logical_batch=None
+    output,
+    report,
+    name,
+    *,
+    runtime=None,
+    create_seed=False,
+    restore=False,
+    prefill_threads=None,
+    logical_batch=None,
 ):
     case = {"name": name, "prefill_threads": prefill_threads, "logical_batch": logical_batch}
     report["trials"].append(case)
     directory = output / "synthetic-slot"
     seed = directory / SLOT_NAME
     try:
-        with owned_model(output, directory, case) as (config, port, key, started):
+        with owned_model(output, directory, case, runtime) as (config, port, key, started):
             probe_env = {"VANCE_LOCAL_MODEL_KEY": key}
             assert model_slot_idle(config, environment=probe_env)
             if restore:
@@ -295,6 +357,7 @@ def main():
         "output", type=Path, help="New directory directly inside the ignored .vance directory"
     )
     parser.add_argument("--compare-prefill-threads", type=int, choices=range(1, 17))
+    parser.add_argument("--runtime-config", type=Path, help="Read only the configured local model recipe")
     parser.add_argument(
         "--batch-size", type=int, metavar="TOKENS", help="Native logical decode batch size for every trial"
     )
@@ -304,23 +367,34 @@ def main():
     output = args.output.resolve()
     if os.name != "nt" or output.parent != PRIVATE:
         parser.error("This lab requires Windows and a fresh output directory directly inside .vance")
-    verify_assets()
+    runtime = fixture_runtime(args.runtime_config)
+    settings = runtime["reasoning"]["local_runtime"]
+    if args.runtime_config is None:
+        verify_assets()
+    else:
+        for name in ("executable", "model"):
+            path = settings["model_file" if name == "model" else name]
+            if sha256(Path(path)) != settings[name + "_sha256"]:
+                raise ValueError("Configured model or server pin mismatch")
     output.mkdir()
     directory = output / "synthetic-slot"
     directory.mkdir()
-    report = {"live_provider_requests": 0, "spent_usd": 0, "trials": []}
-    trial(output, report, "cold", create_seed=True, logical_batch=args.batch_size)
+    report = {"live_provider_requests": 0, "spent_usd": 0, "trials": [], "fixture_runtime": runtime}
+    trial(output, report, "cold", runtime=runtime, create_seed=True, logical_batch=args.batch_size)
     if args.compare_prefill_threads is not None:
         trial(
             output,
             report,
             "prefill",
+            runtime=runtime,
             prefill_threads=args.compare_prefill_threads,
             logical_batch=args.batch_size,
         )
     seal_slot(directory)
     for number in (1, 2):
-        trial(output, report, f"restored-{number}", restore=True, logical_batch=args.batch_size)
+        trial(
+            output, report, f"restored-{number}", restore=True, runtime=runtime, logical_batch=args.batch_size
+        )
     assert sha256(directory / SLOT_NAME) == report["slot"]["sha256"]
     report["verified_immutable_seed"] = True
     (output / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

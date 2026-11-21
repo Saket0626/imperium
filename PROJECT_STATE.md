@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — validate a startup cache for the configured model
+
+The restart benchmark now reads only the selected model recipe and
+public catalog from the configured pilot. It created a synthetic
+cache for the exact pinned llama.cpp b12428 runtime. Direct launch
+to validated readiness fell from 87.73 s cold to 10.40 and 11.14 s
+on two restores. The normal supervisor restored it in 12.09 s.
+
+- The first managed model reply reached the fixture thread in 8.39 s
+  after intake. Exact Calendar work verified once after approval.
+- Source and the exact runtime wheel passed 123 checks each.
+- [Configured model evidence](docs/public-model-restart.md#match-the-cache-to-the-configured-local-runtime).
+  Owner disabled, $0. The prepared cache stays in the isolated state.
+
 ## Active increment — order temporary contact controls across SMS and RCS
 
 The signed fixtures reproduced an older RCS resume clearing a
