@@ -168,7 +168,11 @@ def request_in_db(store, db, account_id, context, event_id):
         "(SELECT item_id FROM privacy_items WHERE job_id=? AND kind='task') AND state IN ('proposed','waiting','running')",
         (account_id, job_id),
     )
-    db.execute("UPDATE company_state SET enabled=0,generation=generation+1 WHERE account_id=?", (account_id,))
+    db.execute(
+        "UPDATE company_state SET enabled=0,generation=generation+1,selected_at=MAX(COALESCE(selected_at,0),?) "
+        "WHERE account_id=?",
+        (store.clock(), account_id),
+    )
     db.execute(
         "UPDATE company_turns SET command='erase',generation=(SELECT generation FROM company_state WHERE account_id=?) "
         "WHERE account_id=? AND event_id=?",

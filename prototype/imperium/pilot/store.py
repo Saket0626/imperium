@@ -211,6 +211,7 @@ class Store:
                 ("messages", "journal_reply", "INTEGER NOT NULL DEFAULT 0"),
                 ("receipts", "bandwidth_created_at", "REAL"),
                 ("receipts", "rcs_sent_at", "REAL"),
+                ("company_state", "selected_at", "REAL"),
                 ("crew_priority_signals", "request_id", "TEXT"),
                 ("google_disconnects", "cached_reads_cleared", "INTEGER NOT NULL DEFAULT 0"),
             ):

@@ -83,9 +83,9 @@ def settings(store, account_id, context):
         return settings_db(db, account_id, context)
 
 
-def bind_recall(db, account_id, event_id, context):
+def bind_recall(db, account_id, event_id, context, *, exclude=False):
     """A restricted turn stays outside automatic history if recall is later enabled."""
-    if settings_db(db, account_id, context)["recall"] != "on":
+    if exclude or settings_db(db, account_id, context)["recall"] != "on":
         db.execute("INSERT OR IGNORE INTO company_recall_exclusions VALUES(?,?)", (account_id, event_id))
 
 
@@ -310,11 +310,28 @@ def _prior_checkin_edit(db, account_id):
     ).fetchone()[0]
 
 
-def _signed_checkin_time(db, account_id, event_id):
+def signed_text_time(db, account_id, event_id):
     row = db.execute(
         "SELECT MIN(created,COALESCE(bandwidth_created_at,rcs_sent_at)) FROM receipts "
         "WHERE account_id=? AND event_id=?",
         (account_id, event_id),
+    ).fetchone()
+    return row[0] if row is not None else None
+
+
+def context_selected_at(db, state):
+    """Read the last Company selection, including journals written before this column."""
+    if state is None:
+        return None
+    if state["selected_at"] is not None:
+        return state["selected_at"]
+    row = db.execute(
+        "SELECT CASE WHEN c.command='on' THEN MIN(m.created,COALESCE(r.bandwidth_created_at,r.rcs_sent_at,m.created)) "
+        "ELSE m.created END FROM company_turns c JOIN messages m ON m.account_id=c.account_id "
+        "AND m.event_id=c.event_id AND m.role='user' LEFT JOIN receipts r "
+        "ON r.account_id=c.account_id AND r.event_id=c.event_id WHERE c.account_id=? "
+        "AND c.command IN ('on','off','erase') ORDER BY m.id DESC LIMIT 1",
+        (state["account_id"],),
     ).fetchone()
     return row[0] if row is not None else None
 
@@ -420,7 +437,7 @@ def bind(store, db, account_id, event_id, text, state, *, channel, messages_bind
     context, generation = state["context"], state["generation"]
     kind = command["kind"]
     signed_at = (
-        _signed_checkin_time(db, account_id, event_id) if kind == "schedule" and channel == "sms" else None
+        signed_text_time(db, account_id, event_id) if kind == "schedule" and channel == "sms" else None
     )
     marker = "settings"
     if kind == "schedule" and channel == "voice":
@@ -434,7 +451,10 @@ def bind(store, db, account_id, event_id, text, state, *, channel, messages_bind
         marker = "settings-inactive"
     else:
         prior = _prior_checkin_edit(db, account_id) if signed_at is not None else None
-        if prior is not None and signed_at <= prior:
+        selected_at = context_selected_at(db, state) if signed_at is not None else None
+        if selected_at is not None and signed_at < selected_at:
+            marker = "settings-context-changed"
+        elif prior is not None and signed_at <= prior:
             marker = "settings-superseded"
         else:
             configure_db(
@@ -471,6 +491,10 @@ def control_reply(binding, preferences, value):
         return "Choose Company on <name> first, then set that context's recall or check-ins. Nothing was enabled."
     if marker == "settings-superseded":
         return "I kept your newer check-in settings."
+    if marker == "settings-context-changed":
+        return "The Company context changed before that check-in request arrived. Send the schedule again in the context you want."
+    if marker == "context-selection-superseded":
+        return "I kept your newer Company selection."
     if marker == "settings-preview":
         return "Preview only: " + preview(preferences)
     if marker == "settings-off":

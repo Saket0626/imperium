@@ -38,7 +38,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS company_state (
  account_id TEXT PRIMARY KEY REFERENCES accounts(id), context TEXT NOT NULL,
  enabled INTEGER NOT NULL, generation INTEGER NOT NULL, muted INTEGER NOT NULL DEFAULT 0,
- link TEXT NOT NULL DEFAULT 'unknown', updated REAL NOT NULL
+ link TEXT NOT NULL DEFAULT 'unknown', updated REAL NOT NULL, selected_at REAL
 );
 CREATE TABLE IF NOT EXISTS company_turns (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
@@ -212,6 +212,7 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
         return None  # A replay cannot move a previously normal turn into company.
     state = db.execute("SELECT * FROM company_state WHERE account_id=?", (account_id,)).fetchone()
     from .company_controls import bind as bind_control
+    from .company_controls import context_selected_at, signed_text_time
 
     control = bind_control(
         store, db, account_id, event_id, text, state, channel=channel, messages_binding=messages_binding
@@ -219,7 +220,13 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
     if control:
         from .company_controls import bind_recall
 
-        bind_recall(db, account_id, event_id, control["context"])
+        bind_recall(
+            db,
+            account_id,
+            event_id,
+            control["context"],
+            exclude=control["command"] == "settings-context-changed",
+        )
         return control
     start = re.fullmatch(r"(?i)company on(?: ([a-z0-9_-]{1,32}))?[.! ]*", text.strip())
     normalized = text.strip().lower().rstrip(".! ")
@@ -231,7 +238,11 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
         and (start or stop or normalized == "resume company")
         and db.execute("SELECT 1 FROM accounts WHERE id=? AND sms_provider='local'", (account_id,)).fetchone()
     )
-    if start or stop:
+    signed_at = signed_text_time(db, account_id, event_id) if start and channel == "sms" else None
+    prior_selection = context_selected_at(db, state) if start or stop else None
+    if signed_at is not None and prior_selection is not None and signed_at < prior_selection:
+        context, generation, command = state["context"], state["generation"], "context-selection-superseded"
+    elif start or stop:
         context = start[1].lower() if start and start[1] else (state["context"] if state else "personal")
         pending = (
             db.execute(
@@ -255,17 +266,21 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
                 command="erasure-pending",
             )
         generation = state["generation"] + 1 if state else 1
+        now = store.clock()
+        selected_at = now if signed_at is None else signed_at
+        if prior_selection is not None:
+            selected_at = max(selected_at, prior_selection)
         db.execute(
-            "INSERT INTO company_state(account_id,context,enabled,generation,updated) VALUES(?,?,?,?,?) "
+            "INSERT INTO company_state(account_id,context,enabled,generation,updated,selected_at) VALUES(?,?,?,?,?,?) "
             "ON CONFLICT(account_id) DO UPDATE SET context=excluded.context,enabled=excluded.enabled,"
-            "generation=excluded.generation,muted=?,updated=excluded.updated",
-            (account_id, context, int(bool(start)), generation, store.clock(), int(crew_muted)),
+            "generation=excluded.generation,muted=?,updated=excluded.updated,selected_at=excluded.selected_at",
+            (account_id, context, int(bool(start)), generation, now, selected_at, int(crew_muted)),
         )
         command = "on" if start else "off"
         if stop:
             from .company_controls import stop as stop_checkins
 
-            stop_checkins(db, account_id, context, source=event_id, now=store.clock())
+            stop_checkins(db, account_id, context, source=event_id, now=now)
     elif (
         state
         and (state["enabled"] or crew_muted)
@@ -304,7 +319,7 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
         request_in_db(store, db, account_id, context, event_id)
     from .company_controls import bind_recall
 
-    bind_recall(db, account_id, event_id, context)
+    bind_recall(db, account_id, event_id, context, exclude=command == "context-selection-superseded")
     return dict(
         account_id=account_id, event_id=event_id, context=context, generation=generation, command=command
     )
@@ -713,7 +728,9 @@ def respond(
                 (account_id, account_id, context),
             )
             db.execute(
-                "UPDATE company_state SET generation=generation+1,enabled=0 WHERE account_id=?", (account_id,)
+                "UPDATE company_state SET generation=generation+1,enabled=0,selected_at=MAX(COALESCE(selected_at,0),?) "
+                "WHERE account_id=?",
+                (store.clock(), account_id),
             )
             # Only this erasure acknowledgment survives; other pending responses are stale.
             for target in (event_id, identity(account_id, "conversation", event_id)):

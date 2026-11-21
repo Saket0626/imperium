@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/company-preferences.md and PROJECT_STATE.
+  Older signed opt-ins and selections stay out of a newly selected
+  Company context and its recall. Wheel 325 with three repeated signed
+  cases. Owner disabled, $0.
+
+- Latest increment in docs/company-preferences.md and PROJECT_STATE.
   A timed opt-in cannot supersede a newer check-in edit across SMS,
   RCS or local controls. Opt-out applies at intake. Wheel 299 with four
   repeated signed cases. Owner disabled, $0.

@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — keep check-in consent in its Company context
+
+A signed opt-in sent before the latest Company selection can no longer
+attach to the new context. An older `Company on` cannot reselect the old
+context. Both stay out of automatic recall. Fixtures verified a fresh
+native opt-in, the shutdown case, and recovery from the earlier schema.
+
+- Source and exact wheel each passed 325 tests. Three signed cases
+  passed four more packaged runs.
+- [Context evidence](docs/company-preferences.md#keep-check-in-consent-in-the-chosen-company-context).
+  Owner disabled, $0. Live native check-in delivery remains open.
+
 ## Active increment — keep delayed texts from restarting check-ins
 
 Signed SMS and RCS opt-ins must be newer than the latest check-in edit.

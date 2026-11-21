@@ -513,6 +513,65 @@ class RbmRuntimeTests(unittest.TestCase):
         rcs("after-local-off", "Company check-ins daily at 18:00 America/Chicago", now)
         self.assertEqual(settings(self.store, "owner", "habitat")["cadence"], "daily")
 
+    def test_delayed_native_optin_does_not_attach_to_the_new_company_context(self):
+        self.company_context_switch()
+
+    def test_delayed_native_optin_respects_a_context_switch_saved_by_an_older_build(self):
+        self.company_context_switch(legacy=True)
+
+    def company_context_switch(self, *, legacy=False):
+        now = 1_800_000_000.0
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
+        worker = self.worker()
+        worker.store.clock = lambda: now
+        self.assertFalse(worker.run_once())
+        now += 20
+        bandwidth, rcs = self.timed_text_routes()
+        bandwidth("company-habitat", "Company on habitat", now - 10)
+        bandwidth("company-drycrew", "Company on drycrew", now - 2)
+        if legacy:
+            with self.store.db() as db:
+                db.execute("ALTER TABLE company_state DROP COLUMN selected_at")
+        self.ingress_owner.store = Store(self.store.path, clock=lambda: now)
+
+        schedule = "Company check-ins daily at 18:00 America/Chicago"
+        old_schedule = "Company check-ins daily at 19:00 America/Chicago"
+        rcs("wrong-context-optin", old_schedule, now - 4)
+        self.assertEqual(settings(self.store, "owner", "drycrew")["cadence"], "off")
+        rcs("old-habitat-selection", "Company on habitat", now - 3)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT context FROM company_state").fetchone()[0], "drycrew")
+
+        # A text sent after the switch is still usable when both carriers deliver in a batch.
+        rcs("new-context-optin", schedule, now - 1)
+        saved = settings(self.store, "owner", "drycrew")
+        self.assertEqual(saved["cadence"], "daily")
+        self.assertEqual(
+            self.store.task(saved["anchor"])["args"]["messages_binding"], worker.messages["owner"].binding()
+        )
+        self.assertEqual(settings(self.store, "owner", "habitat")["cadence"], "off")
+        with self.store.db() as db:
+            ignored = db.execute(
+                "SELECT c.command FROM company_turns c JOIN receipts r ON r.account_id=c.account_id "
+                "AND r.event_id=c.event_id WHERE c.command IN ('settings-context-changed','context-selection-superseded')"
+            ).fetchall()
+            current = db.execute(
+                "SELECT event_id FROM messages WHERE role='user' AND content=?", (schedule,)
+            ).fetchone()[0]
+        self.assertCountEqual(
+            [row[0] for row in ignored], ["settings-context-changed", "context-selection-superseded"]
+        )
+        history = [item["content"] for item in self.store.history("owner", event_id=current)]
+        self.assertNotIn(old_schedule, history)
+        self.assertNotIn("Company on habitat", history)
+
+        now += 2
+        bandwidth("stop-company", "Company off", now)
+        rcs("before-company-stop", "Company on drycrew", now - 1)
+        with self.store.db() as db:
+            self.assertFalse(db.execute("SELECT enabled FROM company_state").fetchone()[0])
+        self.assertEqual(settings(self.store, "owner", "drycrew")["cadence"], "off")
+
     def test_provider_revision_preserved_only_during_continuous_fresh_evidence(self):
         worker = self.worker()
         channel = worker.messages["owner"]
