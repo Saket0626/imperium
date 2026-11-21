@@ -246,6 +246,13 @@ def main():
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
     parser.add_argument("--decode-ms", choices=(40, 100), type=int, default=100)
     parser.add_argument(
+        "--endpoint-ms",
+        choices=(520, 620, 720, 920),
+        type=int,
+        default=bandwidth_speech_host._PATIENCE_MS,
+        help="Base phone end-of-turn silence for this synthetic replay",
+    )
+    parser.add_argument(
         "--grade-openings",
         action="store_true",
         help="Recognize and time synthetic speech on the local client",
@@ -287,6 +294,7 @@ def main():
         with (
             WindowsPhoneSynthesizer() as synthesize,
             patch.object(bandwidth_speech_host, "_FRAME_SAMPLES", args.decode_ms * 16),
+            patch.object(bandwidth_speech_host, "_PATIENCE_MS", args.endpoint_ms),
         ):
             synthesize.prepare()
             inputs = {
@@ -324,6 +332,7 @@ def main():
         payload = {
             "source": args.source,
             "decode_ms": args.decode_ms,
+            "endpoint_ms": args.endpoint_ms,
             "backchannel_stability_ms": stability_samples / 16,
             "acknowledged_correction": bool(args.acknowledged_correction),
             "resume_during_reply": args.resume_during_reply,

@@ -1,5 +1,78 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Compare short and long pauses at the phone endpoint
+
+The signed replay compares 520, 720 and 920 ms of base quiet on the
+same synthetic phone inputs. It uses warm Windows synthesis, the same
+Vosk model and actual signed local WebSockets. The prompt with no pause
+and two longer versions start with identical audio for “What time is
+it?” The longer versions add “in Chicago” after 640 or 840 ms of quiet.
+Two other cases pause after “in” and after “uh.” The fixture measures
+pause length in 20 ms PCMU blocks and retains a 40 ms guard around each
+splice. No work is dispatched in these short calls.
+
+Each result records exact saved user turns, repeat prompts, clear
+events and decoder recovery. Clock timing separates the first received
+packet from the packet carrying the first verified word. The base quiet
+is changed inside the synthetic test process. The separate window after
+“wait” and the quiet window for decoder recovery use their normal values.
+
+The exploratory source run overlapped the separate Calendar replay.
+It produced repeat prompts as well as incomplete observations. The
+packaged timing comparison used one phone job at a time and a bounded
+3.6-second observation after the fixture input. Both reports preserve
+the missed turns and exact input hashes. All 30 inputs matched between
+the source and packaged runs.
+
+| Isolated base quiet | Exact one-turn transcripts | Split turns | Repeat prompts from decoder recovery | Clock first verified word packet, median / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 520 ms | 4/10 | 1 | 1 | 1,234.5 / 1,365 ms, n=2 |
+| 720 ms | 4/10 | 1 | 4 | 1,618 / 1,913 ms, n=2 |
+| 920 ms | 5/10 | 0 | 4 | 1,709 / 1,709 ms, n=1 |
+
+Both 520 and 720 ms split an 840 ms pause into a clock question
+and a separate “in Chicago” turn. In the exploratory run, 520 ms
+split one 640 ms pause as well. The 920 ms lane produced no split in
+this sample. One of its two clock inputs needed a repeat. A separate
+set of single-turn recognitions had wording differences from the
+fixture. The clock timing samples include only verified openings.
+
+The isolated calls recorded nine decoder recoveries. One decoder
+feed took 895 ms in a call with 12 ms peak media lag at the host.
+These cases show a different failure boundary from completing a
+turn during a pause. With the shorter setting, the median time to the
+first verified word exceeded one second and only four of ten transcripts
+matched in one turn.
+
+The packaged 720 ms Calendar rehearsal verified one exact Friday event
+and returned the matching fixture text. Three attempts at 520 ms stopped
+before approval. In the traced attempt, the endpoint finalized “wait
+actually Friday this week” after 580 ms of quiet. “Same time” entered
+as its own turn and interrupted the replacement review, so the expected
+approval and verification sequence could not continue. The fixture
+retains that trace along with the two earlier failures.
+
+The phone default is 720 ms. The next lab experiment should profile
+the decoder feeds on the same recovery-inducing clips. Compare
+changes to how frames reach the decoder while grading the complete
+turn, first-word arrival, recovery and interruption independently.
+The acoustic interruption target and physical handset verification
+remain open.
+
+Source and wheel each passed 80 focused regression tests. Lint,
+formatting, targeted typing, compilation and dependency checks passed.
+The owner pilot stayed disabled and spending was $0.
+
+```powershell
+$model = '.vance/vosk-acoustic-window/6'
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_endpoints.py --source source --model $model --output .vance/NEW-phone-endpoints-source.jsonl
+$wheel = Get-Item .vance/wheels/rcs-approved-action/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_endpoints.py --source wheel --model $model --output .vance/NEW-phone-endpoints-wheel.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source wheel --model $model --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 520
+```
+
 ## Recognize the opening words received by the local phone client
 
 The signed Calendar replay now grades the PCMU packets the loopback client

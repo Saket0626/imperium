@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — compare base phone silence across pauses
+
+The signed synthetic replay grades complete turns and client-received
+clock openings at 520, 720 and 920 ms of base quiet. It uses the
+same input hashes from the source and packaged runs.
+
+- The 520 and 720 ms packaged settings split the same 840 ms pause.
+  The nine decoder recoveries include a feed that took 895 ms with
+  12 ms of peak local media lag. The phone default is 720 ms.
+  The 520 ms Calendar rehearsal split “same time” off the Friday
+  correction. The 720 ms rehearsal verified the exact Friday event.
+  The next lab step profiles feeds on the saved recovery cases.
+  Owner disabled, $0.
+  [Endpoint comparison evidence](docs/speech-pipeline-timing.md#compare-short-and-long-pauses-at-the-phone-endpoint)
+
 ## Active increment — measure recognized speech at the phone client
 
 The signed Calendar replay can grade the opening words from the actual

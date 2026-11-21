@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest phone endpoint evidence in docs/speech-pipeline-timing.md.
+  The 520, 720 and 920 ms lab lanes used the same audio and scored
+  both split turns and decoder recovery. The packaged calls recorded
+  nine decoder recoveries. The phone default is 720 ms. Owner
+  disabled, $0.
+
 - Latest phone timing evidence in docs/speech-pipeline-timing.md.
   The signed Calendar replay grades verified opening words from the
   packets received by the local client. First packet and complete
