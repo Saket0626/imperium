@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — check AM or PM against the owner request
+
+The shared Calendar compiler holds ambiguous single-clause clocks and
+proposals that disagree with an explicit clock. The approved 9 to 10 AM
+fixture verified the exact Calendar read. An unqualified range with a
+standing read grant produced zero actions. The voice fixture preserved
+an afternoon start.
+
+- [Clock grounding evidence](docs/calendar-intent-contract.md#confirm-am-or-pm-before-preparing-the-calendar-window).
+  Source and exact wheel each passed 311 tests. Owner disabled, $0.
+  Live handset and physical call proof remain open.
+
 ## Active increment — require a task link for new Calendar events
 
 The shared planner holds a Calendar creation when the current turn

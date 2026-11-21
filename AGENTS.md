@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/calendar-intent-contract.md and PROJECT_STATE.
+  Fresh Calendar plans compare a recognizable owner clock before review.
+  Ambiguous ranges produced zero actions even under a standing read grant.
+  Wheel 311 with six repeated cases. Owner disabled, $0.
+
+- Latest increment in docs/calendar-intent-contract.md and PROJECT_STATE.
   Calendar creation checks that the current request or named follow-up
   belongs to the proposed event. Signed RCS retains its proven date-only
   answer. Wheel 305 with four repeated cases. Owner disabled, $0.

@@ -7,6 +7,48 @@ remain unchanged; no new provider writes or spending are authorized here.
 Research baseline `d36b563` and its live Google connector evidence remain the
 baseline; this increment does not repeat consent or diagnostic sends.
 
+## Confirm AM or PM before preparing the Calendar window
+
+The earlier compiler accepted model-selected clocks for “at three” and
+“from 9 to 10.” It also accepted an AM proposal when the request clearly
+said 3 PM to 4 PM. Each baseline case produced a proposal. A draft based
+on an unqualified range could also have reached a standing read grant.
+
+The shared compiler now compares one recognizable clock clause in the
+authenticated request against a fresh `calendar.plan` proposal. An
+unqualified clock gets a brief AM or PM clarification. A mismatch with an
+explicit clock stops before review. A complete range can share one
+explicit period when it moves forward within the same half-day. The check
+also recognizes compact AM/PM, spoken morning or afternoon, noon,
+midnight and clear 24-hour forms. Quoted event details stay outside the
+clock comparison. Explicitly linked Calendar answers use the existing
+scope and remain subject to exact review and dispatch authorization.
+
+The fixtures verified the 9 to 10 AM availability window against the
+fixture Calendar after approval. An unqualified range with a standing
+read grant produced zero actions. The voice fixture selected the correct
+afternoon start. The previous package failed three of the five initial
+cases. These checks cover recognizable single-clause times. Requests
+with several scheduling clauses still need the existing interpretation
+and review flow. A bare “PM” response has no new saved clarification
+binding in this increment.
+
+Source and the exact wheel each passed 311 sequential tests. Six focused
+cases passed four additional packaged runs. All 155 runtime paths matched
+source. Lint, formatting, targeted typing, compilation and dependencies
+passed. The owner runtime stayed disabled, protected carrier evidence
+matched, and spending was $0.
+
+```powershell
+$suite = 'test_pilot_calendar_plan test_pilot_quick_replies test_pilot_revisions test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_rbm test_pilot_rbm_runtime test_pilot_local_voice' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-clock-grounding
+$wheel = Get-Item .vance/wheels/calendar-clock-grounding/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.calendar_plan as c; assert '.whl' in c.__file__; unittest.main(module=None)" -q @suite
+```
+
 ## Confirm the event before preparing a Calendar write
 
 The benchmark at `df57db7` found that Qwen used a garden club update

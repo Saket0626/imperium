@@ -598,6 +598,66 @@ class CalendarPlanTests(unittest.TestCase):
         self.assertEqual(task["state"], "proposed")
         self.assertEqual(self.http.calls, [])
 
+    def test_calendar_creation_cannot_guess_am_or_pm(self):
+        self.model.action["arguments"].update(
+            operation="calendar.create", summary="Rehearsal", start_time="15:00", end_time="16:00"
+        )
+        self.assertIsNone(self.propose("Schedule a rehearsal tomorrow at three."))
+        self.assertIn("AM or PM", self.store.history("owner")[-1]["content"])
+        self.assertEqual(self.http.calls, [])
+
+    def test_availability_cannot_read_an_unqualified_clock_range(self):
+        self.store.grant("owner", "calendar.availability", {}, self.now + 3600)
+        self.assertIsNone(self.propose("Check my calendar tomorrow from 9 to 10."))
+        self.assertIn("AM or PM", self.store.history("owner")[-1]["content"])
+        self.assertEqual(self.http.calls, [])
+
+    def test_explicit_clock_suffix_keeps_its_meaning_across_a_range(self):
+        task = self.propose("Check my calendar tomorrow from 9 to 10 AM.")
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2027-01-01T09:00:00-06:00")
+        self.assertEqual(task["args"]["arguments"]["time_max"], "2027-01-01T10:00:00-06:00")
+        self.assertEqual(self.http.calls, [])
+        self.pilot._action(self.running(task))
+        self.assertEqual(self.store.task(task["id"])["state"], "verified")
+        self.assertEqual(sum(url.endswith("/freeBusy") for _, url, _ in self.http.calls), 1)
+
+    def test_calendar_creation_cannot_flip_an_explicit_wall_clock(self):
+        self.model.action["arguments"].update(
+            operation="calendar.create", summary="Rehearsal", start_time="03:00", end_time="04:00"
+        )
+        self.assertIsNone(self.propose("Schedule a rehearsal tomorrow from 3 PM to 4 PM."))
+        self.assertEqual(self.http.calls, [])
+
+    def test_spoken_afternoon_qualifier_reaches_exact_review(self):
+        self.model.action["arguments"].update(
+            operation="calendar.create", summary="Rehearsal", start_time="15:00", end_time="16:00"
+        )
+        session = LocalVoiceSession(self.pilot, "owner")
+        try:
+            text = "Schedule a rehearsal tomorrow at three in the afternoon."
+            reply = session.generate(text, *session.begin(text))
+            task = self.store.task(reply["action_id"])
+            self.assertEqual(task["args"]["arguments"]["start"], "2027-01-01T15:00:00-06:00")
+            self.assertEqual(task["state"], "proposed")
+        finally:
+            session.close()
+        self.assertEqual(self.http.calls, [])
+
+    def test_owner_clock_cross_check_handles_common_explicit_formats(self):
+        for text, first, last in (
+            ("Schedule it at noon.", "12:00", "13:00"),
+            ("Schedule it at midnight.", "00:00", "01:00"),
+            ("Schedule it at 9AM.", "09:00", "10:00"),
+            ("Schedule it from 09:00 to 10:00.", "09:00", "10:00"),
+            ("Schedule it from 3 p.m. to 4.", "15:00", "16:00"),
+            ("Schedule it between 11 AM and 1 PM.", "11:00", "13:00"),
+        ):
+            with self.subTest(text=text):
+                plan = {"start_time": first, "end_time": last}
+                calendar._check_owner_clocks(text, plan)
+                with self.assertRaisesRegex(ProviderError, "calendar-clock-source-mismatch"):
+                    calendar._check_owner_clocks(text, plan | {"start_time": "23:30"})
+
     def test_unrelated_update_cannot_complete_a_calendar_request(self):
         self.now = datetime.fromisoformat("2026-11-19T17:00:00+00:00").timestamp()
 

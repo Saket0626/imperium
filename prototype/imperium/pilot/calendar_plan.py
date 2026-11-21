@@ -81,6 +81,15 @@ _CLOCK_FRAGMENT = re.compile(
     rf"(?:from|between|at)\s+(?:(?:{_BARE_CLOCK}|to|and)\s+[a-z]{{1,16}}\s+)?{_ANSWER_CLOCK}[.!]?",
     re.IGNORECASE,
 )
+_OWNER_PERIOD = r"(?:[ap]\.?\s*m\.?|in the (?:morning|afternoon|evening))"
+_OWNER_CLOCK = rf"(?:{_BARE_CLOCK}(?:\s*{_OWNER_PERIOD}(?!\w)|(?![\w:]))|noon\b|midnight\b)"
+_OWNER_RANGE = re.compile(
+    rf"\b(?:(?P<lead>at|from|between)\s+)?(?P<start>{_OWNER_CLOCK})\s*"
+    rf"(?:\b(?:to|until|through|and)\b|[-–—])\s*(?P<end>{_OWNER_CLOCK})",
+    re.IGNORECASE,
+)
+_OWNER_POINT = re.compile(rf"\bat\s+(?P<clock>{_OWNER_CLOCK})", re.IGNORECASE)
+_OWNER_PERIOD_SUFFIX = re.compile(rf"({_OWNER_PERIOD})$", re.IGNORECASE)
 _PRIMARY_CHECK = re.compile(
     r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?check (?:my |the )?primary calendar\b"
 )
@@ -143,6 +152,10 @@ def _clock_response(text):
 def clarification(error):
     if error.code == "calendar-create-request-unverified":
         return "I left your calendar alone."
+    if error.code == "calendar-clock-period-unverified":
+        return "Did you mean AM or PM? No new calendar action was queued."
+    if error.code == "calendar-clock-source-mismatch":
+        return "I couldn't match the proposed time to your request. No new calendar action was queued."
     if error.code == "calendar-text-date-conflict":
         return "Which exact calendar date should I use? The message and its arrival fall on different dates."
     if error.code == "calendar-plan-timezone-changed":
@@ -474,6 +487,80 @@ def _repair_clocks(text):
     return clocks
 
 
+def _owner_clock(text):
+    value = text.casefold()
+    if value in {"noon", "midnight"}:
+        return (12 if value == "noon" else 0), 0, None, True
+    suffix = _OWNER_PERIOD_SUFFIX.search(value)
+    if suffix:
+        value = value[: suffix.start()].strip()
+    hour, _, minute = value.partition(":")
+    if not hour.isdigit():
+        hour, _, spoken = value.partition(" ")
+        hour = _HOURS[hour]
+        minute = {"fifteen": "15", "thirty": "30", "forty-five": "45", "forty five": "45"}.get(spoken, "0")
+        military = False
+    else:
+        military = int(hour) == 0 or int(hour) >= 13 or bool(minute and hour.startswith("0"))
+        hour = int(hour)
+    if not suffix:
+        return hour, int(minute or 0), None, military
+    if not 1 <= hour <= 12:
+        raise ProviderError("calendar-clock-source-mismatch")
+    period = suffix[1].startswith("p") or suffix[1] in {"in the afternoon", "in the evening"}
+    return hour, int(minute or 0), period, False
+
+
+def _clock_value(clock, shared=None, *, use_24_hour=False):
+    hour, minute, period, military = clock
+    if military or use_24_hour:
+        return f"{hour:02}:{minute:02}"
+    half = shared if period is None else period
+    if half is None:
+        raise ProviderError("calendar-clock-period-unverified")
+    return f"{hour % 12 + 12 * half:02}:{minute:02}"
+
+
+def _check_owner_clocks(text, plan):
+    """Cross-check a single recognizable clock clause against a fresh model plan."""
+    text = re.sub(r'"(?:[^"\\]|\\.)*"|“[^”]*”|‘[^’]*’', " ", text)
+    text = re.sub(r"\b(?:summary|description)\s+(?:exactly|is|:)\s*[^.!?;\n]*", " ", text, flags=re.I)
+    ranges = [
+        match
+        for match in _OWNER_RANGE.finditer(text)
+        if match["lead"]
+        or any(
+            ":" in token or _OWNER_PERIOD_SUFFIX.search(token) or token.casefold() in {"noon", "midnight"}
+            for token in (match["start"], match["end"])
+        )
+    ]
+    points = [
+        match
+        for match in _OWNER_POINT.finditer(text)
+        if not any(window.start() <= match.start() < window.end() for window in ranges)
+    ]
+    if len(ranges) + len(points) != 1:
+        return
+    expected = [plan.get("start_time")]
+    if ranges:
+        tokens = (ranges[0]["start"], ranges[0]["end"])
+        start, end = map(_owner_clock, tokens)
+        # One explicit period can cover a forward range within that half-day.
+        forward = (start[0] % 12, start[1]) < (end[0] % 12, end[1])
+        use_24_hour = all(":" in token and not _OWNER_PERIOD_SUFFIX.search(token) for token in tokens) and (
+            start[3] or end[3]
+        )
+        actual = [
+            _clock_value(start, end[2] if forward else None, use_24_hour=use_24_hour),
+            _clock_value(end, start[2] if forward else None, use_24_hour=use_24_hour),
+        ]
+        expected.append(plan.get("end_time"))
+    else:
+        actual = [_clock_value(_owner_clock(points[0]["clock"]))]
+    if actual != expected:
+        raise ProviderError("calendar-clock-source-mismatch")
+
+
 def _repair_date(text):
     """Extract the corrected date before interpreting the clock range."""
     masked = re.sub(r'"(?:[^"\\]|\\.)*"|“[^”]*”|‘[^’]*’', " ", text)
@@ -566,7 +653,7 @@ def _inline_day_repair(text):
     return reference, clocks, _repair_zone(before, tail)
 
 
-def _effective_action(action, source_text, anchor, owner_timezone, *, version=VERSION):
+def _effective_action(action, source_text, anchor, owner_timezone, *, version=VERSION, check_clock=False):
     effective = deepcopy(action)
     plan = effective["arguments"]
     repaired = _inline_day_repair(source_text) if version >= 3 else None
@@ -593,6 +680,8 @@ def _effective_action(action, source_text, anchor, owner_timezone, *, version=VE
         plan["day"] = reference
         plan["start_time"], plan["end_time"] = clocks
         return effective, reference
+    if check_clock:
+        _check_owner_clocks(source_text, plan)
     reference = _source_reference(source_text, plan)
     if reference is not None:
         plan["day"] = reference
@@ -1034,7 +1123,9 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
         effective, reference = (
             _clock_effective(action, followup[0])
             if followup is not None
-            else _effective_action(action, source[0], source[1], account["timezone"])
+            else _effective_action(
+                action, source[0], source[1], account["timezone"], check_clock=not revision
+            )
         )
     except (KeyError, TypeError, ValueError, OverflowError):
         raise ProviderError("invalid-calendar-plan") from None
