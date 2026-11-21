@@ -177,6 +177,38 @@ class RevisionTests(unittest.TestCase):
         self.assertIsNone(task["approved_until"])
         self.assertTrue(task["args"]["approval_required"])
 
+    def test_transcript_readback_requires_a_clear_new_turn_before_revising(self):
+        old = self.proposal()
+        self.assertTrue(self.store.approve("owner", old))
+        calls = len(self.model.contexts)
+        ticket = self.session.begin_transcript_readback(expected_context=0, received_at=self.now)
+        prompt = self.session.generate(None, *ticket)
+        self.assertIn("Could you say it again?", prompt["text"])
+        self.assertIsNone(prompt["action_id"])
+        self.assertEqual(len(self.model.contexts), calls)
+        self.assertEqual(self.store.task(old)["state"], "waiting")
+        self.assertIsNone(revisions.for_turn(self.store, "owner", ticket[1]))
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM messages WHERE event_id=?", (ticket[1],)).fetchone())
+        self.assertEqual(self.calendar.writes, [])
+
+        clear = self.turn("Actually, Friday December 4, 2026, same time")
+        self.assertEqual(self.store.task(old)["state"], "cancelled")
+        self.assert_pending_replacement(old, clear["action_id"])
+        self.assertEqual(self.store.task(clear["action_id"])["args"]["arguments"], FRIDAY)
+        self.assertEqual(self.calendar.writes, [])
+        self.assertTrue(self.store.approve("owner", clear["action_id"]))
+        self.run_next()
+        [(operation, payload, _)] = self.calendar.writes
+        self.assertEqual((operation, payload), ("calendar.create", FRIDAY))
+
+    def test_transcript_readback_is_withdrawn_after_a_context_switch(self):
+        ticket = self.session.begin_transcript_readback(expected_context=0, received_at=self.now)
+        self.assertEqual(self.store.receive("owner", "private-context", "Company on private"), "accepted")
+        with self.assertRaisesRegex(ProviderError, "voice-turn-interrupted"):
+            self.session.generate(None, *ticket)
+        self.assertEqual(self.model.contexts, [])
+
     def test_correction_before_dispatch_in_all_three_pending_states(self):
         for state, phrase in (
             ("proposed", "Wait—actually, Friday December 4, same time"),

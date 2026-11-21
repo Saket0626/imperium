@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  A weak final detail during mixed phone playback prompts a repeat before
+  history, reasoning or action revision. The original action keeps its
+  current approval state until a clear correction. Source 98, wheel
+  270, owner disabled, $0.
+
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   Mixed phone playback now needs aligned word-score support for short
   final phrases without a control. The matched source replay removed
   two acknowledgment false clears. Exact heard speech, fast intent and

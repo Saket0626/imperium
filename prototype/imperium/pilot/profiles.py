@@ -273,6 +273,11 @@ _EVENTS = {
         "robotic": "Earlier reference unavailable. Which detail or task do you mean?",
         "friend": "I couldn't find the earlier reference. Could you remind me which detail or task you mean?",
     },
+    "transcript_readback": {
+        "butler": "I could not make out part of your request. Could you please repeat it?",
+        "robotic": "Part of that was unclear. Please repeat your request.",
+        "friend": "I missed part of that. Could you say it again?",
+    },
     "ending": {"butler": "Of course.", "robotic": "Understood.", "friend": "All right."},
     "ack": {"butler": "Certainly.", "robotic": "Understood.", "friend": "Got it."},
     "text_handoff": {

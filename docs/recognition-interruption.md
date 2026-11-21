@@ -1,5 +1,61 @@
 # Recognition-confirmed local interruption
 
+## Ask for a repeat before using a doubtful phone transcript
+
+When someone speaks over returned playback, Vosk can hear that the
+person has interrupted but miss a detail in what they said. The
+previous build recognized a synthetic “Uh, make it Friday” as
+“ah make it writing” and saved that wording as the caller's turn.
+The final guessed word scored 0.66 in the diagnostic.
+
+The phone capture remembers whether it overlapped with matched mixed
+playback even after the old reply clears. Once recognition accepts
+the interruption, the host checks the final aligned local word
+scores. A multiword capture with a score below 0.75 on a substantive
+word takes the repeat path. Fillers and certain weak opening words
+are ignored. Brief acknowledgments still use the interruption gate.
+The threshold is a lab heuristic and needs testing with real callers
+and varied lines. This path requires aligned scores for the whole
+accepted transcript.
+
+The repeat uses the caller's voice and wording settings and the same
+authenticated playback and context fences as the ordinary reply.
+Only a context-bound turn record is created. The uncertain wording
+and word scores never reach the model, revision parser, conversation
+history, or action review. No text handoff or tool is queued. Existing
+authorizations stay in force until the caller gives a clear new turn
+or uses a separate action control. A context change can withdraw the
+pending repeat.
+
+The signed source replay cleared the five intended inputs and
+preserved playback for all three acknowledgments. The old wrong
+Friday transcript became one repeat prompt and stayed out of
+history. The second Friday input was heard as “on Friday morning”
+and continued normally. The separate Calendar fixture still passed
+through a clear correction, fresh approval, one exact Friday
+event and matching follow-up.
+
+The wheel repeated both signed paths. It matched all 155 packaged
+source paths and passed 270 focused tests. The 98-test source set
+also passed. The original mixed-playback matrix retained four
+intended clears and three complete negative controls. In that
+matrix, one names-and-times clip triggered a repeat instead of its
+previous garbled transcript. The code-switch clip's incorrect
+opening still reached ordinary intake. Clear receipt timing was
+861 ms median and 983 ms p95 across the four intended interruptions.
+These lab results leave multilingual recognition, varied-line
+calibration, and handset listening open.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/probe-short-phone-recognition.py --mixed
+.\.vance\activity-env\Scripts\python.exe -m unittest test_pilot_revisions test_pilot_voice_interruption test_pilot_context_handoff test_pilot_profiles test_pilot_voice_intake_time -q
+$wheel = Get-Item .vance/wheels/phone-transcript-readback/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/probe-short-phone-recognition.py --mixed
+.\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --model .vance/assets/vosk-model-small-en-us-0.15 --source wheel --analysis off --acknowledged-correction .vance/interruption-baseline-waveforms.json --resume-during-reply
+```
+
 ## Weak final recognition during mixed phone playback
 
 Two signed local replays cut off a reply on short acknowledgments. The

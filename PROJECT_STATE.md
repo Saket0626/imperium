@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — ask for a repeat before revising work from doubtful speech
+
+The phone host retains confirmed mixed playback across an interruption.
+An accepted multiword transcript with a weak substantive word now
+takes a context-bound repeat path. The wrong “ah make it writing”
+transcript showed no owner message and no new action. The other
+Friday clip continued, as did the existing signed Calendar fixture.
+Wording follows the active profile. Scores and uncertain words stay
+out of the model and durable history.
+
+- Source passed 98 focused tests. A repeat left an already approved
+  Thursday proposal ready for its existing dispatch policy. The
+  caller's clear correction retired it and required fresh approval.
+  The fixture verified one Friday event with the original attendee
+  and exact times. A context change withdrew a pending repeat.
+- The exact wheel passed 270 tests and matched all 155 paths. Its
+  original mixed matrix kept four intended clears and three negative
+  controls. The names-and-times case requested a repeat. The
+  code-switch clip's incorrect opening still reached intake.
+- [Signed replay evidence](docs/recognition-interruption.md#ask-for-a-repeat-before-using-a-doubtful-phone-transcript).
+  The owner task is disabled. No live requests, $0. Human listening,
+  faster interruption and the Bandwidth trial send dependency remain open.
+
 ## Active increment — let weak acknowledgments finish without a false interruption
 
 In a matched signed phone replay, the previous wheel cleared two of

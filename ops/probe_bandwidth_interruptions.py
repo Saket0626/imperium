@@ -187,6 +187,10 @@ def trial(
             "submitted_audio_chunks": events["audio"],
             "owner_turns": len(rows),
             "fixture_transcripts": [row["content"] for row in rows],
+            "transcript_readbacks": sum(
+                row["kind"] == "transcript-readback" and row["submitted_samples"] > 0
+                for row in host.report["timing"]
+            ),
             "echo": host.report.get("echo"),
             "interruptions": host.report["interruptions"],
         } | overlap

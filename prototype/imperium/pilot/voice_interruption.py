@@ -44,6 +44,18 @@ def is_backchannel(tokens):
     )
 
 
+def uncertain_transcript(tokens, confidences):
+    """Look for a weak detail in an accepted overlapping turn, with aligned ASR scores."""
+    if len(tokens) < 2 or len(tokens) != len(confidences):
+        return False
+    return any(
+        confidence < 0.75
+        and token not in FILLER
+        and (index > 0 or token not in {"ah", "er", "at", "in", "on"})
+        for index, (token, confidence) in enumerate(zip(tokens, confidences, strict=True))
+    )
+
+
 def _filtered_echo(tokens, reference, *, trailing_prefix=False):
     """Some words can be damaged by partial waveform subtraction."""
     if len(tokens) < 2 or tokens[0] in CONTROLS:

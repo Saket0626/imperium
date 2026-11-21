@@ -26,7 +26,7 @@ from typing import Any
 
 from .contracts import ProviderError
 from .engine import Pilot
-from .profiles import validate_communication
+from .profiles import render_event, validate_communication
 from .reasoning import Cancellation, ChatReasoner
 from .recognition import RecognitionError, RecognitionWorker
 from .store import Store
@@ -202,6 +202,12 @@ class LocalVoiceSession:
     def begin(self, text, *, expected_context=None, received_at=_RECEIVE_NOW, intake_context=None):
         if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
             raise ValueError("local-voice-text-bounds")
+        return self._begin(text.strip(), expected_context, received_at, intake_context)
+
+    def begin_transcript_readback(self, *, expected_context, received_at):
+        return self._begin(None, expected_context, received_at, None)
+
+    def _begin(self, text, expected_context, received_at, intake_context):
         if expected_context is not None and (type(expected_context) is not int or expected_context < 0):
             raise ValueError("local-voice-context-generation")
         if received_at is _RECEIVE_NOW:
@@ -219,7 +225,7 @@ class LocalVoiceSession:
 
         if not valid_intake():
             raise ProviderError("voice-intake-time-unavailable")
-        if intake_context is None:
+        if text is not None and intake_context is None:
             intake_context = self.store.intake_context(self.account_id)
         with self.lock:
             if not self._valid():
@@ -248,16 +254,21 @@ class LocalVoiceSession:
                         "VALUES(?,?,?,?,'generating',?)",
                         (self.event_id, self.id, self.account_id, generation, self.store.clock()),
                     )
-                    db.execute(
-                        "INSERT INTO messages(account_id,event_id,role,content,created,intake_timezone,prior_message_id) "
-                        "VALUES(?,?,'user',?,?,?,?)",
-                        (self.account_id, self.event_id, text.strip(), received_at, *intake_context),
-                    )
-                    from .revisions import prepare as prepare_revision
+                    if text is None:
+                        from .presence import bind_turn
 
-                    prepare_revision(
-                        self.store, db, self.account_id, self.event_id, text.strip(), channel="voice"
-                    )
+                        bind_turn(self.store, db, self.account_id, self.event_id, "", channel="voice")
+                    else:
+                        db.execute(
+                            "INSERT INTO messages(account_id,event_id,role,content,created,intake_timezone,prior_message_id) "
+                            "VALUES(?,?,'user',?,?,?,?)",
+                            (self.account_id, self.event_id, text, received_at, *intake_context),
+                        )
+                        from .revisions import prepare as prepare_revision
+
+                        prepare_revision(
+                            self.store, db, self.account_id, self.event_id, text, channel="voice"
+                        )
             except Exception as error:
                 self.event_id = self.request_id = None
                 self.reply = None
@@ -276,18 +287,25 @@ class LocalVoiceSession:
         timings: dict[str, Any] = {}
         try:
             account = self.store.account(self.account_id)
-            reply, action_id = respond(
-                self.pilot,
-                self.account_id,
-                text.strip(),
-                event_id,
-                account,
-                lambda: self.current(generation),
-                cancellation=token,
-                fast=True,
-                timings=timings,
-                pronunciation_playback=True,
-            )
+            if text is None:
+                reply = render_event(
+                    "transcript_readback", preferences=account["preferences"], channel="voice"
+                )
+                action_id = None
+                timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None)
+            else:
+                reply, action_id = respond(
+                    self.pilot,
+                    self.account_id,
+                    text.strip(),
+                    event_id,
+                    account,
+                    lambda: self.current(generation),
+                    cancellation=token,
+                    fast=True,
+                    timings=timings,
+                    pronunciation_playback=True,
+                )
             with self.lock:
                 if not self.current(generation):
                     raise ProviderError("voice-turn-interrupted")

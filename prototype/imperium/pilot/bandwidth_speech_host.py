@@ -28,7 +28,7 @@ from .phone_echo import PhoneEcho
 from .profiles import validate_communication
 from .recognition import RecognitionError, RecognitionWorker
 from .voice_endpoint import EndpointPolicy
-from .voice_interruption import InterruptionGate, is_backchannel, words
+from .voice_interruption import InterruptionGate, is_backchannel, uncertain_transcript, words
 from .voice_analysis import CaptureAnalysis, FIXTURES
 
 
@@ -100,6 +100,7 @@ class _Capture:
     next_check: int = _PATIENCE_MS
     finishing_at: float | None = None
     playback_filtered: bool = False
+    playback_mixed: bool = False
     resumed_after_pause: bool = False
     analysis_binding: TurnBinding | None = None
     analysis_communication: dict | None = field(default=None, repr=False)
@@ -322,6 +323,7 @@ class _Call:
             self._feed(capture, frame)
         if capture.watch and self.last_filtered_sample > capture.start:
             capture.playback_filtered = True
+            capture.playback_mixed |= self.echo.last_mixed_sample > capture.start
         if voiced:
             if frame.start_sample - capture.last_voice_end >= _CONTINUATION_PAUSE_SAMPLES:
                 capture.resumed_after_pause = True
@@ -391,7 +393,7 @@ class _Call:
                 final=result.kind == "flush",
                 reply=capture.reference,
                 playback_filtered=capture.playback_filtered,
-                playback_mixed=self.echo.last_mixed_sample > capture.start,
+                playback_mixed=capture.playback_mixed,
                 word_confidences=word_confidences,
             )
             if decision is not None:
@@ -426,8 +428,9 @@ class _Call:
             )
             if accepted:
                 assert capture.finishing_at is not None
+                readback = capture.playback_mixed and uncertain_transcript(tokens, word_confidences)
                 self.pending = (
-                    text,
+                    None if readback else text,
                     capture,
                     result.timing
                     | {
@@ -461,7 +464,7 @@ class _Call:
             assert analysis is not None
             return {"delivery": analysis.delivery(binding, communication)}
 
-        adapt = delivery if analysis is not None and binding is not None else None
+        adapt = delivery if text is not None and analysis is not None and binding is not None else None
         try:
             return self._generate_reply(text, generation, event, token, carrier_generation, adapt)
         finally:
@@ -530,7 +533,7 @@ class _Call:
             audio,
             metrics
             | {
-                "kind": "reply",
+                "kind": "reply" if text is not None else "transcript-readback",
                 "synthesis_ms": synthesis_ms,
             },
             action=action,
@@ -779,12 +782,17 @@ class _Call:
             raise BandwidthMediaError("bandwidth-speech-turn-limit")
         self.work = None
         try:
-            generation, event, token = self.session.begin(
-                text,
-                expected_context=capture.context,
-                received_at=capture.started,
-                intake_context=capture.intake,
-            )
+            if text is None:
+                generation, event, token = self.session.begin_transcript_readback(
+                    expected_context=capture.context, received_at=capture.started
+                )
+            else:
+                generation, event, token = self.session.begin(
+                    text,
+                    expected_context=capture.context,
+                    received_at=capture.started,
+                    intake_context=capture.intake,
+                )
         except ProviderError as error:
             if error.code != "voice-context-changed":
                 raise
