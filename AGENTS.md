@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  Short partials after playback filtering wait when they begin like the
+  reply. Signed dry cases removed the echo's false clear and kept the
+  four genuine clears. Two mixed false clears with no matched filtering
+  remain. Source 161, wheel 199, owner disabled, $0.
+
 - Latest increment in docs/inference-readiness.md and PROJECT_STATE.
   Dense local context can compact before inference. The reduced request
   keeps relevant whole messages and named facts. Three pinned model

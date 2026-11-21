@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — suppress a premature clear on distorted reply echo
+
+A signed phone loopback exposed a false clear when Vosk heard two
+temporary wrong words after filtering VANCE's reply. A short partial
+starting like the reply now waits on longer or final evidence. Genuine
+divergence and recognized leading controls still qualify. Source kept
+all four genuine dry cases and removed the false caller turn. The
+exact wheel repeated the correction and the echo twice with no misses
+or false clears.
+
+- Returned playback mixed with an acknowledgment or continuous noise
+  still caused two false clears. Neither case had matched filter
+  frames. The updated dry median was 750 ms and the p95 was 860 ms
+  at clear reception (n=4). Carrier hearing and 300 ms remain open.
+- The exact wheel signed Calendar fixture retired Thursday and required
+  fresh review before the verified Friday event. The fixture text
+  matched. Source passed 161 and wheel passed 199 with 155 matching
+  paths. Owner disabled, zero live requests and $0.
+- [Replays and reproduction](docs/recognition-interruption.md#wait-for-clearer-recognition-after-filtering-playback-echo).
+  Next trace the filter's matched and unmatched return under staggered
+  acknowledgment and noise. The Bandwidth SMS send dependency is open.
+
 ## Active increment — retrieve relevant facts when local context is oversized
 
 The pinned Qwen now answered a general question after a dense prior

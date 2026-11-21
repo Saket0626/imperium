@@ -60,6 +60,16 @@ def _filtered_echo(tokens, reference, *, trailing_prefix=False):
     return False
 
 
+def _short_filtered_prefix(tokens, references):
+    # Partially subtracted echo can still revise its first few words. Wait
+    # for a longer or final transcript unless the caller uses a control.
+    return (
+        2 <= len(tokens) <= 4
+        and not any(token in CONTROLS for token in tokens)
+        and any(tokens[0] in reference for reference in references)
+    )
+
+
 class InterruptionGate:
     """One ephemeral ASR segment; only decides whether to pause local playback."""
 
@@ -79,7 +89,12 @@ class InterruptionGate:
             if (
                 not echo
                 and not final
-                and any(_filtered_echo(tokens, reference, trailing_prefix=True) for reference in references)
+                and (
+                    _short_filtered_prefix(tokens, references)
+                    or any(
+                        _filtered_echo(tokens, reference, trailing_prefix=True) for reference in references
+                    )
+                )
             ):
                 return None
         # One trailing mismatch after matching the reply can be a partial

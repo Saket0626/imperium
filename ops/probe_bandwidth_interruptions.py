@@ -133,8 +133,8 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False, re
             rows = db.execute("SELECT role,content FROM messages ORDER BY id").fetchall()
         assert all(row["role"] == "user" for row in rows)
         overlap = {}
+        first = host.report["timing"][0]
         if during_render:
-            first = host.report["timing"][0]
             overlap = {
                 "render_released_with_capture": released_with_capture,
                 "first_reply_submitted_samples": first["submitted_samples"],
@@ -217,6 +217,11 @@ def main():
         action="store_true",
         help="Release the already rendered first reply at caller onset",
     )
+    parser.add_argument(
+        "--playing-onset",
+        action="store_true",
+        help="Time the first voiced input frame while the first reply is already playing",
+    )
     parser.add_argument("--return-echo", action="store_true", help="Return a quiet copy of received packets")
     parser.add_argument(
         "--backchannel-impulse", action="store_true", help="Add a short click after a backchannel"
@@ -224,6 +229,8 @@ def main():
     args = parser.parse_args()
     if (args.backchannel_gap or args.backchannel_impulse) and not args.during_render:
         parser.error("Backchannel continuations require --during-render")
+    if args.playing_onset and args.during_render:
+        parser.error("--playing-onset requires an already playing reply")
     from vosk import Model, SetLogLevel
 
     SetLogLevel(-1)
@@ -232,6 +239,8 @@ def main():
     rows = [(case, data) for case, data in preserved if not args.case or case["case"] in args.case]
     if not rows or args.case and {case["case"] for case, _ in rows} != set(args.case):
         parser.error("Supply case names from the preserved synthetic waveform manifest")
+    if args.playing_onset:
+        rows = [(case | {"resume_byte": voiced_extent(data)[0]}, data) for case, data in rows]
     with (
         WindowsPhoneSynthesizer() as synthesize,
         patch.object(bandwidth_speech_host, "_FRAME_SAMPLES", args.decode_ms * 16),
@@ -289,6 +298,7 @@ def main():
                 "implementation": "wheel" if ".whl" in bandwidth_speech_host.__file__ else "source",
                 "decode_ms": args.decode_ms,
                 "during_render": args.during_render,
+                "playing_onset": args.playing_onset,
                 "return_echo": args.return_echo,
                 "positive": sum(row["expected_interrupt"] for row in scored),
                 "negative": sum(not row["expected_interrupt"] for row in scored),

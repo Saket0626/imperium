@@ -127,13 +127,41 @@ class RecognitionGateTests(unittest.TestCase):
         )
         independent = InterruptionGate()
         self.assertIsNone(independent.offer("we need", reply=reference, playback_filtered=True))
+        self.assertIsNone(independent.offer("we need lunch", reply=reference, playback_filtered=True))
         self.assertFalse(
-            independent.offer("we need lunch", reply=reference, playback_filtered=True)["review_required"]
+            independent.offer("we need lunch", reply=reference, playback_filtered=True, final=True)[
+                "review_required"
+            ]
         )
         self.assertFalse(
             InterruptionGate().offer("wait", reply=reference, playback_filtered=True)["review_required"]
         )
         self.assertIsNotNone(InterruptionGate().offer("we get", reply=reference))
+
+    def test_filtered_echo_can_reanchor_after_two_wrong_partial_words(self):
+        reference = "We can talk for a while, or leave a little quiet."
+        gate = InterruptionGate()
+        for partial in ("we get", "we get our", "we get our current"):
+            self.assertIsNone(gate.offer(partial, reply=reference, playback_filtered=True))
+            self.assertFalse(gate.contaminated)
+        self.assertIsNone(gate.offer("we get talk for a", reply=reference, playback_filtered=True))
+        self.assertTrue(gate.contaminated)
+        self.assertIsNone(
+            gate.offer("we get talk for a while", reply=reference, playback_filtered=True, final=True)
+        )
+
+    def test_filtered_partial_can_confirm_on_divergent_words_or_a_control(self):
+        reference = "We can talk for a while."
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("we need lunch", reply=reference, playback_filtered=True))
+        self.assertFalse(
+            gate.offer("we need lunch before noon", reply=reference, playback_filtered=True)[
+                "review_required"
+            ]
+        )
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("we need lunch", reply=reference, playback_filtered=True))
+        self.assertFalse(gate.offer("wait", reply=reference, playback_filtered=True)["review_required"])
 
     def test_bounds_and_untrusted_strings_cannot_grant_permissions(self):
         for text in (None, "x" * 2001, "a\x00b"):

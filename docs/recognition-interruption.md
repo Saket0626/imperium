@@ -1,5 +1,85 @@
 # Recognition-confirmed local interruption
 
+## Wait for clearer recognition after filtering playback echo
+
+A signed phone replay started sending the reply before injecting the
+preserved echo fixture. The prior gate cleared on a filtered partial
+that started like the reply and misheard two of its early words. The
+recognizer subsequently recovered the reply's wording. The premature
+clear had already let that echo create a caller turn.
+
+The gate now defers a two- to four-word partial that starts with a reply
+word when waveform filtering touched the capture and no interruption
+control is present. An unresolved short partial does not mark the capture
+as contaminated. A divergent longer or final phrase can still qualify,
+and a leading control such as “wait” can still clear immediately after
+recognition. The extra evidence requirement can delay a genuinely short
+ambiguous interruption after echo filtering.
+
+The baseline and patched dry runs have identical input and reply PCMU
+hashes for all seven primary cases. All four genuine interruptions
+cleared in both runs. The three negative controls produced one false
+clear before the change and zero after. The patched reply echo left
+only the original caller turn. Clear reception stayed above 300 ms on
+the four positives in both runs. The timing is measured at the local
+socket boundary.
+
+A separate Silero shadow compared residual playback samples after the
+existing filter. Four consecutive 32 ms windows at 0.65 first qualified
+at 133–165 ms of source audio on the four dry genuine inputs. The
+backchannel and injected echo also qualified. The shadow never drove
+playback and the change adds no activity model dependency.
+
+The checked-in probe's `--playing-onset` mode timestamps the client's
+first voiced input packet during already-started output. It can return
+actual reply packets with `--return-echo`. Without a stop, the last-packet
+metric reflects the reply continuing. Clear reception and the last
+packet remain separate observations.
+
+| Replay while audio was playing | Genuine clears | False clears | Median / p95 clear reception |
+| --- | ---: | ---: | --- |
+| Prior source, seven dry cases | 4/4 | 1/3 | 742 / 843 ms, n=4 |
+| Updated source, same seven dry cases | 4/4 | 0/3 | 750 / 860 ms, n=4 |
+| Updated wheel, correction and injected echo twice | 2/2 | 0/2 | 812 / 813 ms, n=2 |
+| Prior source, seven cases with returned reply packets | 4/4 | 2/3 | 711 / 750 ms, n=4 |
+| Updated source, same seven cases with returned packets | 4/4 | 2/3 | 718 / 766 ms, n=4 |
+
+The mixed replays still falsely cleared on an acknowledgment and on
+continuous noise. Both had zero matched filter frames. The identical
+waveform speaker and reply-repetition probes remain limited. This change
+fixes the reproduced filtered-echo failure. Actual carrier playback and
+the roughly 300 ms target remain open.
+
+The exact wheel also ran the signed Calendar call with an acknowledged
+Friday correction during playback. The Thursday proposal was retired,
+fresh exact approval preceded the single verified Friday fixture event,
+and the fixture follow-up text matched. The call saved no heard-playback
+claim. The owner runtime stayed disabled, prior SMS and config hashes
+matched, live provider requests were zero, and spending was $0.
+The focused source passed 161 tests and the exact wheel passed 199
+with all 155 source paths matched. Ruff, formatting, compilation,
+targeted typing and dependencies passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+$vanceReplay = @('--model','.vance/assets/vosk-model-small-en-us-0.15','--waveforms','.vance/interruption-baseline-waveforms.json','--playing-onset')
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py @vanceReplay
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py @vanceReplay --return-echo
+.\.venv\Scripts\python.exe -m unittest test_pilot_phone_echo test_pilot_bandwidth_voice test_pilot_recognition_worker test_pilot_voice_interruption test_pilot_voice_endpoint test_pilot_voice_analysis test_pilot_local_voice test_pilot_windows_phone_synth -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/playing-phone-echo-final
+.\.venv\Scripts\python.exe -u .vance/check-playing-phone-echo-wheel.py
+$wheel = Get-Item .vance/wheels/playing-phone-echo-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py @vanceReplay --case correction --case injected-assistant-echo --repeat 2
+.\.venv\Scripts\python.exe ops/probe_phone_work_conversation.py --model .vance/assets/vosk-model-small-en-us-0.15 --source wheel --analysis off --acknowledged-correction .vance/interruption-baseline-waveforms.json --resume-during-reply
+```
+
+The private `playing-phone-*` reports preserve the two baseline traces,
+the matched input hashes, shadow activity, updated partials and package
+replays. To evaluate the remaining mixed false clears, first measure how
+much returned playback the filter matches under staggered noise and
+acknowledgment fixtures.
+
 ## Yield already-started playback when the caller continues
 
 After a settled acknowledgment releases a reply, the host arms one
