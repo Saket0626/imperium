@@ -82,6 +82,18 @@ def _short_filtered_prefix(tokens, references):
     )
 
 
+def _distinct_mixed_tail(tokens, references):
+    # Require a recognizable echo lead and at least two distinct new words.
+    # The caller still gets a repeat prompt because the leading words overlapped.
+    if len(tokens) < 4 or not any(echo_prefix(tokens[:2], reference) for reference in references):
+        return False
+    tail = tokens[-2:]
+    return tail[0] != tail[1] and all(
+        len(token) > 2 and token not in FILLER and not any(token in reference for reference in references)
+        for token in tail
+    )
+
+
 class InterruptionGate:
     """One ephemeral ASR segment; only decides whether to pause local playback."""
 
@@ -136,9 +148,8 @@ class InterruptionGate:
                 self.contaminated = False
             return None
         if playback_filtered and self.contaminated and tokens[0] not in CONTROLS:
-            # A damaged echo can briefly sound like new speech. Keep playback
-            # until a separate capture or an explicit leading control.
-            return None
+            if not (final and playback_mixed and _distinct_mixed_tail(tokens, references)):
+                return None
         if playback_mixed and len(tokens) < 3 and not any(token in CONTROLS for token in tokens):
             # Word scores come from a finalized decoder segment. The capture
             # can still be open for a correction after this exact pause.

@@ -1,5 +1,68 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Keep the quiet interruption and its correction safe
+
+The baseline trace follows the same signed PCMU through recognition,
+endpointing and playback. In the Zipformer correction, the caller paused
+for 880 ms between “wait” and “actually Friday.” The host reached its
+720 ms quiet checkpoint with an empty transcript and ended the capture.
+The final feed surfaced “wait” during finalization, leaving the second
+phrase to open a separate turn. During the quiet overlap, the assistant's
+own “for” appeared first and the filtered mixed capture later ended in
+“short conversation.” The earlier gate treated the whole capture as echo.
+
+During playback, the host now uses the existing 1,520 ms correction
+window for an unresolved capture containing 120–500 ms of voiced input.
+Normal turns keep their existing endpoint. The echo guard can ask the
+caller to repeat when the finalized, filtered mixed capture begins with
+echo and ends with two distinct new words. The ambiguous wording stays
+out of the owner turn history and the action executor.
+
+Source and wheel each replayed five matched signed PCMU cases per
+decoder. Both decoders cleared for both intended interruptions and
+kept playing through a nasal acknowledgment, injected assistant echo
+and continuous noise. All matching input and reply audio hashes were
+identical across source, wheel and the overlapping baseline cases.
+
+| Signed loopback | Zipformer quiet overlap | Zipformer Friday correction | Vosk quiet overlap | Vosk Friday correction |
+| --- | --- | --- | --- | --- |
+| Source | Repeat at 3,025 ms | One turn at 1,181 ms | Repeat at 1,416 ms | One turn at 619 ms |
+| Exact wheel | Repeat at 2,994 ms | One turn at 1,182 ms | Exact wording at 1,369 ms | Repeat at 775 ms |
+
+Times are estimated caller onset to clear submission, with one case
+per cell. A repeat means the host generated a request to say it again
+and kept the uncertain transcript out of history. Vosk's final wording
+or confidence varied across runs. The configured phone decoder remains
+Vosk. The alternate needs broader
+speech coverage, faster clears and a full action rehearsal before it
+can replace the current lane. The measured clears exceed the 300 ms
+lab target.
+
+In the packaged Vosk Calendar rehearsal, four caller turns and two
+clears led to one approved Friday “Radio practice” event at 3–4 PM
+Central. The Calendar fixture verified that event and returned matching
+follow-up text. The independent local receive grader recognized the
+expected words in four of five openings. The original review was
+interrupted before enough words arrived to grade it. Physical handset
+playback and delivery remain open. No live provider request or real
+external write occurred. Owner disabled, $0.
+
+Source and the exact wheel each passed 88 focused tests, including the
+signed Calendar and RCS review fixtures. All 156 runtime files in the
+wheel matched source. Lint, formatting, type, compile and dependency
+checks passed.
+
+```powershell
+$baseline = '.vance/vosk-acoustic-window/6'
+$alternate = '.vance/zipformer-lab/chunk16'
+$samples = '.vance/interruption-baseline-waveforms.json'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/quiet-repair-watch
+$wheel = Get-Item .vance/wheels/quiet-repair-watch/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_decoder_comparison.py --source wheel --vosk-model $baseline --zipformer-model $alternate --waveforms $samples --suite interruptions --output .vance/NEW-quiet-repair-wheel.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source wheel --model $baseline --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720
+```
+
 ## Replay an alternate decoder through the signed phone host
 
 The paired lab runner uses the existing six-frame Vosk model and the

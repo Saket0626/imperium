@@ -39,6 +39,7 @@ _PREROLL_SAMPLES = 1920
 _SPEECH_SAMPLES = 1920
 _PATIENCE_MS = 720
 _WAIT_FOLLOWUP_MS = _PATIENCE_MS + 800
+_SHORT_WATCH_SAMPLES = 16000 // 2
 _TURN_SAMPLES = 16000 * 30
 _PLAY_CHUNK = 320
 _PLAY_MAX_BYTES = 8000 * 45
@@ -136,6 +137,17 @@ class _Capture:
             and not self.gate.contaminated
             and tuple(words(self.endpoint.text)) in _NASAL_BACKCHANNELS
         )
+
+    def endpoint_patience(self):
+        if not self.watch:
+            return _PATIENCE_MS
+        tokens = words(self.endpoint.text)
+        waiting = self.gate.confirmed and tokens == ["wait"]
+        # Some decoders need more context to surface a short "wait".
+        unresolved = (
+            not self.gate.confirmed and not tokens and _SPEECH_SAMPLES <= self.voiced <= _SHORT_WATCH_SAMPLES
+        )
+        return _WAIT_FOLLOWUP_MS if waiting or unresolved else _PATIENCE_MS
 
     def backchannel_quiet(self):
         cursor = self.endpoint.cursor
@@ -454,14 +466,11 @@ class _Call:
         if end - capture.start > _TURN_SAMPLES:
             self._reset_capture()
         elif quiet_ms >= capture.next_check and capture.endpoint.cursor >= capture.cursor:
-            # A recognized "wait" already clears playback. Give the caller
-            # the same capture to say what should change after a short pause.
-            wait = capture.gate.confirmed and words(capture.endpoint.text) == ["wait"]
             check = capture.endpoint.check(
                 secrets.token_hex(12),
                 capture.cursor,
                 quiet_ms,
-                _WAIT_FOLLOWUP_MS if wait else _PATIENCE_MS,
+                capture.endpoint_patience(),
                 False,
                 0,
             )

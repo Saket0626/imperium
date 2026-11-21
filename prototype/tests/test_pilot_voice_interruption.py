@@ -36,6 +36,33 @@ class RecognitionGateTests(unittest.TestCase):
         self.assertIsNotNone(gate.offer("M M actually Friday", final=True))
         self.assertIsNotNone(InterruptionGate().offer("M M", final=True, word_confidences=(0.98, 0.97)))
 
+    def test_a_final_distinct_mixed_tail_requests_a_repeat_after_echo(self):
+        context = {
+            "reply": "We can talk for a while or leave a little quiet.",
+            "playback_filtered": True,
+            "playback_mixed": True,
+        }
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("for", **context))
+        self.assertTrue(gate.contaminated)
+        self.assertIsNone(gate.offer("for a short conversation", **context))
+        self.assertEqual(
+            gate.offer("for a short conversation", final=True, **context),
+            {"review_required": True, "basis": "local-recognition"},
+        )
+
+        for text, mixed in (
+            ("for a short conversation", False),
+            ("for a while conversation", True),
+            ("for a short short", True),
+            ("for a while or leave a little quiet", True),
+        ):
+            with self.subTest(text=text, mixed=mixed):
+                gate = InterruptionGate()
+                context["playback_mixed"] = mixed
+                self.assertIsNone(gate.offer("for", **context))
+                self.assertIsNone(gate.offer(text, final=True, **context))
+
     def test_hesitation_does_not_hide_a_clear_control_or_resolved_words(self):
         self.assertIsNotNone(InterruptionGate().offer("um wait"))
         gate = InterruptionGate()

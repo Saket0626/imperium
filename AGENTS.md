@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest quiet overlap evidence in docs/speech-pipeline-timing.md.
+  The signed Zipformer replay keeps the Friday repair together and
+  asks for a repeat on the mixed quiet request. Both decoders hold
+  playback on all three controls. Vosk remains configured and varied on
+  repeated clips. The packaged Calendar rehearsal verified one fixture
+  event. Owner disabled, $0.
+
 - Latest signed decoder comparison in docs/speech-pipeline-timing.md.
   The playback watch now holds an isolated unscored “M M.” The
   alternate decoder still missed the quiet request and split the

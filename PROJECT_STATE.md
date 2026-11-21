@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — preserve a quiet interruption and one-turn correction
+
+- A short unresolved playback overlap gets the existing correction
+  window. The signed Zipformer replay kept “wait, actually Friday”
+  together and asked for a repeat on a mixed quiet request without
+  admitting unclear words. Both decoders left all three negative
+  controls alone in source and wheel.
+- Vosk remains configured. Its repeat prompts varied on paired clips.
+  The packaged Calendar rehearsal still verified one exact Friday
+  fixture write with a matching follow-up. The next lab step is to
+  reproduce the Vosk variation with recognition timing and confidence,
+  then measure agreement across repeated signed runs before changing
+  defaults. Final handset delivery remains open. Owner disabled, $0.
+  [Quiet overlap and correction evidence](docs/speech-pipeline-timing.md#keep-the-quiet-interruption-and-its-correction-safe)
+
 ## Active increment — qualify alternate recognition on the signed phone path
 
 Vosk and Zipformer were compared on thirteen identical synthetic

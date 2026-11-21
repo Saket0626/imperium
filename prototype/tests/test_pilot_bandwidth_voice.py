@@ -986,6 +986,22 @@ class BandwidthVoiceTests(unittest.TestCase):
         capture.playback_filtered = True
         self.assertFalse(capture.recognized_backchannel())
 
+    def test_unresolved_short_watch_keeps_one_pause_for_a_late_wait(self):
+        capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 5120, 0.32, True, "")
+        capture.voiced = 5120
+        self.assertEqual(capture.endpoint_patience(), 1520)
+        capture.endpoint.observe("wait", 19000)
+        capture.gate.offer("wait")
+        self.assertEqual(capture.endpoint_patience(), 1520)
+        capture.endpoint.observe("wait actually Friday", 36000)
+        self.assertEqual(capture.endpoint_patience(), 720)
+
+        for watch, voiced in ((False, 5120), (True, 1600), (True, 8320)):
+            with self.subTest(watch=watch, voiced=voiced):
+                capture = _Capture("fixture", 0, 0, (), 0, 0, 0, voiced, voiced / 16000, watch, "")
+                capture.voiced = voiced
+                self.assertEqual(capture.endpoint_patience(), 720)
+
     def test_shorter_decoder_packets_preserve_backchannel_stability(self):
         capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 4800, 0.3, True, "")
         with patch("imperium.pilot.bandwidth_speech_host._FRAME_SAMPLES", 640):
