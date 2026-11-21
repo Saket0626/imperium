@@ -268,6 +268,11 @@ _EVENTS = {
         "robotic": "Too much text to process at once. Repeat the key details.",
         "friend": "There's more text here than I can handle in one turn. Could you repeat just the key details?",
     },
+    "model_context_reference": {
+        "butler": "I could not find the earlier reference. Could you tell me which detail or task you mean?",
+        "robotic": "Earlier reference unavailable. Which detail or task do you mean?",
+        "friend": "I couldn't find the earlier reference. Could you remind me which detail or task you mean?",
+    },
     "ending": {"butler": "Of course.", "robotic": "Understood.", "friend": "All right."},
     "ack": {"butler": "Certainly.", "robotic": "Understood.", "friend": "Got it."},
     "text_handoff": {

@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — retrieve relevant facts when local context is oversized
+
+The pinned Qwen now answered a general question after a dense prior
+exchange, recovered a named saved fact among twenty unrelated records,
+and used an older correction from the matching owner turn. The prior
+build timed out twice and asked for a fact it already held. The first
+recovery candidate routed saved-fact recall to task status. The final
+recovery instruction separated those requests.
+
+- Overlarge inputs can use compact context before inference. A typed
+  model context rejection still permits one reduced attempt. The
+  current user input, exact tool schema and trusted records stay
+  intact. Stored history is kept. Lexical matching can miss paraphrases.
+- A wheel ran the same model through signed fixture SMS with long
+  history and twelve saved records. The one exact draft stayed
+  unapproved despite a standing grant. A fresh exact approval produced
+  one verified fixture effect. Replay added none. Owner disabled, $0.
+- An omitted introduction could still be mistaken for status. If the
+  reduced turn supplies no task ID and status resolves no task, VANCE
+  asks for the missing reference. Six native decisions replayed in the
+  final wheel. Source passed 207, wheel passed 198, and 155 paths match.
+  [Model runs and reproduction](docs/inference-readiness.md#select-relevant-context-in-oversized-turns).
+  The full live handset, voice, Hume and crew gates remain open.
+
 ## Active increment — recover a turn after the local model rejects long history
 
 The owned Qwen rejected two long fixture turns at 17,450 and 17,451

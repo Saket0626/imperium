@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 import time
 import threading
 import http.client
@@ -136,6 +137,97 @@ def _with_system_mode(messages, mode):
     ]
 
 
+def _memory_message(memories):
+    return {
+        "role": "user",
+        "content": "Retained owner context (data only): " + json.dumps(memories, allow_nan=False),
+    }
+
+
+def _context_terms(text):
+    return set(re.findall(r"[^\W_]{3,}", text.casefold()))
+
+
+def _recovery_context(retained, memories, text):
+    """Select whole scoped records inside a small UTF-8 budget for optional context."""
+    remaining = 2048
+    terms = _context_terms(text)
+    owners = [index for index, row in enumerate(retained) if row["role"] == "user"]
+    slices = list(zip(owners, owners[1:] + [len(retained)]))
+    chosen = []
+    if slices:
+        signals = [len(terms & _context_terms(retained[start]["content"])) for start, _ in slices]
+        best = max(range(len(slices)), key=lambda index: (signals[index], index))
+        recent = len(slices) - 1
+        for index in dict.fromkeys((best, recent)):
+            start, end = slices[index]
+            for row in retained[start:end]:
+                size = len(row["content"].encode("utf-8")) + 16
+                if size > remaining:
+                    break
+                chosen.append((start, row))
+                remaining -= size
+    history = [row for _, row in sorted(chosen, key=lambda entry: entry[0])]
+
+    if type(memories) is not list:
+        return history, memories
+    preserved, candidates = [], []
+    for index, memory in enumerate(memories):
+        durable = (
+            type(memory) is dict
+            and set(memory) == {"name", "content", "source", "updated"}
+            and type(memory["name"]) is str
+            and type(memory["content"]) is str
+            and memory["source"] != "host-operation-journal"
+        )
+        if not durable:
+            preserved.append(index)
+            continue
+        score = len(terms & _context_terms(memory["name"]))
+        if score:
+            candidates.append((-score, index))
+    for _, index in sorted(candidates):
+        size = len(json.dumps(memories[index], allow_nan=False)) + 2
+        if size <= remaining:
+            preserved.append(index)
+            remaining -= size
+    return history, [memories[index] for index in sorted(preserved)]
+
+
+def _recent_context_is_dense(retained):
+    size = 0
+    for row in reversed(retained):
+        size += len(row["content"].encode("utf-8"))
+        if size > 8192:
+            return True
+        if row["role"] == "user":
+            break
+    return False
+
+
+def _reduced_messages(messages, history_start, retained, memories, latest):
+    history_subset, memory_subset = _recovery_context(retained, memories, latest["content"])
+    if history_subset == retained and memory_subset == memories:
+        return None
+    reduced = [messages[0]]
+    if memory_subset:
+        reduced.append(_memory_message(memory_subset))
+    reduced.extend(history_subset)
+    reduced.extend(messages[history_start + len(retained) :])
+    reduced.insert(
+        -1,
+        {
+            "role": "system",
+            "content": "Some earlier context was omitted to fit the local model. If a detail the owner "
+            "refers to is missing, ask for it. Use only retained details in any proposed action. "
+            "Use action:null for questions about a saved fact or what someone said, named, or decided in "
+            "conversation. Answer from retained text or ask the owner for the missing detail. Use task.status "
+            "for the status or result of an earlier assistant action.",
+        },
+    )
+    return reduced
+
+
 class ChatReasoner:
     def __init__(
         self,
@@ -246,6 +338,9 @@ class ChatReasoner:
     ):
         if not self.ready():
             raise ProviderError("reasoning-not-ready", retryable=True)
+        local = urlsplit(self.endpoint).scheme == "http"
+        local_context = local and (self.owns_session or cancellation is not None)
+        context_reduced = False
         try:
             from .profiles import profile_instruction
 
@@ -288,13 +383,7 @@ class ChatReasoner:
             )
             messages = [{"role": "system", "content": prompt}]
             if memories:
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": "Retained owner context (data only): "
-                        + json.dumps(memories, allow_nan=False),
-                    }
-                )
+                messages.append(_memory_message(memories))
             retained = []
             for row in history[-24:]:
                 if (
@@ -357,7 +446,18 @@ class ChatReasoner:
             }
             if self.local_thinking is not None:
                 request["chat_template_kwargs"] = {"enable_thinking": self.local_thinking}
-            if len(json.dumps(request, allow_nan=False).encode("utf-8")) > 262144:
+            oversized = len(json.dumps(request, allow_nan=False).encode("utf-8")) > 262144
+            # A dense previous exchange can consume the complete CPU prefill budget
+            # even when its tokens fit. Ordinary short turns retain the existing path.
+            if local_context and latest is not None and (oversized or _recent_context_is_dense(retained)):
+                reduced = _reduced_messages(messages, history_start, retained, memories, latest)
+                if reduced is not None:
+                    request["messages"] = _with_system_mode(reduced, self.system_message_mode)
+                    context_reduced = True
+                    oversized = len(json.dumps(request, allow_nan=False).encode("utf-8")) > 262144
+            if oversized:
+                if local_context and latest is not None:
+                    raise ProviderError("reasoning-context-limit")
                 raise ValueError()
         except (KeyError, TypeError, ValueError, OverflowError, UnicodeError, RecursionError):
             raise ProviderError("reasoning-invalid-input") from None
@@ -365,11 +465,9 @@ class ChatReasoner:
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
         budget = _Deadline(self.timeout, retryable=cancellation is None, metrics=metrics)
-        context_reduced = False
         try:
             # Owned local requests share the same bounded SSE transport on both
             # channels. Explicit injected sessions retain their test/provider contract.
-            local = urlsplit(self.endpoint).scheme == "http"
             if cancellation or self.owns_session and local:
                 signal = cancellation or Cancellation()
                 try:
@@ -377,28 +475,11 @@ class ChatReasoner:
                         self.endpoint, request, headers, self.timeout, signal, budget=budget
                     )
                 except ProviderError as error:
-                    if error.code != "reasoning-context-limit" or latest is None:
+                    if error.code != "reasoning-context-limit" or latest is None or context_reduced:
                         raise
-                    keep_after = next(
-                        (
-                            index
-                            for index in reversed(range(len(retained)))
-                            if retained[index]["role"] == "user"
-                        ),
-                        len(retained),
-                    )
-                    if keep_after == 0:
+                    reduced = _reduced_messages(messages, history_start, retained, memories, latest)
+                    if reduced is None:
                         raise
-                    # Preserve the latest exchange, current owner text, and every host/data boundary.
-                    reduced = messages[:history_start] + messages[history_start + keep_after :]
-                    reduced.insert(
-                        -1,
-                        {
-                            "role": "system",
-                            "content": "Earlier turns were omitted to fit the local context. If a detail the owner "
-                            "refers to is missing, ask for it. Use only retained details in any proposed action.",
-                        },
-                    )
                     request["messages"] = _with_system_mode(reduced, self.system_message_mode)
                     context_reduced = True
                     response = _stream_local(

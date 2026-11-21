@@ -199,6 +199,29 @@ class ProfileThreadTests(unittest.TestCase):
         self.assertEqual(self.effects, [])
         self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
 
+    def test_missing_reference_in_reduced_context_clarifies_over_text_and_voice(self):
+        from imperium.pilot.local_voice import LocalVoiceSession
+        from imperium.pilot.work_status import UNAVAILABLE
+
+        self.plan = {
+            "action": {"name": "task.status", "arguments": {}},
+            "reply": "",
+            "host_context_reduced": True,
+        }
+        self.say("What exact introduction did we settle on for the observatory briefing?")
+        self.assertIn("which detail or task you mean?", self.sent[-1])
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "Could you recall the wording we used?"
+        generation, event_id, token = session.begin(text)
+        reply = session.generate(text, generation, event_id, token)
+        self.assertEqual(reply["text"], self.sent[-1])
+        self.assertIsNone(reply["action_id"])
+        self.plan.pop("host_context_reduced")
+        self.say("Did you send the email we discussed?")
+        self.assertEqual(self.sent[-1], UNAVAILABLE)
+        self.assertEqual(self.effects, [])
+
     def test_reset_clears_channel_override_preserves_voice_and_rejects_stale_preferences(self):
         self.store.set_preferences(
             "owner",

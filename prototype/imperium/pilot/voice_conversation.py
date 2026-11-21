@@ -220,6 +220,7 @@ def respond(
         return clarification(error), None
     bound_clock_answer = action is not None
     mail_contact = None
+    context_reduced = False
     if not bound_clock_answer:
         from .model_readiness import available, WAIT_REPLY
 
@@ -282,6 +283,7 @@ def respond(
             latency_ms=(time.monotonic() - started) * 1000,
         )
         action = plan.get("action")
+        context_reduced = plan.get("host_context_reduced") is True
     elif timings is not None:
         timings["planning_path"] = "calendar-clock-answer"
     if not current():
@@ -324,7 +326,9 @@ def respond(
         from .work_status import resolve
 
         status_started = time.perf_counter()
-        reply, evidence = resolve(pilot.store, account, args, event_id, channel="voice")
+        reply, evidence = resolve(
+            pilot.store, account, args, event_id, channel="voice", context_reduced=context_reduced
+        )
         status_ms = (time.perf_counter() - status_started) * 1000
         if not current():
             raise ProviderError("voice-turn-interrupted")

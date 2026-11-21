@@ -415,7 +415,7 @@ def foreground_progress(store, db, account, event_id, task_id):
     return True, (task["lease"], message, utc(now))
 
 
-def resolve(store, account, arguments, event_id, *, channel):
+def resolve(store, account, arguments, event_id, *, channel, context_reduced=False):
     """Select by the current owner turn or by recent journal links."""
     from .engine import validate_arguments
     from .revisions import latest_target
@@ -447,8 +447,13 @@ def resolve(store, account, arguments, event_id, *, channel):
             except (KeyError, TypeError, ValueError):
                 continue
     if not tasks:
+        reply = (
+            render_event("model_context_reference", preferences=account["preferences"], channel=channel)
+            if context_reduced and not owner_ids
+            else UNAVAILABLE
+        )
         return (
-            UNAVAILABLE,
+            reply,
             {"version": VERSION, "resolution": "unavailable", "as_of": utc(store.clock())},
         )
     if len(tasks) != 1:

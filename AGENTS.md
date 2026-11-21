@@ -1,6 +1,13 @@
 # VANCE working agreement
 
 - Latest increment in docs/inference-readiness.md and PROJECT_STATE.
+  Dense local context can compact before inference. The reduced request
+  keeps relevant whole messages and named facts. Three pinned model
+  cases passed. The exact wheel fixture kept one verified effect behind
+  fresh approval and clarified missing references after replay. Owner
+  disabled and $0.
+
+- Latest increment in docs/inference-readiness.md and PROJECT_STATE.
   The existing Qwen recovers one turn after a typed context rejection.
   Native voice fixtures keep the correction and exact Gmail draft.
   Recovered proposals require durable review. Source 195, wheel 194

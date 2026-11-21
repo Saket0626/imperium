@@ -254,3 +254,88 @@ index links the two native errors, recovery records, package hash and
 the signed fixture counts to the published revision. The next input-size
 check should cover a single very large prior exchange that leaves too
 little room even after older turns are removed.
+
+## Select relevant context in oversized turns
+
+At `ef0ef82`, a dense prior exchange and an older correction buried in
+twenty archival rows both reached the 60-second reply deadline. A third
+turn with twenty unrelated saved records reached the context limit and
+asked for details despite having the requested fact. The dense exchange
+used synthetic UTF-8 data within the normal per-message character bounds.
+
+The owned local route now compacts before inference when the newest
+prior exchange exceeds 8 KiB of UTF-8 or the input crosses the transport
+frame limit. The typed native rejection still permits one attempt with
+reduced context. The original provider deadline remains in force and a
+context rejection on a compact request returns the normal clarification.
+
+The compact request keeps the unchanged current turn, tool schemas,
+host instructions and turn-bound records. A 2 KiB budget covers optional
+prior messages and saved facts. Whole prior messages are selected from
+the best matching owner exchange and the latest exchange. Saved fact
+names are compared with the current user text. Stored history and facts
+remain intact. This is a local lexical heuristic, so paraphrases and
+older references can still require clarification. The action derived
+from reduced context still requires exact review.
+
+The first selection probe kept the saved fact but the model treated the
+question as a previous task's status. A recovery instruction then
+distinguished the value of a saved fact from the status of earlier work.
+The next matched source run answered all three synthetic questions and made
+no action proposal. Results show reply text after isolated prefill, one
+observation per case per build, with simulated playback.
+
+| Case | `ef0ef82` | Final source |
+| --- | --- | --- |
+| Dense prior exchange, general question | Timed out at 60.09 s | Explained the compass in 13.55 s |
+| Saved fact among unrelated records | Asked to repeat details | Recalled ORCHID-42 in 17.21 s |
+| Older correction among archival rows | Timed out at 60.06 s | Recalled the ORCHID-42 correction in 19.08 s |
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -u .vance/run-context-relevance-probe.py baseline
+.\.venv\Scripts\python.exe -u .vance/run-context-relevance-probe.py recovery
+.\.venv\Scripts\python.exe -u .vance/run-context-relevance-probe.py grounded
+```
+
+The three native reports share the same recorded fixture. Repeating the
+historical arms requires their corresponding source and fresh output
+directories. The source and package tests also check that the complete
+current input survives compaction and the restricted model gateway
+preserves the typed context-limit path.
+
+The first wheel ran the signed SMS fixture with a long conversation and
+twelve unrelated saved facts. The pinned model produced the exact Gmail
+draft in 16.58 s through the fixture review submission. The standing
+grant caused zero effects before review. One fresh exact approval reached
+verified in the fixture and replay produced no additional effect. No
+live carrier or connected account took part.
+
+An omitted introduction still prompted the model to select task status.
+The packaged model run reproduced that selection and correctly selected
+task status for a real question about earlier work. The host now asks for
+the missing reference when a compacted turn selects task status and the
+journal resolves no task, unless the owner supplied an exact task ID.
+All six native decisions replayed through the final wheel, including
+both unresolved cases and the exact signed approval. The final wheel
+contains the same reasoning source as the native run. Replay verifies
+the host changes with identical model output. It introduces no new
+inference or provider requests.
+
+The focused source passed 207 tests and the final wheel passed 198.
+All 155 final wheel paths matched source. Ruff, formatting, compilation,
+targeted typing and dependencies passed. The owner task stayed disabled,
+the prior SMS receipt and owner config hashes matched, and spending was $0.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest test_pilot_reasoning test_pilot_model_gateway test_pilot_model_runtime test_pilot_request_deadline test_pilot_draft_review test_pilot_service test_pilot_local_voice test_pilot_profile_threads test_pilot_presence test_pilot_reply_benchmark test_pilot_status_benchmark -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/context-relevance-dialogue
+$wheel = Get-Item .vance/wheels/context-relevance-dialogue/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.venv\Scripts\python.exe -u .vance/run-context-relevance-dialogue-wheel.py dialogue-wheel
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/context-relevance-published
+.\.venv\Scripts\python.exe -u .vance/check-context-relevance-published-wheel.py
+$wheel = Get-Item .vance/wheels/context-relevance-published/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.venv\Scripts\python.exe -u .vance/replay-context-relevance-published.py
+```

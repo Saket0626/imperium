@@ -576,7 +576,14 @@ class Pilot:
         if name == "task.status":
             from .work_status import resolve
 
-            reply, evidence = resolve(self.store, account, args, task["args"]["event_id"], channel="sms")
+            reply, evidence = resolve(
+                self.store,
+                account,
+                args,
+                task["args"]["event_id"],
+                channel="sms",
+                context_reduced=context_reduced,
+            )
             return self._reply(task, reply, presentation={"work_status": evidence})
         if not revision:
             validate_arguments(self.capabilities[name]["parameters"], args)

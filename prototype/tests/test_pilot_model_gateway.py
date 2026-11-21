@@ -170,7 +170,7 @@ class ModelGatewayTests(unittest.TestCase):
             connection.close()
         self.assertEqual(self.calls, [])
 
-    def send_reasoning_turn(self, *, mode="separate", history=None):
+    def send_reasoning_turn(self, *, mode="separate", history=None, memories=None):
         reasoner = ChatReasoner(
             f"http://127.0.0.1:{self.gateway.server_port}/v1/chat/completions",
             "test-model",
@@ -189,7 +189,9 @@ class ModelGatewayTests(unittest.TestCase):
                     {"role": "assistant", "content": "correction acknowledged"},
                     {"role": "user", "content": "current request"},
                 ],
-                memories=[{"name": "fixture", "fact": "a retained record"}],
+                memories=memories
+                if memories is not None
+                else [{"name": "fixture", "fact": "a retained record"}],
                 capabilities={},
                 now="2026-11-17T18:07:00Z",
                 timezone="America/Chicago",
@@ -215,6 +217,71 @@ class ModelGatewayTests(unittest.TestCase):
                 system = "\n".join(item["content"] for item in retry["messages"] if item["role"] == "system")
                 self.assertIn("Current UTC:", system)
                 self.assertIn("If a detail the owner refers to is missing, ask for it.", system)
+
+    def test_recovery_keeps_an_older_relevant_exchange_and_named_saved_fact(self):
+        self.rejections = [CONTEXT_REJECTION]
+        correction = "The workshop codename is ORCHID-42."
+        current = "What workshop codename was saved?"
+        selected = {"name": "workshop codename", "content": correction, "source": "fact-1", "updated": 1}
+        omitted = {"name": "archive", "content": "unrelated data", "source": "fact-2", "updated": 2}
+        operation = {
+            "name": "action-being-corrected",
+            "content": "draft journal details",
+            "source": "host-operation-journal",
+            "updated": 3,
+        }
+        plan, _ = self.send_reasoning_turn(
+            history=[
+                {"role": "user", "content": correction},
+                {"role": "assistant", "content": "I have the correction."},
+                {"role": "user", "content": "archived note " * 150},
+                {"role": "user", "content": current},
+            ],
+            memories=[omitted, selected, operation],
+        )
+        self.assertTrue(plan["host_context_reduced"])
+        self.assertEqual(len(self.calls), 2)
+        retry = self.calls[-1][2]["messages"]
+        data = retry[1]["content"].removeprefix("Retained owner context (data only): ")
+        self.assertEqual(json.loads(data), [selected, operation])
+        self.assertEqual(
+            [row["content"] for row in retry[2:] if row["role"] != "system"],
+            [
+                correction,
+                "I have the correction.",
+                current,
+            ],
+        )
+
+    def test_dense_previous_exchange_is_compacted_before_inference(self):
+        dense_history = [
+            {"role": "user", "content": "棚" * 1900},
+            {"role": "assistant", "content": "図" * 1300},
+            {"role": "user", "content": "What is a compass used for?"},
+        ]
+        plan, _ = self.send_reasoning_turn(history=dense_history, memories=[])
+        self.assertTrue(plan["host_context_reduced"])
+        self.assertEqual(len(self.calls), 1)
+        request = self.calls[0][2]["messages"]
+        self.assertEqual([row for row in request if row["role"] != "system"], [dense_history[-1]])
+
+    def test_compacts_overfull_serialized_history_and_keeps_the_current_request(self):
+        current = {"role": "user", "content": "Explain the latest correction."}
+        last_exchange = [
+            {"role": "user", "content": "Latest correction is ORCHID-42."},
+            {"role": "assistant", "content": "I have the correction."},
+        ]
+        overflow = [{"role": "user", "content": "🌿" * 2000} for _ in range(16)]
+        plan, _ = self.send_reasoning_turn(history=overflow + last_exchange + [current], memories=[])
+        self.assertTrue(plan["host_context_reduced"])
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(
+            [row for row in self.calls[0][2]["messages"] if row["role"] != "system"],
+            [
+                *last_exchange,
+                current,
+            ],
+        )
 
     def test_unrelated_model_error_is_forwarded_without_retry(self):
         self.rejections = [{"error": {"type": "invalid_request_error", "code": 400}}]
