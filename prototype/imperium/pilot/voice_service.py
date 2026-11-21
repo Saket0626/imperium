@@ -340,8 +340,10 @@ class VoiceRuntime:
         from .presence import current_db
 
         with self.store.db() as db:
+            db.execute("BEGIN")
             return bool(
                 self._account(db)
+                and self.pilot.google_reply_current(self.account_id, db)
                 and db.execute(
                     "SELECT 1 FROM voice_bridge_turns WHERE account_id=? AND event_id=? AND state='completed'",
                     (self.account_id, event_id),

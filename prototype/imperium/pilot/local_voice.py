@@ -109,6 +109,7 @@ class LocalVoiceSession:
         self.reply_uses_journal = False
         self.playback_offer: tuple[str, dict[str, Any]] | None = None
         self.request_id = None
+        self.pilot.sync_google_disconnect(account_id)
         account = self.store.account(account_id)
         self.crew_profile = account["sms_provider"] == "local"
         if (
@@ -142,14 +143,19 @@ class LocalVoiceSession:
             or (self._carrier_live is not None and not self._carrier_live())
         ):
             return None
-        with nullcontext(db) if db is not None else self.store.db() as db:
+        with nullcontext(db) if db is not None else self.store.db() as journal:
+            if db is None:
+                journal.execute("BEGIN")
             fields = "a.preferences" if preferences else "1"
-            return db.execute(
+            row = journal.execute(
                 f"SELECT {fields} FROM local_voice_sessions s JOIN accounts a ON a.id=s.account_id "
                 "WHERE s.id=? AND s.expires>? AND a.enabled=1 AND a.epoch=s.epoch "
                 "AND (a.provisioned=1 OR a.sms_provider='local')",
                 (self.id, self.store.clock()),
             ).fetchone()
+            return (
+                row if row is not None and self.pilot.google_reply_current(self.account_id, journal) else None
+            )
 
     def analysis_preferences(self):
         row = self._active_session(preferences=True)
@@ -370,19 +376,13 @@ class LocalVoiceSession:
             with self.lock:
                 self.busy = False
 
-    def _read_status(self, generation, event_id, target, *, timeout, revoked_revision=None):
+    def _read_status(self, generation, event_id, target, *, timeout):
         from .work_status import refresh
 
         with self.store.db(timeout=timeout) as db:
             db.execute("BEGIN")
             if generation != self.generation or event_id != self.event_id or not self._valid(db):
                 return None
-            if revoked_revision is not None:
-                row = db.execute(
-                    "SELECT revision FROM google_disconnects WHERE account_id=?", (self.account_id,)
-                ).fetchone()
-                if row is None or row["revision"] < revoked_revision:
-                    return None
             account = dict(db.execute("SELECT * FROM accounts WHERE id=?", (self.account_id,)).fetchone())
             account["preferences"] = json.loads(account["preferences"])
             reply, evidence = refresh(self.store, db, account, event_id, target, channel="voice")
@@ -390,9 +390,7 @@ class LocalVoiceSession:
 
     def status_at_submission(self, generation, event_id, target):
         """Read saved evidence and the pending disconnect marker without waiting on writers."""
-        tokens = self.pilot.local_token_store
-        revision = tokens.revoked_revision(self.account_id, timeout=0) if tokens is not None else None
-        return self._read_status(generation, event_id, target, timeout=0, revoked_revision=revision)
+        return self._read_status(generation, event_id, target, timeout=0)
 
     def prepare_playback(self, generation, request_id, *, analysis_delivery=None, include_binding=False):
         """Release a status once, using the latest saved state of its selected task."""

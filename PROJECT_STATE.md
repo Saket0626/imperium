@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Active increment — fence ordinary voice while Google disconnect cleanup is pending
+
+The prior wheel leaked ordinary reply playback in three isolated
+cases after a token-store revocation and before journal cleanup.
+Streaming and cached phone replies now check the pending marker.
+Browser acknowledgment uses the same local session guard before
+saving a heard prefix. A fresh local session applies the cleanup
+before establishing its epoch.
+
+- Focused signed tests suppressed new audio, cleared already
+  streaming audio and removed the stale Gather/Say cache before
+  the account epoch changed. Earlier status fixtures still passed.
+- The healthy signed Calendar fixture retained one exact Friday
+  write and matching text in both wheels. Six source tests, 213
+  packaged tests and five final boundary checks passed. All 155
+  package paths matched.
+- [Privacy boundary and evidence](docs/privacy-lifecycle.md#fence-ordinary-voice-replies-during-a-pending-google-disconnect).
+  Owner disabled, $0. Live handset and Bandwidth trial access
+  remain open.
+
 ## Active increment — exercise recovery with a torn offline or receipt commit
 
 The offline fixture now removes bytes from the final SQLite commit frame in a

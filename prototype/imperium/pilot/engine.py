@@ -6,6 +6,7 @@ from contextlib import contextmanager
 import json
 import math
 import re
+import sqlite3
 import time
 
 from .contracts import Evidence, ProviderError
@@ -130,6 +131,23 @@ class Pilot:
                 from .google import recover_google_connection
 
                 recover_google_connection(self.store, self.local_token_store, account_id)
+
+    def google_reply_current(self, account_id, db):
+        """Fence an output while a local disconnect is still being applied."""
+        tokens = self.local_token_store
+        if tokens is None:
+            return True
+        try:
+            revision = tokens.revoked_revision(account_id, timeout=0)
+            if revision is None:
+                return True
+            row = db.execute(
+                "SELECT revision,cached_reads_cleared FROM google_disconnects WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+            return bool(row and row["revision"] >= revision and row["cached_reads_cleared"])
+        except sqlite3.OperationalError:
+            return False
 
     def model_capabilities(self, account_id):
         if self.local_token_store is not None and (

@@ -673,6 +673,8 @@ class _Call:
 
     def _submit_audio(self, now):
         if not self.session.current(self.generation):
+            if self.status is not None:
+                self.withdrawn_status += 1
             self._clear()
             return
         released_after_backchannel = False

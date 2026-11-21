@@ -616,6 +616,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.pilot.connector = lambda account: GoogleConnector(
             account, tokens, session=http, clock=lambda: self.now
         )
+        self.pilot.local_token_store = tokens
         thursday = (
             "Create Radio practice on Thursday December 3, 2026, "
             "from 2 PM to 2:30 PM America/Chicago on my primary calendar."
@@ -1013,6 +1014,63 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_streamed_status_clears_after_a_pending_disconnect_marker(self):
         self.stream_status_race("disconnect-during-audio")
+
+    def test_model_speech_checks_pending_google_disconnect_before_audio(self):
+        self.stream_google_disconnect(already_playing=False)
+
+    def test_model_speech_checks_pending_google_disconnect_during_audio(self):
+        self.stream_google_disconnect(already_playing=True)
+
+    def stream_google_disconnect(self, *, already_playing):
+        tokens = EncryptedTokenStore(self.directory / "ordinary-voice-google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "scopes": list(SCOPES),
+                "expires_at": self.now + 3600,
+                "email": "owner@example.test",
+                "subject": "ordinary-voice-fixture",
+            },
+        )
+        self.pilot.local_token_store = tokens
+        epoch = self.store.account("owner")["epoch"]
+        entered, release = threading.Event(), threading.Event()
+
+        def synthesize(reply, token):
+            self.assertIn("Iris", reply["text"])
+            entered.set()
+            if not already_playing:
+                self.assertTrue(release.wait(5))
+            return b"\x92" * 320 * 35
+
+        decoder = SpeechFixture({b"\xa0": "What project did we discuss?"})
+        with self.stream_speech(lambda: decoder, synthesize) as (host, client):
+            try:
+                began = time.monotonic()
+                for sequence, code in enumerate([b"\xa0"] * 14 + [b"\xff"] * 46, 1):
+                    client.send(media_frame(sequence, code * 160))
+                    time.sleep(max(0, began + sequence * 0.02 - time.monotonic()))
+                self.assertTrue(entered.wait(3))
+                if already_playing:
+                    self.assertEqual(json.loads(client.recv(timeout=4))["eventType"], "playAudio")
+                tokens.revoke("owner")
+                self.assertEqual(self.store.account("owner")["epoch"], epoch)
+                release.set()
+                if already_playing:
+                    for _ in range(4):
+                        if json.loads(client.recv(timeout=1))["eventType"] == "clear":
+                            break
+                    else:
+                        self.fail("The pending disconnect did not clear model speech")
+                with self.assertRaises(TimeoutError):
+                    client.recv(timeout=0.2)
+                client.send(json.dumps(stream_event("stop")))
+                self.assertTrue(host.done.wait(3))
+            finally:
+                release.set()
+        self.assertEqual(self.store.account("owner")["epoch"], epoch)
+        self.assertEqual(self.payloads, [])
 
     def stream_status_race(self, scenario):
         from websockets.exceptions import ConnectionClosedError

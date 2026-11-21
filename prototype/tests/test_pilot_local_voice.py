@@ -95,6 +95,40 @@ class LocalVoiceTests(unittest.TestCase):
         self.assertEqual([row["role"] for row in self.store.history("owner")], ["user"])
         self.assertEqual(self.store.status("owner")["tasks"], [])
 
+    def test_pending_google_disconnect_fences_heard_history_and_recovers_for_a_new_session(self):
+        from cryptography.fernet import Fernet
+
+        from imperium.pilot.google import EncryptedTokenStore, SCOPES
+
+        tokens = EncryptedTokenStore(
+            Path(self.store.path).parent / "local-voice-google", Fernet.generate_key()
+        )
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "scopes": list(SCOPES),
+                "expires_at": self.now + 3600,
+                "email": "owner@example.test",
+                "subject": "local-voice-fixture",
+            },
+        )
+        self.pilot.local_token_store = tokens
+        reply = self.turn()
+        epoch = self.store.account("owner")["epoch"]
+        tokens.revoke("owner")
+        self.assertEqual(self.store.account("owner")["epoch"], epoch)
+        self.assertFalse(self.session.acknowledge(reply["generation"], len(reply["text"]), complete=True))
+        self.assertNotIn(reply["text"], json.dumps(self.store.history("owner")))
+
+        fresh = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(fresh.close)
+        self.assertEqual(self.store.account("owner")["epoch"], epoch + 1)
+        request = "Can we start over?"
+        self.model.plan["reply"] = "We can start fresh."
+        retried = fresh.generate(request, *fresh.begin(request))
+        self.assertEqual(retried["text"], "We can start fresh.")
+
     def test_unrecoverable_context_limit_asks_for_key_details_without_creating_work(self):
         with patch.object(self.model, "respond", side_effect=ProviderError("reasoning-context-limit")):
             reply = self.turn()

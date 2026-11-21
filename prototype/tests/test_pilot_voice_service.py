@@ -1121,6 +1121,33 @@ class VoiceServiceTests(unittest.TestCase):
                 ).fetchone()[0]
             )
 
+    def test_cached_phone_reply_checks_pending_google_disconnect_at_playback(self):
+        tokens = EncryptedTokenStore(
+            Path(self.store.path).parent / "cached-reply-google", Fernet.generate_key()
+        )
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "scopes": list(SCOPES),
+                "expires_at": self.now + 3600,
+                "email": "owner@example.test",
+                "subject": "cached-reply-fixture",
+            },
+        )
+        self.pilot.local_token_store = tokens
+        self.authenticate()
+        self.turn("What project did we discuss?")
+        self.assertEqual(self.wait_turn(), "ready")
+        epoch = self.store.account("owner")["epoch"]
+        tokens.revoke("owner")
+        self.assertEqual(self.store.account("owner")["epoch"], epoch)
+        _, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertNotIn("The project is called Iris", body)
+        with self.runtime.adapter._db() as db:
+            row = db.execute("SELECT state,reply FROM voice_turns WHERE call_sid=? AND sequence=1", (CALL,))
+            self.assertEqual(tuple(row.fetchone()), ("interrupted", None))
+
     def test_managed_phone_reply_uses_assistant_journal_and_erases_legacy_copy(self):
         private_text = "The synthetic crew note is ink-arch-849."
         other_text = "This unrelated legacy text is outside the erased scope."

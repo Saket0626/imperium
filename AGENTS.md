@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/privacy-lifecycle.md and PROJECT_STATE.
+  Ordinary voice now uses the read-only pending Google disconnect
+  fence for new and streaming audio, cached phone replies, and
+  browser playback acknowledgment. Fresh local sessions apply
+  pending cleanup. Wheel 213, owner disabled, $0.
+
 - Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
   Torn SQLite link-loss and receipt commits now have fixture coverage.
   Worker restart retires the old approval before claim, or keeps the

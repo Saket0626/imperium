@@ -1,5 +1,50 @@
 # Local privacy lifecycle increment
 
+## Fence ordinary voice replies during a pending Google disconnect
+
+The local token store can record a disconnect before the main
+conversation journal finishes applying it. The old package
+released an ordinary model reply in that window on both phone
+paths. A reply in synthesis sent audio, a reply already
+playing sent more packets, and the cached Gather/Say response
+included the old text. The existing status path already had
+a pending-marker check.
+
+Voice now checks the local marker and the applied cache-cleanup
+record before releasing a reply. The check uses read-only metadata
+and the same account journal snapshot as session validation.
+The phone stream can discard pending playback or send a clear
+for audio it has already queued. Gather/Say can discard the stale
+cache. A late browser playback acknowledgment cannot add the
+reply to history. Starting a fresh local session applies the
+pending disconnect before it captures the account epoch.
+
+The signed fixtures revoke only the fixture token store, so the
+main account epoch stays unchanged while the stale media is
+blocked. This exercises the gap directly. The focused source
+checks also preserve the status-specific behavior and verify that
+a fresh local-only conversation can continue after cleanup.
+Carrier playback after VANCE has already submitted audio still
+needs handset evidence.
+
+Six focused source checks, five final packaged boundary checks
+and the 213-test packaged suite passed. All 155 package paths
+matched source. The prior and current wheels also ran the same
+signed Calendar conversation with a healthy fixture connector.
+Each verified exactly one Friday write after fresh approval and
+produced matching follow-up text. Lint, formatting, compilation
+and dependency checks passed. The two typing diagnostics match
+the prior source. Owner disabled and $0.
+
+```powershell
+$wheel = Get-Item .vance/wheels/voice-disconnect-fence-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_local_voice test_pilot_privacy test_pilot_revisions test_pilot_voice_contention test_pilot_context_handoff test_pilot_voice_analysis -q
+.\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --model .vance/assets/vosk-model-small-en-us-0.15 --source wheel --analysis off --acknowledged-correction .vance/interruption-baseline-waveforms.json --resume-during-reply
+```
+
+## Earlier privacy lifecycle checkpoint
+
 Implementation checkpoint `e0d510f86bb6ad8cfbcba9f06932cc908f38f0cd` was
 committed/pushed to `main` and matched against its remote ref.
 
