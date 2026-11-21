@@ -236,6 +236,54 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-home-drafts
 ```
 
+### Recover a draft edit after restart
+
+The private editor saves the draft text, a revision and the edit's request ID
+in one SQLite transaction. Returning a draft to its original wording advances
+the revision. An editor holding the original revision must reopen the draft
+before changing it. Existing drafts keep their content on upgrade and receive
+fresh version tokens when opened.
+
+While the draft is still editable, an exact retry of its latest committed edit
+returns that saved revision. The draft, previous version, request ID and
+payload must match. A replay with changed wording is rejected, and a draft
+already in review stays frozen. Reopening the browser panel retrieves the
+current saved draft after a lost connection.
+
+A detached SQLite recovery fixture truncated the final commit frame of an edit.
+On restart the journal recovered the previous payload and version together,
+then committed the retried edit once. A separate fixture exited after the edit
+committed. Its exact retry returned the saved version without advancing it.
+Both exercised the actual store on isolated data. Only the SQLite copy in the
+fixture was truncated.
+
+Three authenticated WebSocket runs per build used six actual local voice CLI
+processes per build. Each saved an offline draft, committed one edit, stopped the first
+server with the edit receipt unread, and recovered it through a fresh launch.
+The original draft ID, exact recipient and multiline body remained intact.
+Restoring the simulated link preserved the draft and created zero dispatch
+tasks. These runs simulate process loss and link changes.
+
+Twenty packaged runs raced two distinct edits against the same version. One
+edit committed in each run. Twenty simultaneous identical retries returned
+the same saved revision to both callers and advanced the revision once.
+The earlier wheel reproduced the stale version and post-commit retry failures.
+The source and exact wheel each passed 148 focused checks. All 156 runtime
+files in the wheel matched the source. No live provider request, account
+change or spend occurred.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/probe-draft-edit-reconnect.py
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_presence test_pilot_privacy test_pilot_local_voice test_pilot_company_controls test_pilot_context_handoff test_pilot_google_review
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/draft-revisions
+$wheel = Get-Item .vance/wheels/draft-revisions/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/probe-draft-edit-reconnect.py
+.\.vance\activity-env\Scripts\python.exe .vance/probe-home-draft-edit-races.py
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_presence test_pilot_privacy test_pilot_local_voice test_pilot_company_controls test_pilot_context_handoff test_pilot_google_review
+```
+
 ### Text commands
 
 ```text

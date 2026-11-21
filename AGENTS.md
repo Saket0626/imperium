@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest Messages Home evidence in docs/company-offline-analogs.md.
+  Draft edit versions survive restored wording and process loss. A
+  byte-for-byte edit retry recovers the saved revision. A torn commit
+  recovers the previous text and revision together. Source and wheel
+  each passed 148 checks. Owner disabled, $0.
+
 - Latest dry-crew increment in docs/drycrew-contact-loss.md. The local
   operator can mute a fresh or inactive crew profile while preserving
   the acknowledged reply prefix. A fresh resume restores the controls

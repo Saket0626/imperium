@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — recover private edits without overwriting newer drafts
+
+Home drafts use a durable edit revision that advances even after the
+original wording is restored. The latest committed edit can be retried
+with its exact request and payload. Existing draft content is migrated
+in place. Active review still freezes the outgoing payload.
+
+- [Offline draft recovery evidence](docs/company-offline-analogs.md#recover-a-draft-edit-after-restart).
+  The torn SQLite commit recovered the previous draft and revision as a
+  pair. Three actual local CLI process restarts per build recovered an
+  unread edit and showed zero dispatch after the simulated link came
+  online. Physical power interruption and carrier routes remain open.
+  Owner disabled, $0.
+
 ## Active increment — let the operator mute outside Company mode
 
 The priority command now accepts initialized, enabled local crew

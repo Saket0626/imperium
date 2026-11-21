@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS company_facts (
 CREATE TABLE IF NOT EXISTS home_drafts (
  id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), context TEXT NOT NULL,
  payload TEXT NOT NULL, state TEXT NOT NULL, created REAL NOT NULL, epoch INTEGER NOT NULL,
- review_id TEXT, UNIQUE(account_id,id)
+ review_id TEXT, edit_revision INTEGER NOT NULL DEFAULT 0, last_edit_request TEXT, UNIQUE(account_id,id)
 );
 CREATE INDEX IF NOT EXISTS home_draft_reviews ON home_drafts(account_id,review_id);
 """
@@ -600,26 +600,43 @@ def browser_home_drafts(store, account_id, command, live):
                 (draft_id, account_id, context, payload, store.clock(), epoch),
             )
         draft = db.execute(
-            "SELECT id,payload,state,epoch,review_id FROM home_drafts WHERE id=? AND account_id=? AND context=?",
+            "SELECT payload,state,epoch,review_id,edit_revision,last_edit_request FROM home_drafts "
+            "WHERE id=? AND account_id=? AND context=?",
             (draft_id, account_id, context),
         ).fetchone()
         if not draft:
             raise ValueError("home-draft-unavailable")
         editable = draft["state"] == "queued-local" and draft["review_id"] is None and draft["epoch"] == epoch
         saved = draft["payload"]
+        revision = draft["edit_revision"]
+        version = identity("home-draft-edit", draft_id, revision)
         if operation == "save" and saved != payload:
             raise ValueError("home-draft-changed")
         if operation == "update":
-            if not editable or command["version"] != identity(saved):
+            if not editable:
                 raise ValueError("home-draft-changed")
-            db.execute("UPDATE home_drafts SET payload=? WHERE id=?", (payload, draft_id))
-            saved = payload
+            if request == draft["last_edit_request"]:
+                # The first save can commit before the browser receives its reply.
+                if saved != payload or command["version"] != identity(
+                    "home-draft-edit", draft_id, revision - 1
+                ):
+                    raise ValueError("home-draft-changed")
+            else:
+                if command["version"] != version:
+                    raise ValueError("home-draft-changed")
+                revision += 1
+                db.execute(
+                    "UPDATE home_drafts SET payload=?,edit_revision=?,last_edit_request=? WHERE id=?",
+                    (payload, revision, request, draft_id),
+                )
+                saved = payload
+                version = identity("home-draft-edit", draft_id, revision)
         return {
             "draft": {
                 "id": draft_id,
                 "payload": json.loads(saved),
                 "state": draft["state"],
-                "version": identity(saved),
+                "version": version,
                 "editable": editable,
             }
         }

@@ -222,6 +222,8 @@ class Store:
                 ("receipts", "bandwidth_created_at", "REAL"),
                 ("receipts", "rcs_sent_at", "REAL"),
                 ("company_state", "selected_at", "REAL"),
+                ("home_drafts", "edit_revision", "INTEGER NOT NULL DEFAULT 0"),
+                ("home_drafts", "last_edit_request", "TEXT"),
                 ("crew_priority_signals", "request_id", "TEXT"),
                 ("google_disconnects", "cached_reads_cleared", "INTEGER NOT NULL DEFAULT 0"),
             ):

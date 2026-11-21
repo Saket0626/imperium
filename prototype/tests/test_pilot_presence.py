@@ -24,7 +24,7 @@ from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
-from imperium.pilot.store import Store, identity, utc
+from imperium.pilot.store import Store, encode, identity, utc
 from imperium.pilot.work_status import HOME_CAPABILITIES, HOME_STATUS_TOOL, UNAVAILABLE
 from test_pilot_google import GoogleHTTP
 
@@ -253,6 +253,118 @@ assert pilot.run_once()
             operation("update", id=created["id"], version=updated["version"], payload=PAYLOAD)
         self.assertEqual(self.store.task(action)["args"]["arguments"], revised)
         self.assertFalse(self.mailbox.send_attempts)
+
+    def browser_draft(self, operation, request, **details):
+        scope = presence._state(self.store, "owner")["generation"]
+        command = {
+            "type": "home-drafts",
+            "operation": operation,
+            "scope": scope,
+            "request": request,
+        } | details
+        return presence.browser_home_drafts(self.store, "owner", command, lambda _: True)["draft"]
+
+    def test_restoring_the_original_draft_text_does_not_reuse_its_old_version(self):
+        self.sms("Company on habitat")
+        original = self.browser_draft("save", "a" * 24, payload=PAYLOAD)
+        changed = self.browser_draft(
+            "update",
+            "b" * 24,
+            id=original["id"],
+            version=original["version"],
+            payload=PAYLOAD | {"subject": "A newer subject"},
+        )
+        restored = self.browser_draft(
+            "update",
+            "c" * 24,
+            id=original["id"],
+            version=changed["version"],
+            payload=PAYLOAD,
+        )
+        self.assertNotEqual(restored["version"], original["version"])
+        self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
+        with self.assertRaisesRegex(ValueError, "home-draft-changed"):
+            self.browser_draft(
+                "update",
+                "d" * 24,
+                id=original["id"],
+                version=original["version"],
+                payload=PAYLOAD | {"subject": "Stale editor"},
+            )
+        self.assertEqual(self.browser_draft("read", "e" * 24, id=original["id"]), restored)
+        self.assertFalse(self.actions())
+
+    def test_retry_after_a_committed_draft_edit_recovers_the_same_receipt(self):
+        self.sms("Company on habitat")
+        original = self.browser_draft("save", "a" * 24, payload=PAYLOAD)
+        revised = PAYLOAD | {"body": "A corrected line from the habitat."}
+        edit = {"id": original["id"], "version": original["version"], "payload": revised}
+        command = {
+            "type": "home-drafts",
+            "operation": "update",
+            "request": "b" * 24,
+            "scope": presence._state(self.store, "owner")["generation"],
+        } | edit
+        child = """
+import json, os, sys
+from imperium.pilot.presence import browser_home_drafts
+from imperium.pilot.store import Store
+
+command = json.loads(sys.argv[2])
+assert browser_home_drafts(Store(sys.argv[1]), 'owner', command, lambda _: True)['draft']['payload'] == command['payload']
+os._exit(23)
+"""
+        exited = subprocess.run(
+            [sys.executable, "-c", child, str(self.path), json.dumps(command)],
+            capture_output=True,
+            timeout=15,
+        )
+        self.assertEqual(exited.returncode, 23, exited.stderr.decode(errors="replace"))
+        self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
+        saved = self.browser_draft("read", "c" * 24, id=original["id"])
+        self.assertEqual(saved["payload"], revised)
+        self.assertEqual(self.browser_draft("update", "b" * 24, **edit), saved)
+        with self.assertRaisesRegex(ValueError, "home-draft-changed"):
+            self.browser_draft("update", "b" * 24, **(edit | {"payload": PAYLOAD}))
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT edit_revision FROM home_drafts").fetchone()[0], 1)
+        self.assertFalse(self.actions())
+        self.assertFalse(self.mailbox.send_attempts)
+
+    def test_torn_draft_edit_wal_recovers_its_original_payload_and_version(self):
+        self.sms("Company on habitat")
+        original = self.browser_draft("save", "a" * 24, payload=PAYLOAD)
+        edit = {
+            "id": original["id"],
+            "version": original["version"],
+            "payload": PAYLOAD | {"body": "A later draft."},
+        }
+        self.reopen_with_torn_commit(lambda: self.browser_draft("update", "b" * 24, **edit))
+        self.assertEqual(self.browser_draft("read", "c" * 24, id=original["id"]), original)
+        restored = self.browser_draft("update", "b" * 24, **edit)
+        self.assertEqual(restored["payload"], edit["payload"])
+        self.assertEqual(self.browser_draft("update", "b" * 24, **edit), restored)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT edit_revision FROM home_drafts").fetchone()[0], 1)
+        self.assertFalse(self.actions())
+
+    def test_legacy_editor_versions_expire_on_upgrade_without_losing_drafts(self):
+        self.sms("Company on habitat")
+        original = self.browser_draft("save", "a" * 24, payload=PAYLOAD)
+        with self.store.db() as db:
+            db.execute("ALTER TABLE home_drafts DROP COLUMN edit_revision")
+            db.execute("ALTER TABLE home_drafts DROP COLUMN last_edit_request")
+        self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
+        saved = self.browser_draft("read", "b" * 24, id=original["id"])
+        self.assertEqual(saved["payload"], PAYLOAD)
+        with self.assertRaisesRegex(ValueError, "home-draft-changed"):
+            self.browser_draft(
+                "update", "c" * 24, id=original["id"], version=identity(encode(PAYLOAD)), payload=PAYLOAD
+            )
+        accepted = self.browser_draft(
+            "update", "d" * 24, id=original["id"], version=saved["version"], payload=PAYLOAD
+        )
+        self.assertNotEqual(accepted["version"], saved["version"])
 
     def test_idle_browser_draft_pane_is_fenced_by_company_switch(self):
         try:
