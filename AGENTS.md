@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/company-preferences.md and PROJECT_STATE.
+  A timed opt-in cannot supersede a newer check-in edit across SMS,
+  RCS or local controls. Opt-out applies at intake. Wheel 299 with four
+  repeated signed cases. Owner disabled, $0.
+
+- Latest increment in docs/company-preferences.md and PROJECT_STATE.
   Company check-ins retain the opt-in's native binding. Old ambiguous
   routes pause for fresh consent. Opt-out is rechecked before the
   reserved SMS or RCS request. Wheel 296 with eight repeated cases.

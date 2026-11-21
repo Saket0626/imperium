@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 import requests
 
 from imperium.pilot.bandwidth import BandwidthAdapter
+from imperium.pilot.company_controls import configure, settings
 from imperium.pilot.cli import main
 from imperium.pilot.config import build
 from imperium.pilot.engine import Pilot
@@ -349,13 +350,7 @@ class RbmRuntimeTests(unittest.TestCase):
                 retry = self.text(change + "-retry")
                 self.assertEqual(self.request(retry.body, signature=retry.signature)[0], "200 OK")
 
-    def test_sms_and_rcs_pauses_share_order_without_merging_independent_channels(self):
-        now = 1_800_000_000.0
-        self.store.clock = self.ingress_owner.store.clock = lambda: now
-        worker = self.worker()
-        worker.store.clock = lambda: now
-        self.assertFalse(worker.run_once())
-        now += 20
+    def timed_text_routes(self):
         adapter = BandwidthAdapter(
             account="1234567",
             application="12345678-1234-1234-1234-123456789abc",
@@ -374,7 +369,7 @@ class RbmRuntimeTests(unittest.TestCase):
                     {
                         "type": "message-received",
                         "to": OTHER,
-                        "time": utc(now),
+                        "time": utc(self.store.clock()),
                         "message": {
                             "id": identifier,
                             "owner": OTHER,
@@ -398,6 +393,17 @@ class RbmRuntimeTests(unittest.TestCase):
         def rcs(identifier, text, sent_at):
             event = self.text(identifier, text, sendTime=utc(sent_at))
             self.assertEqual(self.request(event.body, signature=event.signature)[0], "200 OK")
+
+        return bandwidth, rcs
+
+    def test_sms_and_rcs_pauses_share_order_without_merging_independent_channels(self):
+        now = 1_800_000_000.0
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
+        worker = self.worker()
+        worker.store.clock = lambda: now
+        self.assertFalse(worker.run_once())
+        now += 20
+        bandwidth, rcs = self.timed_text_routes()
 
         def preferences():
             return Store(self.store.path, clock=lambda: now).account("owner")["preferences"]
@@ -434,6 +440,78 @@ class RbmRuntimeTests(unittest.TestCase):
                 "SELECT COUNT(*) FROM tasks WHERE json_extract(args,'$.preference_update_ignored')='superseded'"
             ).fetchone()[0]
         self.assertEqual((applied, ignored), (5, 5))
+
+    def test_delayed_cross_channel_checkin_optin_cannot_reopen_or_replace_a_schedule(self):
+        now = 1_800_000_000.0
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
+        worker = self.worker()
+        worker.store.clock = lambda: now
+        self.assertFalse(worker.run_once())
+        now += 20
+        bandwidth, rcs = self.timed_text_routes()
+        schedule = "Company check-ins daily at 18:00 America/Chicago"
+        bandwidth("company-active", "Company on habitat", now - 10)
+        bandwidth("company-off", "Company check-ins off", now)
+        rcs("stale-enable", schedule, now - 2)
+        rcs("tied-enable", schedule, now)
+        saved = settings(self.store, "owner", "habitat")
+        self.assertEqual((saved["cadence"], saved["anchor"]), ("off", None))
+
+        now += 4
+        rcs("fresh-enable", schedule, now)
+        saved = settings(self.store, "owner", "habitat")
+        self.assertEqual(saved["cadence"], "daily")
+        self.assertEqual(
+            self.store.task(saved["anchor"])["args"]["messages_binding"], worker.messages["owner"].binding()
+        )
+        bandwidth("stale-replacement", "Company check-ins daily at 19:00 America/Chicago", now - 1)
+        self.assertEqual(settings(self.store, "owner", "habitat"), saved)
+        reopened = Store(self.store.path, clock=lambda: now)
+        self.assertEqual(settings(reopened, "owner", "habitat"), saved)
+        with self.store.db() as db:
+            skipped = db.execute(
+                "SELECT COUNT(*) FROM company_turns c JOIN receipts r "
+                "ON c.account_id=r.account_id AND c.event_id=r.event_id WHERE c.command='settings-superseded'"
+            ).fetchone()[0]
+            schedules = db.execute(
+                "SELECT COUNT(*) FROM tasks WHERE kind='company_checkin_schedule'"
+            ).fetchone()[0]
+        self.assertEqual(skipped, 3)
+        self.assertEqual(schedules, 1)
+
+    def test_delayed_checkin_optin_respects_an_older_journal_stop_before_any_schedule(self):
+        now = 1_800_000_000.0
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
+        worker = self.worker()
+        worker.store.clock = lambda: now
+        self.assertFalse(worker.run_once())
+        now += 20
+        bandwidth, rcs = self.timed_text_routes()
+        bandwidth("company-active", "Company on habitat", now - 10)
+        bandwidth("legacy-off", "Company check-ins off", now)
+        with self.store.db() as db:
+            db.execute("DELETE FROM company_checkin_order WHERE account_id='owner'")
+        reopened = Store(self.store.path, clock=lambda: now)
+        self.ingress_owner.store = reopened
+        rcs("before-off", "Company check-ins daily at 18:00 America/Chicago", now - 1)
+        saved = settings(reopened, "owner", "habitat")
+        self.assertEqual((saved["cadence"], saved["anchor"]), ("off", None))
+
+    def test_local_checkin_edit_takes_precedence_over_a_delayed_rcs_optin(self):
+        now = 1_800_000_000.0
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
+        worker = self.worker()
+        worker.store.clock = lambda: now
+        self.assertFalse(worker.run_once())
+        now += 20
+        _, rcs = self.timed_text_routes()
+        rcs("company-active", "Company on habitat", now - 10)
+        configure(self.store, "owner", "habitat", "Company check-ins off")
+        rcs("before-local-off", "Company check-ins daily at 18:00 America/Chicago", now - 2)
+        self.assertEqual(settings(self.store, "owner", "habitat")["cadence"], "off")
+        now += 1
+        rcs("after-local-off", "Company check-ins daily at 18:00 America/Chicago", now)
+        self.assertEqual(settings(self.store, "owner", "habitat")["cadence"], "daily")
 
     def test_provider_revision_preserved_only_during_continuous_fresh_evidence(self):
         worker = self.worker()

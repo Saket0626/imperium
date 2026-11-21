@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — keep delayed texts from restarting check-ins
+
+Signed SMS and RCS opt-ins must be newer than the latest check-in edit.
+An opt-out applies at intake. A timestamp tie keeps the current choice.
+Fixtures recovered a prior stop that predated a schedule and verified a
+fresh opt-in after a local change. Reopen kept the newer native schedule.
+
+- Source and exact wheel each passed 299 tests. Four signed cases
+  passed four more packaged runs.
+- [Ordering evidence](docs/company-preferences.md#keep-delayed-opt-ins-from-overriding-a-newer-choice).
+  Owner disabled, $0. Live native check-in delivery remains open.
+
 ## Active increment — keep Company check-ins on their approved route
 
 Authenticated RCS and iMessage opt-ins bind the exact route to the

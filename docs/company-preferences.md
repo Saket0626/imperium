@@ -49,6 +49,46 @@ The tests used fixture transports. Live native delivery still needs the approved
 provider and authorized device for its selected route. No owner check-ins were
 enabled and spending was $0. [Native messaging gates](messaging-channels.md).
 
+## Keep delayed opt-ins from overriding a newer choice
+
+The prior build at `2f2cf85` reopened check-ins when an older signed RCS
+schedule arrived after `Company check-ins off` over SMS. The account now
+stores the time of its latest check-in edit. A timed opt-in must be newer
+than that edit, including one made through local account controls. Matching
+timestamps keep the existing choice. Opt-outs take effect at intake even
+if their text was delayed. Transports without trusted send times use their
+existing authenticated intake order.
+
+The ordering record stores one timestamp per account and contains no
+schedule text or context label. For older databases, the first timed opt-in
+also checks the saved settings and recorded Company stop turns. This covers
+an older opt-out entered before any schedule existed. Recall changes use
+their existing settings and do not advance the new check-in clock.
+
+Signed SMS and RCS fixtures checked an older opt-in, a timestamp tie, an
+older attempt to change both time and route, and a newer explicit opt-in.
+Reopening kept the same native schedule, with one anchor and three skipped
+intake commands. Separate cases covered an older journal and a local opt-out
+followed by newer signed consent.
+
+Source and the exact wheel each passed 299 tests. Four signed cases passed
+four additional wheel runs. All 155 runtime paths matched source. Lint,
+formatting, targeted typing, compilation and dependency checks passed.
+
+```powershell
+$suite = 'test_pilot_company_controls test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_policy test_pilot_privacy test_pilot_revisions test_pilot_bandwidth_integration test_pilot_service test_pilot_voice_service test_pilot_voice_intake_time test_pilot_context_handoff' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/checkin-order
+$wheel = Get-Item .vance/wheels/checkin-order/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.company_controls as controls; assert '.whl' in controls.__file__; unittest.main(module=None)" -q @suite
+```
+
+No live check-ins were enabled. The owner runtime stayed disabled at $0.
+The next live gate requires provider and device access for the chosen
+thread. [Native messaging gates](messaging-channels.md).
+
 ## Choose what VANCE can recall
 
 First select `Company on personal` (or another context), then use:

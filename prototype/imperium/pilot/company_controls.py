@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS company_recall_exclusions (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
  PRIMARY KEY(account_id,event_id)
 );
+CREATE TABLE IF NOT EXISTS company_checkin_order (
+ account_id TEXT PRIMARY KEY REFERENCES accounts(id), changed_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS crew_priority_signals (
  account_id TEXT PRIMARY KEY REFERENCES accounts(id), generation INTEGER NOT NULL, request_id TEXT
 );
@@ -283,14 +286,48 @@ def cancel_queued(db, account_id, context=None):
             )
 
 
-def stop(db, account_id, context=None, *, source=None, now=None):
+def _record_checkin_edit(db, account_id, changed_at):
+    db.execute(
+        "INSERT INTO company_checkin_order(account_id,changed_at) VALUES(?,?) "
+        "ON CONFLICT(account_id) DO UPDATE SET changed_at=MAX(changed_at,excluded.changed_at)",
+        (account_id, changed_at),
+    )
+
+
+def _prior_checkin_edit(db, account_id):
+    saved = db.execute(
+        "SELECT changed_at FROM company_checkin_order WHERE account_id=?", (account_id,)
+    ).fetchone()
+    if saved is not None:
+        return saved[0]
+    # The old journal could record a stop even before a schedule row existed.
+    return db.execute(
+        "SELECT MAX(at) FROM (SELECT MAX(updated) AS at FROM company_controls WHERE account_id=? "
+        "UNION ALL SELECT MAX(m.created) FROM company_turns c JOIN messages m "
+        "ON m.account_id=c.account_id AND m.event_id=c.event_id AND m.role='user' "
+        "WHERE c.account_id=? AND c.command IN ('off','settings-off'))",
+        (account_id, account_id),
+    ).fetchone()[0]
+
+
+def _signed_checkin_time(db, account_id, event_id):
+    row = db.execute(
+        "SELECT MIN(created,COALESCE(bandwidth_created_at,rcs_sent_at)) FROM receipts "
+        "WHERE account_id=? AND event_id=?",
+        (account_id, event_id),
+    ).fetchone()
+    return row[0] if row is not None else None
+
+
+def stop(db, account_id, context=None, *, source=None, now):
+    _record_checkin_edit(db, account_id, now)
     query = "UPDATE company_controls SET cadence='off',next_at=NULL,revision=revision+1,source=COALESCE(?,source),updated=COALESCE(?,updated) WHERE account_id=?"
     args = (source, now, account_id, context) if context else (source, now, account_id)
     db.execute(query + (" AND context=?" if context else ""), args)
     cancel_queued(db, account_id, context)
 
 
-def configure_db(store, db, account_id, context, change, *, source, messages_binding=None):
+def configure_db(store, db, account_id, context, change, *, source, messages_binding=None, signed_at=None):
     """Called only by authenticated intake or trusted local owner management."""
     value = settings_db(db, account_id, context)
     account = db.execute(
@@ -317,7 +354,10 @@ def configure_db(store, db, account_id, context, change, *, source, messages_bin
         value.update(cadence="off", next_at=None)
     else:
         raise ValueError("invalid-company-control")
-    value.update(revision=value["revision"] + 1, source=source, updated=store.clock())
+    now = store.clock()
+    if change["kind"] in {"schedule", "off"}:
+        _record_checkin_edit(db, account_id, now if signed_at is None else signed_at)
+    value.update(revision=value["revision"] + 1, source=source, updated=now)
     cancel_queued(db, account_id, context)
     if change["kind"] == "schedule":
         arguments = {"context": context, "checkin_route_saved": True}
@@ -379,6 +419,9 @@ def bind(store, db, account_id, event_id, text, state, *, channel, messages_bind
         state = db.execute("SELECT * FROM company_state WHERE account_id=?", (account_id,)).fetchone()
     context, generation = state["context"], state["generation"]
     kind = command["kind"]
+    signed_at = (
+        _signed_checkin_time(db, account_id, event_id) if kind == "schedule" and channel == "sms" else None
+    )
     marker = "settings"
     if kind == "schedule" and channel == "voice":
         marker = "settings-text-required"
@@ -390,9 +433,20 @@ def bind(store, db, account_id, event_id, text, state, *, channel, messages_bind
     elif not state["enabled"]:
         marker = "settings-inactive"
     else:
-        configure_db(
-            store, db, account_id, context, command, source=event_id, messages_binding=messages_binding
-        )
+        prior = _prior_checkin_edit(db, account_id) if signed_at is not None else None
+        if prior is not None and signed_at <= prior:
+            marker = "settings-superseded"
+        else:
+            configure_db(
+                store,
+                db,
+                account_id,
+                context,
+                command,
+                source=event_id,
+                messages_binding=messages_binding,
+                signed_at=signed_at,
+            )
     if marker in {"settings", "settings-off"}:
         generation += 1
         db.execute("UPDATE company_state SET generation=? WHERE account_id=?", (generation, account_id))
@@ -415,6 +469,8 @@ def control_reply(binding, preferences, value):
         )
     if marker == "settings-inactive":
         return "Choose Company on <name> first, then set that context's recall or check-ins. Nothing was enabled."
+    if marker == "settings-superseded":
+        return "I kept your newer check-in settings."
     if marker == "settings-preview":
         return "Preview only: " + preview(preferences)
     if marker == "settings-off":
