@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/privacy-lifecycle.md and PROJECT_STATE.
+  Streaming status checks the saved receipt and pending disconnect
+  at submission. A completed action can rerender its exact answer.
+  The paired source and wheel races pass. Owner disabled, $0,
+  real handset playback and SMS 403 open.
+
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   The signed PIN now selects the Bandwidth stream on paired loopback
   callback and media ports. Source and wheel real local speech

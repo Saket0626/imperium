@@ -235,6 +235,43 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 The owner grant stayed intact. The live handset workflow still needs
 outbound Bandwidth authorization and independent handset and callback proof.
 
+### Recheck rendered status at streaming submission
+
+An explicit Bandwidth status request keeps the exact task or home draft
+selected by the original turn. The host refreshes that binding after
+synthesis. If the saved result changed, it renders the new wording once
+without another model call or provider request. Before each audio chunk,
+it compares the current owner-scoped evidence and message against the
+rendered version. A busy read gets a short retry window. When the binding
+cannot be confirmed, the host withholds the chunk and clears remaining
+playback if it already submitted part of the clip.
+
+An unapplied Google disconnect marker also blocks submission. The
+playback loop reads the marker without opening credentials or waiting
+for a writer. The later normal disconnect cleanup still expires the
+session and clears saved data. The carrier session keeps no duplicate
+assistant reply in its journal because this transport provides no
+playback acknowledgment.
+
+The previous wheel submitted proposal audio after verification, submitted a
+cached receipt after disconnect during synthesis, and let all 25 fixture
+chunks through without issuing a clear after disconnect during playback.
+In source and the rebuilt wheel, each of the three scenarios passed twice.
+The completion scenario submitted the verified wording. The disconnect
+scenarios withheld pre-playback audio or issued one clear for the active
+clip. The fixture uses a real loopback WebSocket, synthetic audio and a
+seeded local receipt. It does not measure whether the carrier heard or
+cleared audio physically, and it makes no connector writes.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_local_voice test_pilot_voice_service test_pilot_google
+.\.venv\Scripts\python.exe .vance/probe-voice-status-playback.py source 2
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-status-playback
+$env:PYTHONPATH = '.vance/wheels/voice-status-playback/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-voice-status-playback.py wheel 2
+```
+
 ## Verification and remaining acceptance
 
 ```powershell

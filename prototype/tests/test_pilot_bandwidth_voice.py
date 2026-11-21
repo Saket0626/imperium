@@ -481,6 +481,133 @@ class BandwidthVoiceTests(unittest.TestCase):
                 db.execute("SELECT count(*) FROM messages WHERE role='assistant'").fetchone()[0], 0
             )
 
+    def test_streamed_status_replaces_a_proposal_that_verified_during_synthesis(self):
+        self.stream_status_race("completion")
+
+    def test_streamed_status_drops_a_receipt_on_google_disconnect_during_synthesis(self):
+        self.stream_status_race("disconnect-before-audio")
+
+    def test_streamed_status_clears_after_a_pending_disconnect_marker(self):
+        self.stream_status_race("disconnect-during-audio")
+
+    def stream_status_race(self, scenario):
+        from websockets.exceptions import ConnectionClosedError
+
+        start, end = "2026-12-04T14:00:00-06:00", "2026-12-04T14:30:00-06:00"
+        arguments = {"summary": "Fixture practice", "start": start, "end": end, "timezone": "America/Chicago"}
+        target = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "calendar.create", "arguments": arguments},
+            "status-race",
+            state="proposed",
+        )
+        tokens = EncryptedTokenStore(self.directory / "voice-status-google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "scopes": list(SCOPES),
+                "expires_at": self.now + 3600,
+                "email": "owner@example.test",
+                "subject": "status-fixture",
+            },
+        )
+        self.pilot.local_token_store = tokens
+        entered, release = threading.Event(), threading.Event()
+        speech = []
+
+        def verify():
+            receipt = {
+                "provider": "google",
+                "operation": "calendar.create",
+                "external_id": "voice-status-event",
+                "verified": True,
+                "retrieved_at": utc(self.now),
+                "data": {
+                    "calendar_id": "primary",
+                    "event_id": "voice-status-event",
+                    "etag": "status-fixture-etag",
+                    "summary": arguments["summary"],
+                    "attendees": [],
+                    "start": {"dateTime": start, "timeZone": "America/Chicago"},
+                    "end": {"dateTime": end, "timeZone": "America/Chicago"},
+                    "status": "verified-current-event",
+                },
+            }
+            with self.store.db() as db:
+                db.execute(
+                    "UPDATE tasks SET state='verified',result=? WHERE id=?", (json.dumps(receipt), target)
+                )
+
+        if scenario != "completion":
+            verify()
+
+        def synthesize(reply, token):
+            token.check()
+            speech.append(reply["text"])
+            if len(speech) == 1 and scenario != "disconnect-during-audio":
+                entered.set()
+                self.assertTrue(release.wait(5))
+            code = b"\x92" if "Confirmed in Google Calendar" in reply["text"] else b"\x91"
+            return code * 320 * 25
+
+        utterance = "STATUS " + target
+        with self.stream_speech(lambda: SpeechFixture({b"\xa0": utterance}), synthesize) as (host, client):
+            try:
+                began = time.monotonic()
+                for sequence, code in enumerate([b"\xa0"] * 14 + [b"\xff"] * 46, 1):
+                    client.send(media_frame(sequence, code * 160))
+                    time.sleep(max(0, began + sequence * 0.02 - time.monotonic()))
+                if scenario == "disconnect-during-audio":
+                    first = json.loads(client.recv(timeout=4))
+                    self.assertEqual(base64.b64decode(first["media"]["payload"]), b"\x92" * 320)
+                    tokens.revoke("owner")
+                    for _ in range(25):
+                        if json.loads(client.recv(timeout=3))["eventType"] == "clear":
+                            break
+                    else:
+                        self.fail("The pending Google disconnect did not clear the media buffer")
+                    with self.assertRaises(TimeoutError):
+                        client.recv(timeout=0.15)
+                else:
+                    self.assertTrue(entered.wait(3), host.report)
+                    if scenario == "completion":
+                        verify()
+                    else:
+                        tokens.revoke("owner")
+                    release.set()
+                    if scenario == "completion":
+                        first = json.loads(client.recv(timeout=4))
+                        self.assertEqual(base64.b64decode(first["media"]["payload"]), b"\x92" * 320)
+                    else:
+                        with self.assertRaises(ConnectionClosedError):
+                            client.recv(timeout=4)
+                if scenario != "disconnect-before-audio":
+                    client.send(json.dumps(stream_event("stop")))
+                self.assertTrue(host.done.wait(3))
+            finally:
+                release.set()
+        if scenario == "completion":
+            self.assertEqual(len(speech), 2)
+            self.assertIn("waiting for exact approval", speech[0])
+            self.assertIn("Confirmed in Google Calendar", speech[1])
+            [reply] = host.report["timing"]
+            self.assertEqual(reply["status_render_attempts"], 2)
+        elif scenario == "disconnect-during-audio":
+            self.assertEqual(host.report["withdrawn_status"], 1)
+            self.assertEqual(host.report["clear_submissions"], 1)
+        else:
+            self.assertEqual(host.report["timing"], [])
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM messages WHERE role='assistant'").fetchone()[0], 0
+            )
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.payloads, [])
+        return host.report
+
     def build(self):
         with patch.dict("os.environ", {"FIXTURE_VOICE_USERNAME": USER, "FIXTURE_VOICE_PASSWORD": PASSWORD}):
             services = build_voice_services(self.pilot, self.config)

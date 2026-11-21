@@ -37,7 +37,7 @@ _TURN_SAMPLES = 16000 * 30
 _PLAY_CHUNK = 320
 _PLAY_MAX_BYTES = 8000 * 45
 _TICK_SECONDS = 0.02
-_PROGRESS_READ_GRACE = 0.25
+_PLAYBACK_READ_GRACE = 0.25
 
 
 def _listen_loopback(handler, upgrade, port=0):
@@ -87,6 +87,20 @@ class _Capture:
 
 
 @dataclass
+class _StatusAudio:
+    event_id: str
+    target: str
+    text: str = field(repr=False)
+    evidence: dict = field(repr=False)
+
+    def matches(self, snapshot):
+        return snapshot is not None and (self.text, self.evidence) == (
+            snapshot[0],
+            {key: value for key, value in snapshot[1].items() if key != "as_of"},
+        )
+
+
+@dataclass
 class _SpokenReply:
     generation: int
     carrier_generation: int
@@ -95,6 +109,7 @@ class _SpokenReply:
     metrics: dict
     action: _WorkProgress | None = None
     progress: tuple[_WorkProgress, str, str] | None = field(default=None, repr=False)
+    status: _StatusAudio | None = field(default=None, repr=False)
 
 
 class _Call:
@@ -116,12 +131,14 @@ class _Call:
         self.future = self.pending = None
         self.work: _WorkProgress | None = None
         self.progress = None
+        self.status: _StatusAudio | None = None
         self.playback = b""
         self.reference = ""
         self.play_at = self.echo_until = 0.0
         self.timing: list[dict] = []
         self.turns = self.clears = 0
         self.withdrawn_progress = 0
+        self.withdrawn_status = 0
 
     def _remember(self, frame):
         self.preroll.append(frame)
@@ -221,6 +238,7 @@ class _Call:
         self.clears += 1
         self.pending = None
         self.work = self.progress = None
+        self.status = None
         self.playback, self.reference = b"", ""
         self.echo_until = 0.0
         self.session.interrupt()
@@ -283,7 +301,7 @@ class _Call:
     def _generate(self, text, generation, event, token, carrier_generation):
         reply = self.session.generate(text, generation, event, token, defer_status_playback=True)
         if reply["type"] == "playback-pending":
-            reply = self.session.prepare_playback(generation, None)
+            reply = self.session.prepare_playback(generation, None, include_binding=True)
         if not reply or not self.session.current(generation):
             raise ProviderError("voice-turn-interrupted")
         reference, audio, synthesis_ms = self._render(reply, token)
@@ -291,6 +309,32 @@ class _Call:
             key: reply["timing"][key]
             for key in ("reasoning_and_proposal_ms", "model_ms", "proposal_ms", "tool_ms")
         }
+        status = None
+        if "status_target" in reply:
+            target = reply["status_target"]
+            original = {key: value for key, value in reply["timing"]["work_status"].items() if key != "as_of"}
+            status = _StatusAudio(event, target, reply["text"], original)
+            self.session.pilot.sync_google_disconnect(self.session.account_id)
+            try:
+                latest = self._read_spoken_status(generation, status)
+            except sqlite3.OperationalError as error:
+                if not _sqlite_busy(error):
+                    raise
+                # The socket will retry the read within its playback grace.
+                latest = status.text, status.evidence, None
+            if latest is None:
+                raise ProviderError("voice-turn-interrupted")
+            if not status.matches(latest):
+                message, evidence, preferences = latest
+                status = _StatusAudio(
+                    event, target, message, {key: value for key, value in evidence.items() if key != "as_of"}
+                )
+                voice = validate_communication(preferences.get("communication", {}))["voice"]
+                reference, audio, elapsed = self._render(reply | {"text": message, "voice": voice}, token)
+                synthesis_ms += elapsed
+                metrics["status_render_attempts"] = 2
+            else:
+                metrics["status_render_attempts"] = 1
         action = _WorkProgress(generation, None, event, reply["action_id"]) if reply["action_id"] else None
         return _SpokenReply(
             generation,
@@ -303,7 +347,16 @@ class _Call:
                 "synthesis_ms": synthesis_ms,
             },
             action=action,
+            status=status,
         )
+
+    def _read_spoken_status(self, generation, binding):
+        try:
+            return self.session.status_at_submission(generation, binding.event_id, binding.target)
+        except ProviderError as error:
+            if error.code != "work-status-context-changed":
+                raise
+            return None
 
     def _observe_work(self, work):
         try:
@@ -397,6 +450,7 @@ class _Call:
         self.reference, self.playback = reply.reference, reply.audio
         self.play_at = time.monotonic()
         self.progress = reply.progress
+        self.status = reply.status
         self.metrics = reply.metrics | timings | {"submitted_chunks": 0, "first_submission_ms": None}
         if self.progress is None:
             self.timing.append(self.metrics)
@@ -408,7 +462,7 @@ class _Call:
         if self.progress is not None:
             submitted = self.metrics["submitted_chunks"]
             current = self._work_current(self.progress) if submitted or self.capture is None else False
-            if current is None and now - self.play_at < _PROGRESS_READ_GRACE:
+            if current is None and now - self.play_at < _PLAYBACK_READ_GRACE:
                 return
             if current is not True:
                 self.withdrawn_progress += 1
@@ -416,6 +470,24 @@ class _Call:
                     self.stream.interrupt()
                     self.clears += 1
                 self.playback, self.progress = b"", None
+                return
+        if self.status is not None:
+            try:
+                current = self.status.matches(self._read_spoken_status(self.generation, self.status))
+            except sqlite3.OperationalError as error:
+                if not _sqlite_busy(error):
+                    raise
+                if now - self.play_at < _PLAYBACK_READ_GRACE:
+                    return
+                current = False
+            if not current:
+                self.withdrawn_status += 1
+                if self.metrics["submitted_chunks"]:
+                    self.stream.interrupt()
+                    self.clears += 1
+                else:
+                    self.reference = ""
+                self.playback, self.status = b"", None
                 return
         chunk = self.playback[:_PLAY_CHUNK]
         send_started = time.perf_counter()
@@ -490,6 +562,7 @@ class _Call:
         self.reasoning.shutdown(wait=False, cancel_futures=True)
         self.capture, self.pending, self.future = None, None, None
         self.work = self.progress = None
+        self.status = None
         self.playback, self.reference = b"", ""
         self.preroll.clear()
 
@@ -567,6 +640,7 @@ class BandwidthSpeechHost:
                 "turns": call.turns if call else 0,
                 "clear_submissions": call.clears if call else 0,
                 "withdrawn_progress": call.withdrawn_progress if call else 0,
+                "withdrawn_status": call.withdrawn_status if call else 0,
                 "timing": call.timing if call else [],
                 "playback_evidence": "unavailable",
             }

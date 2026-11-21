@@ -328,7 +328,8 @@ class LocalVoiceSession:
                     return {"type": "playback-pending", "generation": generation}
                 if analysis_delivery is not None:
                     value.update(analysis_delivery(communication))
-                self.reply = reply  # Never journal generated text before playback acknowledgment.
+                # The carrier cannot acknowledge playback and owns its transient audio.
+                self.reply = reply if self._carrier_live is None else None
                 return value | {"text": reply}
         except Exception:
             self.reply = None
@@ -351,10 +352,32 @@ class LocalVoiceSession:
             with self.lock:
                 self.busy = False
 
-    def prepare_playback(self, generation, request_id, *, analysis_delivery=None):
-        """Release a status once, using the latest saved state of its selected task."""
+    def _read_status(self, generation, event_id, target, *, timeout, revoked_revision=None):
         from .work_status import refresh
 
+        with self.store.db(timeout=timeout) as db:
+            db.execute("BEGIN")
+            if generation != self.generation or event_id != self.event_id or not self._valid(db):
+                return None
+            if revoked_revision is not None:
+                row = db.execute(
+                    "SELECT revision FROM google_disconnects WHERE account_id=?", (self.account_id,)
+                ).fetchone()
+                if row is None or row["revision"] < revoked_revision:
+                    return None
+            account = dict(db.execute("SELECT * FROM accounts WHERE id=?", (self.account_id,)).fetchone())
+            account["preferences"] = json.loads(account["preferences"])
+            reply, evidence = refresh(self.store, db, account, event_id, target, channel="voice")
+            return reply, evidence, account["preferences"]
+
+    def status_at_submission(self, generation, event_id, target):
+        """Read saved evidence and the pending disconnect marker without waiting on writers."""
+        tokens = self.pilot.local_token_store
+        revision = tokens.revoked_revision(self.account_id, timeout=0) if tokens is not None else None
+        return self._read_status(generation, event_id, target, timeout=0, revoked_revision=revision)
+
+    def prepare_playback(self, generation, request_id, *, analysis_delivery=None, include_binding=False):
+        """Release a status once, using the latest saved state of its selected task."""
         with self.lock:
             offer = self.playback_offer
             event_id = self.event_id
@@ -363,22 +386,19 @@ class LocalVoiceSession:
         started = time.perf_counter()
         self.pilot.sync_google_disconnect(self.account_id)
         try:
-            with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
-                db.execute("BEGIN")
-                if not self._valid(db):
-                    return None
-                account = dict(db.execute("SELECT * FROM accounts WHERE id=?", (self.account_id,)).fetchone())
-                account["preferences"] = json.loads(account["preferences"])
-                reply, evidence = refresh(self.store, db, account, event_id, offer[0], channel="voice")
+            snapshot = self._read_status(generation, event_id, offer[0], timeout=CONTROL_WRITE_TIMEOUT)
         except sqlite3.OperationalError as error:
             if not _sqlite_busy(error):
                 raise
             raise ProviderError("voice-journal-busy", retryable=True) from None
+        if snapshot is None:
+            return None
+        reply, evidence, preferences = snapshot
         with self.lock:
             if self.playback_offer is not offer or not self.current(generation):
                 return None
             self.playback_offer = None
-            self.reply = reply
+            self.reply = reply if self._carrier_live is None else None
             value = offer[1] | {
                 "text": reply,
                 "request": request_id,
@@ -388,8 +408,10 @@ class LocalVoiceSession:
                     "playback_refresh_ms": (time.perf_counter() - started) * 1000,
                 },
             }
+            if include_binding:
+                value["status_target"] = offer[0]
             if analysis_delivery is not None:
-                communication = validate_communication(account["preferences"].get("communication", {}))
+                communication = validate_communication(preferences.get("communication", {}))
                 value.update(analysis_delivery(communication))
             return value
 

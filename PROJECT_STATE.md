@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — recheck spoken status at submission
+
+The Bandwidth host keeps the exact task or draft binding through
+synthesis. A changed result can render once again without another
+model call. Before each audio chunk it checks that the binding,
+saved message and authority still match. A pending Google disconnect
+marker can fence the reply before background cleanup reaches the journal.
+
+- The previous wheel submitted stale audio in all three observed
+  fixture cases. The updated source and wheel each replayed completion,
+  disconnect during rendering and disconnect during playback twice.
+- The completed result replaced proposal audio. Disconnect either
+  withheld the clip or cleared remaining playback. No provider action
+  or assistant playback acknowledgment was recorded.
+- Source passed 122 checks. The exact wheel passed 173 and matched 154
+  source paths.
+- The Google type check reproduced two existing receipt-typing
+  diagnostics on the baseline and current code. Owner runtime disabled,
+  $0, external Voice routing and outbound SMS 403 remain open.
+
+See [status submission evidence](docs/privacy-lifecycle.md#recheck-rendered-status-at-streaming-submission).
+
 ## Active increment — mount the signed Bandwidth streaming path
 
 The optional managed configuration pairs separate loopback callback

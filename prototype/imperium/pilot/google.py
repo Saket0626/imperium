@@ -239,8 +239,8 @@ class EncryptedTokenStore:
             self.path.chmod(0o600)
 
     @contextmanager
-    def _db(self):
-        db = sqlite3.connect(self.path, timeout=10)
+    def _db(self, *, timeout=10):
+        db = sqlite3.connect(self.path, timeout=timeout)
         try:
             db.execute("PRAGMA synchronous=FULL")
             with db:
@@ -263,10 +263,10 @@ class EncryptedTokenStore:
             row = db.execute("SELECT revision FROM connections WHERE account=?", (account_id,)).fetchone()
         return row[0] if row else 0
 
-    def revoked_revision(self, account_id):
+    def revoked_revision(self, account_id, *, timeout=10):
         """Read the current revocation marker without opening credentials."""
         _account_id(account_id)
-        with self._db() as db:
+        with self._db(timeout=timeout) as db:
             row = db.execute(
                 "SELECT revision FROM connections WHERE account=? AND revoked=1", (account_id,)
             ).fetchone()
