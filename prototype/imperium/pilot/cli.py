@@ -241,9 +241,9 @@ def _bandwidth_check(args, config, database):
         if args.command == "bandwidth-voice-check":
             return client.inspect_voice(route["number"])
         if args.command == "bandwidth-sms-access-check":
-            return client.inspect_sms_access(provider.get("application_id"), number=route["number"]) | {
-                "saved_verified_inbound": verified_inbound is not None
-            }
+            return client.inspect_sms_access(
+                provider.get("application_id"), number=route["number"], read_products=args.read_products
+            ) | {"saved_verified_inbound": verified_inbound is not None}
         report = client.inspect_message(message_id, sender, recipient, direction=direction) | {
             "direction": direction
         }
@@ -269,8 +269,10 @@ def parser():
     sub.add_parser("bandwidth-voice-check", help="Read existing Bandwidth Voice provisioning").add_argument(
         "account"
     )
-    sub.add_parser("bandwidth-sms-access-check", help="Read Bandwidth SMS access evidence").add_argument(
-        "account"
+    sms_access = sub.add_parser("bandwidth-sms-access-check", help="Read Bandwidth SMS access evidence")
+    sms_access.add_argument("account")
+    sms_access.add_argument(
+        "--read-products", action="store_true", help="Also read the account product catalog"
     )
     rcs_check = sub.add_parser("rcs-readiness", help="Inspect the owner's configured RCS test route")
     rcs_check.add_argument("account")

@@ -166,6 +166,31 @@ def _messaging_product(raw):
     return {"product_enabled": value in {"true", "1"}}
 
 
+def _account_products(raw):
+    body = _json(raw)
+    products = body.get("products") if type(body) is dict else None
+    # The Build API can wrap the array inside a product field.
+    if type(products) is dict:
+        products = products.get("product")
+    if type(products) is not list or any(
+        type(row) is not dict or type(row.get("name")) is not str or not row["name"].strip()
+        for row in products
+    ):
+        raise ValueError("provider-product-list-required")
+    messaging = [row for row in products if row["name"].casefold() == "messaging"]
+    if len(messaging) > 1:
+        raise ValueError("ambiguous-provider-messaging-product")
+    if not messaging:
+        return {"messaging_listed": False, "sms_feature_listed": False}
+    result = {"messaging_listed": True}
+    features = messaging[0].get("features")
+    if features is not None:
+        if type(features) is not list or any(type(name) is not str or not name.strip() for name in features):
+            raise ValueError("invalid-provider-messaging-features")
+        result["sms_feature_listed"] = any(name.casefold() == "sms" for name in features)
+    return result
+
+
 def _application_peers(raw):
     root = _provider_xml(raw)
     containers = root.findall("AssociatedSipPeers")
@@ -447,7 +472,7 @@ class BandwidthClient:
             "segments": segments,
         }
 
-    def inspect_sms_access(self, application_id, *, number=None):
+    def inspect_sms_access(self, application_id, *, number=None, read_products=False):
         """Observe account settings and a saved application without submitting SMS."""
         if not _matches(_APPLICATION, application_id):
             raise ValueError("invalid-bandwidth-application")
@@ -476,6 +501,9 @@ class BandwidthClient:
         }
         if number is not None:
             report.update(self._inspect_sms_route(origin, token, application_id, application, number))
+        if read_products:
+            catalog, products = self._read(f"{origin}/products", token, decode=_account_products)
+            report["account_products"] = catalog | (products or {})
         return report
 
     def _inspect_sms_route(self, origin, token, application_id, application, number):

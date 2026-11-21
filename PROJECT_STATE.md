@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — distinguish the Build SMS listing from send access
+
+- The signed-in dashboard showed 2,995 trial credits. The account catalog
+  listed Messaging and SMS. The dedicated number matched the messaging
+  application's location. The workload credential still gets HTTP 403 for
+  messaging settings and location SMS configuration. The saved outbound
+  denial and original uncertain SMS remain in the journal.
+- Next, have Bandwidth trace the saved submission correlation and confirm
+  the minimum grant for free Build sending. A distinct approved test still
+  needs a matching provider submission, authenticated callback and real
+  handset reply. RCS remains unconfigured. Owner runtime disabled, $0.
+  [Read-only provider evidence](docs/bandwidth-provider.md#read-the-build-account-product-catalog)
+
 ## Active increment — protect the reply when a backchannel acquires guessed words
 
 - The signed comparison replays the same captured phone speech into

@@ -1,5 +1,55 @@
 # Bandwidth Build pilot
 
+## Read the Build account product catalog
+
+On November 21 the signed-in Build dashboard showed 2,995 trial
+credits and the owner SMS quick-start control. The account product
+catalog independently returned HTTP 200 and listed both Messaging
+and SMS. The application and dedicated number's location association
+also returned HTTP 200. Account messaging settings and the location
+SMS feature still returned HTTP 403. The saved welcome submission
+remains HTTP 403 without a message ID. The earlier authenticated owner
+text remains verified. Outbound API access and handset delivery
+remain open. [Bandwidth Build SMS trial](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
+· [Account product reference](https://dev.bandwidth.com/apis/numbers-apis/numbers/).
+
+The optional catalog check accepts both the documented array and the
+nested product array returned by the pilot account. It reports the
+two listing flags and a bounded request ID. The catalog entry,
+messaging settings and successful sends are distinct evidence. The
+initial parser's HTTP 200 with unavailable evidence is preserved
+privately alongside the successful reread. The read-only commands
+left the protected configuration and original SMS receipt intact.
+The owner runtime stayed disabled and the dashboard was inspected
+without initiating a test. Spending was $0.
+
+The earlier dashboard inventory listed Voice as the number's only
+visible capability. The next provider step is to reconcile that
+number-level evidence with the account's SMS listing, trace the
+saved send denial and confirm the minimum free Build API grant.
+After the grant is confirmed, use one distinct approved owner
+message and compare submission, authenticated callback and handset
+evidence. The dashboard control is an independent trial check if a
+separate owner test is approved. The RCS readiness check still
+reports an unconfigured route and unverified handset delivery.
+
+The final source and exact wheel each passed 88 focused tests. All
+156 packaged runtime paths matched source. Formatting, lint,
+targeted typing, compilation and dependency checks passed.
+
+```powershell
+.\ops\vance-local.ps1 -PilotArguments @('bandwidth-sms-access-check','aarav','--read-products')
+.\ops\vance-local.ps1 -PilotArguments @('bandwidth-voice-check','aarav')
+.\ops\vance-local.ps1 -PilotArguments @('rcs-readiness','aarav','--check-provider')
+$suite = 'test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_number_verification test_pilot_sms_parts' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-account-products-final
+$wheel = Get-Item .vance/wheels/bandwidth-account-products-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.bandwidth as bw; assert '.whl' in bw.__file__; unittest.main(module=None)" -q @suite
+```
+
 ## Verify the dedicated number's application assignment
 
 The November 21 read-only probe matched the dedicated number inside

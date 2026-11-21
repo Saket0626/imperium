@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest Build evidence in docs/bandwidth-provider.md. Dashboard showed
+  2,995 trial credits, and the read-only catalog listed Messaging and SMS.
+  The saved send and current messaging-settings reads still show 403.
+  Use the private correlation to diagnose free Build send access before
+  the next distinct approved owner test. Owner disabled, $0.
+
 - Latest provisional phone words in docs/speech-pipeline-timing.md.
   Chunk-16 produced an incomplete quiet cue near 2 s. A scored
   mixed hum with weak extra words now holds playback. The package

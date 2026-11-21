@@ -371,6 +371,51 @@ class BandwidthTransportTests(unittest.TestCase):
                 )
                 self.assertEqual(result["messaging_settings"], {"http_status": 200} | expected)
 
+    def test_sms_access_summarizes_only_documented_catalog_fields(self):
+        for status, body, expected in (
+            (
+                200,
+                {"products": [{"name": "MESSAGING", "features": ["SMS", "private-feature"]}]},
+                {"messaging_listed": True, "sms_feature_listed": True},
+            ),
+            (
+                200,
+                {"products": [{"name": "MESSAGING", "features": ["MMS"]}]},
+                {"messaging_listed": True, "sms_feature_listed": False},
+            ),
+            (200, {"products": [{"name": "MESSAGING"}]}, {"messaging_listed": True}),
+            (200, {"products": []}, {"messaging_listed": False, "sms_feature_listed": False}),
+            (
+                200,
+                {"products": [{"name": "MESSAGING", "features": "SMS"}]},
+                {"evidence": "response-unavailable"},
+            ),
+            (
+                200,
+                {"products": [{"name": "Messaging"}, {"name": "MESSAGING"}]},
+                {"evidence": "response-unavailable"},
+            ),
+            (403, b"private denial", {}),
+        ):
+            with self.subTest(status=status, body=body):
+                catalog = Response(status, body)
+                catalog.headers["X-Request-Id"] = "catalog-fixture"
+                session = Session([token(), Response(403, {}), Response(403, {}), catalog])
+                result = BandwidthClient(ACCOUNT, "client", "secret", session=session).inspect_sms_access(
+                    APP, read_products=True
+                )
+                self.assertEqual(
+                    result["account_products"],
+                    {"http_status": status, "request_id": "catalog-fixture"} | expected,
+                )
+                self.assertEqual(result["messaging_settings"], {"http_status": 403})
+                self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+                url, options = session.reads[-1]
+                self.assertEqual(url, f"https://api.bandwidth.com/api/v2/accounts/{ACCOUNT}/products")
+                self.assertEqual(options["headers"]["Accept"], "application/json")
+                self.assertFalse(options["allow_redirects"])
+                self.assertTrue(catalog.closed)
+
     def test_sms_access_matches_the_number_account_and_exact_application_location(self):
         for label, account, peers_status, peers, expected_number, expected_link in (
             ("linked", ACCOUNT, 200, [("25", "36"), ("98", "76")], True, True),
