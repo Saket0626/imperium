@@ -47,6 +47,10 @@ _BACKCHANNEL_CONTINUATION_GRACE = 1.85
 _BACKCHANNEL_QUIET_SAMPLES = 16000 * 480 // 1000
 _CONTINUATION_PAUSE_SAMPLES = 16000 * 100 // 1000
 _NASAL_BACKCHANNELS = {("mm",), ("mmm",), ("mhm",), ("mm", "him"), ("mm", "hm")}
+_BACKCHANNEL_YIELD_WINDOW = 1.0
+_BACKCHANNEL_YIELD_SPEECH = 16000 * 80 // 1000
+_BACKCHANNEL_YIELD_QUIET = 0.26
+_BACKCHANNEL_YIELD_LIMIT = 0.85
 
 
 def _listen_loopback(handler, upgrade, port=0):
@@ -116,6 +120,36 @@ class _Capture:
 
 
 @dataclass
+class _PlaybackYield:
+    """One reversible hold on sending more packets after an early release."""
+
+    armed_until: float
+    voiced_samples: int = 0
+    paused_at: float | None = None
+    last_voice_at: float = 0.0
+
+    def observe(self, voiced, samples, now):
+        if self.paused_at is None and now >= self.armed_until:
+            return False
+        if not voiced:
+            self.voiced_samples = 0
+            return False
+        self.last_voice_at = now
+        self.voiced_samples += samples
+        if self.paused_at is None and self.voiced_samples >= _BACKCHANNEL_YIELD_SPEECH:
+            self.paused_at = now
+            return True
+        return False
+
+    def holding(self, now):
+        return (
+            self.paused_at is not None
+            and now - self.paused_at < _BACKCHANNEL_YIELD_LIMIT
+            and now - self.last_voice_at < _BACKCHANNEL_YIELD_QUIET
+        )
+
+
+@dataclass
 class _StatusAudio:
     event_id: str
     target: str
@@ -167,6 +201,7 @@ class _Call:
         self.progress = None
         self.status: _StatusAudio | None = None
         self.playback = b""
+        self.playback_yield: _PlaybackYield | None = None
         self.reference = ""
         self.echo = PhoneEcho()
         self.last_filtered_sample = 0
@@ -234,14 +269,20 @@ class _Call:
         if cleaned is not frame:
             self.last_filtered_sample = frame.start_sample + frame.samples
             frame = cleaned
-        capture = self.capture
-        if capture and capture.finishing_at is not None:
-            self._remember(frame)
-            return
         # Sample-weighted RMS over carrier frames. This is an initial lab
         # endpoint; word recognition still gates interruption during a reply.
         energy = sum(sample * sample for (sample,) in struct.iter_unpack("<h", frame.pcm))
         voiced = energy >= frame.samples * 300**2
+        if (
+            self.playback_yield is not None
+            and self.playback
+            and self.playback_yield.observe(voiced, frame.samples, time.monotonic())
+        ):
+            self.metrics["yielded_after_backchannel"] = True
+        capture = self.capture
+        if capture and capture.finishing_at is not None:
+            self._remember(frame)
+            return
         end = frame.start_sample + frame.samples
         if capture is None:
             self._remember(frame)
@@ -322,6 +363,7 @@ class _Call:
         self.work = self.progress = None
         self.status = None
         self.playback, self.reference = b"", ""
+        self.playback_yield = None
         self.echo_until = 0.0
         self.echo.reset()
         self.last_filtered_sample = 0
@@ -594,6 +636,7 @@ class _Call:
         self.last_filtered_sample = 0
         self.play_at = time.monotonic()
         self.playback_started_at = None
+        self.playback_yield = None
         self.progress = reply.progress
         self.status = reply.status
         self.metrics = (
@@ -663,6 +706,12 @@ class _Call:
                     self.reference = ""
                 self.playback, self.status = b"", None
                 return
+        hold = self.playback_yield
+        if hold is not None:
+            if hold.holding(now):
+                return
+            if hold.paused_at is not None or now >= hold.armed_until:
+                self.playback_yield = None
         chunk = self.playback[:_PLAY_CHUNK]
         send_started = time.perf_counter()
         if not self.stream.play(self.carrier_generation, chunk):
@@ -676,6 +725,7 @@ class _Call:
                 self.metrics["first_audio_hold_ms"] = (sent_at - self.play_at) * 1000
             if released_after_backchannel:
                 self.metrics["released_after_backchannel"] = True
+                self.playback_yield = _PlaybackYield(sent_at + _BACKCHANNEL_YIELD_WINDOW)
             self.metrics["first_submission_ms"] = (sent_at - self.first_audio_origin) * 1000
             self.metrics["first_transport_submit_ms"] = (time.perf_counter() - send_started) * 1000
             if self.progress is not None:

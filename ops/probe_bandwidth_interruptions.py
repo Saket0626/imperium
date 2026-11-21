@@ -1,11 +1,13 @@
 """Replay the preserved synthetic interruption cases through Bandwidth phone audio."""
 
 import argparse
+import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from hashlib import sha256
 import json
 from pathlib import Path
+from queue import Empty, SimpleQueue
 from threading import Event
 import time
 from unittest.mock import patch
@@ -20,7 +22,8 @@ from probe_voice_interruptions import REPLY, load_cases, stats
 from test_pilot_bandwidth_voice import BandwidthVoiceTests, media_frame, stream_event
 
 
-def trial(model, synthesize, opening, case, stimulus, *, during_render=False):
+def trial(model, synthesize, opening, case, stimulus, *, during_render=False, return_echo=False):
+    from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
 
     fixture = BandwidthVoiceTests()
@@ -31,6 +34,9 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False):
     events = {"audio": 0, "clear": 0}
     clips = []
     first_reply_packets = []
+    clear_receipts = []
+    returned = SimpleQueue()
+    returned_samples = 0
     resumed_input_at = None
     receive_frame = bandwidth_speech_host._Call.receive
 
@@ -59,9 +65,14 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False):
             if message["eventType"] == "playAudio":
                 if not events["clear"] and "resume_byte" in case:
                     first_reply_packets.append(time.monotonic())
+                    if return_echo:
+                        payload = base64.b64decode(message["media"]["payload"], validate=True)
+                        for offset in range(0, len(payload), 160):
+                            returned.put(payload[offset : offset + 160])
                 events["audio"] += 1
                 first_audio.set()
             elif message["eventType"] == "clear":
+                clear_receipts.append(time.monotonic())
                 events["clear"] += 1
 
     quiet = b"\xff" * 160
@@ -80,10 +91,18 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False):
             began = time.monotonic()
 
             def send(pcmu, *, resume_byte=None):
-                nonlocal supplied, sequence, resumed_input_at
+                nonlocal supplied, sequence, resumed_input_at, returned_samples
                 for offset in range(0, len(pcmu), 160):
                     packet = pcmu[offset : offset + 160]
                     sequence += 1
+                    if resume_byte is not None and return_echo and not events["clear"]:
+                        try:
+                            echo = returned.get_nowait().ljust(160, b"\xff")
+                        except Empty:
+                            pass
+                        else:
+                            returned_samples += len(echo)
+                            packet = mixed(echo, packet, 0.35)
                     if offset == resume_byte:
                         resumed_input_at = time.monotonic()
                     client.send(media_frame(sequence, packet))
@@ -123,8 +142,17 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False):
                 "released_after_backchannel": first.get("released_after_backchannel", False),
             }
         if resumed_input_at is not None:
-            overlap["first_reply_packets_received_after_continuation"] = sum(
-                at >= resumed_input_at for at in first_reply_packets
+            after = [at for at in first_reply_packets if at >= resumed_input_at]
+            overlap.update(
+                first_reply_packets_received_after_continuation=len(after),
+                last_old_packet_after_continuation_ms=(after[-1] - resumed_input_at) * 1000
+                if after
+                else None,
+                continuation_send_to_clear_received_ms=(clear_receipts[0] - resumed_input_at) * 1000
+                if clear_receipts
+                else None,
+                returned_samples=returned_samples,
+                yielded_after_backchannel=first.get("yielded_after_backchannel", False),
             )
         return {
             "case": case["case"],
@@ -189,9 +217,13 @@ def main():
         action="store_true",
         help="Release the already rendered first reply at caller onset",
     )
+    parser.add_argument("--return-echo", action="store_true", help="Return a quiet copy of received packets")
+    parser.add_argument(
+        "--backchannel-impulse", action="store_true", help="Add a short click after a backchannel"
+    )
     args = parser.parse_args()
-    if args.backchannel_gap and not args.during_render:
-        parser.error("--backchannel-gap requires --during-render")
+    if (args.backchannel_gap or args.backchannel_impulse) and not args.during_render:
+        parser.error("Backchannel continuations require --during-render")
     from vosk import Model, SetLogLevel
 
     SetLogLevel(-1)
@@ -206,7 +238,7 @@ def main():
     ):
         synthesize.prepare()
         opening = synthesize({"text": "How are you today?", "voice": {}}, Cancellation())
-        if args.backchannel_gap:
+        if args.backchannel_gap or args.backchannel_impulse:
             backchannel = next(data for case, data in preserved if case["case"] == "backchannel")
             correction = synthesize(
                 {
@@ -215,9 +247,32 @@ def main():
                 },
                 Cancellation(),
             )
-            rows.extend(backchannel_continuations(backchannel, correction, args.backchannel_gap))
+            rows.extend(backchannel_continuations(backchannel, correction, args.backchannel_gap or ()))
+            if args.backchannel_impulse:
+                _, end = voiced_extent(backchannel)
+                resume_byte = end + 600 * 8
+                click = (b"\x4f\xcf" * 40).ljust(160, b"\xff")
+                rows.append(
+                    (
+                        {
+                            "case": "backchannel-then-impulse",
+                            "expected_interrupt": False,
+                            "sha256": None,
+                            "resume_byte": resume_byte,
+                        },
+                        backchannel[:end] + b"\xff" * (600 * 8) + click + b"\xff" * (8000 // 2),
+                    )
+                )
         records = [
-            trial(model, synthesize, opening, case, stimulus, during_render=args.during_render)
+            trial(
+                model,
+                synthesize,
+                opening,
+                case,
+                stimulus,
+                during_render=args.during_render,
+                return_echo=args.return_echo,
+            )
             for _ in range(args.repeat)
             for case, stimulus in rows
         ]
@@ -234,6 +289,7 @@ def main():
                 "implementation": "wheel" if ".whl" in bandwidth_speech_host.__file__ else "source",
                 "decode_ms": args.decode_ms,
                 "during_render": args.during_render,
+                "return_echo": args.return_echo,
                 "positive": sum(row["expected_interrupt"] for row in scored),
                 "negative": sum(not row["expected_interrupt"] for row in scored),
                 "missed": sum(row["expected_interrupt"] and not row["observed_interrupt"] for row in scored),

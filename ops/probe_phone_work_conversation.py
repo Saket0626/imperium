@@ -35,7 +35,9 @@ _TRANSCRIPTS = (
 )
 
 
-def trial(model, synthesize, input_audio, analysis, *, acknowledged_correction=False):
+def trial(
+    model, synthesize, input_audio, analysis, *, acknowledged_correction=False, resume_during_reply=False
+):
     case = BandwidthVoiceTests()
     case.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
     try:
@@ -53,6 +55,7 @@ def trial(model, synthesize, input_audio, analysis, *, acknowledged_correction=F
             transcripts = (_TRANSCRIPTS[0], "mmm actually friday this week same time", *_TRANSCRIPTS[2:])
         return case.stream_calendar_work(
             acknowledged_correction=acknowledged_correction,
+            resume_during_reply=resume_during_reply,
             native=SimpleNamespace(
                 analysis=analysis,
                 decoder=OfflineRecognizer(model),
@@ -197,10 +200,17 @@ def main():
         type=Path,
         help="Synthetic waveform manifest for a backchannel leading into the correction",
     )
+    parser.add_argument(
+        "--resume-during-reply",
+        action="store_true",
+        help="Resume after a 600 ms gap while the first reply plays",
+    )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--analysis", choices=("off", "fixture"))
     mode.add_argument("--listener-output", type=Path, help="New offline A/B bundle using both conditions")
     args = parser.parse_args()
+    if args.resume_during_reply and not args.acknowledged_correction:
+        parser.error("--resume-during-reply requires --acknowledged-correction")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
     from vosk import Model, SetLogLevel
 
@@ -224,7 +234,8 @@ def main():
                     for case, data in load_cases(args.acknowledged_correction)
                     if case["case"] == "backchannel"
                 )
-                _, inputs[b"\x90"] = next(backchannel_continuations(backchannel, inputs[b"\x90"], (120,)))
+                gap = 600 if args.resume_during_reply else 120
+                _, inputs[b"\x90"] = next(backchannel_continuations(backchannel, inputs[b"\x90"], (gap,)))
             conditions = {"analysis-off": None, "fixture-analysis": "confusion"}
             results = {
                 label: trial(
@@ -233,6 +244,7 @@ def main():
                     inputs,
                     stimulus,
                     acknowledged_correction=bool(args.acknowledged_correction),
+                    resume_during_reply=args.resume_during_reply,
                 )
                 for label, stimulus in conditions.items()
                 if output or (args.analysis == "off") == (stimulus is None)
@@ -240,6 +252,7 @@ def main():
         payload = {
             "source": args.source,
             "acknowledged_correction": bool(args.acknowledged_correction),
+            "resume_during_reply": args.resume_during_reply,
             "input_sha256": [sha256(data).hexdigest() for data in inputs.values()],
             "trials": {label: report(result) for label, result in results.items()},
             "real_provider_requests": 0,

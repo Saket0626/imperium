@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  The phone host briefly holds later packets when the caller resumes
+  during an early backchannel release. The package measured 32 ms
+  median to the last old packet, with recognition still owning clear.
+
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   The phone host fits clipped returned playback and briefly reuses a
   strong alignment when a mixed frame supports it. The source and wheel
   keep the Friday correction after a held backchannel.

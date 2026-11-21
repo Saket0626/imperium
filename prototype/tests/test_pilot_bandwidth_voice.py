@@ -492,6 +492,50 @@ class BandwidthVoiceTests(unittest.TestCase):
         capture.last_voice_end = 16000
         self.assertFalse(capture.backchannel_quiet())
 
+    def test_post_backchannel_yield_preserves_packet_order_and_resumes_after_quiet(self):
+        from imperium.pilot.bandwidth_speech_host import _PlaybackYield
+
+        call = object.__new__(_Call)
+        issued = []
+        call.stream = SimpleNamespace(
+            generation=3,
+            play=lambda generation, pcm: issued.append((generation, pcm)) or True,
+            estimated_playback_end=0.0,
+        )
+        call.session = SimpleNamespace(current=lambda generation: generation == 2)
+        call.capture = None
+        call.timing = []
+        call.echo = SimpleNamespace(reset=lambda: None, submitted=lambda *_: None)
+        with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.0):
+            call._receive_reply(
+                _SpokenReply(2, 3, "fixture", b"x" * 320 + b"y" * 320, {}), {"end_of_speech_at": 9.0}
+            )
+            call._submit_audio(10.0)
+        hold = call.playback_yield = _PlaybackYield(11.0)
+        self.assertFalse(hold.observe(True, 320, 10.05))
+        self.assertFalse(hold.observe(False, 320, 10.07))
+        self.assertFalse(hold.holding(10.07))
+        for now in (10.10, 10.12, 10.14):
+            self.assertFalse(hold.observe(True, 320, now))
+        self.assertTrue(hold.observe(True, 320, 10.16))
+        call._submit_audio(10.17)
+        self.assertEqual(issued, [(3, b"x" * 320)])
+        with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.43):
+            call._submit_audio(10.43)
+        self.assertEqual(issued, [(3, b"x" * 320), (3, b"y" * 320)])
+        self.assertIsNone(call.playback_yield)
+
+    def test_post_backchannel_yield_expires_even_during_remaining_activity(self):
+        from imperium.pilot.bandwidth_speech_host import _PlaybackYield
+
+        hold = _PlaybackYield(11.0)
+        self.assertTrue(hold.observe(True, 1280, 10.1))
+        hold.observe(True, 1280, 10.94)
+        self.assertTrue(hold.holding(10.94))
+        hold.observe(True, 1280, 10.96)
+        self.assertFalse(hold.holding(10.96))
+        self.assertFalse(_PlaybackYield(11.0).observe(True, 1280, 11.01))
+
     def test_hesitation_and_possible_echo_keep_the_normal_hold(self):
         capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, True, "")
         capture.endpoint.observe("um", 8800)
@@ -521,7 +565,12 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) FROM messages").fetchone()[0], 0)
 
     def stream_calendar_work(
-        self, *, finish_during_synthesis=False, acknowledged_correction=False, native=None
+        self,
+        *,
+        finish_during_synthesis=False,
+        acknowledged_correction=False,
+        resume_during_reply=False,
+        native=None,
     ):
         from websockets.exceptions import ConnectionClosed
 
@@ -572,6 +621,14 @@ class BandwidthVoiceTests(unittest.TestCase):
         speech, rendered, speeds, wire, starts = [], [], [], [], []
         recorded = time.monotonic()
         progress_render, release_render, busy_read = (threading.Event() for _ in range(3))
+        first_rendered, release_first = threading.Event(), threading.Event()
+        receive_frame = _Call.receive
+
+        def release_at_acknowledgment(call, frame):
+            receive_frame(call, frame)
+            if first_rendered.is_set() and call.capture is not None and call.capture.watch:
+                release_first.set()
+
         decoder = SpeechFixture(
             {
                 b"\xa0": thursday,
@@ -599,6 +656,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                 speeds.append(reply["voice"]["speed"])
                 audio = native.synthesize(reply, token)
                 rendered.append(audio)
+                if resume_during_reply and len(rendered) == 1:
+                    first_rendered.set()
+                    self.assertTrue(release_first.wait(5))
                 return audio
             code, chunks = {
                 1: (b"\xa0", 100),
@@ -717,6 +777,9 @@ class BandwidthVoiceTests(unittest.TestCase):
 
         with (
             patch.object(LocalVoiceSession, "work_progress", briefly_busy),
+            patch.object(_Call, "receive", release_at_acknowledgment)
+            if resume_during_reply
+            else nullcontext(),
             self.stream_speech(
                 lambda: decoder, synthesize, analysis_fixture=native.analysis if native else None
             ) as (host, client),
@@ -726,7 +789,10 @@ class BandwidthVoiceTests(unittest.TestCase):
             reader = pool.submit(read_native, client) if native else None
             try:
                 feed(b"\xa0", 14)
-                receive_reply(client, 0, b"\xa0")
+                if resume_during_reply:
+                    self.assertTrue(first_rendered.wait(5))
+                else:
+                    receive_reply(client, 0, b"\xa0")
                 [original] = self.actions()
                 self.assertEqual(original["state"], "proposed")
                 self.assertIn("Approve the exact action by SMS", speech[0])
@@ -734,6 +800,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                     feed(b"\x85", 10)
                     feed(b"\xff", 48)
                 feed(b"\x90" if acknowledged_correction else b"\x83", 12)
+                if resume_during_reply:
+                    receive_reply(client, 0, b"\xa0")
                 self.assertEqual(receive_until(client, "clear"), {"eventType": "clear"})
                 if not acknowledged_correction:
                     feed(b"\xff", 50 if not native else 24)
@@ -788,6 +856,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertIn("Friday, December 4th, 2026", speech[-1])
             finally:
                 release.set()
+                release_first.set()
                 release_render.set()
                 stop_audio.set()
                 sender.result(timeout=3)
@@ -804,6 +873,8 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(host.report["clear_submissions"], 1 if finish_during_synthesis else 2)
         self.assertEqual(host.report["turns"], len(transcripts))
         self.assertEqual(host.report["playback_evidence"], "unavailable")
+        if resume_during_reply:
+            self.assertTrue(host.report["timing"][0].get("yielded_after_backchannel"))
         progress = [row for row in host.report["timing"] if row["kind"] == "work-progress"]
         if finish_during_synthesis:
             self.assertEqual(progress, [])

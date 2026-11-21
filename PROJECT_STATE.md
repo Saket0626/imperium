@@ -1,5 +1,34 @@
 # VANCE project state
 
+## Active increment — yield already-started playback when the caller continues
+
+A reply that starts after a settled backchannel can briefly stop
+submitting audio when residual activity resumes. A single short click
+does not qualify. Quiet resumes the same remaining packets in order.
+The 850 ms bound keeps a possible false activity detection temporary.
+Recognition still owns clear and caller-turn admission.
+
+- The last old packet arrived after 641 ms median in the prior signed
+  loopback build and 32 ms in the updated package (n=4 each). The
+  updated p95 was 46 ms. Clear itself remained 672 ms median in the
+  new package. These measurements begin at the actual continuation
+  send and end at receipt on the local client.
+- Forty matched source, package and baseline calls checked the long
+  correction, click, continuous noise and standalone backchannel.
+  Three additional returned echo controls kept playing. No tested
+  echo-only or click case paused or cleared playback.
+- A packaged Calendar replay exercised this hold in the Thursday
+  proposal, then used fresh SMS approval for one verified Friday
+  fixture event and sent the matching text.
+- Source passed 158 focused tests and the exact wheel passed 270 with
+  155 matching paths. Lint, format, targeted typing, compilation and
+  dependencies passed.
+- Owner disabled, real provider requests zero, $0. The Bandwidth HTTP
+  403 and the original uncertain SMS remain preserved.
+
+See [packet timing and reproduction](docs/recognition-interruption.md#yield-already-started-playback-when-the-caller-continues).
+The actual carrier buffer and heard stop still need a handset test.
+
 ## Active increment — remove clipped and mixed returned phone playback
 
 The signed phone filter can match a clipped return against recent

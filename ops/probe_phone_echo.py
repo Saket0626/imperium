@@ -164,6 +164,7 @@ def trial(model, synthesize, opening, caller, scenario, *, backchannel=None):
             "echo": host.report.get("echo"),
             "interruptions": host.report["interruptions"],
             "released_after_backchannel": host.report["timing"][0].get("released_after_backchannel", False),
+            "yielded_after_backchannel": host.report["timing"][0].get("yielded_after_backchannel", False),
         }
     finally:
         fixture.doCleanups()

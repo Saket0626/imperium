@@ -1,5 +1,58 @@
 # Recognition-confirmed local interruption
 
+## Yield already-started playback when the caller continues
+
+After a settled acknowledgment releases a reply, the host arms one
+short pause in packet submission. During the first second of that
+reply, 80 ms of consecutive activity after echo filtering can trigger
+the pause. Quiet for 260 ms lets the same audio resume in sequence.
+The pause lasts at most 850 ms. Recognition still owns the explicit
+clear and the accepted caller turn. The temporary hold affects packet
+submission only, and the saved action and review follow their usual
+authorization path.
+
+The signed local replay times the actual send of the first continued
+input packet, the last received old reply packet and the clear received
+by the client. It exercises a 600 ms gap with and without returned
+fixture playback. A standalone acknowledgment, continuous
+noise and a brief synthesized click provide controls. A separate replay
+returns actual clipped playback packets. These measurements describe
+the loopback boundary. Carrier buffer drain and physical playback need
+their own test.
+
+| Build | Last old packet median / p95 | Clear median / p95 | Corrections |
+| --- | --- | --- | ---: |
+| Prior package | 641 / 641 ms | 665 / 672 ms | 4 |
+| Updated source | 55 / 63 ms | 657 / 657 ms | 2 |
+| Updated package | 32 / 46 ms | 672 / 672 ms | 4 |
+
+Per continued correction the prior package sent 15–16 packets after
+resumption. Both updated builds sent 1–2. Every correction stayed one
+caller turn with one clear. The click and the three returned echo-only
+conditions produced zero pauses and clears. The full signed Calendar
+call activated the hold while reading the first proposal, cancelled
+Thursday, confirmed one Friday event after fresh SMS approval, and
+sent a matching fixture text.
+
+Source passed 158 focused tests. The exact wheel passed 270 and matched
+155 source paths. Lint, format, targeted typing, compilation and
+dependency checks passed.
+
+```powershell
+$voiceArguments = @('--model','.vance/assets/vosk-model-small-en-us-0.15','--waveforms','.vance/interruption-baseline-waveforms.json','--during-render','--backchannel-gap','600','--backchannel-impulse','--case','backchannel','--case','continuous-noise','--repeat','2')
+$env:PYTHONPATH = '.vance/wheels/phone-backchannel-echo-continuity/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py @voiceArguments
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py @voiceArguments --return-echo
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_phone_echo test_pilot_bandwidth_voice test_pilot_recognition_worker test_pilot_voice_interruption test_pilot_voice_endpoint test_pilot_voice_analysis test_pilot_local_voice test_pilot_windows_phone_synth -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-yield
+$env:PYTHONPATH = '.vance/wheels/phone-yield/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py @voiceArguments
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py @voiceArguments --return-echo
+.\.venv\Scripts\python.exe ops/probe_phone_echo.py --model .vance/assets/vosk-model-small-en-us-0.15 --held-backchannel .vance/interruption-baseline-waveforms.json --case echo --case quieter-echo --case clipped-echo
+.\.venv\Scripts\python.exe ops/probe_phone_work_conversation.py --model .vance/assets/vosk-model-small-en-us-0.15 --source wheel --analysis off --acknowledged-correction .vance/interruption-baseline-waveforms.json --resume-during-reply
+```
+
 ## Remove clipped playback when the caller corrects a reply
 
 The signed phone host already subtracts closely matched returned playback.
