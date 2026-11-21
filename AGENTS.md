@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/model2b-draft-review.md and PROJECT_STATE.
+  Direct new Gmail actions preserve the owner's quoted subject and body.
+  Approval and dispatch recheck the saved source and payload. Older
+  conversation sends with changed quoted wording stop before contacting Google.
+  Wheel 382 with five repeated cases. Owner disabled, $0.
+
 - Latest increment in docs/calendar-intent-contract.md and PROJECT_STATE.
   A short AM or PM reply can fill the saved Calendar window or booking
   after full delivery or playback. Approval binds to the exact source

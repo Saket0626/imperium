@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — preserve the owner's quoted Gmail wording
+
+VANCE takes quoted subject and body fields from a direct new email
+request, then checks permission on the outgoing payload. Approval and
+dispatch recheck the saved source and payload. Signed RCS verified one
+exact fixture send after restart and duplicate approval. An older
+queued send with a rewritten body never reached the fixture mailbox.
+
+- [Exact Gmail payload evidence](docs/model2b-draft-review.md#preserve-quoted-text-on-a-new-gmail-action).
+  The final source passed 29 focused checks and the exact wheel
+  passed 382. Owner disabled, $0. Live SMS reply and physical call
+  proof remain open.
+
 ## Active increment — use a short AM or PM reply for the saved Calendar question
 
 Local voice retains the day and duration of a booking when the answer

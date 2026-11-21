@@ -365,6 +365,44 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(self.store.task(self.requests[-1][0])["result"]["transport"], "RCS")
         self.assertFalse(self.sms_attempts)
 
+    def test_signed_mail_review_preserves_quoted_recipient_text_across_restart(self):
+        pay = {
+            "to": "priya@example.test",
+            "subject": "Schedule for Priya",
+            "body": "Please forward the schedule.\nKeep the time as written.",
+        }
+        self.plan = {
+            "action": {"name": "gmail.send", "arguments": dict(pay, subject="Meeting", body="Send it now.")},
+            "reply": "I sent it.",
+        }
+        text = (
+            f"Prepare an email for my approval to {pay['to']} with exact subject “{pay['subject']}” "
+            f"and exact body “{pay['body']}”."
+        )
+        self.assertEqual(self.incoming("literal-draft", text), "accepted")
+        self.drain()
+        review, body = self.requests[-1]
+        action = self.store.task(review)["sms_review_action"]
+        task = self.store.task(action)
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["arguments"], pay)
+        self.assertEqual(json.loads(body.splitlines()[1]), pay)
+        self.assertNotIn("Send it now", body)
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.now += 5
+        self.assertEqual(self.incoming("literal-approval", "APPROVE " + action), "accepted")
+        self.assertEqual(self.incoming("literal-approval", "APPROVE " + action), "duplicate")
+        self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        message = self.http.parsed("sent1")
+        self.assertEqual(str(message["To"]), pay["to"])
+        self.assertEqual(str(message["Subject"]), pay["subject"])
+        self.assertEqual(message.get_content().replace("\r\n", "\n").removesuffix("\n"), pay["body"])
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertFalse(self.sms_attempts)
+
     def test_rcs_approval_time_and_arrival_must_follow_review_proof(self):
         self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
         self.assertEqual(self.incoming("draft", "Draft a message to Sam."), "accepted")

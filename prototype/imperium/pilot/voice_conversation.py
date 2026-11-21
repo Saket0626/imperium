@@ -5,7 +5,7 @@ import time
 
 from .contracts import ProviderError
 from .engine import validate_arguments
-from .policy import parse_contact_request
+from .policy import owner_mail_literals, parse_contact_request
 from .profiles import (
     MODEL_FAILURE_EVENTS,
     effective_profile,
@@ -372,6 +372,8 @@ def respond(
             )
         return reply, None
     if not revision:
+        if name == "gmail.send":
+            args = {**args, **owner_mail_literals(text)}
         validate_arguments(pilot.capabilities[name]["parameters"], args)
     if revision:
         try:

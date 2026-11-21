@@ -262,6 +262,77 @@ class RecipientReviewTests(unittest.TestCase):
         self.assert_one_exact_send()
         self.assertEqual(self.store.task(task["id"])["state"], "verified")
 
+    def test_quoted_subject_and_body_survive_a_model_rewrite_under_a_standing_grant(self):
+        self.arguments.update(subject="Schedule exactly", body='Forward the schedule, including "Room 2".')
+        model_args = dict(
+            self.arguments, subject="Schedule update", body="Forward the schedule, then send it now."
+        )
+        text = (
+            f'Please send an email to {self.arguments["to"]} with subject "Schedule exactly" '
+            f"and body {json.dumps(self.arguments['body'])} now."
+        )
+        task = self.propose(text, 2, arguments=model_args)
+        self.assertEqual(task["state"], "waiting")
+        self.drain()
+        self.assert_one_exact_send()
+        self.assertEqual(self.store.task(task["id"])["args"]["arguments"], self.arguments)
+        self.assertEqual(self.store.task(task["id"])["state"], "verified")
+
+    def test_legacy_pending_mail_with_rewritten_literal_is_blocked_after_reopen(self):
+        text = 'Send an email to alex@example.test with body "The slides are ready."'
+        for event, linked in ((2, True), (3, False)):
+            with self.subTest(linked=linked):
+                task = self.propose(text, event)
+                legacy = dict(task["args"], arguments=dict(self.arguments, body="The slides are delayed."))
+                legacy.pop("mail_literal", None)
+                with self.store.db() as db:
+                    db.execute("UPDATE tasks SET args=? WHERE id=?", (json.dumps(legacy), task["id"]))
+                    if not linked:
+                        db.execute("DELETE FROM owner_action_links WHERE action_id=?", (task["id"],))
+                self.store = Store(self.path, clock=self.clock)
+                self.pilot = self.make_pilot(self.store)
+                self.pilot.capabilities.update(CAPABILITIES)
+                self.pilot.connector = self.google
+                self.drain()
+                self.assertEqual(self.http.calls, [])
+                self.assertEqual(self.store.task(task["id"])["state"], "failed")
+
+    def test_grant_matching_only_the_model_body_cannot_queue_the_owner_body(self):
+        allowed_body = "The workshop starts at nine."
+        self.store.grant(
+            "owner", "gmail.send", {"to": self.arguments["to"], "body": allowed_body}, self.now + 1000
+        )
+        text = f"Email {self.arguments['to']} with body {json.dumps(self.arguments['body'])}."
+        task = self.propose(text, 2, arguments=dict(self.arguments, body=allowed_body))
+        self.assertEqual(task["args"]["arguments"], self.arguments)
+        self.assertEqual(task["state"], "proposed")
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.post("APPROVE " + task["id"], 3), "200 OK")
+        self.drain()
+        self.assert_one_exact_send()
+
+    def test_local_voice_binds_the_literal_source_through_approval_and_dispatch(self):
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        self.model.plan = {
+            "action": {"name": "gmail.send", "arguments": dict(self.arguments, body="Unrelated text")},
+            "reply": "",
+        }
+        text = f"Compose an email to {self.arguments['to']} with body {json.dumps(self.arguments['body'])}."
+        reply = session.generate(text, *session.begin(text))
+        task = self.store.task(reply["action_id"])
+        self.assertEqual(task["args"]["arguments"], self.arguments)
+        self.assertEqual(task["state"], "proposed")
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        self.assertTrue(self.store.approve("owner", task["id"]))
+        with self.store.db() as db:
+            db.execute("DELETE FROM messages WHERE account_id='owner' AND role='user' AND content=?", (text,))
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.store.task(task["id"])["state"], "failed")
+
     def test_legacy_waiting_model_task_is_rechecked_after_reopen(self):
         task = self.propose("Email Riley about the workshop.", 2)
         args = dict(task["args"])

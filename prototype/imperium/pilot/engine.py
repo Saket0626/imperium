@@ -14,6 +14,7 @@ from .store import encode, identity, utc
 from .policy import (
     calendar_briefing_source,
     next_occurrence,
+    owner_mail_literals,
     parse_contact_request,
     render_briefing,
     schedule_status,
@@ -616,6 +617,8 @@ class Pilot:
             )
             return self._reply(task, reply, presentation={"work_status": evidence})
         if not revision:
+            if name == "gmail.send":
+                args = {**args, **owner_mail_literals(text)}
             validate_arguments(self.capabilities[name]["parameters"], args)
         if revision:
             try:

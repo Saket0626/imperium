@@ -158,6 +158,7 @@ CREATE TABLE IF NOT EXISTS owner_action_links (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
  action_id TEXT NOT NULL REFERENCES tasks(id), PRIMARY KEY(account_id,event_id)
 );
+CREATE INDEX IF NOT EXISTS owner_action_by_task ON owner_action_links(account_id,action_id);
 CREATE TABLE IF NOT EXISTS action_revisions (
  id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
  event_id TEXT NOT NULL, fingerprint TEXT NOT NULL, epoch INTEGER NOT NULL,
@@ -1116,7 +1117,9 @@ class Store:
                 return False
             from .contacts import current as contact_current
 
-            if not contact_current(db, account_id, arguments, now):
+            if not contact_current(db, account_id, arguments, now) or not self._mail_literal_valid(
+                db, account_id, task_id, arguments
+            ):
                 return False
             if frozen:
                 if arguments.get("calendar_plan") is not None:
@@ -1340,6 +1343,7 @@ class Store:
 
             contact = bind(db, account_id, event_id, name, args, mail_contact, self.clock())
             self._calendar_proof(db, account_id, event_id, name, args, calendar_plan)
+            mail_literal = self._mail_literal(db, account_id, event_id, name, args)
             action_id = self._enqueue(
                 db,
                 account_id,
@@ -1349,6 +1353,7 @@ class Store:
                     "arguments": args,
                     "approval_required": True,
                     **contact,
+                    **mail_literal,
                     **({"messages_binding": messages_binding} if messages_binding is not None else {}),
                     **(
                         {"voice_review_native": True}
@@ -1393,6 +1398,55 @@ class Store:
                 (account_id, action_id, encode({"source": source, "event_id": event_id}), self.clock()),
             )
             return action_id
+
+    @staticmethod
+    def _mail_literal(db, account_id, event_id, name, args):
+        if name != "gmail.send" or event_id is None:
+            return {}
+        from .contracts import ProviderError
+        from .policy import owner_mail_literals
+        from .privacy import blocked
+
+        source = db.execute(
+            "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+            (account_id, event_id),
+        ).fetchone()
+        fields = owner_mail_literals(source[0]) if source else {}
+        if not fields:
+            return {}
+        if any(args.get(key) != value for key, value in fields.items()) or blocked(db, account_id, event_id):
+            raise ProviderError("mail-literal-payload-changed")
+        return {
+            "mail_literal": {
+                "source_digest": hashlib.sha256(source[0].encode()).hexdigest(),
+                "payload_digest": hashlib.sha256(encode(args).encode()).hexdigest(),
+            }
+        }
+
+    def _mail_literal_valid(self, db, account_id, task_id, args):
+        name = args.get("name")
+        if name != "gmail.send":
+            return "mail_literal" not in args
+        from .contracts import ProviderError
+
+        rows = db.execute(
+            "SELECT t.args,l.event_id,json_extract(parent.args,'$.event_id') AS legacy_event_id "
+            "FROM tasks t LEFT JOIN owner_action_links l ON l.account_id=t.account_id AND l.action_id=t.id "
+            "LEFT JOIN tasks parent ON parent.account_id=t.account_id AND parent.id=t.parent "
+            "AND parent.kind='conversation' WHERE t.account_id=? AND t.id=?",
+            (account_id, task_id),
+        ).fetchall()
+        if len(rows) != 1 or json.loads(rows[0]["args"]) != args:
+            return False
+        event_id = rows[0]["event_id"]
+        if event_id is None and "mail_literal" not in args:
+            event_id = rows[0]["legacy_event_id"]
+        try:
+            proof = self._mail_literal(db, account_id, event_id, name, args["arguments"])
+        except ProviderError:
+            return False
+        # Older linked actions still have to agree with their original quoted fields.
+        return "mail_literal" not in args or proof == {"mail_literal": args["mail_literal"]}
 
     def _calendar_proof(self, db, account_id, event_id, name, args, metadata):
         if metadata is None:
@@ -1513,6 +1567,7 @@ class Store:
 
             source = json.loads(active[0])
             contact = bind(db, task["account_id"], source["event_id"], name, args, mail_contact, self.clock())
+            mail_literal = self._mail_literal(db, task["account_id"], source["event_id"], name, args)
             review_policy = self._conversation_review_policy(
                 db, task["account_id"], name, args, source, confirmed_contact=bool(contact)
             )
@@ -1537,6 +1592,7 @@ class Store:
                     "name": name,
                     "arguments": args,
                     **contact,
+                    **mail_literal,
                     **({"approval_required": True} if needs_review else {}),
                     **({"review_policy": review_policy} if review_policy else {}),
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
@@ -1737,6 +1793,7 @@ class Store:
                     self._google_change_blocks(db, task["account_id"], task["args"].get("name"))
                     or not home_review_online(db, task["account_id"], task["id"])
                     or not contact_current(db, task["account_id"], task["args"], self.clock())
+                    or not self._mail_literal_valid(db, task["account_id"], task["id"], task["args"])
                 ):
                     return False
             return (

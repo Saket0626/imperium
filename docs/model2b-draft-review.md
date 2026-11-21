@@ -49,6 +49,59 @@ state does not make the draft correct. Broader candidate evaluation stops here.
 The native source ZIP matches all 41 recorded source hashes. Wrapper exit 0/port
 closed. No microphone, actual playback, phone, Hume or human listening proof.
 
+## Preserve quoted text on a new Gmail action
+
+The previous build sent the model's changed subject to a fixture
+mailbox when the recipient matched a standing grant. It also sent an
+older queued body that disagreed with the quoted source after restart.
+The test used the production Gmail connector and fixture HTTP state.
+
+For a direct request to send or prepare a new email with a quoted
+subject or body, VANCE takes those fields from the owner message.
+The model still interprets the request and proposes the action. The
+host validates the assembled payload and applies the existing recipient
+and approval rules to that payload. Quoted text stays in the subject or
+body. Approval instructions outside the quote stay in the owner request.
+This path covers double-quoted subject or body fields in direct English
+requests. Other drafting and reply requests use the existing workflow.
+
+The Store binds the complete new payload to the original owner turn and
+checks both before approval and dispatch. It checks quoted fields on
+older pending conversation sends, using the conversation task when the
+action predates a separate source link. The approved action is never
+rewritten at dispatch. A missing source for a newly bound action or a
+changed payload stops the send.
+
+The signed RCS fixture preserved a two-line body in the delivered review
+and sent it exactly once after approval and a restart. The model's
+alternative wording stayed out of both the review and fixture mailbox.
+A scoped grant that matched only the model's body required approval
+of the owner's wording. A local voice fixture removed the original
+message after approval and recorded zero Gmail requests. All five
+targeted cases exposed the gap on the previous wheel.
+
+The final source passed 29 focused checks. The exact wheel passed 382
+checks, including Google consent lifecycle, signed messaging, local
+voice and recovery. The five new cases passed four additional wheel
+runs. All 155 runtime files matched source. A wider source run before
+the older conversation-record fallback passed 1,189 tests with two
+opt-in skips. Lint, formatting, compilation and dependencies passed.
+Typing passed for the policy, Store and voice modules. The existing
+engine `isinstance` typing diagnostic remains. No live Google, carrier
+or model requests were made. The protected carrier evidence matched,
+the owner runtime stayed disabled and spending was $0. Bandwidth's
+saved outbound HTTP 403 still gates the live handset round trip.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_draft_review test_pilot_rbm.RbmTests.test_signed_mail_review_preserves_quoted_recipient_text_across_restart
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/mail-literal-final
+$wheel = Get-Item .vance/wheels/mail-literal-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+$suite = 'test_pilot_draft_review test_pilot_google test_pilot_google_review test_pilot_messages test_pilot_privacy test_pilot_rbm test_pilot_rbm_runtime test_pilot_revisions test_pilot_adversarial test_pilot_service test_pilot_policy test_pilot_bandwidth_integration test_pilot_local_voice test_pilot_voice_service' -split ' '
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.store as s; assert '.whl' in s.__file__; unittest.main(module=None)" -q @suite
+```
+
 ## Explicit draft intent and standing permission
 
 A separate synthetic SMS probe reproduced a host defect: a generic standing
