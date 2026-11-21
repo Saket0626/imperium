@@ -1,10 +1,12 @@
 """Local voice behavior and real loopback transports; no provider effects."""
 
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 from pathlib import Path
 import socket
+import sys
 from tempfile import TemporaryDirectory
 import threading
 import time
@@ -831,6 +833,7 @@ class LocalCrewTests(unittest.TestCase):
 
     def test_idle_browser_observes_request_before_a_blocked_journal_can_commit(self):
         from imperium.pilot.company_controls import view
+        from imperium.pilot import crew_mute
         from imperium.pilot.crew_mute import publish_request, request_path
         from websockets.sync.client import connect
         from websockets.sync.server import serve
@@ -861,8 +864,15 @@ class LocalCrewTests(unittest.TestCase):
                         self.assertEqual(stopped["type"], "priority-stop")
                         self.assertEqual(view(self.store, account), original)
                         ws.send(json.dumps({"type": "text", "text": "Resume company"}))
-                        publish_request(request_path(self.path))
-                        latest = json.loads(ws.recv(timeout=2))
+                        signal = request_path(self.path)
+                        held_reader = (
+                            crew_mute._signal_handle(signal, crew_mute._GENERIC_READ)
+                            if sys.platform == "win32"
+                            else nullcontext()
+                        )
+                        with held_reader:
+                            publish_request(signal)
+                            latest = json.loads(ws.recv(timeout=2))
                         self.assertEqual(latest["type"], "priority-stop")
                         self.assertNotEqual(stopped["control"], latest["control"])
                     message = json.loads(ws.recv(timeout=2))

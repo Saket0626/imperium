@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Active increment — publish dry-crew priority mute through Windows read contention
+
+With three readers on the previous Windows signal, only 198 of
+1,500 publications completed and the readers logged 974 access
+errors. Windows readers now permit delete sharing and the writer
+can replace the signal atomically while an existing reader is open.
+Both source and wheel completed all 1,500 writes with zero read
+errors.
+
+- The packaged loopback delivered 80 of 80 priority notices with
+  SQLite write-locked. Every second publication held the previous
+  read handle open. Socket receipt was 30.5 ms median and 35.4 ms
+  p95 (n=80). After the lock released, the latest mute persisted
+  and stale resume input was discarded.
+- Six crew source tests and 114 focused wheel tests passed. All
+  155 package paths matched. Owner disabled and $0.
+  [Reproduction](docs/drycrew-contact-loss.md#publish-priority-mute-while-another-process-reads-the-signal)
+- Actual crew audio, physical stop timing, and Bandwidth trial SMS
+  send access remain open.
+
 ## Active increment — clear playback sooner for a finalized hold on
 
 The local phone host can use Vosk's finalized “hold on” segment

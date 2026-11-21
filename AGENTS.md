@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/drycrew-contact-loss.md and PROJECT_STATE.
+  Windows priority mute shares reads with atomic replacement. Source
+  and wheel completed 1,500 of 1,500 stress publications with no read
+  errors. All 80 packaged priority notices reached loopback while
+  SQLite was locked. Wheel 114, owner disabled, $0.
+
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   A strongly scored finalized “hold on” clears phone playback while
   the capture stays open for a correction. The wheel gained 298–328 ms

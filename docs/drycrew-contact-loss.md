@@ -1,7 +1,54 @@
 # Dry-crew contact loss and private reconnect
 
-The subsequent [shared-room speech review](drycrew-speech-review.md) adds a host
+The [shared-room speech review](drycrew-speech-review.md) adds a host
 boundary for automatic capture and tests two overlapping synthetic speakers.
+
+## Publish priority mute while another process reads the signal
+
+A Windows NTFS stress replay reproduced a file-sharing race. With
+three readers and 1,500 publication attempts, the prior build
+completed 198 publications and reported 974 read access errors.
+A reader-only change removed the read errors while 120 of 200
+publication attempts failed. With the writer-only change, 170
+of 200 failed.
+
+The Windows reader now opens the private signal with delete
+sharing. Publication uses handle-based atomic replacement that
+lets an open reader finish its old record while new readers
+open the replacement. The on-disk record is still 32 hex
+characters and the watcher can read it while the SQLite journal
+is locked. Filesystems without that rename mode use ordinary
+atomic replacement with the existing bounded retry. The browser
+keeps its existing fail-closed behavior for an unreadable or
+malformed signal.
+[Microsoft CreateFile sharing](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
+· [Microsoft rename flags](https://learn.microsoft.com/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information).
+
+The source and exact wheel each completed all 1,500 publications
+with zero read errors. The exact wheel recorded 53,551 complete
+reads. In 40 authenticated browser-protocol loopback runs, all 80
+requests reached the client while SQLite was locked. Every second
+publication held the preceding read handle open. Median time from
+entering publication to receipt of the priority notice was
+30.5 ms and p95 was 35.4 ms (n=80). The session then reconciled the
+latest request and discarded stale resume input. These timings
+measure the socket notice. Physical audio and crew listening
+remain open.
+
+Six source crew tests and 114 focused packaged tests passed.
+All 155 package paths matched source. Formatting, lint, typing,
+compilation and dependency checks passed. The owner task stayed
+disabled and these local fixtures made zero provider calls at $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/probe-crew-signal-overlap.py
+$wheel = Get-Item .vance/wheels/crew-signal-sharing/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/probe-crew-signal-overlap.py
+.\.vance\activity-env\Scripts\python.exe .vance/probe-crew-priority-notice-timing.py
+.\.vance\activity-env\Scripts\python.exe -m unittest test_pilot_local_voice test_pilot_company_controls test_pilot_presence test_pilot_voice_contention test_pilot_voice_worker_storage test_pilot_context_handoff -q
+```
 
 The browser lab combines actual Chrome playback, local Vosk, authenticated
 loopback traffic and an isolated Store. The dry-crew fixture rehearses human
