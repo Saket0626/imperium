@@ -1,0 +1,396 @@
+"""Explicit loopback host for one PIN-authenticated Bandwidth speech call."""
+
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+import secrets
+import struct
+import time
+from threading import Event, Lock
+
+from .audio import PcmFrame
+from .bandwidth_media import BandwidthMediaError
+from .company_controls import voice_capture_policy
+from .contracts import ProviderError
+from .local_voice import LocalVoiceSession
+from .recognition import RecognitionError, RecognitionWorker
+from .voice_endpoint import EndpointPolicy
+from .voice_interruption import InterruptionGate, FILLER, words
+
+
+_FRAME_SAMPLES = 1600
+_PREROLL_SAMPLES = 1920
+_SPEECH_SAMPLES = 1920
+_PATIENCE_MS = 720
+_TURN_SAMPLES = 16000 * 30
+_PLAY_CHUNK = 320
+_PLAY_MAX_BYTES = 8000 * 45
+_TICK_SECONDS = 0.02
+
+
+@dataclass
+class _Capture:
+    """One bounded utterance with the context in force at speech onset."""
+
+    id: str
+    started: float
+    context: int
+    intake: tuple
+    start: int
+    last_voice_end: int
+    last_voice_at: float
+    watch: bool
+    reference: str = field(repr=False)
+    gate: InterruptionGate = field(default_factory=InterruptionGate)
+    endpoint: EndpointPolicy = field(default_factory=EndpointPolicy)
+    buffer: bytearray = field(default_factory=bytearray, repr=False)
+    segments: list[str] = field(default_factory=list, repr=False)
+    cursor: int = 0
+    voiced: int = 0
+    next_check: int = _PATIENCE_MS
+    finishing_at: float | None = None
+
+
+class _Call:
+    """The socket thread owns all transport operations. ASR and reasoning run beside it."""
+
+    def __init__(self, stream, runtime, decoder, synthesize):
+        self.stream, self.synthesize = stream, synthesize
+        self.session = LocalVoiceSession(
+            runtime.pilot,
+            runtime.account_id,
+            lifetime=min(runtime.max_call_seconds, 1800),
+            carrier_live=stream.active,
+        )
+        self.capture: _Capture | None = None
+        self.preroll: deque[PcmFrame] = deque()
+        self.preroll_samples = 0
+        self.recognition = RecognitionWorker(decoder, prewarmed=True)
+        self.reasoning = ThreadPoolExecutor(1, thread_name_prefix="vance-bandwidth-speech")
+        self.future = self.pending = None
+        self.playback = b""
+        self.reference = ""
+        self.play_at = self.echo_until = 0.0
+        self.timing: list[dict] = []
+        self.turns = self.clears = 0
+
+    def _remember(self, frame):
+        self.preroll.append(frame)
+        self.preroll_samples += frame.samples
+        while self.preroll_samples - self.preroll[0].samples >= _PREROLL_SAMPLES:
+            self.preroll_samples -= self.preroll.popleft().samples
+
+    def _reset_capture(self):
+        self.capture = None
+        self.recognition.cancel()
+        self.preroll.clear()
+        self.preroll_samples = 0
+
+    def _feed(self, capture, frame):
+        capture.buffer.extend(frame.pcm)
+        while len(capture.buffer) >= _FRAME_SAMPLES * 2:
+            self._send_to_decoder(capture, frame, _FRAME_SAMPLES * 2)
+
+    def _send_to_decoder(self, capture, frame, size):
+        pcm = bytes(capture.buffer[:size])
+        del capture.buffer[:size]
+        offset = capture.cursor
+        captured_at = frame.captured_at + (capture.start + offset - frame.start_sample) / 16000
+        packet = PcmFrame(frame.binding, offset, captured_at, pcm)
+        if not self.recognition.offer(capture.id, packet):
+            raise RecognitionError("capture-recognition-refused")
+        capture.cursor += packet.samples
+
+    def receive(self, frame):
+        capture = self.capture
+        if capture and capture.finishing_at is not None:
+            self._remember(frame)
+            return
+        # Sample-weighted RMS over carrier frames. This is an initial lab
+        # endpoint; word recognition still gates interruption during a reply.
+        energy = sum(sample * sample for (sample,) in struct.iter_unpack("<h", frame.pcm))
+        voiced = energy >= frame.samples * 300**2
+        end = frame.start_sample + frame.samples
+        if capture is None:
+            self._remember(frame)
+            if not voiced:
+                return
+            context, muted, review_required = voice_capture_policy(
+                self.session.store, self.session.account_id
+            )
+            if muted or review_required:
+                self._reset_capture()
+                self._clear()
+                return
+            started = self.session.store.clock()
+            intake = self.session.store.intake_context(self.session.account_id)
+            watch = bool(self.future or self.playback or time.monotonic() < self.echo_until)
+            capture = _Capture(
+                secrets.token_hex(12),
+                started,
+                context,
+                intake,
+                self.preroll[0].start_sample,
+                end,
+                frame.captured_at + frame.duration,
+                watch,
+                self.reference if watch else "",
+            )
+            self.recognition.start(capture.id, frame.binding, ordered_host=False)
+            self.capture = capture
+            for packet in self.preroll:
+                self._feed(capture, packet)
+            self.preroll.clear()
+            self.preroll_samples = 0
+        else:
+            self._feed(capture, frame)
+        if voiced:
+            capture.last_voice_end = end
+            capture.last_voice_at = frame.captured_at + frame.duration
+            capture.voiced += frame.samples
+            capture.next_check = _PATIENCE_MS
+        quiet_ms = (end - capture.last_voice_end) // 16
+        if end - capture.start > _TURN_SAMPLES:
+            self._reset_capture()
+        elif quiet_ms >= capture.next_check and capture.endpoint.cursor >= capture.cursor:
+            check = capture.endpoint.check(
+                secrets.token_hex(12), capture.cursor, quiet_ms, _PATIENCE_MS, False, 0
+            )
+            if not check["finish"] and check["retry_ms"] and quiet_ms < 3000:
+                capture.next_check += check["retry_ms"]
+                return
+            if len(capture.buffer):
+                self._send_to_decoder(capture, frame, len(capture.buffer))
+            if not self.recognition.finish(capture.id):
+                raise RecognitionError("capture-recognition-refused")
+            capture.finishing_at = time.monotonic()
+
+    def _clear(self):
+        if not (self.future or self.playback or self.reference or self.pending):
+            return
+        self.stream.interrupt()
+        self.clears += 1
+        self.pending = None
+        self.playback, self.reference = b"", ""
+        self.echo_until = 0.0
+        self.session.interrupt()
+
+    def _decode(self, result):
+        capture = self.capture
+        if capture is None or not self.recognition.current(result):
+            return
+        if result.error:
+            raise RecognitionError(result.error)
+        if result.text and result.final:
+            capture.segments.append(result.text)
+        text = " ".join(capture.segments + ([result.text] if result.text and not result.final else []))
+        tokens = words(text)
+        if result.kind == "feed":
+            capture.endpoint.observe(text, result.source_end_sample)
+        if capture.watch and capture.voiced >= _SPEECH_SAMPLES:
+            decision = capture.gate.offer(text, final=result.kind == "flush", reply=capture.reference)
+            if decision is not None:
+                self._clear()
+                if decision["review_required"]:
+                    # Never feed a transcript that appears to contain our own
+                    # playback to the model. The owner can repeat it in quiet.
+                    self._reset_capture()
+                    return
+        if result.kind == "flush":
+            if (
+                capture.voiced >= _SPEECH_SAMPLES
+                and tokens
+                and not all(token in FILLER for token in tokens)
+                and (not capture.watch or capture.gate.confirmed)
+            ):
+                self.pending = (text, capture, result.timing)
+            # Keep a bounded preroll of packets received during the decoder flush.
+            self.capture = None
+            self.recognition.cancel()
+
+    def _generate(self, text, generation, event, token, carrier_generation):
+        reply = self.session.generate(text, generation, event, token, defer_status_playback=True)
+        if reply["type"] == "playback-pending":
+            reply = self.session.prepare_playback(generation, None)
+        token.check()
+        if not reply or not self.session.current(generation):
+            raise ProviderError("voice-turn-interrupted")
+        synthesis_start = time.perf_counter()
+        audio = self.synthesize(reply, token)
+        token.check()
+        if type(audio) is not bytes or not 1 <= len(audio) <= _PLAY_MAX_BYTES:
+            raise BandwidthMediaError("bandwidth-synthesis-bounds")
+        metrics = {key: reply["timing"][key] for key in ("model_ms", "proposal_ms", "tool_ms")}
+        metrics["synthesis_ms"] = (time.perf_counter() - synthesis_start) * 1000
+        return generation, carrier_generation, reply["text"], audio, metrics
+
+    def poll(self):
+        if not self.stream.active():
+            raise BandwidthMediaError("bandwidth-media-session-unavailable")
+        for result in self.recognition.drain():
+            self._decode(result)
+            self.recognition.acknowledge(result)
+        if self.capture and self.capture.finishing_at is not None:
+            if time.monotonic() - self.capture.finishing_at > 1.5:
+                raise RecognitionError("capture-recognition-final-timeout")
+        if self.recognition.done.is_set():
+            raise RecognitionError("capture-recognition-unavailable")
+        if self.future is not None and self.future[0].done():
+            future, asr_timing = self.future
+            self.future = None
+            try:
+                generation, carrier, text, audio, metrics = future.result()
+            except ProviderError as error:
+                if error.code != "voice-turn-interrupted":
+                    raise
+            else:
+                if carrier == self.stream.generation and self.session.current(generation):
+                    self.generation, self.carrier_generation = generation, carrier
+                    self.reference, self.playback = text, audio
+                    self.play_at = time.monotonic()
+                    self.end_of_speech_at = asr_timing.pop("end_of_speech_at")
+                    self.metrics = metrics | asr_timing | {"submitted_chunks": 0, "first_submission_ms": None}
+                    self.timing.append(self.metrics)
+        now = time.monotonic()
+        if self.playback and now >= self.play_at:
+            if not self.session.current(self.generation):
+                self._clear()
+            else:
+                chunk = self.playback[:_PLAY_CHUNK]
+                if self.stream.play(self.carrier_generation, chunk):
+                    self.playback = self.playback[len(chunk) :]
+                    if self.metrics["first_submission_ms"] is None:
+                        self.metrics["first_submission_ms"] = (
+                            time.monotonic() - self.end_of_speech_at
+                        ) * 1000
+                    self.play_at = now + len(chunk) / 8000
+                    self.echo_until = self.play_at + 0.3
+                    self.metrics["submitted_chunks"] += 1
+        if self.future is None and self.pending is not None:
+            text, capture, asr_timing = self.pending
+            self.pending = None
+            self._start_turn(text, capture, asr_timing)
+
+    def _start_turn(self, text, capture, asr_timing):
+        if self.turns >= 100:
+            raise BandwidthMediaError("bandwidth-speech-turn-limit")
+        try:
+            generation, event, token = self.session.begin(
+                text,
+                expected_context=capture.context,
+                received_at=capture.started,
+                intake_context=capture.intake,
+            )
+        except ProviderError as error:
+            if error.code != "voice-context-changed":
+                raise
+            return
+        self.turns += 1
+        future = self.reasoning.submit(self._generate, text, generation, event, token, self.stream.generation)
+        self.future = future, asr_timing | {"end_of_speech_at": capture.last_voice_at}
+
+    def close(self):
+        self.stream.close()
+        self.session.close()
+        self.recognition.close()
+        self.reasoning.shutdown(wait=False, cancel_futures=True)
+        self.capture, self.pending, self.future = None, None, None
+        self.playback, self.reference = b"", ""
+        self.preroll.clear()
+
+
+class BandwidthSpeechHost:
+    """Mount an explicit offer locally. Gather callbacks and public ingress stay separate."""
+
+    def __init__(self, runtime, call_id, *, decoder, synthesize):
+        if runtime.provider != "bandwidth" or not callable(decoder) or not callable(synthesize):
+            raise ValueError("bandwidth-speech-host-configuration")
+        self.runtime, self.decoder, self.synthesize = runtime, decoder(), synthesize
+        prepare = getattr(self.decoder, "prepare", None)
+        if callable(prepare):
+            prepare()
+        self.offer = runtime.adapter.prepare_media(call_id)
+        self.report: dict | None = None
+        self.done = Event()
+        self._lock = Lock()
+        self._admission = None
+
+    def _upgrade(self, connection, request):
+        credentials = request.headers.get_all("Authorization")
+        with self._lock:
+            try:
+                stream = self.offer.open(
+                    request.path, credentials[0] if len(credentials) == 1 else None, connection.send
+                )
+            except BandwidthMediaError:
+                return connection.respond(403, "Refused")
+            self._admission = connection, stream
+        return None
+
+    def _serve(self, connection):
+        from websockets.exceptions import ConnectionClosed
+
+        with self._lock:
+            admission, self._admission = self._admission, None
+        if admission is None or admission[0] is not connection:
+            return
+        stream = admission[1]
+        call = None
+        status = "carrier-stop"
+        reason = None
+        try:
+            stream.receive(connection.recv(timeout=30))
+            decoder, self.decoder = self.decoder, None
+            call = _Call(stream, self.runtime, decoder, self.synthesize)
+            while not stream.closed:
+                try:
+                    packet = connection.recv(timeout=_TICK_SECONDS)
+                except TimeoutError:
+                    call.poll()
+                    continue
+                frame = stream.receive(packet)
+                if not stream.closed:
+                    if frame is not None:
+                        call.receive(frame)
+                    call.poll()
+        except ConnectionClosed:
+            status = "socket-closed"
+        except (BandwidthMediaError, RecognitionError, ProviderError, TimeoutError) as error:
+            status = "call-ended-by-fence"
+            reason = "speech-timeout" if isinstance(error, TimeoutError) else str(error)
+        except Exception:
+            status = "local-speech-unavailable"
+        finally:
+            self.decoder = None
+            if call is not None:
+                call.close()
+            else:
+                stream.close()
+            self.report = {
+                "outcome": status,
+                "reason": reason,
+                "turns": call.turns if call else 0,
+                "clear_submissions": call.clears if call else 0,
+                "timing": call.timing if call else [],
+                "playback_evidence": "unavailable",
+            }
+            self.done.set()
+        if status == "call-ended-by-fence":
+            connection.close(code=1008, reason="Call ended")
+        elif status == "local-speech-unavailable":
+            connection.close(code=1011, reason="Speech unavailable")
+
+    def listen(self):
+        """Return a WebSocket server on an ephemeral loopback port, with no tunnel."""
+        from websockets.sync.server import serve
+
+        return serve(
+            self._serve,
+            "127.0.0.1",
+            0,
+            process_request=self._upgrade,
+            max_size=4096,
+            max_queue=8,
+            open_timeout=3,
+            close_timeout=1,
+        )

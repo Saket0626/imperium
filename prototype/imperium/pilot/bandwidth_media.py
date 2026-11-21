@@ -126,6 +126,9 @@ class BandwidthMediaStream:
         self.closed = True
         self._frames = None
 
+    def active(self):
+        return not self.closed and self._stream_id is not None and self._offer.live()
+
     def _require_live(self):
         if self.closed or not self._offer.live():
             self.close()

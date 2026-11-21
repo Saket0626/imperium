@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Active increment — recognize and respond through a Bandwidth loopback call
+
+The signed owner PIN and one-time Bandwidth media offer now bind a
+local speech host. Prewarmed recognition feeds the shared voice session,
+while interruption clears queued audio and cancels the active generation.
+The route keeps owner transcripts and leaves heard assistant history empty
+because the provider protocol supplies no playback acknowledgment.
+
+- A signed fixture suppressed playback echo, cancelled the unapproved
+  Thursday proposal, and verified exactly one Friday event after the
+  fresh exact SMS approval. The text matched the resulting fixture receipt.
+- Call revocation during held synthesis discarded all late audio.
+- Real local Vosk and Windows SAPI over WebSocket recognized and rendered
+  the time-question turn using three packet layouts in source and wheel.
+  Across six runs, local first submission was 1.53 s median and 1.68 s
+  interpolated p95. The one-second target and human playback/stop
+  timings remain open.
+- Source passed 120 checks. The exact wheel matched 152 source files
+  and passed 146 checks on rerun. The earlier wheel run recorded three
+  timing-path failures in 11,431.989 s. The rerun took 40.904 s.
+- The next carrier gate is eligible Build streaming balance and entitlement
+  plus approved dedicated Voice HTTPS and WSS ingress. Owner runtime
+  disabled, $0, no live calls or Hume media, and outbound SMS 403 open.
+
+See [loopback streaming evidence](docs/bandwidth-provider.md#loopback-streaming-conversation).
+
 ## Active increment — verify the Bandwidth bidirectional audio candidate
 
 After the signed owner PIN, a trusted host can reserve one call's

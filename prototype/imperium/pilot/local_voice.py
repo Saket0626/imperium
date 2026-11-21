@@ -90,10 +90,11 @@ class _WorkProgress:
 class LocalVoiceSession:
     """One owner, one active generation; bounded and independently cancellable."""
 
-    def __init__(self, pilot, account_id, *, lifetime=900):
+    def __init__(self, pilot, account_id, *, lifetime=900, carrier_live=None):
         if type(lifetime) is not int or not 1 <= lifetime <= 1800:
             raise ValueError("local-voice-lifetime")
         self.pilot, self.store, self.account_id = pilot, pilot.store, account_id
+        self._carrier_live = carrier_live
         self.id = secrets.token_hex(16)
         self.lock = threading.RLock()
         self.generation, self.event_id = 0, None
@@ -110,7 +111,11 @@ class LocalVoiceSession:
         self.request_id = None
         account = self.store.account(account_id)
         self.crew_profile = account["sms_provider"] == "local"
-        if not account["enabled"] or not (account["provisioned"] or self.crew_profile):
+        if (
+            not account["enabled"]
+            or not (account["provisioned"] or self.crew_profile)
+            or (carrier_live is not None and (self.crew_profile or not carrier_live()))
+        ):
             raise ValueError("local-voice-owner-route-not-verified")
         self.epoch = account["epoch"]
         self.started_at = self.store.clock()
@@ -131,7 +136,11 @@ class LocalVoiceSession:
         return self._active_session(db) is not None
 
     def _active_session(self, db=None, *, preferences=False):
-        if self.closed or self.store.clock() >= self.expires:
+        if (
+            self.closed
+            or self.store.clock() >= self.expires
+            or (self._carrier_live is not None and not self._carrier_live())
+        ):
             return None
         with nullcontext(db) if db is not None else self.store.db() as db:
             fields = "a.preferences" if preferences else "1"
@@ -409,6 +418,8 @@ class LocalVoiceSession:
         if type(generation) is not int or type(heard) is not int or type(complete) is not bool:
             raise ValueError("local-voice-playback-ack")
         with self.lock:
+            if self._carrier_live is not None:
+                return False  # This carrier supplies no playback acknowledgments.
             if self.closed or generation != self.generation or not self.event_id or self.reply is None:
                 return False
             try:

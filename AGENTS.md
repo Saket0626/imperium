@@ -1,6 +1,13 @@
 # VANCE working agreement
 
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  A PIN-bound Bandwidth WebSocket now runs the shared speech loop
+  locally. The signed fixture clears playback on a Friday correction
+  and checks the new exact approval. Separate Vosk and SAPI replays
+  submit PCMU without recording heard history. Owner disabled, $0,
+  approved Voice ingress and actual outbound handset 403 open.
+
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   The explicit Bandwidth media offer uses the signed PIN, durable call
   reservation, separate WebSocket credentials and playback generation.
   Source and wheel synthetic clips passed local Vosk. Owner disabled,

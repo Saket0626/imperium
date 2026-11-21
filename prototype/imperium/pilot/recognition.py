@@ -36,7 +36,7 @@ class RecognitionWorker:
     and flush stay ordered. Cancellation fences an in-flight native call's result.
     """
 
-    def __init__(self, decoder, *, clock=time.monotonic, on_closed=lambda: None):
+    def __init__(self, decoder, *, clock=time.monotonic, on_closed=lambda: None, prewarmed=False):
         self.decoder, self.clock, self.on_closed = decoder, clock, on_closed
         self.condition = threading.Condition()
         self.queue: deque = deque()
@@ -64,7 +64,9 @@ class RecognitionWorker:
             "max_host_ack_wait_ms": 0.0,
         }
         self.last_error = None
-        self.preparation_state = "preparing" if callable(getattr(decoder, "prepare", None)) else "ready"
+        self.preparation_state = (
+            "preparing" if not prewarmed and callable(getattr(decoder, "prepare", None)) else "ready"
+        )
         self.preparation_ms = None
         self.thread = threading.Thread(target=self._run, name="vance-local-recognition", daemon=True)
         self.thread.start()

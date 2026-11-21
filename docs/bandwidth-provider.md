@@ -242,13 +242,70 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-stream-boundary
 ```
 
-The carrier step needs a mounted speech host, approved Voice ingress,
-confirmed Build entitlement, and sufficient eligible trial credits.
+The [loopback speech host](#loopback-streaming-conversation) now exercises
+conversation over this adapter. A carrier test still needs an approved
+Voice callback and WebSocket mount, confirmed Build entitlement, and
+sufficient eligible trial credits.
 Bandwidth advertises Build Voice trial credits and posts a per-minute
 price for bidirectional streaming. The owner account's balance,
 streaming entitlement and cost for the proposed test remain open.
 [Build trial](https://dev.bandwidth.com/docs/voice/programmable-voice/build-free-trial/)
 · [Bandwidth pricing](https://www.bandwidth.com/pricing/).
+
+### Loopback streaming conversation
+
+`BandwidthSpeechHost` accepts a single authorized call after the signed owner
+PIN. It warms the local recognizer before it reserves the WebSocket offer
+and binds only to an ephemeral loopback port. It runs speech recognition
+and reply generation beside the serial socket loop. The exact call grant,
+route and epoch fence capture, planning and playback. The host uses the
+same local voice journal, preferences, context, and exact approval flow as
+the browser. Recognition gates interruptions during a reply. Queued audio
+is cleared and the generation is cancelled when the gate confirms an
+interruption. A matching echo stays out of owner history.
+
+The signed fixture completed a Thursday-to-Friday correction during
+playback. It recorded two owner transcripts, zero heard assistant turns,
+one clear, and zero Google writes before the new exact signed SMS approval.
+After approval, the fixture contained exactly one Friday event with no
+attendees. The verified follow-up SMS matched the event. Grant revocation
+during held synthesis cancelled the generation and discarded the late
+audio. Bandwidth has no playback acknowledgment for this path. The host
+records local submission timing in its lab report and leaves heard
+assistant history empty.
+
+The Windows probe uses Vosk and SAPI with synthetic phone-quality audio and
+an ordinary time question. It checks the recognized transcript, the exact
+synthesized PCMU bytes received over the socket, and the absence of an
+assistant playback journal or connector write. It replays regular packets,
+variable packet sizes and jitter. The elapsed metric runs from the last
+voiced sample estimate to the first successful WebSocket submission.
+It includes endpointing, recognition, reply generation and synthesis.
+Across the same three packet layouts in source and the built wheel (six
+trials), median time to first submission was 1.53 s and the interpolated
+p95 was 1.68 s. The initial one-second local target remains open.
+These tests measure local submission.
+Human hearing, stop-to-silence latency, overlapping speakers, production
+synthesis preferences and time-to-first-audio on the carrier remain open.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_local_voice test_pilot_recognition_worker test_pilot_voice_endpoint -q
+.\.venv\Scripts\python.exe ops/probe_bandwidth_speech.py --source source --model .vance/assets/vosk-model-small-en-us-0.15
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-speech-host
+$env:PYTHONPATH = '.vance/wheels/bandwidth-speech-host/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_local_voice test_pilot_recognition_worker test_pilot_voice_endpoint test_pilot_voice_analysis test_pilot_twilio_media -v
+.\.venv\Scripts\python.exe ops/probe_bandwidth_speech.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15
+```
+
+Pass `--input` with the existing synthetic 16 kHz mono “What time is it?”
+sample to reuse the exact recorded stimulus. The synthetic speech probe
+uses the bundled pilot's Python 3.11 environment and installed Windows
+speech engine. No public endpoint, shared credentials, provider traffic,
+live Hume audio or spending was required. The owner runtime remains
+disabled. The production callback still serves the existing Gather route.
+Before a real call, confirm eligible Build streaming credits and approve
+the dedicated Voice HTTPS and WebSocket ingress.
 
 ## Read-only Voice provisioning check
 

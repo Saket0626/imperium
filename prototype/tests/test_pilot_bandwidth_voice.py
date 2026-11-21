@@ -2,6 +2,7 @@
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime
 from http.client import HTTPConnection
 from io import BytesIO
@@ -9,6 +10,7 @@ import json
 from pathlib import Path
 import re
 import socket
+import struct
 from tempfile import TemporaryDirectory
 import threading
 import time
@@ -22,7 +24,9 @@ from cryptography.fernet import Fernet
 
 from imperium.pilot.bandwidth import BandwidthAdapter
 from imperium.pilot.bandwidth_media import BandwidthMediaError, BandwidthMediaOffer
+from imperium.pilot.bandwidth_speech_host import BandwidthSpeechHost
 from imperium.pilot.bandwidth_speech import speak as render_speech
+from imperium.pilot.audio import decode_mulaw
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
@@ -72,6 +76,24 @@ def media_frame(sequence, data=b"\xff" * 160):
             "payload": base64.b64encode(data).decode(),
         }
     )
+
+
+class SpeechFixture:
+    def __init__(self, utterances):
+        self.utterances = {decode_mulaw(code)[0]: text for code, text in utterances.items()}
+        self.reset()
+
+    def reset(self):
+        self.text = ""
+
+    def feed(self, pcm):
+        peak = max(sample for (sample,) in struct.iter_unpack("<h", pcm))
+        if peak in self.utterances:
+            self.text = self.utterances[peak]
+        return False, self.text
+
+    def flush(self):
+        return self.text
 
 
 class BandwidthVoiceTests(unittest.TestCase):
@@ -129,6 +151,197 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.runtime = self.services.runtimes["owner"]
         self.app = Application(self.pilot, voice=self.services)
         self.addCleanup(self.model.release.set)
+
+    @contextmanager
+    def stream_speech(self, decoder, synthesize):
+        from websockets.exceptions import InvalidStatus
+        from websockets.sync.client import connect
+
+        self.authenticate()
+        host = BandwidthSpeechHost(self.runtime, CALL, decoder=decoder, synthesize=synthesize)
+        settings = ET.fromstring(host.offer.bxml())[0].attrib
+        authorization = basic(settings["destinationUsername"], settings["destinationPassword"])
+        with host.listen() as server:
+            address = server.socket.getsockname()
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                target = f"ws://127.0.0.1:{address[1]}" + host.offer.path
+                with self.assertRaises(InvalidStatus):
+                    connect(target, additional_headers={"Authorization": basic(USER, PASSWORD)})
+                with connect(target, additional_headers={"Authorization": authorization}) as client:
+                    client.send(json.dumps(stream_event()))
+                    with self.assertRaises(InvalidStatus):
+                        connect(target, additional_headers={"Authorization": authorization})
+                    yield host, client
+            finally:
+                finished = host.done.wait(3)
+                server.shutdown()
+                thread.join(3)
+                self.assertFalse(thread.is_alive())
+                self.assertTrue(finished)
+
+    def test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval(self):
+        from websockets.exceptions import ConnectionClosed
+
+        http = GoogleHTTP()
+        tokens = EncryptedTokenStore(self.directory / "google-fixture", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, tokens, session=http, clock=lambda: self.now
+        )
+        thursday = (
+            "Create Radio practice on Thursday December 3, 2026, "
+            "from 2 PM to 2:30 PM America/Chicago on my primary calendar."
+        )
+        friday = "Actually, Friday December 4, 2026, same time."
+        self.model.plan = {
+            "reply": "",
+            "action": {
+                "name": "calendar.plan",
+                "arguments": {
+                    "operation": "calendar.create",
+                    "day": {"kind": "date", "value": "2026-12-03"},
+                    "start_time": "14:00",
+                    "end_time": "14:30",
+                    "timezone": "America/Chicago",
+                    "calendar_id": "primary",
+                    "summary": "Radio practice",
+                    "send_updates": "none",
+                },
+            },
+        }
+        speech = []
+        decoder = SpeechFixture({b"\xa0": thursday, b"\x90": friday})
+
+        def synthesize(reply, token):
+            token.check()
+            speech.append(reply["text"])
+            if len(speech) == 1:
+                decoder.utterances[decode_mulaw(b"\x85")[0]] = reply["text"]
+                return b"\xa0" * 32000
+            return b"\x90" * 16000
+
+        sequence = 0
+
+        def feed(client, code, count):
+            nonlocal sequence
+            for _ in range(count):
+                sequence += 1
+                try:
+                    client.send(media_frame(sequence, code * 160))
+                except ConnectionClosed:
+                    self.fail(f"Call closed during media replay: {host.report}")
+                time.sleep(0.02)
+
+        def receive_until(client, wanted):
+            for _ in range(60):
+                try:
+                    event = json.loads(client.recv(timeout=4))
+                except ConnectionClosed:
+                    self.fail(f"Call closed waiting for {wanted}: {host.report}")
+                if event["eventType"] == wanted:
+                    return event
+            self.fail(f"Expected a {wanted} event")
+
+        with self.stream_speech(lambda: decoder, synthesize) as (host, client):
+            feed(client, b"\xa0", 14)
+            feed(client, b"\xff", 44)
+            first = receive_until(client, "playAudio")
+            self.assertEqual(base64.b64decode(first["media"]["payload"]), b"\xa0" * 320)
+            [original] = self.actions()
+            self.assertEqual(original["state"], "proposed")
+            self.assertIn("Approve the exact action by SMS", speech[0])
+            feed(client, b"\x85", 10)
+            feed(client, b"\xff", 48)
+            feed(client, b"\x90", 12)
+            self.assertEqual(receive_until(client, "clear"), {"eventType": "clear"})
+            feed(client, b"\xff", 44)
+            corrected = receive_until(client, "playAudio")
+            self.assertEqual(base64.b64decode(corrected["media"]["payload"]), b"\x90" * 320)
+            self.assertIn("old approval doesn't apply", speech[1])
+            old, new = self.actions()
+            self.assertEqual(old["state"], "cancelled")
+            self.assertEqual(new["state"], "proposed")
+            self.assertEqual(http.create_count, 0)
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.assertEqual(host.report["clear_submissions"], 1)
+        self.assertEqual(host.report["turns"], 2)
+        self.assertEqual(host.report["playback_evidence"], "unavailable")
+        with self.store.db() as db:
+            rows = db.execute("SELECT role,content FROM messages ORDER BY id").fetchall()
+            turns = db.execute("SELECT reply,heard,state FROM local_voice_turns").fetchall()
+        self.assertEqual([tuple(row) for row in rows], [("user", thursday), ("user", friday)])
+        self.assertEqual([tuple(turn) for turn in turns], [(None, 0, "interrupted")] * 2)
+        self.assertEqual(self.payloads, [])
+        self.drain()
+        self.deliver(0)
+        self.now += 1
+        self.sms("APPROVE " + new["id"], "approve-streamed-friday")
+        first_response = len(self.payloads)
+        self.drain()
+        self.assertEqual(http.create_count, 1)
+        [((calendar, event_id), event)] = list(http.events.items())
+        self.assertEqual(event["summary"], "Radio practice")
+        self.assertEqual(event["start"]["dateTime"], "2026-12-04T14:00:00-06:00")
+        self.assertEqual(event["end"]["dateTime"], "2026-12-04T14:30:00-06:00")
+        self.assertEqual(event["attendees"], [])
+        receipt = self.store.task(new["id"])["result"]
+        self.assertEqual((calendar, event_id), ("primary", receipt["external_id"]))
+        response = "".join(
+            re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in self.payloads[first_response:]
+        )
+        self.assertIn("Confirmed in Google Calendar", response)
+        self.assertIn("Fri, Dec 4, 2026 at 2:00 PM CST to 2:30 PM CST", response)
+        self.deliver(first_response)
+
+    def test_stream_revoke_during_synthesis_drops_all_late_audio(self):
+        from websockets.exceptions import ConnectionClosedError
+
+        entered, release, cancelled = (threading.Event() for _ in range(3))
+
+        def synthesize(reply, token):
+            entered.set()
+            release.wait(4)
+            if token.event.is_set():
+                cancelled.set()
+            return b"\xff" * 320
+
+        try:
+            with self.stream_speech(lambda: SpeechFixture({b"\xa0": "What time is it?"}), synthesize) as (
+                host,
+                client,
+            ):
+                burst = [b"\xa0"] * 15 + [b"\xff"] * 47
+                for sequence, code in enumerate(burst, 1):
+                    client.send(media_frame(sequence, code * 160))
+                    time.sleep(0.02)
+                self.assertTrue(entered.wait(3))
+                self.store.revoke("owner", "voice.inbound")
+                with self.assertRaises(ConnectionClosedError):
+                    client.recv(timeout=3)
+        finally:
+            release.set()
+        self.assertTrue(cancelled.wait(3))
+        self.assertEqual(host.report["outcome"], "call-ended-by-fence")
+        self.assertEqual(host.report["timing"], [])
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM messages WHERE role='assistant'").fetchone()[0], 0
+            )
 
     def build(self):
         with patch.dict("os.environ", {"FIXTURE_VOICE_USERNAME": USER, "FIXTURE_VOICE_PASSWORD": PASSWORD}):
