@@ -1,14 +1,17 @@
-"""Trace repeatability of the signed phone host on two preserved synthetic clips."""
+"""Trace repeatability of the signed phone host on preserved synthetic clips."""
 
 import argparse
+from contextlib import nullcontext
 from hashlib import sha256
 import json
 from pathlib import Path
 from time import perf_counter
 from unittest.mock import patch
+from websockets.exceptions import ConnectionClosed
 
 from imperium.pilot import bandwidth_speech_host
 from imperium.pilot.local_voice import OfflineRecognizer
+from imperium.pilot.phone_echo import PhoneEcho
 from imperium.pilot.reasoning import Cancellation
 from imperium.pilot.voice_evaluation import CASES
 from imperium.pilot.voice_interruption import echo_prefix, uncertain_transcript, words
@@ -19,6 +22,7 @@ from probe_voice_interruptions import load_cases
 
 
 _EXPECTED = {case["id"]: words(case["task"]) for case in CASES if case["id"] in {"quiet", "correction"}}
+_CONTROLS = {"backchannel", "injected-assistant-echo", "continuous-noise"}
 
 
 class RecordedDecoder(OfflineRecognizer):
@@ -61,7 +65,7 @@ def replay(model, steps):
     return mismatches
 
 
-def trace_call(model, synthesize, opening, case, stimulus, *, return_echo):
+def trace_call(model, synthesize, opening, case, stimulus, *, return_echo, fixed_echo=None, attenuation=True):
     decoder = RecordedDecoder(model)
     wire = sha256()
     watch_feeds = []
@@ -111,6 +115,7 @@ def trace_call(model, synthesize, opening, case, stimulus, *, return_echo):
     with (
         patch.object(phone_lab, "media_frame", frame),
         patch.object(bandwidth_speech_host._Call, "_decode", decode),
+        nullcontext() if attenuation else patch.object(PhoneEcho, "reduce", lambda _, frame, now: frame),
     ):
         began = perf_counter()
         result = phone_lab.trial(
@@ -120,6 +125,7 @@ def trace_call(model, synthesize, opening, case, stimulus, *, return_echo):
             case,
             stimulus,
             return_echo=return_echo,
+            fixed_echo=fixed_echo,
             finish_reply=True,
             jitter=True,
             decoder_factory=lambda: decoder,
@@ -132,7 +138,7 @@ def trace_call(model, synthesize, opening, case, stimulus, *, return_echo):
         native.update(method.encode("ascii") + b"\x00")
         if pcm is not None:
             native.update(len(pcm).to_bytes(2, "big") + pcm)
-    expected = _EXPECTED[case["case"]]
+    expected = _EXPECTED.get(case["case"])
     turns = result["fixture_transcripts"][1:]
     return result | {
         "trial_ms": wall_ms,
@@ -140,8 +146,11 @@ def trace_call(model, synthesize, opening, case, stimulus, *, return_echo):
         "native_stream_sha256": native.hexdigest(),
         "native_steps": len(steps),
         "native_replay_mismatches": replay(model, steps),
-        "expected_transcript": " ".join(expected),
-        "exact_one_turn": len(turns) == 1 and words(turns[0]) == expected,
+        "expected_transcript": " ".join(expected) if expected else None,
+        "exact_one_turn": len(turns) == 1 and words(turns[0]) == expected if expected else None,
+        "control_complete": not (turns or result["clear_events"]) and result["first_reply_complete"]
+        if expected is None
+        else None,
         "watch": watch_feeds,
     }
 
@@ -153,7 +162,11 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
     parser.add_argument("--repeat", type=int, choices=range(1, 9), default=4)
-    parser.add_argument("--echo", choices=("returned", "caller-only"), default="returned")
+    parser.add_argument("--echo", choices=("returned", "caller-only", "fixed"), default="returned")
+    parser.add_argument("--echo-ms", type=int, choices=(480, 640, 800), default=640)
+    parser.add_argument("--echo-gain", type=float, choices=(0.25, 0.35, 0.55), default=0.35)
+    parser.add_argument("--case", action="append", choices=sorted(_EXPECTED.keys() | _CONTROLS))
+    parser.add_argument("--bypass-attenuation", action="store_true")
     args = parser.parse_args()
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
     if args.output.exists():
@@ -162,32 +175,55 @@ def main():
 
     SetLogLevel(-1)
     model = Model(str(args.model))
-    fixtures = [
-        (case, phone(pcm))
-        for case, pcm in load_cases(args.waveforms)
-        if case["case"] in {"quiet", "correction"}
-    ]
-    assert sorted(case["case"] for case, _ in fixtures) == ["correction", "quiet"]
+    selected = set(args.case or _EXPECTED)
+    fixtures = [(case, phone(pcm)) for case, pcm in load_cases(args.waveforms) if case["case"] in selected]
+    assert {case["case"] for case, _ in fixtures} == selected
+    fixed_echo = (args.echo_ms, args.echo_gain) if args.echo == "fixed" else None
+    failures = 0
     with args.output.open("x", encoding="utf-8") as report, WindowsPhoneSynthesizer() as synthesize:
         synthesize.prepare()
         opening = synthesize({"text": "How are you today?", "voice": {}}, Cancellation())
         for run in range(args.repeat):
             for case, stimulus in fixtures if run % 2 == 0 else reversed(fixtures):
                 case = case | {"resume_byte": phone_lab.voiced_extent(stimulus)[0]}
-                result = trace_call(
-                    model, synthesize, opening, case, stimulus, return_echo=args.echo == "returned"
-                )
+                try:
+                    result = trace_call(
+                        model,
+                        synthesize,
+                        opening,
+                        case,
+                        stimulus,
+                        return_echo=args.echo == "returned",
+                        fixed_echo=fixed_echo,
+                        attenuation=not args.bypass_attenuation,
+                    )
+                except (AssertionError, TimeoutError, ConnectionClosed) as error:
+                    failures += 1
+                    result = {"case": case["case"], "fixture_failure": str(error)}
                 report.write(
-                    json.dumps({"source": args.source, "run": run + 1, "echo_mode": args.echo, **result})
+                    json.dumps(
+                        {
+                            "source": args.source,
+                            "run": run + 1,
+                            "echo_mode": args.echo,
+                            "fixed_echo": fixed_echo,
+                            "attenuation": not args.bypass_attenuation,
+                            **result,
+                        }
+                    )
                     + "\n"
                 )
                 report.flush()
                 print(
-                    f"{case['case']} run {run + 1}: exact turn={result['exact_one_turn']}, "
-                    f"{result['transcript_readbacks']} repeat prompts, "
-                    f"{len(result['native_replay_mismatches'])} native replay mismatches",
+                    f"{case['case']} run {run + 1}: "
+                    f"exact turn={result.get('exact_one_turn')}, "
+                    f"control={result.get('control_complete')}, "
+                    f"repeat prompts={result.get('transcript_readbacks')}, "
+                    f"fixture failure={result.get('fixture_failure')}",
                     flush=True,
                 )
+    if failures:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -38,6 +38,22 @@ def _clipped_fit(observed, reference, energy, limit):
     return gain, 1 - remaining / energy
 
 
+def _initial_mixed_gain(observed, reference):
+    middle = len(observed) // 2
+    gains = []
+    for section in (slice(None, middle), slice(middle, None)):
+        heard, sent = observed[section], reference[section]
+        square = sum(value * value for value in sent)
+        energy = sum(value * value for value in heard)
+        dot = sum(one * other for one, other in zip(heard, sent, strict=True))
+        if not square or not 0.08 * square <= dot <= 1.25 * square or dot * dot < 0.80 * square * energy:
+            return None
+        gains.append(dot / square)
+    if abs(gains[0] - gains[1]) <= 0.10 * max(gains):
+        return min(gains)
+    return None
+
+
 class PhoneEcho:
     """One reply's submitted μ-law reference. An uncertain match passes through."""
 
@@ -89,9 +105,12 @@ class PhoneEcho:
         pcm = struct.unpack(f"<{frame.samples}h", frame.pcm)
         observed = pcm[::2]
         energy = sum(value * value for value in observed)
-        if energy < len(observed) * 300**2:
+        quiet = energy < len(observed) * 300**2
+        if quiet and (self.alignment is None or energy < len(observed) * 80**2):
             return frame
-        match = self._match(observed, energy)
+        # Quiet audio can carry audible echo inside an open capture. Only a
+        # recent alignment can subtract it. Quiet input cannot seed a match.
+        match = None if quiet else self._match(observed, energy)
         if match is not None:
             self._mixed_seed = None
             self._align(frame, match, mixed=False)
@@ -99,7 +118,7 @@ class PhoneEcho:
             match = self._continue_alignment(frame, observed)
             if match is not None:
                 self.continued_frames += 1
-            else:
+            elif not quiet:
                 match = self._match_mixed(frame, observed, energy)
                 if match is not None:
                     self._align(frame, match, mixed=True)
@@ -149,8 +168,12 @@ class PhoneEcho:
         gain = float(gains[start])
         prior = self._mixed_seed
         self._mixed_seed = frame.binding, frame.start_sample, offset, gain
-        # A weaker fit earns subtraction only after an independent recent frame
-        # supports the same delay and amplitude on this stream.
+        # An initial fit can stand on its own only when two disjoint parts
+        # agree at the same strong alignment. Weaker fits need another frame.
+        if self.alignment is None and scores[start] >= 0.94:
+            initial_gain = _initial_mixed_gain(observed, self.reference[start : start + length])
+            if initial_gain is not None:
+                return start, initial_gain, None
         if prior is None:
             return None
         binding, position, prior_offset, prior_gain = prior

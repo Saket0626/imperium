@@ -35,6 +35,7 @@ def trial(
     *,
     during_render=False,
     return_echo=False,
+    fixed_echo=None,
     finish_reply=False,
     jitter=False,
     matched_prefix=False,
@@ -55,6 +56,7 @@ def trial(
     first_reply_packets = []
     clear_receipts = []
     returned: SimpleQueue[bytes] = SimpleQueue()
+    fixed_return = b""
     returned_samples = 0
     presented_stimulus = sha256()
     resumed_input_at = None
@@ -127,7 +129,11 @@ def trial(
                     if verify_return:
                         assert received_first[offset : offset + len(packet)] == packet
                     sequence += 1
-                    if resume_byte is not None and return_echo and not events["clear"]:
+                    if track_stimulus and offset < len(fixed_return):
+                        echo = fixed_return[offset : offset + 160]
+                        returned_samples += len(echo)
+                        packet = mixed(echo, packet, fixed_echo[1])
+                    elif resume_byte is not None and return_echo and not events["clear"]:
                         try:
                             echo = returned.get_nowait().ljust(160, b"\xff")
                         except Empty:
@@ -151,6 +157,12 @@ def trial(
                 while not ready.is_set() and time.monotonic() - began < 7:
                     send(quiet)
                 assert ready.is_set(), host.report
+                if fixed_echo:
+                    echo_bytes = fixed_echo[0] * 8
+                    while len(received_first) < echo_bytes and time.monotonic() - began < 8:
+                        send(quiet)
+                    fixed_return = bytes(received_first[:echo_bytes])
+                    assert len(fixed_return) == echo_bytes
                 if matched_prefix:
                     assert first_clip.startswith(stimulus)
                     if not during_render:
@@ -219,6 +231,7 @@ def trial(
             "input_pcm16_sha256": case["sha256"],
             "phone_pcmu_sha256": sha256(stimulus).hexdigest(),
             "presented_stimulus_sha256": presented_stimulus.hexdigest(),
+            "fixed_echo_sha256": sha256(fixed_return).hexdigest() if fixed_return else None,
             "reply_audio_sha256": clips[0][1],
             "received_before_clear_samples": len(received_first),
             "received_before_clear_sha256": sha256(received_first).hexdigest(),

@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest fixed returned PCMU evidence in docs/speech-pipeline-timing.md.
+  The phone filter can confirm a strong first mixed frame from two
+  consistent parts. Quiet frames can use a recent alignment. Source
+  and wheel heard the quiet request and Friday correction and held
+  all three controls. Owner disabled, $0.
+
 - Latest Vosk repeats in docs/speech-pipeline-timing.md. The signed
   caller-only control passed eight exact transcripts. The first
   returned-playback wheel run substituted “speak” for “stay” twice

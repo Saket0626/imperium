@@ -1,5 +1,73 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Repair the quiet request on fixed returned phone audio
+
+The signed local client now has a fixed echo mode. It receives the
+actual first reply through the socket, holds a 640 ms prefix, and
+mixes those same bytes into the same caller clip at gain 0.35. This
+puts the echo at a fixed position relative to the caller and returns
+only audio the host already submitted. The test fingerprints the
+resulting PCMU. The host and decoder still run at phone pace.
+
+The earlier filter asked for a repeat after hearing “did you stay”
+on the quiet fixture. Bypassing the filter mixed assistant wording
+into the transcript and also produced a repeat. The frame trace
+showed a burst of playback at the beginning of capture, before the
+filter had established a match. Keeping an existing alignment for
+quiet frames removed more echo later in the clip and still left the
+opening words unclear.
+
+The filter now checks two separate parts of the first strong mixed
+frame at the same playback offset. Both must correlate strongly and
+give gain estimates within 10%. A weaker mixed match still needs a
+second frame. Quiet frames can continue a recent validated alignment
+using the existing checks on both halves. They cannot establish or
+refresh an alignment. The filter subtracts only reference samples
+already submitted for playback.
+
+| Quiet fixture, same PCMU | Exact single turns | Repeat prompts | Caller onset to client clear median / p95 |
+| --- | ---: | ---: | ---: |
+| Earlier wheel, attenuation bypassed in the lab | 0/1 | 1 | 1,750 / 1,750 ms |
+| Earlier wheel | 0/1 | 1 | 1,500 / 1,500 ms |
+| Updated source | 1/1 | 0 | 828 / 828 ms |
+| Updated wheel | 3/3 | 0 | 797 / 844 ms |
+
+The updated wheel also kept three Friday corrections as exact single
+turns. Source and wheel each finished the first reply through the
+backchannel, echo-only and noise controls with zero clears and zero
+extra owner turns. The latency table ends at receipt of the clear
+event on the local client. Physical playback timing and the 300 ms
+target remain open.
+
+The offline residual check covered three echo lengths and three gains
+on each of five fixtures. For the quiet 640 ms clip at gain 0.35,
+squared residual error fell from 1.47% to 0.73% of the unfiltered
+input error. All nine quiet variants improved. The backchannel and
+noise measurements matched at the report's precision. The echo-only
+control uses silence as its expected residual. Overall, 20 of 45
+conditions improved and the other 25 matched at that precision.
+
+The packaged Calendar rehearsal handled four owner turns and two
+clears. The fixture account verified one approved Friday event from
+3 to 4 PM Central and produced matching follow-up text. The local
+receive grader recognized four of five reply openings. The original
+review was interrupted before enough words arrived to grade it.
+Source and wheel each passed 61 focused tests covering echo,
+recognition, interruption, and exact Calendar approval and RCS review.
+Both new echo regressions failed against the earlier wheel as expected.
+Lint, format, typing, compile and dependency checks passed. All 156
+runtime files in the new wheel matched source. Owner disabled, $0.
+
+```powershell
+$wheel = Get-Item .vance/wheels/phone-fixed-echo-fit/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+$fixed = @('--source','wheel','--model','.vance/vosk-acoustic-window/6','--waveforms','.vance/interruption-baseline-waveforms.json','--echo','fixed','--echo-ms','640','--echo-gain','0.35')
+$cases = @('--case','quiet','--case','correction','--case','backchannel','--case','injected-assistant-echo','--case','continuous-noise')
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_recognition_repeats.py @fixed @cases --repeat 1 --output .vance/NEW-fixed-echo-controls.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_recognition_repeats.py @fixed --repeat 2 --output .vance/NEW-fixed-echo-repeats.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720
+```
+
 ## Trace repeat prompts on the phone decoder
 
 The isolated replay records the clean caller clip, the actual PCMU the

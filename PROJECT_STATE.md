@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — remove echo before the quiet first word
+
+- The signed phone host can confirm a strong initial echo match from
+  two disjoint parts of one frame. Quiet audio can use a recent
+  alignment. Matched fixed-return trials now hear the quiet fixture
+  exactly. The Friday correction and all three negative controls
+  passed in source and wheel.
+- Next, compare the same filter on held-out gains and changing packet
+  timing. Preserve the separate interruption, exact wording and
+  approved-action gates. Physical handset playback and delivery
+  remain open. Owner disabled, $0.
+  [Fixed echo and quiet repair evidence](docs/speech-pipeline-timing.md#repair-the-quiet-request-on-fixed-returned-phone-audio)
+
 ## Active increment — isolate phone recognition repeat prompts
 
 - The signed local probe fingerprints the caller, mixed PCMU and exact

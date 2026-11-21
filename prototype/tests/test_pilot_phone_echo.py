@@ -94,6 +94,28 @@ class PhoneEchoTests(unittest.TestCase):
         other = PcmFrame(TurnBinding("other", "owner-route", "turn", 0), 1920, 10.42, mixed)
         self.assertIs(self.echo.reduce(other, 10.52), other)
 
+    def test_quiet_echo_can_continue_a_recent_alignment_without_reseeding_it(self):
+        quiet_reference = bytes((value & 0x8F) | 0x60 for value in self.audio[:161])
+        signal = self.audio[:160] + quiet_reference
+        self.echo.submitted(signal, 10.0)
+        quiet = struct.unpack("<320h", self.frame(quiet_reference).pcm)
+        caller = [32 if index % 37 < 19 else -32 for index in range(320)]
+        mixed = [round(sample * 0.55) + voice for sample, voice in zip(quiet, caller, strict=True)]
+        observed = PcmFrame(self.binding, 1920, 10.42, struct.pack("<320h", *mixed))
+        self.assertLess(sum(sample**2 for sample in mixed[::2]), 160 * 300**2)
+        self.assertIs(self.echo.reduce(observed, 10.5), observed)
+        self.assertIsNone(self.echo.alignment)
+
+        loud = struct.unpack("<320h", self.frame(signal[:161]).pcm)
+        clean = struct.pack("<320h", *(round(sample * 0.55) for sample in loud))
+        self.echo.reduce(PcmFrame(self.binding, 1600, 10.4, clean), 10.5)
+        alignment = self.echo.alignment
+        residual = self.echo.reduce(observed, 10.52)
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(struct.unpack("<320h", residual.pcm), caller)), 1)
+        self.assertEqual(self.echo.alignment, alignment)
+        unrelated = PcmFrame(self.binding, 1920, 10.42, struct.pack("<320h", *(-sample for sample in mixed)))
+        self.assertIs(self.echo.reduce(unrelated, 10.52), unrelated)
+
     def test_only_current_submitted_samples_are_eligible(self):
         self.echo.submitted(self.audio[:320], 10.0)
         future = self.frame(self.audio[411:572])
@@ -139,6 +161,21 @@ class PhoneEchoTests(unittest.TestCase):
         self.assertEqual(self.echo.last_mixed_sample, second.start_sample + second.samples)
         self.echo.reset()
         self.assertEqual(self.echo.last_mixed_sample, 0)
+
+    def test_strong_initial_echo_can_be_confirmed_by_two_parts_of_one_frame(self):
+        if self.echo._numeric is None:
+            self.skipTest("requires the optional voice-lab numerical dependency")
+        self.echo.submitted(self.audio, 10.0)
+        raw = struct.unpack("<320h", self.frame(self.audio[111:272]).pcm)
+        noise = random.Random(23)
+        caller = [noise.randint(-1100, 1100) for _ in raw]
+        mixed = [round(0.35 * sample) + voice for sample, voice in zip(raw, caller, strict=True)]
+        frame = PcmFrame(self.binding, 1600, 10.4, struct.pack("<320h", *mixed))
+        filtered = struct.unpack("<320h", self.echo.reduce(frame, 10.5).pcm)
+        before = sum((a - b) ** 2 for a, b in zip(mixed, caller, strict=True))
+        after = sum((a - b) ** 2 for a, b in zip(filtered, caller, strict=True))
+        self.assertLess(after, before * 0.01)
+        self.assertEqual(self.echo.snapshot()["mixed_frames"], 1)
 
     def test_busy_stream_keeps_a_bounded_reference(self):
         for index in range(100):
