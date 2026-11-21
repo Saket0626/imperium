@@ -5,13 +5,36 @@ from dataclasses import replace
 import struct
 import time
 
-from .audio import PcmFrame, decode_mulaw
+from .audio import PcmFrame, TurnBinding, decode_mulaw
 
 
 _HISTORY_SAMPLES = 8000
 _HISTORY_SECONDS = 1.25
 _ANCHOR = 24
 _MAX_CANDIDATES = 16
+_CONTINUATION_SAMPLES = 1600
+
+
+def _clipped_fit(observed, reference, energy, limit):
+    unsaturated = [
+        (heard, sent) for heard, sent in zip(observed, reference, strict=True) if abs(heard) < limit
+    ]
+    if len(unsaturated) < len(observed) // 4:
+        return None
+    square = sum(sent * sent for _, sent in unsaturated)
+    dot = sum(heard * sent for heard, sent in unsaturated)
+    if not square or not 0.08 * square <= dot <= 1.25 * square:
+        return None
+    gain = dot / square
+    # Require actual saturation of the submitted waveform. A nearly constant
+    # decoded frame is insufficient evidence of a clipped echo match.
+    if sum(abs(gain * sent) >= limit for sent in reference) < len(observed) // 20:
+        return None
+    remaining = sum(
+        (heard - max(-limit, min(limit, gain * sent))) ** 2
+        for heard, sent in zip(observed, reference, strict=True)
+    )
+    return gain, 1 - remaining / energy
 
 
 class PhoneEcho:
@@ -19,6 +42,7 @@ class PhoneEcho:
 
     def __init__(self):
         self.frames = self.samples = 0
+        self.clipped_frames = self.continued_frames = 0
         self.max_processing_ms = 0.0
         self.reset()
 
@@ -26,6 +50,8 @@ class PhoneEcho:
         self.reference: list[int] = []
         self.signs = b""
         self.chunks: deque[tuple[float, int]] = deque()
+        self.first_sample = 0
+        self.alignment: tuple[TurnBinding, int, int, float, int | None] | None = None
 
     def _trim(self, now):
         removed = 0
@@ -36,6 +62,7 @@ class PhoneEcho:
         if removed:
             del self.reference[:removed]
             self.signs = self.signs[removed:]
+            self.first_sample += removed
 
     def submitted(self, data, at):
         decoded = decode_mulaw(data)
@@ -55,13 +82,25 @@ class PhoneEcho:
         if energy < len(observed) * 300**2:
             return frame
         match = self._match(observed, energy)
+        if match is not None:
+            start, gain, limit = match
+            self.alignment = (frame.binding, frame.start_sample, self.first_sample + start, gain, limit)
+        else:
+            match = self._continue_alignment(frame, observed)
+            if match is not None:
+                self.continued_frames += 1
         if match is None:
             self.max_processing_ms = max(self.max_processing_ms, (time.perf_counter() - started) * 1000)
             return frame
-        start, gain = match
+        start, gain, limit = match
+        reference = self.reference[start : start + len(observed) + 1]
+        if limit is not None:
+            # The phone clips before we interpolate to 16 kHz.
+            reference = [max(-limit, min(limit, round(gain * sample))) for sample in reference]
+            gain = 1
+            self.clipped_frames += 1
         residual = []
-        for index in range(len(observed)):
-            here, after = self.reference[start + index : start + index + 2]
+        for index, (here, after) in enumerate(zip(reference, reference[1:])):
             for sample, echo in ((pcm[index * 2], here), (pcm[index * 2 + 1], (here + after) // 2)):
                 residual.append(max(-32768, min(32767, sample - round(gain * echo))))
         self.frames += 1
@@ -69,13 +108,43 @@ class PhoneEcho:
         self.max_processing_ms = max(self.max_processing_ms, (time.perf_counter() - started) * 1000)
         return replace(frame, pcm=struct.pack(f"<{len(residual)}h", *residual))
 
+    def _continue_alignment(self, frame, observed):
+        if self.alignment is None:
+            return None
+        binding, input_start, output_start, gain, limit = self.alignment
+        distance = frame.start_sample - input_start
+        start = output_start + distance // 2 - self.first_sample
+        if (
+            binding != frame.binding
+            or not 0 < distance <= _CONTINUATION_SAMPLES
+            or start < 0
+            or start + len(observed) >= len(self.reference)
+        ):
+            return None
+        signal = [sample * gain for sample in self.reference[start : start + len(observed)]]
+        if limit is not None:
+            signal = [max(-limit, min(limit, sample)) for sample in signal]
+        # The recent strong match supplies timing and amplitude. Check both
+        # halves at that same position before subtracting from mixed speech.
+        middle = len(observed) // 2
+        for section in (slice(None, middle), slice(middle, None)):
+            predicted, received = signal[section], observed[section]
+            square = sum(sample * sample for sample in predicted)
+            energy = sum(sample * sample for sample in received)
+            dot = sum(a * b for a, b in zip(predicted, received, strict=True))
+            if not square or not 0.75 * square <= dot <= 1.25 * square or dot * dot < 0.25 * square * energy:
+                return None
+        return start, gain, limit
+
     def _match(self, observed, energy):
         signs = bytes(sample > 0 for sample in observed)
         length = len(observed)
         last_start = len(self.reference) - length - 1
-        best = None
+        best: tuple[int, float, int | None] | None = None
         best_score = 0.99
         checked: set[int] = set()
+        peak = max(map(abs, observed))
+        clipped = observed.count(peak) >= 3 and observed.count(-peak) >= 3
         for offset in (length // 4, length // 2, 3 * length // 4):
             anchor = signs[offset : offset + _ANCHOR]
             # A constant run or a single transition is too weak to align.
@@ -94,7 +163,13 @@ class PhoneEcho:
                     if square and 0.08 * square <= dot <= 1.25 * square:
                         score = dot * dot / (square * energy)
                         if score >= best_score:
-                            best, best_score = (start, dot / square), score
+                            best, best_score = (start, dot / square, None), score
+                    if clipped and best_score < 0.999:
+                        fit = _clipped_fit(observed, reference, energy, peak)
+                        if fit is not None:
+                            gain, score = fit
+                            if score >= best_score:
+                                best, best_score = (start, gain, peak), score
                 at = self.signs.find(anchor, at + 1, last_start + offset + _ANCHOR)
         return best
 
@@ -102,5 +177,7 @@ class PhoneEcho:
         return {
             "frames": self.frames,
             "samples": self.samples,
+            "clipped_frames": self.clipped_frames,
+            "continued_frames": self.continued_frames,
             "max_processing_ms": self.max_processing_ms,
         }

@@ -1,5 +1,38 @@
 # VANCE project state
 
+## Active increment — remove clipped and mixed returned phone playback
+
+The signed phone filter can match a clipped return against recent
+submitted audio before decoding. When caller speech disrupts the sign
+pattern, a strong match can carry its alignment for up to 100 ms, and
+both halves of the new frame must support the predicted waveform.
+The reply boundary clears the stored samples and alignment. The report
+keeps only aggregate match counts and elapsed time.
+
+- The earlier waveforms exposed a mangled “wait” in clipped overlap.
+  Repeated baseline calls also had one echo-only false clear and a split
+  ordinary correction. The clipping-only build repaired its clipped
+  correction, with a split and a missed ordinary overlap still present.
+- The updated source and package each kept all caller corrections in
+  the complete six-case runs. Across both builds all nine echo-only
+  inputs produced zero clears. In one package repetition the ordinary
+  and clipped mixes began at “actually Friday” and omitted “wait.”
+  The focused waveform checks preserve unrelated audio and a different
+  stream binding. Match time was at most 2.47 ms in the held-call matrix.
+- Four more package calls with playback already started produced zero
+  echo clears and one clear per caller correction. Source passed 156
+  focused tests and the exact wheel passed 268 with 155 matching paths.
+  Lint, format, targeted typing, compilation and dependencies passed.
+- The full signed Calendar fixture kept the fresh approval, one verified
+  Friday event and a matching fixture text.
+- Owner disabled, zero real provider requests and $0. The outbound 403
+  and the original uncertain SMS are preserved.
+
+See [echo timing evidence and commands](docs/recognition-interruption.md#remove-clipped-playback-when-the-caller-corrects-a-reply).
+Live handset and the 300 ms playback-stop target remain open. Next
+measure from the actual continued-input send time and replay the longer
+backchannel gap with and without returned audio.
+
 ## Active increment — distinguish a backchannel from a continued correction
 
 The phone host can release a ready reply after a stable nasal

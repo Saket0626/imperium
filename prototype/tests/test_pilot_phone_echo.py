@@ -4,7 +4,7 @@ import random
 import struct
 import unittest
 
-from imperium.pilot.audio import Mulaw16k, PcmFrame, TurnBinding
+from imperium.pilot.audio import Mulaw16k, PcmFrame, TurnBinding, decode_mulaw
 from imperium.pilot.phone_echo import PhoneEcho
 
 
@@ -59,6 +59,40 @@ class PhoneEchoTests(unittest.TestCase):
             struct.pack("<320h", *(x + 18 * y for x, y in zip(clean, quiet, strict=True))),
         )
         self.assertIs(self.echo.reduce(strong, 10.5), strong)
+
+    def test_clipped_echo_is_removed_without_rewriting_unrelated_clipped_audio(self):
+        self.echo.submitted(self.audio, 10.0)
+
+        def clipped(data):
+            samples = [max(-1250, min(1250, round(sample * 0.55))) for sample in decode_mulaw(data)]
+            pcm = [sample for a, b in zip(samples, samples[1:]) for sample in (a, (a + b) // 2)]
+            return PcmFrame(self.binding, 0, 10.4, struct.pack("<320h", *pcm))
+
+        returned = clipped(self.audio[121:282])
+        residual = self.echo.reduce(returned, 10.5)
+        self.assertLessEqual(max(abs(s) for s in struct.unpack("<320h", residual.pcm)), 1)
+        unrelated = clipped(random.Random(23).randbytes(161))
+        self.assertIs(self.echo.reduce(unrelated, 10.5), unrelated)
+
+    def test_recent_alignment_preserves_mixed_speech_on_the_same_stream(self):
+        self.echo.submitted(self.audio, 10.0)
+        first = self.frame(self.audio[111:272])
+        clean = struct.pack("<320h", *(round(sample * 0.55) for sample in struct.unpack("<320h", first.pcm)))
+        self.echo.reduce(PcmFrame(self.binding, 1600, 10.4, clean), 10.5)
+
+        next_frame = self.frame(self.audio[271:432])
+        caller = [1200 if i % 37 < 19 else -1200 for i in range(320)]
+        raw = struct.unpack("<320h", next_frame.pcm)
+        mixed = struct.pack("<320h", *(round(sample * 0.55) + voice for sample, voice in zip(raw, caller)))
+        observed = PcmFrame(self.binding, 1920, 10.42, mixed)
+        residual = self.echo.reduce(observed, 10.52)
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(struct.unpack("<320h", residual.pcm), caller)), 1)
+        self.assertEqual(self.echo.snapshot()["continued_frames"], 1)
+        unrelated = self.frame(random.Random(23).randbytes(161))
+        unrelated = PcmFrame(self.binding, 1920, 10.42, unrelated.pcm)
+        self.assertIs(self.echo.reduce(unrelated, 10.52), unrelated)
+        other = PcmFrame(TurnBinding("other", "owner-route", "turn", 0), 1920, 10.42, mixed)
+        self.assertIs(self.echo.reduce(other, 10.52), other)
 
     def test_only_current_submitted_samples_are_eligible(self):
         self.echo.submitted(self.audio[:320], 10.0)

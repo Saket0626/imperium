@@ -1,5 +1,68 @@
 # Recognition-confirmed local interruption
 
+## Remove clipped playback when the caller corrects a reply
+
+The signed phone host already subtracts closely matched returned playback.
+A clipped return can have the correct timing and sign pattern but fail the
+linear-amplitude check. The host can now fit a symmetric clipping limit
+when both extrema recur in the frame. It estimates the gain from the
+unsaturated samples and accepts the fit only if it explains at least 99%
+of observed frame energy under the existing bounded alignment search.
+The predicted samples are clipped before 16 kHz interpolation and
+subtracted from the incoming frame. The same recent submitted samples
+and per-reply lifetime constrain both fits.
+
+Mixed speech can break the sign pattern even when playback retains its
+position and gain. After a strong waveform match, the host can check
+that alignment at the new input sample position for up to 100 ms. Both
+halves of the new frame must still support its predicted waveform. This
+subtraction preserves the unrelated part of the signal. It
+never extends the 100 ms window without a new strong match. Aggregate
+counters distinguish clipped and continued matches. Alignment and raw
+samples expire with the reply.
+
+The native replay waits for a held “mm-hm,” then returns audio actually
+received from the signed local socket. It repeats the exact and quieter
+echo controls, the regular mixed correction and the clean caller. The
+clipped controls saturate only the returned playback before combining it
+with the caller. The caller said “wait actually Friday.” In the first
+baseline replay the clipped mix yielded “playing it actually Friday.”
+The first updated replay kept the full correction. The clipping-only build
+still had a missed and a split ordinary overlap in its six-case replay.
+The follow-on alignment test preserved the complete correction in all
+three ordinary-overlap trials. A focused waveform check also tests
+unrelated clipped input, caller residual and unrelated stream identity.
+
+In the final source and package six-case matrix, all nine echo-only
+trials produced zero clears and zero extra caller turns. The source and
+package accepted all nine caller inputs with one clear and one intact
+Friday correction apiece. In one package repetition both mixed cases
+began at “actually” and omitted “wait.” The key words and repair
+boundary survived. The largest waveform-processing sample in that
+matrix was 2.47 ms on the package. The earlier package produced one
+echo-only false clear and one split correction in the same 12-call
+replay procedure.
+
+The package also passed four replays with playback already in progress.
+Both echo-only controls kept playing, and the two genuine interruptions
+each produced a single clear and a Friday correction. Source passed 156
+focused tests and the exact wheel passed 268, with 155 matching paths.
+The full signed Calendar replay also required a fresh review, verified
+one Friday fixture event and sent a matching fixture text.
+
+```powershell
+$echoCases = @('--case','echo','--case','quieter-echo','--case','clipped-echo','--case','overlap','--case','clipped-overlap','--case','caller')
+$env:PYTHONPATH = '.vance/wheels/phone-backchannel/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_phone_echo.py --model .vance/assets/vosk-model-small-en-us-0.15 --held-backchannel .vance/interruption-baseline-waveforms.json --repeat 2 @echoCases
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_phone_echo test_pilot_bandwidth_voice test_pilot_voice_interruption test_pilot_recognition_worker test_pilot_voice_endpoint test_pilot_voice_analysis test_pilot_local_voice test_pilot_windows_phone_synth -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-backchannel-echo-continuity
+$env:PYTHONPATH = '.vance/wheels/phone-backchannel-echo-continuity/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_phone_echo.py --model .vance/assets/vosk-model-small-en-us-0.15 --held-backchannel .vance/interruption-baseline-waveforms.json --repeat 2 @echoCases
+.\.venv\Scripts\python.exe ops/probe_phone_echo.py --model .vance/assets/vosk-model-small-en-us-0.15
+.\.venv\Scripts\python.exe ops/probe_phone_work_conversation.py --model .vance/assets/vosk-model-small-en-us-0.15 --source wheel --analysis off --acknowledged-correction .vance/interruption-baseline-waveforms.json
+```
+
 ## Distinguish a backchannel from a continued correction
 
 A ready phone reply can resume before the ordinary 1.2-second deadline
