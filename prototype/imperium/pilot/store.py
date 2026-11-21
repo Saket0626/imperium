@@ -1657,7 +1657,9 @@ class Store:
                 ).rowcount
             )
 
-    def prepare_sms(self, task, *, source_current=None, source_owner=None, native_message_id=None):
+    def prepare_sms(
+        self, task, *, source_current=None, source_owner=None, native_message_id=None, check_reply=None
+    ):
         """Atomic dispatch boundary shared with inbound contact-control transactions."""
         from .policy import contact_decision
 
@@ -1758,6 +1760,8 @@ class Store:
             if handoff and not decision["allowed"]:
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             if decision["allowed"]:
+                if check_reply is not None:
+                    check_reply(db)
                 if self._retire_stale_briefing(db, task):
                     return {"allowed": False, "reason": "briefing-reply-retired", "next_at": None}
                 if row["sms_previous"]:

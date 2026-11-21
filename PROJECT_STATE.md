@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — recheck queued text during Google disconnect
+
+The prior package handed off old text in three isolated cases.
+The transport started preparing an SMS or native reply before
+cleanup, then received the payload after the token journal
+recorded the disconnect. The fixed worker checks the saved
+lease and marker at SMS handoff and in the native endpoint's
+reservation. The configured Bandwidth client also checks
+after OAuth and before sending the message request.
+
+- Three old replies produced zero fixture submissions. Fresh
+  local text submitted with its exact body once after cleanup.
+  A busy marker read held the reply until the next check.
+- Source passed 1,077 tests with two opt-in skips. The exact wheel
+  passed 308 on rerun, and the four boundary cases passed four
+  repetitions. All 155 package paths matched source.
+- [Boundary and reproduction](docs/privacy-lifecycle.md#recheck-queued-text-at-transport-submission).
+  Owner disabled, $0. The original SMS evidence remains
+  intact. Actual handset delivery and the Bandwidth send
+  entitlement still need provider evidence.
+
 ## Active increment — fence ordinary voice while Google disconnect cleanup is pending
 
 The prior wheel leaked ordinary reply playback in three isolated

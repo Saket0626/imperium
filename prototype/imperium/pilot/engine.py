@@ -20,7 +20,7 @@ from .profiles import (
     render_event,
 )
 from .receipts import render_receipt
-from . import contacts, revisions
+from . import contacts, privacy, revisions
 from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
 from .work_status import HOME_STATUS_TOOL
 
@@ -133,21 +133,7 @@ class Pilot:
                 recover_google_connection(self.store, self.local_token_store, account_id)
 
     def google_reply_current(self, account_id, db):
-        """Fence an output while a local disconnect is still being applied."""
-        tokens = self.local_token_store
-        if tokens is None:
-            return True
-        try:
-            revision = tokens.revoked_revision(account_id, timeout=0)
-            if revision is None:
-                return True
-            row = db.execute(
-                "SELECT revision,cached_reads_cleared FROM google_disconnects WHERE account_id=?",
-                (account_id,),
-            ).fetchone()
-            return bool(row and row["revision"] >= revision and row["cached_reads_cleared"])
-        except sqlite3.OperationalError:
-            return False
+        return privacy.google_reply_current(db, self.local_token_store, account_id)
 
     def model_capabilities(self, account_id):
         if self.local_token_store is not None and (
@@ -835,7 +821,9 @@ class Pilot:
         if provider == "twilio":
             self.store.record_usage(task, "twilio-attempt", units=1, unit="attempt", outcome="requested")
         try:
-            receipt = self.sms_adapter(task["account_id"]).submit(
+            adapter = self.sms_adapter(task["account_id"])
+            privacy.require_sms_submission(self.store, self.local_token_store, task)
+            receipt = adapter.submit(
                 account=account["provider_account"],
                 sender=account["number"],
                 recipient=account["owner"],
@@ -868,6 +856,9 @@ class Pilot:
                 source_current=lambda: channel.current(binding),
                 source_owner=channel.owner,
                 native_message_id=provider_message_id,
+                check_reply=lambda db: privacy.require_google_reply_current(
+                    db, self.local_token_store, task["account_id"]
+                ),
             )
             return decision["allowed"]
 
@@ -1073,6 +1064,13 @@ class Pilot:
                 retry_at=self.store.clock() + 2 ** task["attempts"] if retry else None,
                 reply=message,
             )
+            if task["kind"] == "sms" and failure.code == "google-reply-pending":
+                # The transport refused before writing. Release its issuing reservation
+                # before cleanup so disconnect can cancel it without an uncertain send.
+                try:
+                    self.sync_google_disconnect(task["account_id"])
+                except sqlite3.OperationalError:
+                    pass  # A later dispatch will check the marker again.
         except Exception:
             # Unknown write failures remain uncertain. No raw exception (may include provider data) in logs.
             current = self.store.task(task["id"])

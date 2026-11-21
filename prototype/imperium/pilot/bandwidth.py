@@ -178,6 +178,7 @@ class BandwidthClient:
         session=None,
         clock=time.monotonic,
         submission_observer=None,
+        before_submission=None,
     ):
         if not _matches(_ACCOUNT, account) or any(
             type(value) is not str or not 1 <= len(value) <= 4096 or "\x00" in value
@@ -198,6 +199,7 @@ class BandwidthClient:
         if submission_observer is not None and not callable(submission_observer):
             raise ValueError("invalid-submission-observer")
         self._submission_observer = submission_observer
+        self._before_submission = before_submission
 
     def close(self):
         self._token, self._expires = None, 0
@@ -296,6 +298,8 @@ class BandwidthClient:
 
     def send(self, payload):
         token = self._access_token()
+        if self._before_submission is not None:
+            self._before_submission(payload["tag"])
         # Never refresh-and-replay a send, even on an authentication failure.
         return self._post(
             BUILD_URL.format(account=self.account),

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import privacy
 from .contracts import ProviderError
 from .engine import Pilot
 from .reasoning import ChatReasoner, UnconfiguredReasoner
@@ -47,9 +48,16 @@ def twilio_client(config):
 
 
 class Adapters:
-    def __init__(self, store, config):
+    def __init__(self, store, config, *, local_token_store=None):
         self.store, self.config, self.cache = store, config, {}
         self.clients = []
+        self.local_token_store = local_token_store
+
+    def _check_sms_submission(self, account_id, operation):
+        task = self.store.task(operation)
+        if task["account_id"] != account_id or task["kind"] != "sms" or task["stage"] != "issuing":
+            raise ProviderError("contact-revoked")
+        privacy.require_sms_submission(self.store, self.local_token_store, task)
 
     def handoff_available(self, account):
         """Check local route configuration without opening a connection."""
@@ -110,6 +118,7 @@ class Adapters:
                 submission_observer=lambda operation, record: self.store.record_sms_boundary(
                     account_id, operation, record
                 ),
+                before_submission=lambda operation: self._check_sms_submission(account_id, operation),
             )
             self.clients.append(client)
             adapter = BandwidthAdapter(
@@ -243,7 +252,7 @@ def build(config, *, with_reasoning=True, rbm_role=None):
     return Pilot(
         store,
         reasoner=reasoner,
-        sms_adapter=Adapters(store, config),
+        sms_adapter=Adapters(store, config, local_token_store=token_store),
         connector=connector,
         capabilities=capabilities,
         daily_model_calls=int(reasoning.get("daily_call_limit", 0)) if with_reasoning else 0,

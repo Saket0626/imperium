@@ -3,9 +3,11 @@
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import json
+import sqlite3
 import unittest
 
 from cryptography.fernet import Fernet
@@ -619,6 +621,65 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(attempted, [])
         self.assertEqual(self.store.task(reply_id)["state"], "cancelled")
         self.assertNotIn(SECRET, self.active_dump())
+
+    def test_disconnect_during_sms_adapter_setup_retires_saved_read(self):
+        action = self._cached_calendar_read()
+        with self.store.db() as db:
+            reply_id = db.execute("SELECT id FROM tasks WHERE parent=? AND kind='sms'", (action,)).fetchone()[
+                0
+            ]
+        self.assertIn(SECRET, self.store.task(reply_id)["args"]["body"])
+        epoch = self.store.account("owner")["epoch"]
+        self.tokens.on_revoke = None
+        attempted = []
+
+        class SMS:
+            def submit(self, **payload):
+                attempted.append(payload)
+                return "fixture-accepted"
+
+        def adapter(_):
+            self.assertTrue(self.tokens.revoke("owner"))
+            self.assertEqual(self.store.account("owner")["epoch"], epoch)
+            return SMS()
+
+        self.pilot.sms_adapter = adapter
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(len(attempted), 0)
+        self.assertEqual(self.store.task(reply_id)["state"], "cancelled")
+        self.assertNotIn(SECRET, self.active_dump())
+
+    def test_busy_revocation_read_holds_sms_until_the_marker_can_be_checked(self):
+        action = self._cached_calendar_read()
+        with self.store.db() as db:
+            reply_id = db.execute("SELECT id FROM tasks WHERE parent=? AND kind='sms'", (action,)).fetchone()[
+                0
+            ]
+        submitted_bodies = []
+
+        def submit(**payload):
+            submitted_bodies.append(payload["body"])
+            return "fixture-accepted"
+
+        self.pilot.sms_adapter = lambda _: SimpleNamespace(submit=submit)
+        read_revision = self.tokens.revoked_revision
+
+        def temporarily_busy(account_id, *, timeout=10):
+            if timeout == 0:
+                raise sqlite3.OperationalError("fixture busy")
+            return read_revision(account_id, timeout=timeout)
+
+        with patch.object(self.tokens, "revoked_revision", side_effect=temporarily_busy):
+            self.assertTrue(self.pilot.run_once())
+        reply = self.store.task(reply_id)
+        self.assertEqual(
+            (reply["state"], reply["stage"], reply["error"]), ("waiting", "ready", "google-reply-pending")
+        )
+        self.assertEqual(submitted_bodies, [])
+        self.now = reply["due"]
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(submitted_bodies, [reply["args"]["body"]])
+        self.assertEqual(self.store.task(reply_id)["state"], "submitted")
 
     def test_old_disconnected_store_retires_cached_copy_without_advancing_epoch_again(self):
         action = self._cached_calendar_read()

@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/privacy-lifecycle.md and PROJECT_STATE.
+  Direct SMS, native endpoint reservation and the configured
+  Bandwidth message POST check the pending Google disconnect.
+  Three fixture leaks closed. Fresh local text still submits
+  and a busy marker defers dispatch. Owner disabled, $0.
+
+- Latest increment in docs/privacy-lifecycle.md and PROJECT_STATE.
   Ordinary voice now uses the read-only pending Google disconnect
   fence for new and streaming audio, cached phone replies, and
   browser playback acknowledgment. Fresh local sessions apply

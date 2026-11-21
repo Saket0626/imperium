@@ -80,6 +80,7 @@ class SharedMessagesTests(unittest.TestCase):
             ),
             daily_model_calls=20,
             capabilities=CAPABILITIES,
+            local_token_store=self.tokens,
             messages={"owner": self.channel} if enabled else {},
         )
 
@@ -96,6 +97,24 @@ class SharedMessagesTests(unittest.TestCase):
             return self.send_result
 
         return MessagesOutboundRoute(route, "iMessage", True, self.fallback, submit)
+
+    def test_disconnect_during_endpoint_preparation_retires_pending_message(self):
+        self.intake("pre-disconnect", "Tell me about the workshop")
+        self.assertTrue(self.pilot.run_once())
+        with self.store.db() as db:
+            reply_id = db.execute("SELECT id FROM tasks WHERE kind='sms'").fetchone()[0]
+        self.assertIn("workshop", self.store.task(reply_id)["args"]["body"])
+        epoch = self.store.account("owner")["epoch"]
+
+        def disconnect():
+            self.assertTrue(self.tokens.revoke("owner"))
+            self.assertEqual(self.store.account("owner")["epoch"], epoch)
+
+        self.prepare_hook = disconnect
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(len(self.outbox), 0)
+        self.assertEqual(self.store.task(reply_id)["state"], "cancelled")
+        self.assertEqual(self.sms_attempts, [])
 
     def proof(self, identifier, text):
         return MessagesIngressProof(

@@ -382,6 +382,37 @@ def erase_company(
     return result | {"state": "complete", "local_content_erased": True}
 
 
+def google_reply_current(db, tokens, account_id):
+    """Fence an output while a local disconnect is still being applied."""
+    if tokens is None:
+        return True
+    try:
+        revision = tokens.revoked_revision(account_id, timeout=0)
+        if revision is None:
+            return True
+        row = db.execute(
+            "SELECT revision,cached_reads_cleared FROM google_disconnects WHERE account_id=?",
+            (account_id,),
+        ).fetchone()
+        return bool(row and row["revision"] >= revision and row["cached_reads_cleared"])
+    except sqlite3.OperationalError:
+        return False
+
+
+def require_google_reply_current(db, tokens, account_id):
+    if not google_reply_current(db, tokens, account_id):
+        raise ProviderError("google-reply-pending", retryable=True)
+
+
+def require_sms_submission(store, tokens, task):
+    """Recheck an already reserved SMS before giving its payload to a transport."""
+    with store.db() as db:
+        db.execute("BEGIN")
+        if not store.current(task, _db=db):
+            raise ProviderError("contact-revoked")
+        require_google_reply_current(db, tokens, task["account_id"])
+
+
 def clear_google_read_caches(db, account_id, *, old_epochs_only=False):
     """Remove connected read results and their tracked text copies."""
     db.execute("PRAGMA secure_delete=ON")

@@ -1,5 +1,49 @@
 # Local privacy lifecycle increment
 
+## Recheck queued text at transport submission
+
+The previous package released a cached Calendar reply when its SMS
+adapter finished setup after Google disconnected. It also passed a
+native reply through an endpoint prepared after revocation. A third
+fixture reached Bandwidth's message POST after a disconnect during
+OAuth. In all three cases the token-store marker was already committed
+and the account journal still had the old epoch.
+
+The direct SMS worker now rechecks its lease and the local disconnect
+marker after adapter setup. The native iMessage/RCS contract checks
+the same marker when reserving the prepared endpoint. The configured
+Bandwidth client also rechecks the reserved operation after OAuth and
+before the message POST. The check reads local metadata and does not
+access Google credentials or contact Google.
+
+The fixtures confirm that the three old bodies stayed local and the
+worker applied cleanup. A fresh local reply reached the Bandwidth
+fixture once after cleanup, with its exact outgoing text and native
+submission ID. A temporarily unreadable marker releases the issuing
+reservation and schedules a bounded retry. The test confirms a later
+check must pass before the reply can submit.
+
+The source suite passed 1,077 tests and skipped two opt-in cases.
+All four boundary cases passed four repetitions on the exact wheel.
+The first packaged run hit a Windows SQLite file lock during voice
+fixture teardown. The case passed in isolation and all 308 packaged
+tests passed on rerun. The two targeted typing diagnostics match the
+previous source. Ruff, formatting, compilation and dependency checks
+passed. All 155 wheel paths matched source.
+
+These are local transport boundaries. A request already handed to a
+provider still needs receipt reconciliation. The native endpoint test
+does not exercise the RCS SDK's internal OAuth refresh. The owner
+runtime stayed disabled, both protected SMS evidence hashes matched,
+and spending was $0. [Live acceptance gates](PILOT_ACCEPTANCE.md#active-acceptance-gates)
+remain open.
+
+```powershell
+$wheel = Get-Item .vance/wheels/text-disconnect-fence/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_privacy test_pilot_messages test_pilot_bandwidth_integration test_pilot_bandwidth test_pilot_rbm_runtime test_pilot_profile_threads test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_local_voice test_pilot_revisions test_pilot_voice_contention test_pilot_context_handoff test_pilot_voice_analysis
+```
+
 ## Fence ordinary voice replies during a pending Google disconnect
 
 The local token store can record a disconnect before the main

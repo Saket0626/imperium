@@ -15,12 +15,14 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
+
 from imperium.pilot.bandwidth import BandwidthAdapter, BandwidthClient, TRIAL_PREFIX
 from imperium.pilot.cli import main
 from imperium.pilot.engine import Pilot
-from imperium.pilot.config import Adapters
+from imperium.pilot.config import Adapters, build
 from imperium.pilot.contracts import Evidence, ProviderError
-from imperium.pilot.google import CAPABILITIES
+from imperium.pilot.google import CAPABILITIES, EncryptedTokenStore
 from imperium.pilot.revisions import link_action
 from imperium.pilot.service import Application
 from imperium.pilot.store import Store, encode, identity, utc
@@ -1306,6 +1308,92 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 )
         adapters.close()
         self.assertEqual(calls, [])
+
+    def test_configured_dispatch_rechecks_google_after_bandwidth_oauth(self):
+        config = {
+            "state_directory": str(self.path.parent),
+            "google": {"encryption_key_env": "VANCE_TEST_GOOGLE_KEY"},
+            "public_base_url": "https://test.invalid",
+            "limits": {"sms_per_24h": 3},
+            "bandwidth": {
+                "owner": {
+                    "account_id": "1234567",
+                    "application_id": self.adapter.application,
+                    "client_id_env": "VANCE_TEST_ID",
+                    "client_secret_env": "VANCE_TEST_SECRET",
+                    "callback_username_env": "VANCE_TEST_USER",
+                    "callback_password_env": "VANCE_TEST_PASSWORD",
+                }
+            },
+        }
+        key = Fernet.generate_key()
+        tokens = EncryptedTokenStore(self.path.parent / "google", key)
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        body = "Private fixture calendar result"
+        operation = self.store.enqueue("owner", "sms", {"body": body}, "during-oauth")
+        epoch = self.store.account("owner")["epoch"]
+        fixture = self
+
+        class RevokeAfterOAuth(Session):
+            def mount(self, *_):
+                pass
+
+            def post(self, url, **kwargs):
+                response = super().post(url, **kwargs)
+                if len(self.calls) == 1:
+                    fixture.assertTrue(tokens.revoke("owner"))
+                    fixture.assertEqual(fixture.store.account("owner")["epoch"], epoch)
+                return response
+
+        session = RevokeAfterOAuth([token(), Response(403, {})])
+        environment = {
+            "VANCE_TEST_ID": "test-id",
+            "VANCE_TEST_SECRET": "test-secret",
+            "VANCE_TEST_USER": "test-user",
+            "VANCE_TEST_PASSWORD": "x" * 40,
+            "VANCE_TEST_GOOGLE_KEY": key.decode("ascii"),
+        }
+        with (
+            patch.dict(os.environ, environment),
+            patch("imperium.pilot.bandwidth.requests.Session", return_value=session),
+        ):
+            pilot = build(config, with_reasoning=False)
+            pilot.store.clock = self.store.clock
+            self.addCleanup(pilot.sms_adapter.close)
+            self.assertTrue(pilot.run_once())
+        self.assertEqual(len(session.calls), 1)
+        self.assertNotIn("json", session.calls[0][1])
+        reply = self.store.task(operation)
+        self.assertEqual(reply["state"], "cancelled")
+        self.assertEqual(reply["error"], "google-disconnected")
+        self.assertFalse(pilot.run_once())
+
+        # Keep the disconnected account usable for genuinely new local work.
+        fresh_body = "The local workshop starts soon."
+        fresh = self.store.enqueue("owner", "sms", {"body": fresh_body}, "after-cleanup")
+        session.responses[:] = [
+            Response(
+                202,
+                {
+                    "id": "fresh-native-id",
+                    "owner": "+13125550102",
+                    "from": "+13125550102",
+                    "to": ["+13125550101"],
+                    "tag": fresh,
+                    "direction": "out",
+                    "applicationId": self.adapter.application,
+                    "segmentCount": 1,
+                    "text": TRIAL_PREFIX + fresh_body,
+                },
+            )
+        ]
+        self.assertTrue(pilot.run_once())
+        self.assertEqual(len(session.calls), 2)
+        self.assertEqual(session.calls[1][1]["json"]["text"], fresh_body)
+        self.assertEqual(self.store.task(fresh)["state"], "submitted")
+        self.assertEqual(self.store.task(fresh)["result"]["external_id"], "fresh-native-id")
+        self.assertFalse(pilot.run_once())
 
     def bandwidth_check_config(self):
         directory = self.path.parent
