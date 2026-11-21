@@ -17,9 +17,12 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 import requests
 
+from imperium.pilot.bandwidth import BandwidthAdapter
 from imperium.pilot.cli import main
 from imperium.pilot.config import build
+from imperium.pilot.engine import Pilot
 from imperium.pilot.google import EncryptedTokenStore
+from imperium.pilot.policy import contact_decision
 from imperium.pilot.rbm_runtime import RbmSessions, TesterCache
 from imperium.pilot.service import Application, WebhookIngress
 from imperium.pilot.store import Store, utc
@@ -345,6 +348,92 @@ class RbmRuntimeTests(unittest.TestCase):
                 self.assertFalse(self.provider.posts)
                 retry = self.text(change + "-retry")
                 self.assertEqual(self.request(retry.body, signature=retry.signature)[0], "200 OK")
+
+    def test_sms_and_rcs_pauses_share_order_without_merging_independent_channels(self):
+        now = 1_800_000_000.0
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
+        worker = self.worker()
+        worker.store.clock = lambda: now
+        self.assertFalse(worker.run_once())
+        now += 20
+        adapter = BandwidthAdapter(
+            account="1234567",
+            application="12345678-1234-1234-1234-123456789abc",
+            owner=OWNER,
+            number=OTHER,
+            callback_username="fixture-user",
+            callback_password="fixture-contact-callback-value-0123456",
+            client=SimpleNamespace(send=lambda _: self.fail("The inbound fixture must not send")),
+        )
+        sms = Application(Pilot(self.store, reasoner=None, sms_adapter=lambda _: adapter))
+        auth = base64.b64encode(b"fixture-user:fixture-contact-callback-value-0123456").decode()
+
+        def bandwidth(identifier, text, sent_at):
+            body = json.dumps(
+                [
+                    {
+                        "type": "message-received",
+                        "to": OTHER,
+                        "time": utc(now),
+                        "message": {
+                            "id": identifier,
+                            "owner": OTHER,
+                            "applicationId": adapter.application,
+                            "from": OWNER,
+                            "to": [OTHER],
+                            "direction": "in",
+                            "time": utc(sent_at),
+                            "text": text,
+                        },
+                    }
+                ]
+            ).encode()
+            self.assertEqual(
+                self.request(body, app=sms, path="/sms/owner/bandwidth", HTTP_AUTHORIZATION="Basic " + auth)[
+                    0
+                ],
+                "200 OK",
+            )
+
+        def rcs(identifier, text, sent_at):
+            event = self.text(identifier, text, sendTime=utc(sent_at))
+            self.assertEqual(self.request(event.body, signature=event.signature)[0], "200 OK")
+
+        def preferences():
+            return Store(self.store.path, clock=lambda: now).account("owner")["preferences"]
+
+        bandwidth("text-pause", "Don't text me today", now - 2)
+        rcs("old-resume", "Resume contact", now - 4)
+        self.assertFalse(contact_decision(preferences(), now)["allowed"])
+        rcs("independent-call-pause", "Don't call me today", now - 3)
+        rcs("same-time-resume", "Resume contact", now - 2)
+        prefs = preferences()
+        self.assertFalse(contact_decision(prefs, now)["allowed"])
+        self.assertFalse(contact_decision(prefs, now, channel="voice")["allowed"])
+        rcs("new-resume", "Resume contact", now)
+        bandwidth("old-call-pause", "Don't call me today", now - 1)
+        prefs = preferences()
+        self.assertTrue(contact_decision(prefs, now)["allowed"])
+        self.assertTrue(contact_decision(prefs, now, channel="voice")["allowed"])
+        bandwidth("tied-stricter", "Don't text me today", now)
+        rcs("tied-weaker", "Don't text me today unless something important happens", now)
+        prefs = preferences()
+        self.assertFalse(contact_decision(prefs, now, urgency="urgent", category="important")["allowed"])
+        self.assertTrue(contact_decision(prefs, now, channel="voice")["allowed"])
+        now += 2
+        self.store.set_preferences("owner", {"temporary_restriction": None})
+        now += 2
+        bandwidth("before-local-resume", "Don't text me today", now - 3)
+        self.assertTrue(contact_decision(preferences(), now)["allowed"])
+        with self.store.db() as db:
+            applied = db.execute(
+                "SELECT COUNT(*) FROM activity WHERE event='preferences-updated' AND "
+                "json_type(detail,'$.update.temporary_restriction') IS NOT NULL"
+            ).fetchone()[0]
+            ignored = db.execute(
+                "SELECT COUNT(*) FROM tasks WHERE json_extract(args,'$.preference_update_ignored')='superseded'"
+            ).fetchone()[0]
+        self.assertEqual((applied, ignored), (5, 5))
 
     def test_provider_revision_preserved_only_during_continuous_fresh_evidence(self):
         worker = self.worker()

@@ -291,6 +291,11 @@ class Pilot:
             raise ProviderError("text-authority-changed")
         text = revisions.control_text(text)
         account = self.store.account(account_id)
+        ignored_contact_update = task["args"].get("preference_update_ignored")
+        if ignored_contact_update == "expired":
+            return self._reply(task, "Your text arrived after that pause would have ended.")
+        if ignored_contact_update == "superseded":
+            return self._reply(task, "That contact request arrived after a more recent change.")
         preference_error = "I couldn't update the contact settings. Review them in local account settings."
         if task["args"].get("preference_update_refused"):
             return self._reply(task, preference_error)

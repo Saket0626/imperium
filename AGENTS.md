@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/policy.md and PROJECT_STATE.
+  Temporary SMS and RCS contact commands share ordering by selected
+  channel. A delayed today command expires at the original local
+  midnight. Wheel 266 with both fixtures passing four repetitions. Owner
+  disabled, $0, live handset dependency open.
+
+- Latest increment in docs/policy.md and PROJECT_STATE.
   Per-channel text and call pauses preserve separate expiry and
   urgency. The configured Bandwidth gate rechecks contact policy
   after OAuth. Wheel 267 with four repeated regression cases.

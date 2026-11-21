@@ -55,13 +55,57 @@ as owner preferences or used to invent urgent categories.
 patch or None. It accepts explicit common language including “Don't text or
 call today unless something important happens”, “quiet hours from 10 pm to
 7 am”, “only text me”, “resume contact”, and “treat leads worth at least 2500
-USD as urgent”. Today ends at the next owner-local midnight. Each request
-updates the selected channels and preserves any other active channel pause.
+USD as urgent”. Today ends at midnight for the owner-local day on which the
+provider recorded the authenticated text. The intake day is used when the
+route supplies no send time. Each request updates the selected channels
+and preserves any other active channel pause.
 The “important” phrase sets a temporary exception on the selected channels.
 An event still needs trusted classification. A standalone category/threshold patch replaces that preference
 field; callers should acknowledge this precisely. “Resume contact” clears only
 the temporary restriction. Unknown/ambiguous language returns None for a
 clarifying conversational response, never silent permission expansion.
+
+## Keep temporary controls in order across providers
+
+An authenticated Bandwidth pause sent ten seconds before local midnight and
+received ten seconds after midnight previously muted the following day. The
+worker now records an expired request and explains what happened. A fresh
+request can still pause the current day. The fixture replays the expired
+message to verify that it produces only one conversation turn.
+
+Bandwidth SMS and RCS use the same history of applied temporary contact edits
+for the account. Intake compares the provider send time, the selected channels
+and any later local edit. Older edits to the same controls stay unapplied.
+On equal timestamps, keeping or tightening a pause is allowed. An edit can
+still apply independently to a different channel. A resume that would clear
+both pauses is treated as one change. Previously recorded edits without
+channel scope are treated as covering both. An authenticated route without a
+trusted send time still uses arrival order.
+
+The paired fixture passed authenticated Bandwidth callbacks and signed RCS
+envelopes through separate application instances backed by the same SQLite
+journal. An older RCS resume and an equal-time resume each left the newer SMS
+pause in effect. An independent call pause applied. A fresh resume cleared both
+pauses. An older SMS pause left that resume in effect. The fixture also verified
+a tied stricter pause, a tied request that would have widened urgency, and a
+newer local resume. Reopening the database preserved five applied edits and
+five ignored ones.
+
+Both regressions failed on the previous wheel and passed four times on the exact
+new wheel. Source and wheel each passed 266 tests. Lint, format, compilation
+and dependency checks passed. All 155
+packaged runtime paths matched source. Targeted mypy retained the same existing
+engine diagnostic.
+
+```powershell
+$wheel = Get-Item .vance/wheels/contact-clock/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_policy test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_rbm test_pilot_service test_pilot_messages test_pilot_presence test_pilot_company_controls test_pilot_revisions test_pilot_voice_service
+```
+
+These are local fixtures. The protected owner SMS evidence matched, the owner
+runtime stayed disabled, and spending was $0. Live SMS and RCS handset
+verification remain open.
 
 ## Verify independent pauses through the outbound boundary
 

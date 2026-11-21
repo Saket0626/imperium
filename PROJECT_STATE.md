@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — order temporary contact controls across SMS and RCS
+
+The signed fixtures reproduced an older RCS resume clearing a
+newer SMS pause, and a pre-midnight pause muting the next day.
+Provider send time now anchors the day and orders overlapping
+temporary controls. Independent channels still apply. A tie can
+keep or tighten a pause. Newer local edits also take precedence.
+
+- Both regressions passed four times from the exact wheel. The
+  paired journal retained five applied edits and five ignored ones.
+- Source and wheel each passed 266 tests.
+- [Timing evidence](docs/policy.md#keep-temporary-controls-in-order-across-providers).
+  Owner disabled, $0. Live handset acceptance remains open.
+
 ## Active increment — keep contact pauses independent
 
 Signed text controls can pause texts and calls separately. A

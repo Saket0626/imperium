@@ -150,6 +150,8 @@ CREATE TABLE IF NOT EXISTS activity (
 );
 CREATE INDEX IF NOT EXISTS sms_boundary_activity ON activity(account_id,task_id)
  WHERE event='provider-boundary';
+CREATE INDEX IF NOT EXISTS contact_update_activity ON activity(account_id,created)
+ WHERE event='preferences-updated';
 CREATE TABLE IF NOT EXISTS runtime_status (name TEXT PRIMARY KEY, last_seen REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS owner_action_links (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
@@ -669,29 +671,60 @@ class Store:
                 payload["status_target"] = status_target
             elif is_followup(text):
                 payload.update(capture_followup(self, db, account, event_id))
-            from .policy import merge_contact_update, parse_contact_request
-
-            update = parse_contact_request(text.strip(), now, account["timezone"])
-            if update is not None:
-                prefs = json.loads(account["preferences"])
-                try:
-                    merged = merge_contact_update(prefs, update, now)
-                except (ValueError, TypeError, OverflowError, OSError):
-                    payload["preference_update_refused"] = True
-                else:
-                    prefs.update(merged)
-                    db.execute("UPDATE accounts SET preferences=? WHERE id=?", (encode(prefs), account_id))
-                    db.execute(
-                        "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'preferences-updated',?,?)",
-                        (account_id, encode({"source": event_id, "update": merged}), now),
-                    )
-                    payload["preference_update"] = update
-                    payload["preference_timezone"] = account["timezone"]
+            payload.update(self._text_contact_update(db, account, event_id, text, now, provider_time))
             cancel = re.fullmatch(r"(?i)cancel\s+([a-f0-9]{32})", text.strip())
             if cancel:
                 payload["cancel_result"] = self._cancel(db, account_id, cancel[1])
             self._enqueue(db, account_id, "conversation", payload, event_id)
         return "accepted"
+
+    def _text_contact_update(self, db, account, event_id, text, now, provider_time):
+        from .policy import merge_contact_update, parse_contact_request, tightens_temporary_pause
+
+        sent_at = min(now, provider_time) if provider_time is not None else now
+        timezone = account["timezone"]
+        update = parse_contact_request(text, sent_at, timezone)
+        if update is None:
+            return {}
+        prefs = json.loads(account["preferences"])
+        detail = {"source": event_id}
+        try:
+            if "temporary_restriction" in update:
+                rule = update["temporary_restriction"]
+                if rule and rule["until"] <= now:
+                    return {"preference_update_ignored": "expired"}
+                channels = rule["channels"] if rule else ["sms", "voice"]
+                detail["contact_channels"] = channels
+                if provider_time is not None:
+                    latest = db.execute(
+                        "SELECT MAX(MIN(a.created,COALESCE(r.bandwidth_created_at,r.rcs_sent_at,a.created))) "
+                        "FROM activity a LEFT JOIN receipts r ON r.account_id=a.account_id "
+                        "AND r.event_id=json_extract(a.detail,'$.source') "
+                        "WHERE a.account_id=? AND a.event='preferences-updated' AND a.created>=? AND ("
+                        "json_type(a.detail,'$.update.timezone') IS NOT NULL OR "
+                        "(json_type(a.detail,'$.update.temporary_restriction') IS NOT NULL AND "
+                        "(json_type(a.detail,'$.contact_channels') IS NULL OR "
+                        "EXISTS(SELECT 1 FROM json_each(a.detail,'$.contact_channels') c "
+                        "WHERE c.value IN (SELECT value FROM json_each(?))))))",
+                        (account["id"], sent_at, encode(channels)),
+                    ).fetchone()[0]
+                    if latest is not None and (
+                        latest > sent_at
+                        or latest == sent_at
+                        and not tightens_temporary_pause(prefs, update, now)
+                    ):
+                        return {"preference_update_ignored": "superseded"}
+            merged = merge_contact_update(prefs, update, now)
+        except (ValueError, TypeError, OverflowError, OSError):
+            return {"preference_update_refused": True}
+        prefs.update(merged)
+        detail["update"] = merged
+        db.execute("UPDATE accounts SET preferences=? WHERE id=?", (encode(prefs), account["id"]))
+        db.execute(
+            "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'preferences-updated',?,?)",
+            (account["id"], encode(detail), now),
+        )
+        return {"preference_update": update, "preference_timezone": timezone}
 
     def history(self, account_id, limit=24, *, event_id=None, for_reasoning=False):
         """Project status and style previews for the model while preserving the transcript."""

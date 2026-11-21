@@ -707,6 +707,32 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(pilot.run_once())
         self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
 
+    def test_late_pause_for_today_does_not_mute_the_next_local_day(self):
+        self.now = datetime.fromisoformat("2026-11-20T06:00:10+00:00").timestamp()
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        late = self.event("Don't text me today", "yesterday-pause", created=self.now - 20)
+        self.assertEqual(self.post([late]), "200 OK")
+        self.assertEqual(self.post([late]), "200 OK")
+        prefs = self.store.account("owner")["preferences"]
+        self.assertTrue(contact_decision(prefs, self.now)["allowed"])
+        self.assertTrue(self.pilot.run_once())
+        turn = self.store.task(identity("owner", "conversation", "yesterday-pause"))
+        self.assertIn("arrived after that pause would have ended", turn["result"]["reply"])
+        self.assertFalse(turn["args"].get("preference_update"))
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT bandwidth_created_at FROM receipts WHERE event_id='yesterday-pause'"
+                ).fetchone()[0],
+                self.now - 20,
+            )
+        fresh = self.event("Don't text me today", "today-pause")
+        self.assertEqual(self.post([fresh]), "200 OK")
+        prefs = self.store.account("owner")["preferences"]
+        expiry = datetime.fromisoformat("2026-11-21T06:00:00+00:00").timestamp()
+        self.assertEqual(contact_decision(prefs, self.now)["next_at"], expiry)
+
     def test_stale_multipart_suffix_is_retired_after_first_part_issued(self):
         target, original = self.status_batch()
         self.assertTrue(self.pilot.run_once())

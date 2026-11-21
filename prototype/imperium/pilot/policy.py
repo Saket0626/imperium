@@ -246,6 +246,25 @@ def merge_contact_update(preferences: dict[str, Any], update: dict[str, Any], no
     return update | {"temporary_restriction": {"by_channel": active} if active else None}
 
 
+def tightens_temporary_pause(preferences: dict[str, Any], update: dict[str, Any], now: float) -> bool:
+    """Resolve tied send times only in favor of keeping or tightening a pause."""
+    proposed = _temporary_rules(update["temporary_restriction"])
+    if not proposed:
+        return False
+    current = _temporary_rules(preferences.get("temporary_restriction"))
+    for channel, rule in proposed.items():
+        saved = current.get(channel)
+        if saved is None or saved["until"] <= now:
+            continue
+        if rule["until"] < saved["until"]:
+            return False
+        if rule["allow_urgent"] and (
+            not saved["allow_urgent"] or set(rule["urgent_categories"]) - set(saved["urgent_categories"])
+        ):
+            return False
+    return True
+
+
 def contact_decision(
     preferences: dict[str, Any],
     now: float,
