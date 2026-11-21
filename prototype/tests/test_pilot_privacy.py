@@ -676,22 +676,30 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(self.store.delivery("owner", signed_id, receipt, "delivered"), "duplicate")
         self.assertEqual(len(sent), 2)
 
-    def test_previously_applied_disconnect_repairs_old_replies_and_keeps_current_epoch(self):
-        self.model.reply = "The earlier planning label was " + SECRET
-        old = self.sms("Tell me the earlier label")
-        self.tokens.on_revoke = None
-        self.tokens.revoke("owner")
-        revision = self.tokens.revision("owner")
+    def retire_fixture_reply_with_older_journal(self, old, *, revocation=None, publication=None):
         with self.store.db() as db:
-            db.execute(
-                "INSERT INTO google_disconnects(account_id,revision,cached_reads_cleared) VALUES('owner',?,1)",
-                (revision,),
-            )
+            if revocation is not None:
+                db.execute(
+                    "INSERT INTO google_disconnects(account_id,revision,cached_reads_cleared) VALUES('owner',?,1)",
+                    (revocation,),
+                )
+            if publication is not None:
+                db.execute(
+                    "INSERT INTO google_connection_changes(account_id,publication_id) VALUES('owner',?)",
+                    (publication,),
+                )
             db.execute("UPDATE accounts SET epoch=epoch+1 WHERE id='owner'")
             db.execute("DELETE FROM messages WHERE account_id='owner'")
             db.execute(
                 "UPDATE tasks SET state='cancelled',error='google-disconnected' WHERE parent=?", (old["id"],)
             )
+
+    def test_previously_applied_disconnect_repairs_old_replies_and_keeps_current_epoch(self):
+        self.model.reply = "The earlier planning label was " + SECRET
+        old = self.sms("Tell me the earlier label")
+        self.tokens.on_revoke = None
+        self.tokens.revoke("owner")
+        self.retire_fixture_reply_with_older_journal(old, revocation=self.tokens.revision("owner"))
         epoch = self.store.account("owner")["epoch"]
         # Let the fixture create a valid new reply as the previous worker did after cleanup.
         with patch.object(self.pilot, "sync_google_disconnect"):
@@ -710,6 +718,99 @@ class PrivacyTests(unittest.TestCase):
                     "SELECT json_extract(args,'$.body') FROM tasks WHERE parent=?", (fresh["id"],)
                 ).fetchone()[0],
                 fresh["result"]["reply"],
+            )
+
+    def test_reopen_repairs_retired_replies_when_google_already_reconnected(self):
+        self.model.reply = "The earlier appointment label was " + SECRET
+        old = self.sms("Tell me the earlier label")
+        connected = self.tokens.load("owner")
+        self.tokens.on_revoke = None
+        self.tokens.revoke("owner")
+        revoke_revision = self.tokens.revoked_revision("owner")
+        self.retire_fixture_reply_with_older_journal(old, revocation=revoke_revision)
+        new_revision = self.tokens.save("owner", connected, expected_revision=revoke_revision)
+        self.assertIsNone(self.tokens.revoked_revision("owner"))
+        epoch = self.store.account("owner")["epoch"]
+        self.model.reply = "The local workshop starts soon."
+        fresh = self.sms("Tell me about the workshop")
+        self.assertIn(SECRET, self.active_dump())
+
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        self.assertTrue(SECRET not in self.active_dump(), "Reopen retained a retired reply")
+        self.assertEqual(self.store.account("owner")["epoch"], epoch)
+        self.assertEqual(self.store.task(fresh["id"])["result"], fresh["result"])
+        self.assertEqual(self.tokens.revision("owner"), new_revision)
+        self.assertEqual(self.http.calls, [])
+        with self.store.db() as db:
+            self.assertEqual(
+                tuple(db.execute("SELECT revision,cached_reads_cleared FROM google_disconnects").fetchone()),
+                (revoke_revision, 2),
+            )
+        sent = []
+
+        def submit(**payload):
+            sent.append(payload["body"])
+            return "fixture-fresh-reply"
+
+        self.pilot.sms_adapter = lambda _: SimpleNamespace(submit=submit)
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(sent, [fresh["result"]["reply"]])
+        self.assertFalse(self.pilot.run_once())
+
+    def test_reopen_repairs_pending_legacy_publication_without_releasing_it(self):
+        self.model.reply = "The older planning label was " + SECRET
+        old = self.sms("Tell me the earlier label")
+        publication = "1" * 32
+        self.retire_fixture_reply_with_older_journal(old, publication=publication)
+        previous = self.tokens.load("owner")
+        self.tokens.save(
+            "owner",
+            previous | {"_publication_id": publication, "subject": "new-fixture-subject"},
+            expected_revision=previous["_revision"],
+        )
+        epoch = self.store.account("owner")["epoch"]
+        with patch.object(self.pilot, "sync_google_disconnect"):
+            self.model.reply = "The workshop is still happening."
+            fresh = self.sms("Tell me about the workshop")
+        self.assertIn(SECRET, self.active_dump())
+
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        self.assertEqual(self.store.google_connection_change("owner"), publication)
+        self.assertTrue(
+            SECRET not in self.active_dump(), "Reopen retained a pending publication's retired reply"
+        )
+        self.assertNotIn("calendar.list", self.pilot.model_capabilities("owner"))
+        self.pilot.sync_google_disconnect("owner")
+        self.assertIsNone(self.store.google_connection_change("owner"))
+        self.assertIn("calendar.list", self.pilot.model_capabilities("owner"))
+        self.assertEqual(self.store.account("owner")["epoch"], epoch)
+        self.assertEqual(self.store.task(fresh["id"])["result"], fresh["result"])
+        self.assertEqual(self.tokens.load("owner")["subject"], "new-fixture-subject")
+        self.assertEqual(self.http.calls, [])
+
+    def test_failed_startup_repair_keeps_the_disconnect_pending_for_retry(self):
+        self.model.reply = "The older appointment label was " + SECRET
+        old = self.sms("Tell me the earlier label")
+        self.retire_fixture_reply_with_older_journal(old, revocation=2)
+        with self.store.db() as db:
+            db.execute(
+                """CREATE TRIGGER refuse_fixture_cleanup BEFORE UPDATE OF result ON tasks
+                WHEN json_type(OLD.result,'$.reply')='text' AND json_type(NEW.result,'$.reply') IS NULL
+                BEGIN SELECT RAISE(ABORT,'fixture cleanup interrupted'); END"""
+            )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "fixture cleanup interrupted"):
+            Store(self.store.path, clock=lambda: self.now)
+        self.assertIn(SECRET, self.store.task(old["id"])["result"]["reply"])
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT cached_reads_cleared FROM google_disconnects").fetchone()[0], 1
+            )
+            db.execute("DROP TRIGGER refuse_fixture_cleanup")
+        self.store = Store(self.store.path, clock=lambda: self.now)
+        self.assertTrue(SECRET not in self.active_dump(), "Retry retained a retired reply")
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT cached_reads_cleared FROM google_disconnects").fetchone()[0], 2
             )
 
     def test_disconnect_during_sms_adapter_setup_retires_saved_read(self):

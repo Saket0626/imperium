@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/privacy-lifecycle.md and PROJECT_STATE.
+  Startup repairs legacy retired replies after Google reconnect
+  and during an interrupted publication. Current text survives.
+  SQLite rollback keeps cleanup eligible for retry. Owner disabled, $0.
+
+- Latest increment in docs/privacy-lifecycle.md and PROJECT_STATE.
   Google disconnect clears retired ordinary turn reply text and
   matching outgoing bodies. Older disconnected databases repair
   without changing epoch. SMS and RCS receipts still reconcile.

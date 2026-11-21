@@ -1,5 +1,42 @@
 # Local privacy lifecycle increment
 
+## Repair retired replies when the journal opens
+
+An older account journal could still hold reply copies after a
+completed reconnect. The credential store had already moved past its
+revocation marker, so the worker's disconnect synchronization skipped
+those records. The previous package also left copies in a journal
+opened while a legacy connection publication was pending.
+
+Opening the journal now uses its own recorded disconnect and pending
+publication markers to clear the retired copies. The repair uses the
+existing account epoch and runs in the same SQLite transaction as the
+schema checks. The completed disconnect retains its original provider
+revision while its cleanup version advances. An interrupted publication
+stays fenced until recovery matches the saved credential's publication
+identifier. The repair itself reads only the main journal.
+
+In fixtures a fresh reply from the current epoch still submitted once
+with its exact text. A pending legacy publication kept Calendar access
+closed until the normal recovery verified it. When SQLite rejected a
+cleanup write, the transaction rolled back and retained the old marker.
+The next open removed the copy and advanced the marker.
+
+Source and the exact wheel each passed 310 focused tests. The three
+startup cases passed four packaged repetitions each. All 155 package
+paths matched source. Lint, formatting, targeted typing, compilation
+and dependency checks passed.
+
+```powershell
+$wheel = Get-Item .vance/wheels/google-reconnect-cache/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_privacy test_pilot_management test_pilot_google test_pilot_google_review test_pilot_receipts test_pilot_presence test_pilot_adversarial test_pilot_rbm_runtime test_pilot_bandwidth_integration test_pilot_messages test_pilot_local_voice test_pilot_voice_service test_pilot_context_handoff
+```
+
+These are local journal and transport fixtures. The owner task stayed
+disabled, the original protected SMS evidence hashes matched, and
+spending was $0.
+
 ## Clear ordinary reply copies from the retired Google context
 
 The earlier cleanup cleared a fixture Calendar read and its visible

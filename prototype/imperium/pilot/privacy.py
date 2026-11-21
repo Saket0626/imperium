@@ -472,6 +472,21 @@ def clear_google_reply_caches(db, account_id, *, old_epochs_only=False):
     )
 
 
+def repair_google_reply_caches(db):
+    """Apply newer cleanup to retired epochs identified by the main journal."""
+    accounts = db.execute(
+        "SELECT account_id FROM google_disconnects WHERE cached_reads_cleared<? "
+        "UNION SELECT account_id FROM google_connection_changes",
+        (GOOGLE_REPLY_CACHE_VERSION,),
+    ).fetchall()
+    for (account_id,) in accounts:
+        clear_google_reply_caches(db, account_id, old_epochs_only=True)
+        db.execute(
+            "UPDATE google_disconnects SET cached_reads_cleared=? WHERE account_id=? AND cached_reads_cleared<?",
+            (GOOGLE_REPLY_CACHE_VERSION, account_id, GOOGLE_REPLY_CACHE_VERSION),
+        )
+
+
 def disconnect_in_db(store, db, account_id):
     """Forget imported working context; retain explicitly owner-saved facts.
 

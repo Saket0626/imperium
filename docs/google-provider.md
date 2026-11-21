@@ -186,6 +186,11 @@ consent can then publish the replacement. Local work queued during the
 hold survives its release. Issuing work keeps its uncertain outcome and
 existing read-only reconciliation path.
 
+On startup the main journal also repairs older retired reply copies
+before loading the worker. This covers a reconnect completed by an
+older package and a pending publication whose credentials still need
+to be matched. [Startup evidence](privacy-lifecycle.md#repair-retired-replies-when-the-journal-opens)
+
 In three matched trials the prior wheel sent an old review's email from
 the replacement mailbox. The new source and exact wheel made zero sends
 with that review. Each allowed one exact send after a fresh review.

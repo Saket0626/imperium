@@ -188,6 +188,7 @@ class Store:
 
             db.executescript(COMPANY_SCHEMA)
             from .privacy import SCHEMA as PRIVACY_SCHEMA
+            from .privacy import repair_google_reply_caches
 
             db.executescript(PRIVACY_SCHEMA)
             from .company_controls import SCHEMA as COMPANY_CONTROLS_SCHEMA
@@ -225,6 +226,7 @@ class Store:
                 "CREATE INDEX IF NOT EXISTS receipts_rcs_time ON receipts(account_id,rcs_sent_at) "
                 "WHERE rcs_sent_at IS NOT NULL"
             )
+            repair_google_reply_caches(db)
 
     @contextmanager
     def db(self, *, timeout=None):

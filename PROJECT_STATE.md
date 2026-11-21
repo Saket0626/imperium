@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — repair retired replies when a journal opens
+
+An older reply could survive upgrade after the account reconnected
+or while its credential publication was pending. Startup now repairs
+the retired copies using the main journal markers, without advancing
+the account epoch. Pending publication remains fenced until the
+usual credential match. A failed cleanup rolls back for the next open.
+
+- The fixtures preserve and submit one exact fresh reply, recover the
+  matching publication and retry cleanup after a SQLite write failure.
+- Source and wheel each passed 310 tests. The three startup cases
+  passed four packaged repetitions. All 155 package paths matched.
+- [Startup evidence](docs/privacy-lifecycle.md#repair-retired-replies-when-the-journal-opens).
+  Owner disabled, $0. Live handset acceptance stays open.
+
 ## Active increment — clear ordinary reply copies at Google disconnect
 
 The previous wheel retained paraphrased Calendar content in normal
