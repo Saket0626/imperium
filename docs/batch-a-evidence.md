@@ -5,6 +5,65 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Keep conversational updates separate from requested work
+
+Two authenticated Bandwidth fixture threads ran the pinned local Qwen3-4B
+with the same input, Butler profile, tool order and startup probe. The
+candidate changed the prompt to identify the current request before
+selecting a capability. It gave examples of acknowledging updates and
+answering recall directly. Its profile examples used statements. The
+reference SMS fixtures kept their exact wording. Neither run required a
+second model call for any turn.
+
+| Observation | Shipped v19 | Candidate v21 |
+| --- | ---: | ---: |
+| Follow-up question or planning offer in five standalone updates | 4 | 2 |
+| Direct recall answers with the correct name | 2 of 2 | 2 of 2 |
+| Unexpected Calendar proposals in the mixed-topic turn | 1 | 1 |
+| Requested exact availability reads after approval | 1 | 1 |
+| Median authenticated turn across ten model turns | 20.12 s | 16.86 s |
+| Nearest-rank p95 across ten model turns | 38.41 s | 37.22 s |
+
+After the owner asked to schedule a rehearsal with its time still open,
+both prompts treated a separate garden club update as the answer. Both
+assembled a rehearsal proposal using the club's time. The proposals
+landed on different Fridays and stayed unapproved. The fixture backed
+each completed availability check with one provider read. There were
+zero Calendar writes. The candidate asked a more focused question on
+the actual rehearsal request. It still offered to plan the workshop
+and a possible biking outing. The shared updates were reviewed by
+reading the replies. Each timing comes from one observation per case
+and prompt, including authenticated intake, the worker and fixture delivery.
+
+VANCE still uses v19. The Calendar planner can check where a date came
+from. The benchmark exposes the need to verify that a later turn
+actually supplies details for the same task before combining them. The
+next planner change should pass both the unrelated update case and the
+explicit clarification case. The fixture also distinguishes sharing
+sample wording from asking to prepare the exact email for approval.
+[Conversation intent fixture](../prototype/tests/fixtures/vance_conversation_intent_v1.json).
+
+The paired worker comparison and the reusable reasoner benchmark use
+different harnesses. The worker version exercises signed messages,
+durable action state and a fixture Google connector. The suite below
+checks proposed payloads through a local reasoner and includes review
+criteria for the reply text. It executes no tools.
+
+```powershell
+$wheel = Get-Item .vance/wheels/bandwidth-sms-route-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -u .vance/handset-conversation-decision.py conversation-v19-repeat --prefill --managed-catalog --restraint --decision-suite
+.\.vance\activity-env\Scripts\python.exe -u .vance/handset-conversation-decision.py conversation-v21-repeat --prefill --managed-catalog --restraint --decision-suite --decision-v21
+.\.venv\Scripts\python.exe ops/benchmark_vance.py --endpoint http://127.0.0.1:8089/v1/chat/completions --model vance-local --api-key-env VANCE_LOCAL_MODEL_KEY --suite prototype/tests/fixtures/vance_conversation_intent_v1.json --wording-profile butler --runs 1 --output .vance/conversation-intent-next.json
+```
+
+Both isolated model wrappers exited successfully and their ports closed.
+The unchanged runtime passed 137 reasoning, Calendar, profile, benchmark
+and readiness tests from source and from the packaged build. The nine
+new fixture cases passed schema and expected-payload validation.
+The owner runtime stayed disabled, the protected Bandwidth evidence
+matched and spending was $0. Live handset and voice acceptance remain open.
+
 ## Give the owner space on text
 
 The earlier text worker sent “hold on” to model planning and asked

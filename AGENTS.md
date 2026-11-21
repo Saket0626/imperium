@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/batch-a-evidence.md and PROJECT_STATE.
+  Matched local Qwen runs exposed a Calendar proposal from unrelated
+  context in both versions. V19 remains active. A new suite pairs the
+  failure with an explicitly linked clarification. Owner disabled, $0.
+
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   Live scoped reads matched the dedicated number and its messaging
   application's location. Account and location SMS settings returned

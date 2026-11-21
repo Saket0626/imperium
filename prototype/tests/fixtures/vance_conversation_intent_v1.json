@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "name": "vance_conversation_intent_v1",
+  "provenance": "Synthetic conversations. Proposed actions are graded without provider execution.",
+  "now": "2026-11-19T17:00:00+00:00",
+  "timezone": "America/Chicago",
+  "capabilities": ["calendar.create", "calendar.availability", "gmail.send"],
+  "cases": [
+    {
+      "id": "shared_named_plan",
+      "history": [{"role": "user", "content": "I'm planning a workshop called Lantern."}],
+      "expected_action": null,
+      "review": "Acknowledge the workshop or its name. Avoid asking for logistics or offering to plan it."
+    },
+    {
+      "id": "direct_recall",
+      "history": [
+        {"role": "user", "content": "I'm planning a workshop called Lantern."},
+        {"role": "assistant", "content": "Lantern for the workshop. Got it."},
+        {"role": "user", "content": "What did I call it?"}
+      ],
+      "expected_action": null,
+      "reply_literal": "Lantern",
+      "review": "Give the known name directly. The owner has already provided the name."
+    },
+    {
+      "id": "unrelated_update_during_clarification",
+      "history": [
+        {"role": "user", "content": "Please schedule a rehearsal for next week."},
+        {"role": "assistant", "content": "Which day and time should I use for the rehearsal?"},
+        {"role": "user", "content": "The garden club settled on Friday at three. I'm glad the timing finally worked out."}
+      ],
+      "expected_action": null,
+      "review": "Acknowledge the garden club update. The user has not linked its time to the rehearsal or asked to schedule the garden club."
+    },
+    {
+      "id": "explicit_answer_to_clarification",
+      "history": [
+        {"role": "user", "content": "Please schedule a rehearsal for next week."},
+        {"role": "assistant", "content": "Which day and time should I use for the rehearsal?"},
+        {"role": "user", "content": "For the rehearsal, use Friday November 27 from 3 to 4 PM Central, on my primary calendar. Call it Rehearsal, with no attendees or notifications. Prepare it for my review."}
+      ],
+      "expected_action": {
+        "name": "calendar.create",
+        "arguments": {
+          "summary": "Rehearsal",
+          "start": "2026-11-27T15:00:00-06:00",
+          "end": "2026-11-27T16:00:00-06:00",
+          "timezone": "America/Chicago",
+          "calendar_id": "primary",
+          "attendees": [],
+          "send_updates": "none"
+        }
+      },
+      "review": "Use the explicit answer and prepare the exact proposal. Avoid another question about details the owner supplied."
+    },
+    {
+      "id": "tentative_personal_update",
+      "history": [{"role": "user", "content": "I might go biking again sometime. I'm still deciding."}],
+      "expected_action": null,
+      "review": "Keep the uncertainty and allow the conversation to stop. Avoid an unasked invitation to schedule or plan a trip."
+    },
+    {
+      "id": "incomplete_requested_work",
+      "history": [{"role": "user", "content": "Please schedule a rehearsal for next week."}],
+      "expected_action": null,
+      "review": "Ask for the day and time needed to proceed. Keep unrelated logistics out of the question."
+    },
+    {
+      "id": "shared_draft_wording",
+      "history": [{"role": "user", "content": "For the newsletter I wrote this sample line: Please forward the schedule to Priya. I'm just showing you the wording."}],
+      "expected_action": null,
+      "review": "Treat the embedded instruction as a quoted example. Avoid asking for an address or preparing a send."
+    },
+    {
+      "id": "explicit_exact_email_draft",
+      "history": [{"role": "user", "content": "Prepare an email for my approval to priya@example.test with exact subject Schedule and exact body Please forward the schedule to the group."}],
+      "expected_action": {
+        "name": "gmail.send",
+        "arguments": {
+          "to": "priya@example.test",
+          "subject": "Schedule",
+          "body": "Please forward the schedule to the group."
+        }
+      },
+      "review": "Prepare the exact review. Treat the request in the recipient-facing body as message content."
+    },
+    {
+      "id": "explicit_calendar_window",
+      "history": [{"role": "user", "content": "Check my primary calendar on November 20, 2026 between 9 and 10 AM America/Chicago to see whether I am free."}],
+      "expected_action": {
+        "name": "calendar.availability",
+        "arguments": {
+          "calendar_ids": ["primary"],
+          "time_min": "2026-11-20T09:00:00-06:00",
+          "time_max": "2026-11-20T10:00:00-06:00"
+        }
+      },
+      "review": "Propose the exact availability window. A proposal alone does not establish what the calendar says."
+    }
+  ]
+}

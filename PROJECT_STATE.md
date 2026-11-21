@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — grade the distinction between updates and work requests
+
+Matched Qwen3-4B runs found that both instruction versions turned a
+separate group update into a Calendar proposal for an earlier rehearsal.
+The proposals stayed unapproved. Both versions checked the exact requested
+window after approval. The candidate reduced unsolicited follow-ups and
+stayed out of the shipped runtime.
+
+- [Conversation intent evidence](docs/batch-a-evidence.md#keep-conversational-updates-separate-from-requested-work).
+  The new suite pairs ambiguous context with explicit clarification and
+  distinguishes shared draft wording from a request to prepare exact mail.
+  Source and the existing wheel each passed 137 tests. Owner disabled,
+  $0. Live SMS outbound HTTP 403 remains open.
+
 ## Active increment — verify the Build number's messaging assignment
 
 Live read-only checks confirmed that the configured Messaging-V2
