@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/voice-listening-evaluation.md and PROJECT_STATE.
+  The whole phone loopback uses native Vosk and Windows speech around an
+  exact fixture Calendar approval. The blinded pair checks two clears, a
+  pending work update, a single Friday event and a matching fixture SMS.
+  Owner disabled, $0, real handset and independent listener evidence open.
+
+- Latest increment in docs/voice-listening-evaluation.md and PROJECT_STATE.
   The signed loopback checks every reply audio chunk and can export six
   blinded pairs from the pinned synthetic time question. Source and wheel
   agree on reply audio and unchanged controls. Owner disabled, $0,

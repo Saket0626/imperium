@@ -1,0 +1,236 @@
+"""Replay one whole synthetic Calendar conversation over signed local phone audio."""
+
+import argparse
+from datetime import datetime
+from hashlib import sha256
+import json
+from pathlib import Path
+import secrets
+import struct
+from types import SimpleNamespace
+
+from imperium.pilot import bandwidth_speech_host, voice_evaluation
+from imperium.pilot.audio import decode_mulaw
+from imperium.pilot.local_voice import OfflineRecognizer
+from imperium.pilot.reasoning import Cancellation
+from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
+from test_pilot_bandwidth_voice import BandwidthVoiceTests
+
+
+_INPUTS = {
+    b"\xa0": "Schedule radio practice Thursday this week from three P M to four P M.",
+    b"\x83": "Wait.",
+    b"\x90": "Actually, Friday this week, same time.",
+    b"\x86": "What time is it?",
+    b"\x84": "Any update on radio practice?",
+}
+_TRANSCRIPTS = (
+    "schedule radio practice thursday this week from three pm to four pm",
+    "wait actually friday this week same time",
+    "what time is it",
+    "any update on radio practice",
+)
+
+
+def trial(model, synthesize, input_audio, analysis):
+    case = BandwidthVoiceTests()
+    case.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
+    try:
+        case.store.set_preferences(
+            "owner",
+            {
+                "communication": {
+                    "voice": {"voice_id": "sapi:Microsoft David Desktop"},
+                    "analysis": {"enabled": True, "provider": "hume-expression"},
+                }
+            },
+        )
+        return case.stream_calendar_work(
+            native=SimpleNamespace(
+                analysis=analysis,
+                decoder=OfflineRecognizer(model),
+                synthesize=synthesize,
+                audio=input_audio,
+                transcripts=_TRANSCRIPTS,
+            )
+        )
+    finally:
+        case.doCleanups()
+
+
+def reconstruct(wire):
+    """Rebuild an illustrative client mix from the saved send/receipt times."""
+    origin, first_kind, first_input = wire[0]
+    assert first_kind == "inbound"
+    caller, assistant = [], []
+
+    def place(track, index, data):
+        assert len(track) <= index
+        track.extend([0] * (index - len(track)))
+        track.extend(
+            sample
+            for offset in range(0, len(data), 8000)
+            for sample in decode_mulaw(data[offset : offset + 8000])
+        )
+
+    for when, event, data in wire:
+        at = round((when - origin) * 8000)
+        if event == "inbound":
+            place(caller, max(at, len(caller)), data)
+        elif event == "playAudio":
+            place(assistant, max(at, len(assistant)), data)
+        elif event == "clear":
+            del assistant[at:]
+        else:
+            raise ValueError("unknown-work-audio-event")
+    assert assistant[: len(first_input)] == [0] * len(first_input)
+    length = max(len(caller), len(assistant))
+    caller.extend([0] * (length - len(caller)))
+    assistant.extend([0] * (length - len(assistant)))
+    mono = [(a + b) // 2 for a, b in zip(caller, assistant, strict=True)]
+    pcm = struct.pack(
+        "<" + "h" * (length * 2),
+        *[
+            value
+            for index, sample in enumerate(mono)
+            for value in (sample, (sample + mono[min(index + 1, length - 1)]) // 2)
+        ],
+    )
+    boundary = len(first_input) * 4
+    return pcm[:boundary], pcm[boundary:]
+
+
+def contract(result):
+    receipt = result["receipt"]
+    record = receipt["data"]
+    return {
+        "replies": [row["text"] for row in result["replies"]],
+        "follow_up": result["follow_up"],
+        "verified": receipt["verified"],
+        "event": {key: record[key] for key in ("summary", "calendar_id", "start", "end", "attendees")},
+        "writes_to_fixture": result["calendar_writes"],
+    }
+
+
+def inspect_pair(results):
+    off, adjusted = (results[key] for key in ("analysis-off", "fixture-analysis"))
+    assert contract(off) == contract(adjusted)
+    assert off["clear_submissions"] == adjusted["clear_submissions"] == 2
+    assert off["playback_evidence"] == adjusted["playback_evidence"] == "unavailable"
+    for neutral, active in zip(off["replies"], adjusted["replies"], strict=True):
+        intended_ratio = active["samples"] / neutral["samples"]
+        assert neutral["speed"] == 1 and active["speed"] in {0.9, 1.0}
+        assert neutral["cleared"] == active["cleared"]
+        if not active["cleared"]:
+            if active["speed"] == 0.9:
+                assert 1.02 <= intended_ratio <= 1.35
+            else:
+                assert intended_ratio == 1
+    assert any(reply["speed"] == 0.9 and not reply["cleared"] for reply in adjusted["replies"])
+
+
+def listening_bundle(root, results):
+    inspect_pair(results)
+    pair = secrets.token_hex(12)
+    pair_spec = {
+        "id": pair,
+        "title": "Calendar correction and follow-up",
+        "task": "Move Radio practice from Thursday to Friday. A fresh SMS review is approved off-mic.",
+        "variants": [],
+    }
+    order = list(results)
+    secrets.SystemRandom().shuffle(order)
+    captures = []
+    for condition, label in zip(order, ("A", "B"), strict=True):
+        trial_result = results[condition]
+        prefix, remainder = reconstruct(trial_result["wire"])
+        clip_id = secrets.token_hex(12)
+        pair_spec["variants"].append({"id": clip_id, "label": label})
+        row = {
+            "id": clip_id,
+            "pair": pair,
+            "condition": condition,
+            "clip_format": "wire-timeline",
+            "contract_sha256": sha256(voice_evaluation.encode(contract(trial_result)).encode()).hexdigest(),
+            "assistant_voice": "Microsoft David Desktop",
+            "delivery": {"speed_factors": [r["speed"] for r in trial_result["replies"]]},
+        }
+        captures.append((row, prefix, remainder, 0))
+    (root / "listener").mkdir()
+    (root / "media").mkdir()
+    output = voice_evaluation.seal_bundle(
+        root,
+        secrets.token_hex(12),
+        [pair_spec],
+        captures,
+        evidence="local WebSocket reconstruction; Vosk and SAPI, simulated Hume, Google and SMS",
+        coverage_pending=[
+            "independent human ratings",
+            "heard carrier playback and verification",
+            "live Hume",
+        ],
+    )
+    voice_evaluation.verify(root)
+    return output
+
+
+def report(result):
+    return {key: value for key, value in result.items() if key != "wire"} | {
+        "wire_events": len(result["wire"]),
+        "duration_s": result["wire"][-1][0] - result["wire"][0][0],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--source", choices=("source", "wheel"), required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--analysis", choices=("off", "fixture"))
+    mode.add_argument("--listener-output", type=Path, help="New offline A/B bundle using both conditions")
+    args = parser.parse_args()
+    assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
+    from vosk import Model, SetLogLevel
+
+    SetLogLevel(-1)
+    model = Model(str(args.model))
+    output = args.listener_output
+    if output:
+        output.mkdir(parents=True, exist_ok=False)
+    try:
+        with WindowsPhoneSynthesizer() as synthesize:
+            synthesize.prepare()
+            inputs = {
+                code: synthesize(
+                    {"text": wording, "voice": {"voice_id": "sapi:Microsoft Zira Desktop"}}, Cancellation()
+                )
+                for code, wording in _INPUTS.items()
+            }
+            conditions = {"analysis-off": None, "fixture-analysis": "confusion"}
+            results = {
+                label: trial(model, synthesize, inputs, stimulus)
+                for label, stimulus in conditions.items()
+                if output or (args.analysis == "off") == (stimulus is None)
+            }
+        payload = {
+            "source": args.source,
+            "input_sha256": [sha256(data).hexdigest() for data in inputs.values()],
+            "trials": {label: report(result) for label, result in results.items()},
+            "real_provider_requests": 0,
+            "spending_usd": 0,
+        }
+        if output:
+            payload["bundle"] = listening_bundle(output, results)
+            (output / "probe-report.json").write_text(voice_evaluation.encode(payload), encoding="utf-8")
+    except BaseException:
+        if output:
+            (output / "journal.json").write_text(
+                voice_evaluation.encode({"version": voice_evaluation.VERSION, "state": "failed"}),
+                encoding="utf-8",
+            )
+        raise
+    print(json.dumps(payload))
+
+
+if __name__ == "__main__":
+    main()

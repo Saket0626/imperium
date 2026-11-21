@@ -75,6 +75,58 @@ The actual player passed nine DOM-mock checks with the captured bundle
 embedded. The wheel graded the export as two fixture rows and zero human
 ratings. The checked bundle is `.vance/phone-listening-wheel/listener/index.html`.
 
+## A full Calendar correction and follow-up
+
+Use the same local Vosk model and installed Windows voices. This probe
+synthesizes its own caller audio and opens a temporary signed loopback session.
+It uses the production Calendar connector against the fixture HTTP service.
+The analysis condition uses scripted non-network cues.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_phone_work_conversation.py --source source --model .vance/assets/vosk-model-small-en-us-0.15 --listener-output .vance/phone-work-listening-new
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_voice_evaluation test_pilot_calendar_plan -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-work-listening
+$env:PYTHONPATH = '.vance/wheels/phone-work-listening/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --listener-output .vance/phone-work-listening-wheel-new
+```
+
+One caller asks to schedule Radio practice on Thursday, interrupts the initial
+proposal with “wait,” and corrects it to Friday in the same turn. A fixture SMS
+delivers a fresh review and approves the revised action. The connector's
+verification read is deliberately held. The caller interrupts the pending update
+with a time question, then asks for the saved result after verification finishes.
+The fixture checks a single Friday write, zero Thursday writes, exact start and
+end, zero attendees and a matching follow-up SMS delivered to the fixture owner.
+
+The probe checks the two cleared reply prefixes and compares every received
+chunk of the other three replies with the rendered waveform. The listener
+file reconstructs a mono mix from local send/receive times and truncates
+queued assistant samples at each observed clear. It represents a local client
+reconstruction. Receiver playback delay, carrier acoustics and audio actually
+heard by a person are still unmeasured. The two independent replays may have
+different submission times. Use the private report for timing and exact
+fixture receipts. The listener gets only `listener/index.html`.
+
+The comparison holds reply text, voice, approval sequence and verified
+fixture outcome constant. The observed speech speeds are compared per reply.
+The pending update uses the existing neutral renderer. The final reply still
+takes about 18 seconds of speech at neutral speed, before network scheduling.
+Shorter spoken receipt wording and the 300 ms interruption target remain
+open. Actual human feedback, live Hume eligibility and an owner call are
+needed for Batch B acceptance.
+
+Both conditions passed on source and wheel for four calls. The final saved
+result took 951 ms median and 1,019 ms p95 to first WebSocket submission
+(n=4). The estimated interruption onset-to-clear was 824 ms median and
+836 ms p95 (n=8). The deliberate Calendar hold was 8.09 s median and
+8.29 s p95 (n=4). The completed saved-result waveform was 18.23 seconds
+at neutral speed and 19.91 seconds with the scripted cue. Human hearing
+still needs a listener or carrier playback observation.
+The checked wheel player is `.vance/phone-work-listening-wheel/listener/index.html`.
+Its first-pair export passed the existing DOM-mock checks and the wheel
+grader reported two fixture rows and zero human ratings.
+
 ## Rating and reporting
 
 The player shows one pair at a time. Ratings start blank and become available after

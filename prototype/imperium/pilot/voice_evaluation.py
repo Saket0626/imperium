@@ -184,17 +184,17 @@ def delivery(item):
             raise RuntimeError("evaluation-analysis-cleanup-unverified")
 
 
-def read_pcm(path):
+def read_pcm(path, *, max_seconds=60):
     with wave.open(str(path), "rb") as source:
         if (source.getnchannels(), source.getsampwidth(), source.getframerate()) != (1, 2, 16000):
             raise ValueError("evaluation-audio-format")
-        if not 0 < source.getnframes() <= 16000 * 60:
+        if not 0 < source.getnframes() <= 16000 * max_seconds:
             raise ValueError("evaluation-audio-duration")
         return source.readframes(source.getnframes())
 
 
-def write_pcm(path, pcm):
-    if len(pcm) % 2 or not 0 < len(pcm) <= 16000 * 2 * 60:
+def write_pcm(path, pcm, *, max_seconds=60):
+    if len(pcm) % 2 or not 0 < len(pcm) <= 16000 * 2 * max_seconds:
         raise ValueError("evaluation-audio-bounds")
     with wave.open(str(path), "wb") as target:
         target.setnchannels(1)
@@ -246,7 +246,7 @@ def seal_bundle(root, bundle_id, pairs, captures, *, evidence, coverage_pending)
     for row, source, reply, gap in captures:
         pcm = source + bytes(gap * 32) + reply
         target = root / "media" / (row["id"] + ".wav")
-        write_pcm(target, pcm)
+        write_pcm(target, pcm, max_seconds=90 if row.get("clip_format") == "wire-timeline" else 60)
         data = target.read_bytes()
         size += len(data)
         if size > 64_000_000:
@@ -447,7 +447,8 @@ def verify(root):
         path = root / "media" / (row["id"] + ".wav")
         if path.is_symlink() or digest(path.read_bytes()) != row["sha256"]:
             raise ValueError("evaluation-audio-changed")
-        pcm = read_pcm(path)
+        timeline = row.get("clip_format") == "wire-timeline"
+        pcm = read_pcm(path, max_seconds=90 if timeline else 60)
         if len(pcm) // 2 != row["samples"]:
             raise ValueError("evaluation-sample-mismatch")
         source, reply, gap = (row[k] for k in ("input_samples", "reply_samples", "authored_gap_ms"))
@@ -455,7 +456,7 @@ def verify(root):
             any(type(v) is not int for v in (source, reply, gap))
             or source <= 0
             or reply < 0
-            or gap not in {600, 800, 1500}
+            or (gap != 0 if timeline else gap not in {600, 800, 1500})
             or source + reply + gap * 16 != len(pcm) // 2
         ):
             raise ValueError("evaluation-segment-bounds")
@@ -482,7 +483,7 @@ def check_pairs(clips):
         baseline = next(r for r in rows if r["condition"] == "analysis-off")
         adapted = next(r for r in rows if r["condition"] == "fixture-analysis")
         ratio = adapted["reply_samples"] / baseline["reply_samples"] if baseline["reply_samples"] else None
-        if adapted["delivery"]["speed_factor"] == 0.9 and ratio is not None and not 1.02 <= ratio <= 1.35:
+        if adapted["delivery"].get("speed_factor") == 0.9 and ratio is not None and not 1.02 <= ratio <= 1.35:
             raise ValueError("evaluation-rendered-rate-mismatch")
         checks.append(
             {

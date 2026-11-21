@@ -1,5 +1,37 @@
 # VANCE project state
 
+## Active increment — complete captured Calendar conversation
+
+The signed local phone conversation now uses native Vosk and Windows SAPI
+through a correction and an approved Calendar write to the existing fixture
+service. Each replay preserves a paused “wait … actually Friday” as one turn,
+cancels the Thursday proposal, delivers a new exact SMS review, and verifies
+one Friday event for 3–4 p.m. Central. The stream speaks during the held
+verification, clears playback for a separate time question, and reports the
+saved receipt. The follow-up fixture SMS matches the verified event.
+
+- A paired offline player reconstructs the caller and received assistant
+  audio from local wire timestamps, truncating queued clips at each clear.
+  It holds the actual reply text, voice, approval and verified fixture
+  outcome equal. The private report retains per-turn timing and speed.
+- Four calls passed (both conditions on source and wheel). Final status
+  first submission was 951 ms median and 1,019 ms p95 (n=4). Clear
+  submission took 824 ms median and 836 ms p95 (n=8). The deliberate
+  connector hold was 8.09 s median (n=4). The neutral receipt render was
+  18.23 seconds of audio.
+- Source and exact wheel each passed 98 focused tests. The wheel matched
+  154 paths. Ruff, format, targeted typing, compilation and dependencies
+  passed. A mocked listener export graded as fixture only.
+- This is fixture-provider evidence with real local recognition, synthesis,
+  signed loopback transport and action execution. The production owner task
+  remained disabled. Actual Hume, SMS and Calendar requests and spending
+  were zero.
+
+See [reproduction](docs/voice-listening-evaluation.md#a-full-calendar-correction-and-follow-up).
+Next, shorten the long spoken Calendar result while preserving every material
+fact and the saved-receipt boundary. Continue to track the actual carrier test,
+SMS authorization, Hume and listener ratings separately.
+
 ## Active increment — blinded listening from phone loopback
 
 The signed synthetic phone replay checks every emitted WebSocket audio chunk.
