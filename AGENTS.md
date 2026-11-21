@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  Aligned phone scores persist across finalized segments until intake.
+  The code-switch regression now requests a repeat before history and
+  reasoning. The wheel verified the clean Friday action after fresh
+  review. Source 22, wheel 242, owner disabled, $0.
+
 - Latest increment in docs/drycrew-contact-loss.md and PROJECT_STATE.
   Native Chrome confirmed media mute before the busy journal unlocked.
   The older wheel rejected all three held-file publications. A separate

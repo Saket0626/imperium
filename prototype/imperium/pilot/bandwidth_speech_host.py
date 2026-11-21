@@ -95,6 +95,7 @@ class _Capture:
     endpoint: EndpointPolicy = field(default_factory=EndpointPolicy)
     buffer: bytearray = field(default_factory=bytearray, repr=False)
     segments: list[str] = field(default_factory=list, repr=False)
+    segment_scores: tuple[float, ...] | None = field(default=(), repr=False)
     cursor: int = 0
     voiced: int = 0
     next_check: int = _PATIENCE_MS
@@ -104,6 +105,16 @@ class _Capture:
     resumed_after_pause: bool = False
     analysis_binding: TurnBinding | None = None
     analysis_communication: dict | None = field(default=None, repr=False)
+
+    def append_segment(self, text: str, scores: tuple[float, ...]):
+        self.segments.append(text)
+        if self.segment_scores is None:
+            return
+        units = text.split()
+        if len(units) != len(scores) or any(len(words(unit)) != 1 for unit in units):
+            self.segment_scores = None
+        else:
+            self.segment_scores += scores
 
     def recognized_backchannel(self):
         return (
@@ -382,7 +393,9 @@ class _Call:
             raise RecognitionError(result.error)
         word_confidences = result.word_confidences if not capture.segments else ()
         if result.text and result.final:
-            capture.segments.append(result.text)
+            capture.append_segment(result.text, result.word_confidences)
+        if result.kind == "flush":
+            word_confidences = capture.segment_scores or ()
         text = " ".join(capture.segments + ([result.text] if result.text and not result.final else []))
         tokens = words(text)
         if result.kind == "feed":

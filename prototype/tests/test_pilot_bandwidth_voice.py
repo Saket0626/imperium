@@ -34,6 +34,7 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.lifecycle import run_web
 from imperium.pilot.local_voice import LocalVoiceSession
+from imperium.pilot.recognition import RecognitionResult
 from imperium.pilot.service import Application
 from imperium.pilot.profiles import preview_profile
 from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, utc
@@ -491,6 +492,31 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertTrue(capture.backchannel_quiet())
         capture.last_voice_end = 16000
         self.assertFalse(capture.backchannel_quiet())
+
+    def test_phone_readback_keeps_only_aligned_scores_across_final_segments(self):
+        for first, more, expected in (
+            (("move it to Friday", (0.51, 1.0, 1.0, 1.0)), ("", ()), None),
+            (("move it", (1.0, 1.0)), ("to Friday", (1.0, 1.0)), "move it to Friday"),
+            (("move it", (1.0, 1.0)), ("to Friday", (1.0, 0.51)), None),
+            (("move-it .", (0.51, 1.0)), ("to Friday", (1.0, 1.0)), "move-it . to Friday"),
+        ):
+            with self.subTest(first=first, more=more):
+                call = object.__new__(_Call)
+                capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, True, "")
+                capture.gate.confirmed = True
+                capture.voiced = 6400
+                capture.playback_mixed = True
+                capture.finishing_at = 1.0
+                call.capture = capture
+                call.recognition = SimpleNamespace(current=lambda _: True, cancel=lambda: None)
+                for kind, (text, scores) in (("feed", first), ("flush", more)):
+                    call._decode(
+                        RecognitionResult(
+                            1, capture.id, kind, 6400, final=True, text=text, word_confidences=scores
+                        )
+                    )
+                self.assertEqual(call.pending[0], expected)
+                self.assertIsNone(call.capture)
 
     def test_post_backchannel_yield_preserves_packet_order_and_resumes_after_quiet(self):
         from imperium.pilot.bandwidth_speech_host import _PlaybackYield

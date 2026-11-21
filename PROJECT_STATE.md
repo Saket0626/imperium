@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — retain aligned phone scores through an empty final flush
+
+The local recognizer finalized the misheard code-switched
+phrase before the capture ended. The phone host now retains
+the aligned word scores until capture completion. A score
+already below the repeat threshold now reaches the existing
+repeat path. Unaligned segments cannot borrow scores from
+neighboring words.
+
+- The signed source replay requested a repeat on the code-switch
+  and names-and-times clips and kept the clean Friday correction.
+  The packaged mixed replay kept four intended clears and zero
+  false clears. Its signed Calendar fixture made one exact
+  verified Friday write after fresh approval and matched the text.
+  Source passed 22, wheel passed 242, and 155 paths matched.
+- [Trace and reproduction](docs/recognition-interruption.md#preserve-word-scores-across-finalized-phone-segments).
+  Owner disabled, $0. The live SMS send dependency and human
+  listening remain open.
+
 ## Active increment — verify dry-crew media mute with an independent channel
 
 Native Chrome and a separate armed CLI exercised the exact Windows

@@ -1,5 +1,50 @@
 # Recognition-confirmed local interruption
 
+## Preserve word scores across finalized phone segments
+
+In the signed code-switch replay, Vosk finalized “k a l can we
+move the meeting to friday” on a feed result. It scored “move”
+at 0.51. The final flush was empty. The previous phone host
+kept the text across those two results but lost its scores, so
+the unverified transcript entered normal intake.
+
+The host now carries each finalized segment's scores alongside
+its text until the capture ends. It checks for one decoder score
+per recognized unit and one normalized word per unit. If any
+segment lacks that alignment, the capture falls back to existing
+unscored behavior. The scores remain local to the capture.
+Partial recognition and playback clearing follow the existing
+gate.
+
+In the source replay, the code-switched input cleared playback
+and produced a repeat prompt. Its incorrect wording stayed out
+of the conversation journal. The unclear names-and-times input
+still asked for a repeat, and the exact Friday correction
+continued intact. This addresses confidence lost between decoder
+segments. Code-switched recognition and real handset trials
+remain open.
+
+The exact wheel matched all 155 packaged source paths. Its
+signed mixed-playback matrix kept all four intended clears
+and zero false clears across three negative controls. The
+code-switch and names-and-times inputs each requested one
+repeat. A separate signed Calendar fixture accepted a clean
+correction, required fresh approval and verified one Friday
+event with matching follow-up. The wheel passed 242 tests.
+The 22 focused source checks, lint, formatting, typing,
+compilation and dependency checks passed. No live requests,
+owner task disabled and $0.
+
+```powershell
+$traceArgs = @('--model','.vance/assets/vosk-model-small-en-us-0.15','--waveforms','.vance/interruption-baseline-waveforms.json','--playing-onset','--finish-reply','--return-echo')
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/trace-phone-final-word-alignment.py @traceArgs --case code-switch --case names --case correction
+$wheel = Get-Item .vance/wheels/phone-segment-confidence/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/trace-phone-final-word-alignment.py @traceArgs
+.\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --model .vance/assets/vosk-model-small-en-us-0.15 --source wheel --analysis off --acknowledged-correction .vance/interruption-baseline-waveforms.json --resume-during-reply
+```
+
 ## Honor a finalized hold on while the capture stays open
 
 Two short synthetic “hold on” requests were clearing at about
