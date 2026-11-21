@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/messaging-channels.md and PROJECT_STATE.
+  `rcs-readiness` checks the owner's configured route without changing
+  the journal or enabling traffic. The current route is unconfigured.
+  Bandwidth still links the number to the app and denies SMS settings.
+  Four focused source and 172 packaged checks passed. Owner disabled, $0.
+
 - Latest increment in docs/streaming-recognizer-comparison.md and
   PROJECT_STATE. Backchannel partials with only one guessed ordinary
   word do not clear playback. The six-frame Vosk lab profile completed

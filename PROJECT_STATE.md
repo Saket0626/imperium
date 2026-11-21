@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — check owner handset readiness without sending
+
+The packaged `rcs-readiness` command distinguishes local configuration,
+Google tester and launch state, and device reachability. The real owner
+account has no configured RCS agent. Bandwidth read-back confirmed the
+assigned app, location and number association and continued to deny SMS
+settings. The saved owner SMS intake is authenticated and the most recent
+saved reply was rejected with HTTP 403. Bandwidth Passport required
+sign-in to inspect dashboard settings.
+
+- [Handset readiness commands and evidence](docs/messaging-channels.md#check-the-iphone-rcs-test-route).
+  Four source checks and 172 packaged regressions passed, with 156 runtime
+  files matching the source. Next is to resolve the existing Build send
+  entitlement and obtain approved RCS tester access for an eligible iPhone.
+  No message was sent. Owner disabled, $0.
+
 ## Active increment — reject a guessed interruption during a backchannel
 
 A partial “mm how” can resolve to “mmm.” The recognition gate now waits

@@ -1,8 +1,9 @@
 """Provider-shaped RBM transport and the configured split ingress/worker path."""
 
 import base64
+from contextlib import redirect_stdout
 from dataclasses import replace
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -24,7 +25,7 @@ from imperium.pilot.config import build
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import EncryptedTokenStore
 from imperium.pilot.policy import contact_decision
-from imperium.pilot.rbm_runtime import RbmSessions, TesterCache
+from imperium.pilot.rbm_runtime import RbmSessions, TesterCache, inspect_readiness
 from imperium.pilot.service import Application, WebhookIngress
 from imperium.pilot.store import Store, utc
 from test_pilot_rbm import AGENT, OTHER, OWNER, TOKEN
@@ -74,6 +75,8 @@ class Provider:
     def __init__(self):
         self.gets = []
         self.posts = []
+        self.capability_gets = []
+        self.capability_status = 200
         self.invite = "ACCEPTED"
         self.phone = OWNER
         self.states = {}
@@ -81,7 +84,13 @@ class Provider:
         self.closed = False
         self.post_status = 200
         self.management = SimpleNamespace(get=self.get)
-        self.messages = SimpleNamespace(post=self.post)
+        self.messages = SimpleNamespace(get=self.get_capabilities, post=self.post)
+
+    def get_capabilities(self, url, **kwargs):
+        self.capability_gets.append((url, kwargs))
+        return Response(
+            {"features": ["RICHCARD_STANDALONE"], "carrier": "private-carrier"}, self.capability_status
+        )
 
     def get(self, url, **kwargs):
         self.gets.append((url, kwargs))
@@ -145,6 +154,154 @@ class RbmRuntimeTests(unittest.TestCase):
         self.ingress_owner = build(self.config, with_reasoning=False, rbm_role="ingress")
         self.addCleanup(self.ingress_owner.close)
         self.ingress = WebhookIngress(Application(self.ingress_owner, include_sms=False))
+
+    def test_cli_readiness_stays_local_and_reports_an_unconfigured_owner(self):
+        database = Path(self.store.path)
+        config_path = database.with_name("readiness.json")
+        config = dict(self.config)
+        config.pop("rbm")
+        config_path.write_text(json.dumps(config))
+        before = database.read_bytes()
+        console = StringIO()
+        with (
+            patch("imperium.pilot.cli.Store") as writer,
+            patch("imperium.pilot.rbm_runtime.RbmSessions") as sessions,
+            redirect_stdout(console),
+        ):
+            code = main(["--config", str(config_path), "rcs-readiness", "owner"])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            json.loads(console.getvalue()),
+            {
+                "route": "unconfigured",
+                "account": "owner-phone-account",
+                "provider": "not-requested",
+                "handset_delivery": "unverified",
+                "enabled": True,
+                "provisioned": True,
+            },
+        )
+        writer.assert_not_called()
+        sessions.assert_not_called()
+        self.assertEqual(before, database.read_bytes())
+
+    def test_readiness_checks_exact_tester_launch_and_reachability_without_changing_authority(self):
+        database = Path(self.store.path)
+        before = database.read_bytes()
+        with (
+            patch.dict(os.environ, {"VANCE_FIXTURE_RBM_KEY": "fixture-secret"}),
+            patch("imperium.pilot.rbm_runtime.RbmSessions", return_value=self.provider) as sessions,
+        ):
+            self.assertEqual(inspect_readiness(self.config, database, "owner")["service_account"], "present")
+            sessions.assert_not_called()
+            result = inspect_readiness(self.config, database, "owner", check_provider=True)
+        self.assertEqual(result["tester"]["state"], "accepted")
+        self.assertEqual(result["launch"]["state"], "tester-only")
+        self.assertEqual(
+            result["capabilities"],
+            {"state": "reachable", "http_status": 200, "request_id": "fixture-rbm-request"},
+        )
+        self.assertEqual(result["handset_delivery"], "unverified")
+        self.assertEqual(result["callback_token"], "valid")
+        [(tester_url, tester_params), (launch_url, launch_params)] = self.provider.gets
+        self.assertEqual(tester_url, f"https://businesscommunications.googleapis.com/v1/testers/{OWNER}")
+        self.assertEqual(tester_params["params"], {"agentId": "vance-test"})
+        self.assertEqual(
+            launch_url,
+            "https://businesscommunications.googleapis.com/v1/brands/fixture-brand/agents/vance-test/launch",
+        )
+        [(device_url, options)] = self.provider.capability_gets
+        self.assertEqual(
+            device_url, f"https://us-rcsbusinessmessaging.googleapis.com/v1/phones/{OWNER}/capabilities"
+        )
+        self.assertEqual(options["params"]["agentId"], AGENT)
+        self.assertRegex(options["params"]["requestId"], "^[a-f0-9-]{36}$")
+        self.assertTrue(
+            all(args["allow_redirects"] is False for args in (options, tester_params, launch_params))
+        )
+        for hidden in (OWNER, AGENT, TOKEN, "fixture-secret", "private-carrier", "private\ninvalid"):
+            self.assertNotIn(hidden, json.dumps(result))
+        self.assertEqual(self.provider.posts, [])
+        self.assertTrue(self.provider.closed)
+        self.assertEqual(before, database.read_bytes())
+
+    def test_readiness_distinguishes_missing_access_pending_approval_and_unverified_reachability(self):
+        database = Path(self.store.path)
+        self.assertEqual(
+            inspect_readiness(self.config, database, "owner", check_provider=True)["provider"],
+            "service-account-missing",
+        )
+        with (
+            patch.dict(os.environ, {"VANCE_FIXTURE_RBM_KEY": "fixture"}),
+            patch("imperium.pilot.rbm_runtime.RbmSessions", return_value=self.provider),
+        ):
+            for invite in ("PENDING", "DECLINED"):
+                with self.subTest(invite=invite):
+                    self.provider.invite = invite
+                    result = inspect_readiness(self.config, database, "owner", check_provider=True)
+                    self.assertEqual(result["tester"]["state"], invite.lower())
+                    self.assertEqual(result["launch"]["state"], "not-checked")
+            self.provider.invite = "ACCEPTED"
+            self.provider.phone = OTHER
+            result = inspect_readiness(self.config, database, "owner", check_provider=True)
+            self.assertEqual(result["tester"]["state"], "wrong-resource")
+            self.provider.phone = OWNER
+            self.provider.states = {"region": {"launchState": "LAUNCH_STATE_PENDING"}}
+            result = inspect_readiness(self.config, database, "owner", check_provider=True)
+            self.assertEqual(result["launch"]["state"], "not-tester-only")
+            self.assertEqual(self.provider.capability_gets, [])
+
+            self.provider.states = {}
+            self.provider.capability_status = 404
+            result = inspect_readiness(self.config, database, "owner", check_provider=True)
+            self.assertEqual(result["capabilities"]["state"], "reachability-unverified")
+            self.assertEqual(result["capabilities"]["http_status"], 404)
+            self.assertEqual(result["handset_delivery"], "unverified")
+            self.assertEqual(self.provider.posts, [])
+
+    def test_readiness_uses_separate_sdk_scopes_and_does_not_follow_a_redirect(self):
+        calls = []
+
+        def send(_adapter, request, **kwargs):
+            reply = requests.Response()
+            reply.url, reply.request, reply.status_code = request.url, request, 200
+            url = urlsplit(request.url)
+            if request.url == "https://oauth2.googleapis.com/token":
+                scope = oauth_scope(request)
+                calls.append(("oauth", scope))
+                body = {"access_token": "fixture-" + scope, "expires_in": 600, "token_type": "Bearer"}
+            elif url.netloc == "businesscommunications.googleapis.com":
+                calls.append((request.method, "management"))
+                self.assertEqual(request.headers["Authorization"], "Bearer fixture-businesscommunications")
+                body = self.provider.get(f"https://{url.netloc}{url.path}").json()
+            else:
+                calls.append((request.method, "capabilities"))
+                self.assertEqual(url.netloc, "us-rcsbusinessmessaging.googleapis.com")
+                self.assertEqual(url.path, f"/v1/phones/{OWNER}/capabilities")
+                self.assertEqual(request.headers["Authorization"], "Bearer fixture-rcsbusinessmessaging")
+                reply.status_code = 307
+                reply.headers["Location"] = "https://unexpected.example.test"
+                body = {}
+            reply._content = json.dumps(body).encode()
+            return reply
+
+        with (
+            patch.dict(os.environ, {"VANCE_FIXTURE_RBM_KEY": service_account_json()}),
+            patch.object(requests.adapters.HTTPAdapter, "send", autospec=True, side_effect=send),
+        ):
+            result = inspect_readiness(self.config, Path(self.store.path), "owner", check_provider=True)
+        self.assertEqual(result["capabilities"], {"state": "http-error", "http_status": 307})
+        self.assertEqual(result["handset_delivery"], "unverified")
+        self.assertEqual(
+            calls,
+            [
+                ("oauth", "businesscommunications"),
+                ("GET", "management"),
+                ("GET", "management"),
+                ("oauth", "rcsbusinessmessaging"),
+                ("GET", "capabilities"),
+            ],
+        )
 
     def worker(self):
         with (

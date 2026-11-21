@@ -272,6 +272,11 @@ def parser():
     sub.add_parser("bandwidth-sms-access-check", help="Read Bandwidth SMS access evidence").add_argument(
         "account"
     )
+    rcs_check = sub.add_parser("rcs-readiness", help="Inspect the owner's configured RCS test route")
+    rcs_check.add_argument("account")
+    rcs_check.add_argument(
+        "--check-provider", action="store_true", help="Read the configured tester, launch and capabilities"
+    )
     bandwidth_sms = sub.add_parser("bandwidth-sms-check", help="Read provider metadata for one saved SMS")
     bandwidth_sms.add_argument("account")
     message = bandwidth_sms.add_mutually_exclusive_group(required=True)
@@ -398,6 +403,16 @@ def main(argv=None):
         config = read_config(args.config)
         state = Path(config["state_directory"])
         database = state / "pilot.sqlite3"
+        if args.command == "rcs-readiness":
+            from .rbm_runtime import inspect_readiness
+
+            print(
+                json.dumps(
+                    inspect_readiness(config, database, args.account, check_provider=args.check_provider),
+                    indent=2,
+                )
+            )
+            return 0
         if args.command in {"bandwidth-voice-check", "bandwidth-sms-check", "bandwidth-sms-access-check"}:
             print(json.dumps(_bandwidth_check(args, config, database), indent=2))
             return 0

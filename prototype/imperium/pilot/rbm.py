@@ -40,6 +40,21 @@ _MAX_WEBHOOK_BYTES = 65536
 _REPLY_TTL = "300s"
 
 
+def valid_rbm_address(agent, owner, region):
+    return (
+        type(agent) is str
+        and _AGENT.fullmatch(agent) is not None
+        and type(owner) is str
+        and _PHONE.fullmatch(owner) is not None
+        and type(region) is str
+        and region in _HOSTS
+    )
+
+
+def valid_rbm_webhook_token(token):
+    return type(token) is str and 16 <= len(token) <= 256 and token.isascii() and token.isprintable()
+
+
 @dataclass(frozen=True)
 class RbmTesterGrant:
     agent: str
@@ -118,15 +133,8 @@ class RbmChannel(MessagesChannel):
         submission_observer=None,
     ):
         if (
-            type(agent) is not str
-            or not _AGENT.fullmatch(agent)
-            or type(owner) is not str
-            or not _PHONE.fullmatch(owner)
-            or region not in _HOSTS
-            or type(webhook_token) is not str
-            or not 16 <= len(webhook_token) <= 256
-            or not webhook_token.isascii()
-            or not webhook_token.isprintable()
+            not valid_rbm_address(agent, owner, region)
+            or not valid_rbm_webhook_token(webhook_token)
             or not callable(tester_grant)
             or not callable(post)
             or (submission_observer is not None and not callable(submission_observer))

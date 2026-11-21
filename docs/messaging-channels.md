@@ -329,6 +329,46 @@ until the owner explicitly changes it; include recurring number, messaging,
 compute, storage and operational costs in a later capacity/economics review.
 The current $0 lab budget is not a claim that production at that scale is free.
 
+## Check the iPhone RCS test route
+
+Use the owner account in the existing local configuration. The first command
+reads local state. The second can read Google tester and launch records and,
+after matching accepted tester access, the regional device capabilities endpoint.
+
+```powershell
+.\ops\vance-local.ps1 -PilotArguments @('rcs-readiness','aarav')
+.\ops\vance-local.ps1 -PilotArguments @('rcs-readiness','aarav','--check-provider')
+```
+
+The report contains sanitized states, HTTP status and a provider request ID
+when available. It uses a read-only database connection and never enables
+delivery or stores a new provider grant. A capability HTTP 404 leaves device
+reachability unverified. A reachable device still needs a native reply and
+handset evidence to establish delivery. [Google tester process](https://developers.google.com/business-communications/rcs-business-messaging/guides/build/test), [iOS business RCS eligibility](https://developers.google.com/business-communications/rcs-business-messaging/support/overview/troubleshooting#rcsrbm_carrier_availability_on_ios_devices).
+
+On November 21 the exact wheel reported `route: unconfigured` for the real
+provisioned owner. It made no RCS requests. Bandwidth used one OAuth exchange
+and six GETs. The app, location association and scoped number returned HTTP
+200. Account and location SMS settings and broad number details returned
+HTTP 403. The local journal still records one authenticated owner challenge
+and the later HTTP 403 reply, with one attempt and no native message ID.
+The original uncertain setup message remains preserved. The browser reached
+Bandwidth Passport sign-in, so dashboard entitlement is still unknown.
+No messages, provider setting changes, new ingress or spend occurred.
+[Bandwidth Build SMS requirements](https://dev.bandwidth.com/docs/messaging/build-free-trial/).
+
+Four focused source cases and 172 tests with the exact packaged runtime passed.
+All 156 runtime files compared byte for byte. The tests checked missing access,
+pending or declined invitations, exact tester binding, launch restrictions,
+the capability read and redirect rejection. The owner task is disabled.
+
+Use the recorded request IDs to diagnose access to the existing Bandwidth
+Build account and number before another SMS send. For RCS, get an approved
+partner route and an accepted tester invite for the eligible iPhone. Then
+scope the callback and correlate the accepted operation, signed callback and
+observed handset reply. Google documents uncharged accepted-tester traffic.
+[Google partner requirements](https://developers.google.com/business-communications/rcs-business-messaging/guides/get-started/register-partner), [Google tester process](https://developers.google.com/business-communications/rcs-business-messaging/guides/build/test).
+
 ## Google RCS tester route
 
 Google documents uncharged RCS for Business messages to accepted test

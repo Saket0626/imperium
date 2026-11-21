@@ -7,6 +7,8 @@ import os
 import re
 import secrets
 import sqlite3
+from typing import Any
+from uuid import uuid4
 
 from google.auth.exceptions import GoogleAuthError
 import requests
@@ -14,7 +16,8 @@ import requests
 from . import privacy
 from .contracts import ProviderError
 from .provider_time import parse_provider_time
-from .rbm import RbmChannel, RbmTesterGrant
+from .rbm import RbmChannel, RbmTesterGrant, _HOSTS, valid_rbm_address, valid_rbm_webhook_token
+from .sqlite_reads import read_connection
 from .store import encode, identity
 
 _MANAGEMENT = "https://businesscommunications.googleapis.com/v1"
@@ -26,14 +29,162 @@ _BRAND = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 _ENV = re.compile(r"VANCE_[A-Z0-9_]{1,96}\Z")
 _LAUNCH_REGION = re.compile(r"(?:/v1/)?regions/([A-Za-z0-9_-]{1,128})\Z")
 _LAUNCH_STATES = ("PENDING", "LAUNCHED", "REJECTED", "SUSPENDED", "UNLAUNCHED")
+_REQUEST_ID = re.compile(r"[A-Za-z0-9._:-]{1,128}\Z")
+
+
+def _configured_secret(route, key):
+    name = route.get(key)
+    return os.environ.get(name) if type(name) is str and _ENV.fullmatch(name) else None
 
 
 def _secret(route, key):
-    name = route.get(key)
-    value = os.environ.get(name) if type(name) is str and _ENV.fullmatch(name) else None
+    value = _configured_secret(route, key)
     if not value:
         raise ValueError("rbm-secret-unavailable")
     return value
+
+
+def _read_json(session, url, **kwargs):
+    try:
+        with session.get(url, timeout=(4, 6), allow_redirects=False, **kwargs) as response:
+            status = response.status_code
+            result = {"http_status": status}
+            for name in ("x-goog-request-id", "x-request-id"):
+                value = response.headers.get(name)
+                if type(value) is str and _REQUEST_ID.fullmatch(value):
+                    result["request_id"] = value
+                    break
+            if status != 200:
+                return None, result | {"state": "http-error"}
+            try:
+                body = response.json()
+            except (ValueError, RecursionError):
+                body = None
+            if type(body) is not dict:
+                return None, result | {"state": "invalid-response"}
+            return body, result | {"state": "read"}
+    except GoogleAuthError:
+        return None, {"state": "oauth-unavailable"}
+    except (requests.RequestException, OSError, ValueError):
+        return None, {"state": "request-unavailable"}
+
+
+def _read_tester_authority(session, agent, owner, brand):
+    """Share the exact tester and launch checks with the runtime."""
+    agent_id = agent.removesuffix("@rbm.goog")
+    tester_name = f"testers/{owner}"
+    tester, report = _read_json(session, f"{_MANAGEMENT}/{tester_name}", params={"agentId": agent_id})
+    result = {"tester": report, "launch": {"state": "not-checked"}}
+    if tester is None:
+        return result
+    if (tester.get("name"), tester.get("phoneNumber")) != (tester_name, owner) or tester.get(
+        "agentId"
+    ) not in (agent_id, agent):
+        report["state"] = "wrong-resource"
+        return result
+    invite = tester.get("inviteStatus")
+    report["state"] = invite.lower() if invite in ("ACCEPTED", "PENDING", "DECLINED") else "unverified"
+    if invite != "ACCEPTED":
+        return result
+
+    launch_name = f"brands/{brand}/agents/{agent_id}/launch"
+    launch, report = _read_json(session, f"{_MANAGEMENT}/{launch_name}")
+    result["launch"] = report
+    if launch is None:
+        return result
+    if launch.get("name") != launch_name:
+        report["state"] = "wrong-resource"
+        return result
+    detail = launch.get("rcsBusinessMessaging")
+    states = detail.get("launchDetails") if type(detail) is dict else None
+    if type(states) is not dict:
+        report["state"] = "invalid-response"
+    else:
+        report["state"] = (
+            "tester-only"
+            if all(
+                type(row) is dict and row.get("launchState") == "LAUNCH_STATE_UNLAUNCHED"
+                for row in states.values()
+            )
+            else "not-tester-only"
+        )
+    return result
+
+
+def inspect_readiness(config, database, account_id, *, check_provider=False):
+    """Inspect the saved owner route without starting the worker or updating authority."""
+    result: dict[str, Any] = {
+        "route": "unconfigured",
+        "account": "journal-missing",
+        "provider": "not-checkable" if check_provider else "not-requested",
+        "handset_delivery": "unverified",
+    }
+    if not database.is_file():
+        return result
+    with read_connection(database, timeout=0.5) as db:
+        owner = db.execute(
+            "SELECT owner,enabled,provisioned,sms_provider FROM accounts WHERE id=?", (account_id,)
+        ).fetchone()
+    if owner is None or owner["sms_provider"] not in {"bandwidth", "twilio"}:
+        result["account"] = "owner-phone-account-missing"
+        return result
+    result.update(
+        account="owner-phone-account", enabled=bool(owner["enabled"]), provisioned=bool(owner["provisioned"])
+    )
+    entries = config.get("rbm", {})
+    if type(entries) is not dict:
+        return result | {"route": "invalid"}
+    if account_id not in entries:
+        return result
+    route = entries[account_id]
+    if type(route) is not dict:
+        return result | {"route": "invalid"}
+    agent, brand, region = route.get("agent"), route.get("brand_id"), route.get("region")
+    phone = owner["owner"]
+    if (
+        type(brand) is not str
+        or not _BRAND.fullmatch(brand)
+        or type(region) is not str
+        or not valid_rbm_address(agent, phone, region)
+    ):
+        return result | {"route": "invalid"}
+    credential = _configured_secret(route, "service_account_env")
+    webhook_key = _configured_secret(route, "webhook_token_env")
+    result.update(
+        route="configured",
+        service_account="present" if credential else "missing",
+        callback_token="valid" if valid_rbm_webhook_token(webhook_key) else "unavailable",
+    )
+    if not check_provider:
+        return result
+    if not credential:
+        return result | {"provider": "service-account-missing"}
+    try:
+        sessions = RbmSessions(credential)
+    except (ValueError, TypeError, RecursionError):
+        return result | {"provider": "service-account-invalid"}
+    try:
+        authority = _read_tester_authority(sessions.management, agent, phone, brand)
+        result.update(authority, provider="checked", capabilities={"state": "not-checked"})
+        if authority["launch"]["state"] == "tester-only":
+            body, report = _read_json(
+                sessions.messages,
+                f"https://{_HOSTS[region]}/v1/phones/{phone}/capabilities",
+                params={"agentId": agent, "requestId": str(uuid4())},
+            )
+            if report.get("http_status") == 404:
+                report["state"] = "reachability-unverified"
+            if body is not None:
+                features = body.get("features")
+                report["state"] = (
+                    "reachable"
+                    if type(features) is list and all(type(feature) is str for feature in features)
+                    else "invalid-response"
+                )
+            result["capabilities"] = report
+        return result
+    finally:
+        sessions.close()
 
 
 class _TokenSession(requests.Session):
@@ -272,19 +423,6 @@ class ConfiguredRbm(RbmChannel):
         if sent_at is not None:
             self._cache.invalidate_launch(match[1], sent_at)
 
-    def _read(self, url, **kwargs):
-        assert self._sessions is not None
-        with self._sessions.management.get(
-            url,
-            timeout=(4, 6),
-            allow_redirects=False,
-            **kwargs,
-        ) as response:
-            if response.status_code != 200:
-                return None
-            result = response.json()
-            return result if type(result) is dict else None
-
     def refresh_if_due(self, *, force=False):
         if self._sessions is None:
             return False
@@ -296,28 +434,8 @@ class ConfiguredRbm(RbmChannel):
             launch_version = self._cache.launch_version()
         except sqlite3.OperationalError:
             return False
-        agent_id = self.agent.removesuffix("@rbm.goog")
-        tester_name = f"testers/{self.owner}"
-        launch_name = f"brands/{self._brand}/agents/{agent_id}/launch"
-        accepted = False
-        try:
-            tester = self._read(f"{_MANAGEMENT}/{tester_name}", params={"agentId": agent_id})
-            if tester and (
-                tester.get("name") == tester_name
-                and tester.get("agentId") in (agent_id, self.agent)
-                and tester.get("phoneNumber") == self.owner
-                and tester.get("inviteStatus") == "ACCEPTED"
-            ):
-                launch = self._read(f"{_MANAGEMENT}/{launch_name}")
-                if launch and launch.get("name") == launch_name:
-                    detail = launch.get("rcsBusinessMessaging")
-                    states = detail.get("launchDetails") if type(detail) is dict else None
-                    accepted = type(states) is dict and all(
-                        type(row) is dict and row.get("launchState") == "LAUNCH_STATE_UNLAUNCHED"
-                        for row in states.values()
-                    )
-        except (GoogleAuthError, requests.RequestException, OSError, ValueError):
-            pass
+        evidence = _read_tester_authority(self._sessions.management, self.agent, self.owner, self._brand)
+        accepted = evidence["launch"]["state"] == "tester-only"
         try:
             return self._cache.update(accepted, launch_version)
         except sqlite3.OperationalError:
