@@ -2096,7 +2096,7 @@ class Store:
         )
         return True
 
-    def _retire_stale_status(self, db, task, row):
+    def _retire_stale_status(self, db, task, row, *, before_post=False):
         """Requeue a fresh reply before first dispatch or retire a stale multipart suffix."""
         from .contracts import ProviderError
         from .work_status import is_overview, refresh
@@ -2156,20 +2156,30 @@ class Store:
         if updated is not None and digest == updated and row["expires"] > self.clock():
             return False
 
+        # The configured Bandwidth client calls back after OAuth and before its
+        # only message POST. Its current reservation is still an unsent part.
+        unsent_reservation = task["id"] if before_post else None
         issued = db.execute(
             "SELECT 1 FROM tasks WHERE account_id=? AND parent=? AND kind='sms' "
+            "AND id IS NOT ? "
             "AND json_extract(args,'$.waiting_for_model') IS NULL "
             "AND (stage='issuing' OR state IN ('submitted','delivered','undelivered','uncertain')) LIMIT 1",
-            (account_id, parent_id),
+            (account_id, parent_id, unsent_reservation),
         ).fetchone()
         replace = reply is not None and issued is None and row["expires"] > self.clock()
         reason = "status-replaced" if replace else "status-no-longer-current"
         db.execute(
-            "UPDATE tasks SET state='cancelled',lease=NULL,error=? "
+            "UPDATE tasks SET state='cancelled',lease=NULL,error=?,stage=CASE WHEN id=? THEN 'ready' ELSE stage END "
             "WHERE account_id=? AND parent=? AND kind='sms' AND state IN ('waiting','running') "
-            "AND stage!='issuing' AND json_extract(args,'$.waiting_for_model') IS NULL",
-            (reason, account_id, parent_id),
+            "AND (stage!='issuing' OR id=?) AND json_extract(args,'$.waiting_for_model') IS NULL",
+            (reason, unsent_reservation, account_id, parent_id, unsent_reservation),
         )
+        if before_post:
+            db.execute(
+                "DELETE FROM usage WHERE id=(SELECT id FROM usage WHERE account_id=? AND task_id=? "
+                "AND provider='bandwidth-attempt' AND outcome='reserved' ORDER BY id DESC LIMIT 1)",
+                (account_id, unsent_reservation),
+            )
         db.execute(
             "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'cancelled',?,?)",
             (account_id, task["id"], encode({"error": reason}), self.clock()),

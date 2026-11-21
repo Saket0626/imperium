@@ -35,6 +35,52 @@ the call continue while Calendar verification is pending. The signed phone
 result also [refreshes that exact selection](signed-call-correction.md#status-refreshed-at-phone-result)
 before generating speech.
 
+## Refresh again after Bandwidth authentication
+
+A waiting status used to be checked when the worker reserved its SMS
+attempt. The configured Bandwidth path could then wait for OAuth. The
+prior build posted an in-progress reply after the work had verified
+during that wait. A receipt-loss fixture also posted part of an older
+status after the first part had already been submitted.
+
+The configured Bandwidth client now rechecks the saved status after
+OAuth, immediately before its message POST. Before any part has been
+submitted, a stale reservation is retired and the current result is
+queued on the same route and deadline. If a prefix has already been
+submitted, the check retires the unsent suffix and keeps the prefix's
+submission and callback evidence. The transaction releases the current
+local reservation before any POST for that part. The check uses the
+journal and makes no model or Google request.
+
+The two configured transport fixtures passed. Work completed during
+OAuth in the first case, and only the refreshed Gmail status reached the
+fixture handset route. Duplicate signed callbacks left each replacement
+part delivered. In the second case the saved receipt disappeared during
+OAuth. The already submitted prefix accepted its delivery callback,
+and a callback for the retired suffix was refused. The suppressed
+attempt did not consume a trial reservation. These checks used local
+provider fixtures.
+
+The full source suite passed 1,198 tests with two opt-in skips. The
+exact wheel passed 299 tests and both new cases passed four more
+wheel runs. The previous wheel reached the stale POST in both cases.
+All 155 runtime files matched source. Lint, formatting, compilation,
+dependencies and targeted Store and privacy typing passed. The
+configuration module reports the same three existing typing diagnostics.
+The owner runtime stayed disabled, the protected carrier evidence
+matched and spending was $0. The outbound HTTP 403 still gates the
+live handset round trip.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/oauth-status-final
+$wheel = Get-Item .vance/wheels/oauth-status-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+$suite = 'test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_privacy test_pilot_messages test_pilot_rbm test_pilot_rbm_runtime test_pilot_service test_pilot_reply_evidence test_pilot_policy test_pilot_voice_service' -split ' '
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.config as c; assert '.whl' in c.__file__; unittest.main(module=None)" -q @suite
+```
+
 ## Keep private tasks out of the text overview
 
 The earlier SMS `STATUS` and `HELP` commands listed rows from the

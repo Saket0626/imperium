@@ -57,7 +57,7 @@ class Adapters:
         task = self.store.task(operation)
         if task["account_id"] != account_id or task["kind"] != "sms" or task["stage"] != "issuing":
             raise ProviderError("contact-revoked")
-        privacy.require_sms_submission(self.store, self.local_token_store, task)
+        privacy.require_sms_submission(self.store, self.local_token_store, task, before_bandwidth_post=True)
 
     def handoff_available(self, account):
         """Check local route configuration without opening a connection."""

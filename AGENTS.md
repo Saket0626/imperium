@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/current-work-status.md and PROJECT_STATE.
+  Configured Bandwidth status rechecks the journal after OAuth and
+  before the message POST. Stale reservations are retired while issued
+  parts retain their existing delivery evidence.
+  Wheel 299 with two repeated cases. Owner disabled, $0.
+
 - Latest increment in docs/batch-a-evidence.md and PROJECT_STATE.
   An action's saved fingerprint is checked at approval and dispatch.
   The worker rechecks the live approval deadline. Changed recipient or

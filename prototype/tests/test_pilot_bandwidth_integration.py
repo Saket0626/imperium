@@ -1333,6 +1333,150 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertIn("Last saved result", self.payloads[0]["text"])
         self.assertTrue(all("still working" not in payload["text"] for payload in self.payloads))
 
+    def configured_status_transport(self, on_oauth):
+        config = {
+            "public_base_url": "https://test.invalid",
+            "limits": {"sms_per_24h": 30},
+            "bandwidth": {
+                "owner": {
+                    "account_id": "1234567",
+                    "application_id": self.adapter.application,
+                    "client_id_env": "VANCE_TEST_ID",
+                    "client_secret_env": "VANCE_TEST_SECRET",
+                    "callback_username_env": "VANCE_TEST_USER",
+                    "callback_password_env": "VANCE_TEST_PASSWORD",
+                }
+            },
+        }
+
+        class StatusSession(Session):
+            def mount(self, *_):
+                pass
+
+            def post(self, url, **kwargs):
+                if url == TOKEN_URL:
+                    on_oauth()
+                    response = token()
+                else:
+                    payload = kwargs["json"]
+                    response = Response(
+                        202,
+                        dict(
+                            payload,
+                            id="configured-" + str(len(self.calls)),
+                            owner=payload["from"],
+                            direction="out",
+                            segmentCount=1,
+                            text=TRIAL_PREFIX + payload["text"],
+                        ),
+                    )
+                self.responses.append(response)
+                return super().post(url, **kwargs)
+
+        environment = {
+            "VANCE_TEST_ID": "test-id",
+            "VANCE_TEST_SECRET": "test-secret",
+            "VANCE_TEST_USER": "test-user",
+            "VANCE_TEST_PASSWORD": "synthetic-callback-secret-0123456789",
+        }
+        session = StatusSession([])
+        adapters = Adapters(self.store, config)
+        self.addCleanup(adapters.close)
+        with (
+            patch.dict(os.environ, environment),
+            patch("imperium.pilot.bandwidth.requests.Session", return_value=session),
+        ):
+            adapters("owner")
+        return Pilot(self.store, reasoner=None, sms_adapter=adapters), session
+
+    def test_configured_status_rechecks_work_that_finishes_during_oauth(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        args = {"to": "crew@example.test", "subject": "Practice", "body": "The slides are ready."}
+        action = self.store.enqueue(
+            "owner", "action", {"name": "gmail.send", "arguments": args}, "status-oauth"
+        )
+        work = self.store.claim()
+        self.assertTrue(self.store.mark_issuing(work))
+        self.assertEqual(self.post([self.event("STATUS " + action, "during-oauth-status")]), "200 OK")
+        query = self.store.claim_status_for(work)
+        self.pilot._run_task(query, status_only=True)
+        stale = self.store.claim_status_for(work)
+        self.assertIn("still working", stale["args"]["body"])
+        receipt = Evidence(
+            "google",
+            "gmail.send",
+            "fixture-sent",
+            utc(self.now),
+            {
+                "status": "verified-in-sent-mailbox",
+                "to": args["to"],
+                "subject": args["subject"],
+                "message_id": "fixture-rfc-id",
+                "thread_id": "fixture-thread",
+            },
+        ).as_dict()
+
+        def finish_work():
+            self.assertEqual(self.store.task(stale["id"])["stage"], "issuing")
+            self.assertTrue(self.store.finish(work, "verified", result=receipt))
+
+        pilot, session = self.configured_status_transport(finish_work)
+        pilot._run_task(stale, status_only=True)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        self.assertEqual(self.store.task(stale["id"])["error"], "status-replaced")
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM usage WHERE provider='bandwidth-attempt'").fetchone()[0], 0
+            )
+        while pilot.run_once():
+            self.now += 11
+        payloads = [kw["json"] for url, kw in session.calls if url == BUILD_URL.format(account="1234567")]
+        self.assertEqual(len({part["tag"] for part in payloads}), len(payloads))
+        self.assertTrue(payloads)
+        contents = json.loads(
+            '"' + "".join(re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in payloads) + '"'
+        )
+        self.assertIn("Confirmed in Gmail's Sent folder", contents)
+        self.assertIn(args["to"], contents)
+        self.assertNotIn("still working", contents)
+        for payload in payloads:
+            part = self.store.task(payload["tag"])
+            event = self.terminal(part["id"], receipt=part["result"]["external_id"])
+            self.assertEqual(self.post([event, event]), "200 OK")
+            self.assertEqual(self.store.task(part["id"])["state"], "delivered")
+        sends = len(session.calls)
+        self.assertFalse(pilot.run_once())
+        self.assertEqual(len(session.calls), sends)
+
+    def test_configured_status_retires_only_unsent_suffix_if_receipt_changes_during_oauth(self):
+        target, original = self.status_batch()
+        self.assertTrue(self.pilot.run_once())
+        (first,) = self.payloads
+        self.assertEqual(first["tag"], original[0])
+        with self.store.db() as db:
+            count = db.execute("SELECT COUNT(*) FROM usage WHERE provider='bandwidth-attempt'").fetchone()[0]
+
+        def remove_receipt():
+            with self.store.db() as db:
+                db.execute("UPDATE tasks SET result=NULL,state='uncertain' WHERE id=?", (target,))
+
+        pilot, session = self.configured_status_transport(remove_receipt)
+        self.assertTrue(pilot.run_once())
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        self.assertFalse(pilot.run_once())
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM usage WHERE provider='bandwidth-attempt'").fetchone()[0],
+                count,
+            )
+        self.assertTrue(
+            all(self.store.task(item)["error"] == "status-no-longer-current" for item in original[1:])
+        )
+        self.assertEqual(self.post([self.terminal(original[1], receipt="configured-1")]), "403 Forbidden")
+        self.assertEqual(self.post([self.terminal(original[0], receipt="message1")]), "200 OK")
+        self.assertEqual(self.store.task(original[0])["state"], "delivered")
+
     def test_403_during_an_exact_review_cannot_reconcile_as_delivered(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
         while self.pilot.run_once():

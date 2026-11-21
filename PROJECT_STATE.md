@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — refresh Bandwidth status after authentication
+
+The configured SMS transport checks the exact saved work status after
+OAuth and before the message POST. A fixture sent only the refreshed
+Gmail result when the action finished during OAuth. A multipart fixture
+kept the issued prefix's evidence and retired the unsent suffix when
+the receipt changed.
+
+- [Status dispatch evidence](docs/current-work-status.md#refresh-again-after-bandwidth-authentication).
+  Source 1,198 passed and two skipped. Exact wheel 299 passed.
+  Owner disabled, $0. The live handset round trip still needs outbound authorization.
+
 ## Active increment — bind approvals to the exact queued action
 
 VANCE checks an action's saved fingerprint before approval and compares

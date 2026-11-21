@@ -413,17 +413,17 @@ def require_google_reply_current(db, tokens, account_id):
         raise ProviderError("google-reply-pending", retryable=True)
 
 
-def require_sms_submission(store, tokens, task):
+def require_sms_submission(store, tokens, task, *, before_bandwidth_post=False):
     """Recheck an already reserved SMS before giving its payload to a transport."""
     from .policy import contact_decision
 
     with store.db() as db:
-        db.execute("BEGIN")
+        db.execute("BEGIN IMMEDIATE" if before_bandwidth_post else "BEGIN")
         if not store.current(task, _db=db):
             raise ProviderError("contact-revoked")
         now = store.clock()
         row = db.execute(
-            "SELECT a.preferences,t.expires FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=?",
+            "SELECT a.preferences,a.timezone,t.expires FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=?",
             (task["id"],),
         ).fetchone()
         if row["expires"] <= now:
@@ -452,6 +452,9 @@ def require_sms_submission(store, tokens, task):
         if not decision["allowed"]:
             raise ProviderError("contact-policy-changed")
         require_google_reply_current(db, tokens, task["account_id"])
+        retired = before_bandwidth_post and store._retire_stale_status(db, task, row, before_post=True)
+    if retired:
+        raise ProviderError("status-reply-retired")
 
 
 def clear_google_reply_caches(db, account_id, *, old_epochs_only=False):
