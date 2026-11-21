@@ -27,6 +27,7 @@ from .local_voice import (
 from .phone_echo import PhoneEcho
 from .profiles import render_event, validate_communication
 from .recognition import RecognitionError, RecognitionWorker
+from .sqlite_reads import scoped_readers
 from .store import VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE, VOICE_HANDOFF_TTL
 from .voice_endpoint import EndpointPolicy
 from .voice_interruption import InterruptionGate, is_backchannel, uncertain_transcript, words
@@ -1169,24 +1170,25 @@ class BandwidthSpeechHost:
         status = "carrier-stop"
         reason = None
         try:
-            stream.receive(connection.recv(timeout=30))
-            decoder, self.decoder = self.decoder, None
-            call = _Call(stream, self.runtime, decoder, self.synthesize, self.analysis_fixture)
-            while not stream.closed:
-                try:
-                    packet = connection.recv(timeout=_TICK_SECONDS)
-                except TimeoutError:
-                    call.poll()
-                    continue
-                frame = stream.receive(packet)
-                if not stream.closed:
-                    if frame is not None:
-                        try:
-                            call.receive(frame)
-                        except RecognitionError as error:
-                            if not call._recover_recognition(str(error), frame):
-                                raise
-                    call.poll(packet_authorized=True)
+            with scoped_readers():
+                stream.receive(connection.recv(timeout=30))
+                decoder, self.decoder = self.decoder, None
+                call = _Call(stream, self.runtime, decoder, self.synthesize, self.analysis_fixture)
+                while not stream.closed:
+                    try:
+                        packet = connection.recv(timeout=_TICK_SECONDS)
+                    except TimeoutError:
+                        call.poll()
+                        continue
+                    frame = stream.receive(packet)
+                    if not stream.closed:
+                        if frame is not None:
+                            try:
+                                call.receive(frame)
+                            except RecognitionError as error:
+                                if not call._recover_recognition(str(error), frame):
+                                    raise
+                        call.poll(packet_authorized=True)
             if call.handoff_completed:
                 self.runtime.adapter.close_call(self.offer.call_id)
                 status = "text-handoff-delivered"

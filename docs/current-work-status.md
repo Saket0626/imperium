@@ -35,6 +35,73 @@ the call continue while Calendar verification is pending. The signed phone
 result also [refreshes that exact selection](signed-call-correction.md#status-refreshed-at-phone-result)
 before generating speech.
 
+## Reuse read connections during signed phone calls
+
+The native Calendar replay uses the same pinned PCMU inputs, Vosk and
+Windows synthesis as the recognition investigation. On the previous
+build, the profiled call reached one turn and then closed on stale
+recognition. The median live carrier check was 7.916 ms and the median
+playback submission path was 47.810 ms in that run. These are inclusive
+measurements. The playback path includes session, permission, evidence
+and transport checks, so the recorded timings cannot be added together.
+
+The socket now keeps read-only SQLite handles for the media loop. The
+check defines when the transaction starts and ends. No permission,
+reply, receipt or snapshot carries over to the next check. Nested reads
+use separate handles. The socket closes its handles before reporting
+the call as finished. Write operations and reasoning worker threads
+keep separate connections.
+
+Two tests exposed stale reads in an early candidate. A context switch
+committed after the session check was invisible to the following context
+query, and a voice grant revoked during account lookup was still visible
+in that lookup's snapshot. The final path retains separate observations
+for both boundaries, reusing the connection between them. Saved status
+and progress retain their existing zero-wait snapshots before playback.
+The SQLite test covers reuse, nested reads, write rejection and closure.
+
+The final wheel completed all four native speech turns. The caller
+corrected Thursday to Friday, gave exact approval through the fixture
+SMS route, spoke again while Calendar verification was held and asked
+for the outcome. The Calendar fixture contained one exact Friday event.
+The matching fixture SMS and saved receipt were checked, including the
+external event ID and the absence of attendees.
+
+| Socket operation | Previous wheel median / p95, calls | Final wheel median / p95, calls |
+| --- | --- | --- |
+| Carrier grant and call check | 7.916 / 18.546 ms, 432 | 0.528 / 1.606 ms, 4,544 |
+| Playback submission path | 47.810 / 96.612 ms, 17 | 3.150 / 5.924 ms, 630 |
+| Local media lag peak | 970 ms | 74 ms |
+
+The previous run stopped early. These are per-operation observations
+under varying local load, with different turn counts. In the final run,
+end of speech to first audio submission was 915 ms median and 945 ms
+p95 across four replies. Synthetic speech onset to clear submission was
+839 ms median and 850 ms p95 across two interruptions, above the 300 ms
+lab target. Both recognition results used 800 ms of captured speech.
+Submitting a clear after receiving that result took 15 and 31 ms.
+Those small-sample p95s use the nearest observed rank.
+Recognition and synthesis ran locally with a fixture planner and Google
+HTTP adapter. The timing stops at transport submission. Physical
+playback and handset receipt remain open.
+
+The three direct reader tests passed from final source. All 184 voice,
+callback, intake and contention checks passed using the final wheel.
+The wheel's 156 runtime files matched source byte for byte. Lint,
+formatting, type and dependency checks passed. The owner runtime
+remained disabled and spending stayed at $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -v test_pilot_bandwidth_voice -k test_socket_
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/sqlite-socket-reads-final
+$wheel = Get-Item .vance/wheels/sqlite-socket-reads-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/native-socket-profile.py
+.\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --analysis off
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_bandwidth_voice test_pilot_local_voice test_pilot_voice_service test_pilot_voice_intake_time test_pilot_voice_contention
+```
+
 ## Recover from a local decoder stall
 
 The paired replay regenerated the same synthetic PCMU inputs used by the

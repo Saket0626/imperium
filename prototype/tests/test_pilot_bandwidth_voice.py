@@ -37,6 +37,8 @@ from imperium.pilot.lifecycle import run_web
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.recognition import RecognitionError, RecognitionResult, RecognitionWorker
 from imperium.pilot.service import Application
+from imperium.pilot.sqlite_reads import scoped_readers
+from imperium.pilot.presence import bind_turn
 from imperium.pilot.profiles import preview_profile, render_event
 from imperium.pilot.rbm import RbmChannel, RbmTesterGrant
 from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, utc
@@ -513,10 +515,10 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.assertIn("queued a text", spoken[0])
             if outcome == "uncertain":
                 sms_client = self.pilot.sms_adapter("owner").client
-                send = sms_client.send
+                submit_sms = sms_client.send
 
                 def lose_response(payload):
-                    send(payload)
+                    submit_sms(payload)
                     raise ProviderError("bandwidth-submission-uncertain", uncertain=True)
 
                 with patch.object(sms_client, "send", side_effect=lose_response):
@@ -1580,6 +1582,66 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(self.model.contexts, [])
         self.assertEqual(self.actions(), [])
         self.assertEqual(self.payloads, [])
+
+    def test_socket_reuses_reads_without_reusing_snapshots_or_write_access(self):
+        def grant(db):
+            return db.execute(
+                "SELECT 1 FROM grants WHERE account_id='owner' AND capability='voice.inbound'"
+            ).fetchone()
+
+        with scoped_readers():
+            with self.store.read_db() as original:
+                self.assertIsNotNone(grant(original))
+            with self.store.read_db() as outer:
+                self.assertIs(outer, original)
+                self.assertIsNotNone(grant(outer))
+                self.store.revoke("owner", "voice.inbound")
+                with self.store.read_db() as nested:
+                    self.assertIsNot(nested, outer)
+                    self.assertIsNone(grant(nested))
+                self.assertIsNotNone(grant(outer))
+            with self.store.read_db() as following:
+                self.assertIs(following, nested)
+                self.assertIsNone(grant(following))
+                with self.assertRaisesRegex(sqlite3.OperationalError, "readonly"):
+                    following.execute("UPDATE accounts SET enabled=0")
+
+        for handle in (original, following):
+            with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed"):
+                handle.execute("SELECT 1")
+
+    def test_socket_current_rechecks_context_after_session_check(self):
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "What time is it?"
+        generation, event, token = session.begin(text)
+        session.generate(text, generation, event, token)
+        active = session._active_session
+
+        def switch_after_check(*args, **kwargs):
+            row = active(*args, **kwargs)
+            with self.store.db() as writer:
+                bind_turn(self.store, writer, "owner", "other-channel-selection", "Company on habitat")
+            return row
+
+        with scoped_readers():
+            self.assertTrue(session.current(generation))
+            with patch.object(session, "_active_session", side_effect=switch_after_check):
+                self.assertFalse(session.current(generation))
+
+    def test_socket_authorization_reads_a_grant_revoked_during_account_lookup(self):
+        self.authenticate()
+        lookup = self.runtime._account
+
+        def revoke_after_account(db):
+            account = lookup(db)
+            self.store.revoke("owner", "voice.inbound")
+            return account
+
+        with scoped_readers():
+            self.assertTrue(self.runtime.authorized(CALL, "voice.turn"))
+            with patch.object(self.runtime, "_account", side_effect=revoke_after_account):
+                self.assertFalse(self.runtime.authorized(CALL, "voice.turn"))
 
     def test_streamed_status_replaces_a_proposal_that_verified_during_synthesis(self):
         self.stream_status_race("completion")

@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — keep signed phone media moving during permission checks
+
+The Bandwidth socket reuses read-only SQLite connections across media
+checks. Context switches and grant revocations committed between reads
+remain visible. Status snapshots still use the existing zero-wait reads.
+
+- [Signed native Calendar call and timing](docs/current-work-status.md#reuse-read-connections-during-signed-phone-calls).
+  The exact wheel completed four synthetic speech turns and one verified
+  Friday fixture event with matching text. All 184 packaged regressions
+  passed. Median submission was 915 ms after speech and 839 ms from
+  interruption onset to clear. The next
+  local gate is to reduce recognition time before the clear across a
+  matched set of interruptions and backchannels. Physical carrier
+  evidence remains open. Owner disabled, $0.
+
 ## Active increment — recover a call after local recognition overload
 
 When fresh phone audio stalls inside recognition, VANCE can discard the

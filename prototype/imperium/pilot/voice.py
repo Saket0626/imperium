@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 from .contracts import Evidence, ProviderError
+from .sqlite_reads import read_connection
 from .store import VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE
 
 _ACCOUNT = re.compile(r"AC[0-9a-fA-F]{32}")
@@ -242,7 +243,7 @@ class VoiceTurnAdapter(ABC):
         def authorized():
             if not self._permit(call_sid, "voice.turn"):
                 return False
-            with self._db(read_only=True) as db:
+            with read_connection(self.database, timeout=5) as db:
                 row = db.execute(
                     "SELECT c.* FROM voice_calls c JOIN voice_media_offers m USING(call_sid) "
                     "WHERE c.call_sid=? AND c.epoch=? AND m.epoch=c.epoch AND c.authenticated=1 AND c.sequence=0",

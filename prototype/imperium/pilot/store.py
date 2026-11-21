@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 from .bandwidth import bandwidth_sms_parts as bandwidth_sms_parts, fits_trial_sms
 from .profiles import is_style_preview_reply
 from .provider_time import fresh_provider_time, parse_provider_time
+from .sqlite_reads import read_connection
 
 
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
@@ -254,6 +255,11 @@ class Store:
                 yield db
         finally:
             db.close()
+
+    def read_db(self, *, timeout=None, snapshot=True):
+        return read_connection(
+            self.path, timeout=self._db_timeout if timeout is None else timeout, snapshot=snapshot
+        )
 
     def account(self, account_id):
         with self.db() as db:

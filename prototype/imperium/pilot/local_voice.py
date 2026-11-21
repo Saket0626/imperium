@@ -143,9 +143,7 @@ class LocalVoiceSession:
             or (self._carrier_live is not None and not self._carrier_live())
         ):
             return None
-        with nullcontext(db) if db is not None else self.store.db() as journal:
-            if db is None:
-                journal.execute("BEGIN")
+        with nullcontext(db) if db is not None else self.store.read_db() as journal:
             fields = "a.preferences" if preferences else "1"
             row = journal.execute(
                 f"SELECT {fields} FROM local_voice_sessions s JOIN accounts a ON a.id=s.account_id "
@@ -163,14 +161,16 @@ class LocalVoiceSession:
 
     def current(self, generation):
         # Called inside Store transactions too; read-only WAL connection is safe.
-        from .presence import current
+        from .presence import current_db
 
-        return (
-            not self.closed
-            and generation == self.generation
-            and self._valid()
-            and (not self.event_id or current(self.store, self.account_id, self.event_id))
-        )
+        if self.closed or generation != self.generation or not self._valid():
+            return False
+        event_id = self.event_id
+        if not event_id:
+            return True
+        # A context selection can commit during the session and carrier reads.
+        with self.store.read_db(snapshot=False) as db:
+            return current_db(db, self.account_id, event_id)
 
     def interrupt(self):
         with self.lock:
@@ -379,8 +379,7 @@ class LocalVoiceSession:
     def _read_status(self, generation, event_id, target, *, timeout):
         from .work_status import refresh
 
-        with self.store.db(timeout=timeout) as db:
-            db.execute("BEGIN")
+        with self.store.read_db(timeout=timeout) as db:
             if generation != self.generation or event_id != self.event_id or not self._valid(db):
                 return None
             account = dict(db.execute("SELECT * FROM accounts WHERE id=?", (self.account_id,)).fetchone())
@@ -434,8 +433,7 @@ class LocalVoiceSession:
     def work_progress(self, work):
         from .work_status import foreground_progress
 
-        with self.store.db(timeout=0) as db:
-            db.execute("BEGIN")
+        with self.store.read_db(timeout=0) as db:
             active = self._active_session(db, preferences=True)
             if (
                 active is None

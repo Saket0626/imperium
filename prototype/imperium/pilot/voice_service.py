@@ -210,7 +210,10 @@ class VoiceRuntime:
         opening = operation in {"voice.inbound", "voice.outbound"}
         if not opening and operation not in {"voice.authenticate", "voice.turn", "voice.reply"}:
             return False
-        with self.store.db() as db:
+        # Keep each ongoing lookup fresh, including a grant revoked after
+        # the account read. Only the call-opening path needs a write transaction.
+        transaction = self.store.db() if opening else self.store.read_db(snapshot=False)
+        with transaction as db:
             # Ongoing checks are read-only: current() is also called while a
             # shared-store proposal transaction holds the write lock.
             if opening:
