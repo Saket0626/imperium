@@ -142,20 +142,64 @@ def _credential_hints(token, account):
     return report
 
 
-def _messaging_product(raw):
+def _provider_xml(raw):
     if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw or b"\x00" in raw:
         raise ValueError("unexpected-provider-xml-declaration")
-    root = ElementTree.fromstring(raw)
+    return ElementTree.fromstring(raw)
+
+
+def _xml_text(parent, path):
+    fields = parent.findall(path)
+    if len(fields) > 1 or (fields and len(fields[0])):
+        raise ValueError("ambiguous-provider-xml-field")
+    return (fields[0].text or "").strip() if fields else None
+
+
+def _messaging_product(raw):
+    root = _provider_xml(raw)
     records = root.findall("MessagingSettings")
     if root.tag != "MessagingSettingsResponse" or len(records) != 1:
         raise ValueError("provider-messaging-settings-required")
-    enabled = records[0].findall("Enabled")
-    if len(enabled) != 1 or len(enabled[0]):
-        raise ValueError("provider-messaging-enabled-required")
-    value = (enabled[0].text or "").strip()
+    value = _xml_text(records[0], "Enabled")
     if value not in {"true", "false", "1", "0"}:
         raise ValueError("provider-messaging-enabled-required")
     return {"product_enabled": value in {"true", "1"}}
+
+
+def _application_peers(raw):
+    root = _provider_xml(raw)
+    containers = root.findall("AssociatedSipPeers")
+    if (
+        root.tag != "AssociatedSipPeersResponse"
+        or len(containers) != 1
+        or root.find("ResponseStatus") is not None
+    ):
+        raise ValueError("provider-application-peers-required")
+    peers = set()
+    for row in containers[0]:
+        site, peer = _xml_text(row, "SiteId"), _xml_text(row, "PeerId")
+        if row.tag != "AssociatedSipPeer" or not (_matches(_ACCOUNT, site) and _matches(_ACCOUNT, peer)):
+            raise ValueError("invalid-provider-application-peer")
+        peers.add((site, peer))
+    return {"peers": peers}
+
+
+def _location_sms_feature(raw):
+    root = _provider_xml(raw)
+    settings = root.findall("SipPeerSmsFeature/SipPeerSmsFeatureSettings")
+    if (
+        root.tag != "SipPeerSmsFeatureResponse"
+        or len(settings) != 1
+        or root.find("ResponseStatus") is not None
+    ):
+        raise ValueError("provider-location-sms-settings-required")
+    protocol, zone = _xml_text(settings[0], "Protocol"), _xml_text(settings[0], "Zone1")
+    report = {}
+    if protocol in {"HTTP", "SIP", "SMPP"}:
+        report["http_protocol"] = protocol == "HTTP"
+    if zone in {"true", "false", "1", "0"}:
+        report["zone1_enabled"] = zone in {"true", "1"}
+    return report
 
 
 def _uses_https(callback):
@@ -403,10 +447,12 @@ class BandwidthClient:
             "segments": segments,
         }
 
-    def inspect_sms_access(self, application_id):
+    def inspect_sms_access(self, application_id, *, number=None):
         """Observe account settings and a saved application without submitting SMS."""
         if not _matches(_APPLICATION, application_id):
             raise ValueError("invalid-bandwidth-application")
+        if number is not None and not _matches(_PHONE, number):
+            raise ValueError("invalid-bandwidth-number")
         token = self._access_token()
         origin = f"https://api.bandwidth.com/api/v2/accounts/{self.account}"
         application, body = self._read(f"{origin}/applications/{application_id}", token)
@@ -423,11 +469,81 @@ class BandwidthClient:
             accept="application/xml",
             decode=_messaging_product,
         )
-        return {
+        report = {
             "credential_hints": _credential_hints(token, self.account),
             "application": application,
             "messaging_settings": settings | (product or {}),
         }
+        if number is not None:
+            report.update(self._inspect_sms_route(origin, token, application_id, application, number))
+        return report
+
+    def _inspect_sms_route(self, origin, token, application_id, application, number):
+        detail, record = self._read(
+            f"https://api.bandwidth.com/api/v2/tns/{quote(number, safe='')}/tndetails",
+            token,
+        )
+        report = {"number_details": detail}
+        location = None
+        if record is not None:
+            detail["number_account_match"] = (
+                str(record.get("accountId")) == self.account and record.get("phoneNumber") == number
+            )
+            if detail["number_account_match"]:
+                status = record.get("status")
+                if type(status) is str and status.strip():
+                    detail["in_service"] = status.casefold() == "inservice"
+                settings = record.get("messagingSettings")
+                if type(settings) is dict:
+                    enabled = settings.get("smsEnabled")
+                    if type(enabled) is bool:
+                        detail["sms_enabled"] = enabled
+                    elif type(enabled) is str and enabled.casefold() in {"true", "false"}:
+                        detail["sms_enabled"] = enabled.casefold() == "true"
+                    provisioned = settings.get("campaignFullyProvisioned")
+                    if type(provisioned) is bool:
+                        detail["campaign_fully_provisioned"] = provisioned
+                subaccount, peer = record.get("subAccount"), record.get("location")
+                if type(subaccount) is dict and type(peer) is dict:
+                    candidate = (str(subaccount.get("id")), str(peer.get("locationId")))
+                    if all(_matches(_ACCOUNT, item) for item in candidate):
+                        location = candidate
+        if application.get("matching_sms_application"):
+            linked, records = self._read(
+                f"{origin}/applications/{application_id}/associatedsippeers",
+                token,
+                accept="application/xml",
+                decode=_application_peers,
+            )
+            if records is not None:
+                peers = records["peers"]
+                linked["locations_present"] = bool(peers)
+                if location is None and detail.get("http_status") in {403, 404} and len(peers) == 1:
+                    site, peer_id = next(iter(peers))
+                    scoped, row = self._read(
+                        f"{origin}/sites/{site}/sippeers/{peer_id}/tns/{quote(number, safe='')}", token
+                    )
+                    if row is not None:
+                        scoped["number_match"] = row.get("phoneNumber") == number
+                        if scoped["number_match"]:
+                            location = (site, peer_id)
+                            settings = row.get("messagingSettings")
+                            if type(settings) is dict and type(settings.get("smsEnabled")) is bool:
+                                scoped["sms_enabled"] = settings["smsEnabled"]
+                    report["location_number"] = scoped
+                if location is not None:
+                    linked["number_location_linked"] = location in peers
+                    if linked["number_location_linked"]:
+                        site, peer_id = location
+                        feature, feature_settings = self._read(
+                            f"{origin}/sites/{site}/sippeers/{peer_id}/products/messaging/features/sms",
+                            token,
+                            accept="application/xml",
+                            decode=_location_sms_feature,
+                        )
+                        report["location_sms_feature"] = feature | (feature_settings or {})
+            report["application_locations"] = linked
+        return report
 
     def inspect_voice(self, number):
         """Observe the registered number and its assigned Voice application."""

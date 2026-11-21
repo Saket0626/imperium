@@ -1,5 +1,47 @@
 # Bandwidth Build pilot
 
+## Verify the dedicated number's application assignment
+
+The November 21 read-only probe matched the dedicated number inside
+the exact account location returned by the configured Messaging-V2
+application. The application, associated-location list and scoped
+number record returned HTTP 200. The broader number-details endpoint
+and the account and matched-location messaging settings returned
+HTTP 403. The scoped number record did not confirm its SMS-enabled
+flag. The saved authenticated inbound challenge remains intact.
+[Bandwidth number inventory](https://dev.bandwidth.com/apis/numbers-apis/my-numbers/)
+· [Application locations](https://dev.bandwidth.com/docs/account/applications/)
+· [Location SMS settings](https://dev.bandwidth.com/apis/numbers-apis/numbers/).
+
+The check uses one OAuth exchange and up to six GETs. It compares
+the provider's exact number, account and location data in memory.
+When the general number read is denied and the application has one
+location, it can check that exact number within that location. If it
+cannot match the location, it leaves the association and its SMS
+configuration unverified. The report includes HTTP status and bounded
+request IDs. It omits phone numbers, account and location identifiers
+and callback addresses. The scoped read confirms the association.
+Bandwidth still has to confirm the free Build send entitlement and
+minimum credential grant for the saved 403 before a distinct handset test.
+
+Source and the exact wheel each passed 85 tests. The focused 16 passed
+four additional packaged runs. All 155 runtime paths matched source.
+Lint, formatting, targeted typing, compilation and dependencies passed.
+The private support draft holds the saved rejection and the new read
+correlations. The owner runtime remained disabled, protected file hashes
+matched and spending was $0. No SMS or configuration writes occurred.
+
+```powershell
+.\ops\vance-local.ps1 -PilotArguments @('bandwidth-sms-access-check','aarav')
+$suite = 'test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_number_verification test_pilot_sms_parts' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-sms-route-final
+$wheel = Get-Item .vance/wheels/bandwidth-sms-route-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.bandwidth as bw; assert '.whl' in bw.__file__; unittest.main(module=None)" -q @suite
+```
+
 ## Inspect Build SMS access before the next handset trial
 
 `bandwidth-sms-access-check` opens the saved account database read-only.

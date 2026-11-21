@@ -371,6 +371,137 @@ class BandwidthTransportTests(unittest.TestCase):
                 )
                 self.assertEqual(result["messaging_settings"], {"http_status": 200} | expected)
 
+    def test_sms_access_matches_the_number_account_and_exact_application_location(self):
+        for label, account, peers_status, peers, expected_number, expected_link in (
+            ("linked", ACCOUNT, 200, [("25", "36"), ("98", "76")], True, True),
+            ("wrong site", ACCOUNT, 200, [("25", "76"), ("98", "36")], True, False),
+            ("empty list", ACCOUNT, 200, [], True, False),
+            ("other account", "2345678", 200, [("25", "36")], False, None),
+            ("denied list", ACCOUNT, 403, [], True, None),
+            ("invalid list", ACCOUNT, 200, [("25", "invalid")], True, None),
+        ):
+            with self.subTest(label=label):
+                detail = {
+                    "phoneNumber": NUMBER,
+                    "accountId": int(account),
+                    "status": "Inservice",
+                    "subAccount": {"id": 25},
+                    "location": {"locationId": 36},
+                    "messagingSettings": {"smsEnabled": "true", "campaignFullyProvisioned": False},
+                }
+                entries = "".join(
+                    f"<AssociatedSipPeer><SiteId>{site}</SiteId><PeerId>{peer}</PeerId></AssociatedSipPeer>"
+                    for site, peer in peers
+                )
+                locations = f"""<AssociatedSipPeersResponse><AssociatedSipPeers>
+                    {entries}</AssociatedSipPeers></AssociatedSipPeersResponse>""".encode()
+                responses = [
+                    token(),
+                    Response(200, {"applicationId": APP, "serviceType": "Messaging-V2"}),
+                    Response(403, b"private denial"),
+                    Response(200, detail),
+                    Response(peers_status, locations),
+                ]
+                if expected_link:
+                    responses.append(Response(403, {}))
+                session = Session(responses)
+                report = BandwidthClient(ACCOUNT, "client", "secret", session=session).inspect_sms_access(
+                    APP, number=NUMBER
+                )
+                self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+                self.assertEqual(
+                    [url for url, _ in session.reads][2:4],
+                    [
+                        f"https://api.bandwidth.com/api/v2/tns/%2B{NUMBER[1:]}/tndetails",
+                        f"https://api.bandwidth.com/api/v2/accounts/{ACCOUNT}/applications/{APP}/associatedsippeers",
+                    ],
+                )
+                expected = {"number_account_match": expected_number, "http_status": 200}
+                if expected_number:
+                    expected.update(in_service=True, sms_enabled=True, campaign_fully_provisioned=False)
+                self.assertEqual(report["number_details"], expected)
+                linked = {"http_status": peers_status}
+                if expected_link is not None:
+                    linked["number_location_linked"] = expected_link
+                if label == "invalid list":
+                    linked["evidence"] = "response-unavailable"
+                elif peers_status == 200:
+                    linked["locations_present"] = bool(peers)
+                self.assertEqual(report["application_locations"], linked)
+                self.assertEqual(
+                    report.get("location_sms_feature"), {"http_status": 403} if expected_link else None
+                )
+                for private in (NUMBER, NUMBER[2:], ACCOUNT, APP):
+                    self.assertNotIn(private, json.dumps(report))
+
+    def test_sms_access_checks_an_exact_number_inside_one_linked_location(self):
+        peer = "<AssociatedSipPeer><SiteId>25</SiteId><PeerId>{}</PeerId></AssociatedSipPeer>"
+        for label, peers, response, expected in (
+            (
+                "exact",
+                ["36"],
+                Response(200, {"phoneNumber": NUMBER, "messagingSettings": {"smsEnabled": True}}),
+                {"number_match": True, "sms_enabled": True, "http_status": 200},
+            ),
+            (
+                "different number",
+                ["36"],
+                Response(200, {"phoneNumber": OWNER}),
+                {"number_match": False, "http_status": 200},
+            ),
+            ("forbidden", ["36"], Response(403, {}), {"http_status": 403}),
+            ("multiple", ["36", "37"], None, None),
+        ):
+            with self.subTest(label=label):
+                table = "".join(peer.format(item) for item in peers)
+                locations = (
+                    f"<AssociatedSipPeersResponse><AssociatedSipPeers>{table}"
+                    "</AssociatedSipPeers></AssociatedSipPeersResponse>"
+                ).encode()
+                replies = [
+                    token(),
+                    Response(200, {"applicationId": APP, "serviceType": "Messaging-V2"}),
+                    Response(403, {}),
+                    Response(403, {}),
+                    Response(200, locations),
+                ]
+                if response is not None:
+                    replies.append(response)
+                if label == "exact":
+                    replies.append(
+                        Response(
+                            200,
+                            b"<SipPeerSmsFeatureResponse><SipPeerSmsFeature><SipPeerSmsFeatureSettings>"
+                            b"<Protocol>HTTP</Protocol><Zone1>false</Zone1>"
+                            b"</SipPeerSmsFeatureSettings></SipPeerSmsFeature></SipPeerSmsFeatureResponse>",
+                        )
+                    )
+                session = Session(replies)
+                report = BandwidthClient(ACCOUNT, "client", "secret", session=session).inspect_sms_access(
+                    APP, number=NUMBER
+                )
+                self.assertEqual(report.get("location_number"), expected)
+                reads = 4 + (response is not None) + (label == "exact")
+                self.assertEqual(len(session.reads), reads)
+                self.assertEqual(len(session.calls), 1)
+                if response is not None:
+                    self.assertEqual(
+                        session.reads[4][0],
+                        f"https://api.bandwidth.com/api/v2/accounts/{ACCOUNT}/sites/25/sippeers/36/tns/%2B{NUMBER[1:]}",
+                    )
+                self.assertIs(
+                    report["application_locations"].get("number_location_linked"),
+                    True if label == "exact" else None,
+                )
+                if label == "exact":
+                    self.assertTrue(
+                        session.reads[5][0].endswith("/sites/25/sippeers/36/products/messaging/features/sms")
+                    )
+                    self.assertEqual(
+                        report["location_sms_feature"],
+                        {"http_status": 200, "http_protocol": True, "zone1_enabled": False},
+                    )
+
     def test_exact_message_log_does_not_imply_handset_delivery(self):
         record = {
             "messageId": MESSAGE,

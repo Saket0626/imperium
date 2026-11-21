@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  Live scoped reads matched the dedicated number and its messaging
+  application's location. Account and location SMS settings returned
+  403. Wheel 85 with sixteen repeated checks. Owner disabled, $0.
+
 - Latest increment in docs/voice-text-handoff.md and PROJECT_STATE.
   Gather keeps accepting speech while delivery is pending. The signed
   silence callback checks the exact receipt once. Bandwidth's timeout

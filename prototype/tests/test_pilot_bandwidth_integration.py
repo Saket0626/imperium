@@ -1980,7 +1980,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(self.post([self.event(challenge, "inbound-proof")]), "200 OK")
         original = self.path.read_bytes()
         app = Response(200, {"applicationId": self.adapter.application, "serviceType": "Messaging-V2"})
-        session = Session([token(), app, Response(403, b"private denial")])
+        session = Session(
+            [token(), app, Response(403, b"private denial"), Response(403, {}), Response(403, {})]
+        )
         client = BandwidthClient("1234567", "test", "secret", session=session)
         stdout, stderr = StringIO(), StringIO()
         with (
@@ -1998,8 +2000,10 @@ class BandwidthIntegrationTests(unittest.TestCase):
         report = json.loads(stdout.getvalue())
         self.assertTrue(report["saved_verified_inbound"])
         self.assertEqual(report["messaging_settings"], {"http_status": 403})
+        self.assertEqual(report["number_details"], {"http_status": 403})
+        self.assertEqual(report["application_locations"], {"http_status": 403})
         self.assertEqual(len(session.calls), 1)
-        self.assertEqual(len(session.reads), 2)
+        self.assertEqual(len(session.reads), 4)
         self.assertTrue(session.closed)
         self.assertEqual(self.path.read_bytes(), original)
 

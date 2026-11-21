@@ -241,7 +241,7 @@ def _bandwidth_check(args, config, database):
         if args.command == "bandwidth-voice-check":
             return client.inspect_voice(route["number"])
         if args.command == "bandwidth-sms-access-check":
-            return client.inspect_sms_access(provider.get("application_id")) | {
+            return client.inspect_sms_access(provider.get("application_id"), number=route["number"]) | {
                 "saved_verified_inbound": verified_inbound is not None
             }
         report = client.inspect_message(message_id, sender, recipient, direction=direction) | {

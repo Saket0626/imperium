@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — verify the Build number's messaging assignment
+
+Live read-only checks confirmed that the configured Messaging-V2
+application is linked to the exact dedicated number's location.
+Bandwidth denied the account and location SMS settings reads. The
+number's SMS flag and free trial send entitlement remain unverified.
+
+- Source and the exact wheel passed 85 tests each. Sixteen focused tests
+  passed four additional packaged runs. The owner runtime stayed disabled,
+  protected hashes matched and spending was $0.
+- [Number route and provider evidence](docs/bandwidth-provider.md#verify-the-dedicated-numbers-application-assignment).
+  Bandwidth needs to explain the saved outbound 403 and confirm the minimum grant.
+
 ## Active increment — keep Gather calls open until handoff delivery
 
 Twilio and Bandwidth Gather calls accept speech while the text handoff is
