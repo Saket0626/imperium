@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — grade the model's use of earlier corrections
+
+The existing Qwen3-4B completed 20 synthetic voice turns across v19
+and two candidate instructions. A request-boundary check confirmed
+the thyme correction reached the model verbatim. V19 answered about
+human hydration. Both candidates retained the plant and still endorsed
+the unsupported fixed dose. They correctly separated the Sent folder
+from reading, after the v19 raw delivery claim was withheld by the guard.
+
+- All 20 structural checks passed. The three email drafts had the
+  expected recipient, subject and body and remained unapproved. Zero
+  dispatches or live provider requests. Owner task Disabled and $0.
+  All 175 focused source tests passed.
+- On the four matched turns, v19 and the contrast took 11.01 s and
+  11.10 s median to text, and the late reminder took 19.42 s. The first
+  contrast warmup timed out during host standby. A separate fresh run
+  completed. All three owned model processes closed cleanly.
+- Keep the current instructions and runtime. The frozen cases and
+  [comparison evidence](docs/wording-evaluation.md#referent-and-premise-verification)
+  support a matched run of the installed Qwen3.5-4B before another
+  wording change. Bandwidth trial send access and all three live batch
+  acceptances remain open.
+
 ## Active increment — identify the Build SMS access boundary
 
 The account diagnostic reads the exact Messaging-V2 application and

@@ -429,3 +429,78 @@ the experimental core loaded. The private evaluation directory retains
 `core-prompt.txt`, the exact model replies in `voice.json` and
 `sms-*.json`, the host replay and shutdown evidence. Replay against a fresh
 output directory to preserve the original result.
+
+## Referent and premise verification
+
+The next comparison used the pinned Qwen3-4B and v19 at `be2d63d` with
+the existing voice harness and fixture Store. It combined five cases
+from the [original premise suite](../prototype/tests/fixtures/premise_grounding_v1.json)
+with the [new held-out cases](../prototype/tests/fixtures/premise_verdict_v1.json).
+The duration equality was omitted because it now has an exact local
+route. The rest of the replies still came from the model. The test
+used the existing six CPU threads, 60-second turn deadline and
+384-token output cap. It simulated playback acknowledgment.
+
+The comparison checked the actual text in addition to the structured
+plan and action journal. V19 answered the thyme case as a question
+about human hydration. A separate capture of the production request
+confirmed the exact owner correction and assistant turn were both
+present, followed by the host clock and the latest owner question.
+The drop occurred between model input and its reply.
+
+The contrast candidate asked for a clear judgment on the entire
+claim and gave one conditional and one true example on unrelated
+topics. It retained thyme but still called the fixed dose safe. It
+correctly separated the sender's Sent folder from evidence of reading.
+V19 had claimed in its raw plan that the folder confirmed inbox
+delivery, which the reply guard withheld. The contrast also raised
+possible duplicate Riley contacts without directory evidence. This
+does not establish a reliable improvement across whole threads.
+
+| Instructions | Validated startup probe | Structural checks | Median and p95 to reply text |
+| --- | ---: | ---: | ---: |
+| V19 | 54.64 s | 8/8 | 12.09 s and 16.64 s |
+| Contrast candidate, fresh process | 56.58 s | 8/8 | 12.74 s and 18.17 s |
+
+The first candidate warmup expired during Windows Modern Standby. The
+system recorded entering standby at 00:17:14 and resuming at 00:26:37
+local time. The deadline failure and the completed fresh-process run
+have separate records. Process and cache conditions differ. Small
+nearest-rank p95s are sample maxima. Neither comparison establishes
+a latency improvement or heard-audio timing.
+
+A separate candidate kept the v19 instructions and added a reminder
+immediately before the latest owner turn. It asked the model to apply
+the most recent relevant correction, judge the full claim, and keep
+acceptance, delivery and reading separate. Four cases were run: thyme,
+the exact Gmail draft, the true graph premise and Sent-folder evidence.
+All four passed structural checks. The same subset's medians and p95s
+were 11.01 s and 13.01 s for v19, 11.10 s and 13.98 s for the contrast,
+and 19.42 s and 21.28 s for the late reminder. The late reminder also
+retained thyme while endorsing the fixed dose. It explained the path
+through B and kept the Sent-folder answer within its evidence.
+
+Across all 20 completed turns, the three exact Gmail drafts were saved
+with the intended recipient, subject and body and required approval.
+There were zero dispatches or external requests. All three owned model
+wrappers exited zero and released their ports. Keep v19 and the
+configured local model. The next comparison can use the same frozen
+cases with the already-installed Qwen3.5-4B and the same action checks.
+Match the model's chat template and report that setting with the result.
+The focused reasoning, reply evidence, profiles, quick replies, local
+voice and companionship regression passed all 175 tests.
+
+The three private commands below ran the arms in order. Use fresh
+output directories if repeating them. Each report retains exact
+inputs, model replies, rendered text, action checks and timing. The
+late variant's added text is preserved in its runner. The separate
+wire check uses a stub at the final request boundary and makes no
+model or provider request.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -u .vance/run-premise-verdict-contrast.py
+.\.venv\Scripts\python.exe -u .vance/run-premise-verdict-contrast-fresh.py
+.\.venv\Scripts\python.exe -u .vance/run-premise-verdict-late-context.py
+.\.venv\Scripts\python.exe -m unittest test_pilot_reasoning test_pilot_reply_evidence test_pilot_profiles test_pilot_quick_replies test_pilot_local_voice test_pilot_presence -q
+```

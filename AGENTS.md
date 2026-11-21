@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
+  The exact thyme correction reached Qwen, and two revised instructions
+  still endorsed an unsupported fixed dose. Across 20 local turns all
+  structural checks passed and three exact Gmail drafts stayed in review.
+  Keep v19. Repeat the frozen cases on the existing Qwen3.5-4B next.
+
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   Scoped OAuth reads the saved Messaging-V2 app at 200 and receives 403
   for the documented account messaging settings. Prior inbound proof
