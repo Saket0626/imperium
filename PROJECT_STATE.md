@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — save local schedules with their receipts
+
+Reminder and briefing creation now commit the schedule, task result
+and confirmation together. A separate worker exit verified rollback.
+The reopened fixture scheduled once and sent one reminder when due.
+An older eligible reminder also reconciled after its due time.
+
+- Status shows the current schedule in local time. A signed fixture
+  cancelled an 8:30 a.m. briefing while its status reply was queued.
+  The worker sent the updated state and made zero Calendar requests.
+- Source and wheel each passed 233 tests. Three regressions passed
+  four packaged repetitions.
+- [Schedule evidence](docs/policy.md#commit-the-schedule-and-receipt-together).
+  Owner disabled, $0. Live scheduled delivery remains open.
+
 ## Active increment — validate a startup cache for the configured model
 
 The restart benchmark now reads only the selected model recipe and

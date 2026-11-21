@@ -153,6 +153,49 @@ is selected. The scheduler must persist the occurrence key and next run before
 acknowledging execution, and recheck policy at dispatch. A configured wake-up
 schedule is a valid trigger; no actual phone-alarm integration is implemented.
 
+### Commit the schedule and receipt together
+
+Reminder and briefing creation now save the schedule, action result and
+outgoing confirmation in one SQLite transaction. A restart cannot observe a
+new schedule on its own. If an older worker already saved a schedule and the
+action is still eligible, the worker reads the saved row, checks its immutable
+fields against the requested schedule and confirms that row. The saved reminder
+can be reconciled after its due time. A conflicting row raises a known failure
+and stays available for inspection.
+
+The crash fixture stopped a separate Windows worker after it wrote the
+confirmation to the uncommitted outbox. The old package left the schedule in
+the journal. The new package reopened with both writes rolled back, recovered
+the expired worker lease, and created one schedule. The fixture received one
+reminder when due. A separate legacy fixture verified a reminder that an older
+worker had saved before its due time, with one reminder after reopening.
+
+Confirmations and detailed status use the owner's local date and time. Exact
+UTC times and schedule IDs stay in activity. Status reads the saved schedule
+and distinguishes a current schedule from one that's off. A signed text fixture
+queued a status for an active 8:30 a.m. briefing, then cancelled the schedule
+before the reply sent. The worker replaced the old reply with the current
+state. Crossing the next scheduled time led to zero Calendar requests.
+
+All three regression cases failed on the previous wheel and passed four times
+from the exact new wheel. Source and wheel each passed 233 tests. All 155
+runtime paths matched source. Lint,
+formatting, compilation and dependency checks passed. Targeted mypy retained
+the same existing engine diagnostic. The broader run also found an older test
+reading the retired flat contact-policy field. It now checks both channels'
+behavior at midnight and verifies that the expired confirmation stays unsent.
+
+```powershell
+$wheel = Get-Item .vance/wheels/local-schedule-verified/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_adversarial test_pilot_policy test_pilot_service test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_company_controls test_pilot_leads test_pilot_revisions test_pilot_context_handoff
+```
+
+The owner runtime stayed disabled and spending was $0. The worker crash was
+real. The account, carrier and Calendar state were local fixtures. The next
+scheduled-channel check is retaining and revalidating a native messaging
+binding when the schedule creates an occurrence.
+
 ## Briefing source contract
 
 `render_briefing(sources, activity, now, categories=None)` formats retrieved records and disclosed

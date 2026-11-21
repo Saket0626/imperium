@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/policy.md and PROJECT_STATE.
+  Local schedule, receipt and outbox commit together. Actual worker
+  exit and legacy due reminder tests passed. Signed status showed
+  the cancellation before delivery. Wheel 233. Owner disabled, $0.
+
 - Latest increment in docs/public-model-restart.md and PROJECT_STATE.
   The restart lab can select the configured pinned model recipe.
   Its b12428 cache reached managed readiness in 12.09 s and preserved

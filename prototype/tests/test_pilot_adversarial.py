@@ -7,6 +7,8 @@ exercise the persistent journal and worker, not live provider acceptance.
 import copy
 from datetime import datetime
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,6 +16,7 @@ from unittest.mock import patch
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
+from imperium.pilot.policy import contact_decision
 from imperium.pilot.store import Store, encode, utc
 
 
@@ -196,6 +199,88 @@ class WorkerAdversarialTests(unittest.TestCase):
         self.pilot.run_once()
         self.assertEqual(self.sms.sent, [])
 
+    def test_abrupt_schedule_worker_exit_rolls_back_schedule_and_receipt_together(self):
+        self.store.grant("owner", "reminder.create", {}, self.clock() + 3600)
+        due = self.clock() + 900
+        note = "Send the fixture radio log"
+        action = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "reminder.create", "arguments": {"at": utc(due), "text": note}},
+            "crash-reminder",
+        )
+        crash = """
+import os
+import sys
+from imperium.pilot.engine import Pilot
+from imperium.pilot.store import Store
+
+store = Store(sys.argv[1], clock=lambda: float(sys.argv[2]))
+enqueue = store._enqueue
+
+def interrupted(db, account_id, kind, *args, **kwargs):
+    result = enqueue(db, account_id, kind, *args, **kwargs)
+    if kind == "sms":
+        os._exit(23)
+    return result
+
+store._enqueue = interrupted
+pilot = Pilot(store, reasoner=None, sms_adapter=None)
+assert pilot.run_once()
+"""
+        completed = subprocess.run(
+            [sys.executable, "-c", crash, self.store.path, str(self.clock())],
+            capture_output=True,
+            timeout=15,
+        )
+        self.assertEqual(completed.returncode, 23, completed.stderr.decode("utf-8", errors="replace"))
+        self.store = self.pilot.store = Store(self.store.path, clock=self.clock)
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT id FROM schedules WHERE id=?", (action,)).fetchone())
+            self.assertIsNone(db.execute("SELECT id FROM tasks WHERE parent=?", (action,)).fetchone())
+        self.assertEqual(self.store.task(action)["state"], "running")
+        self.clock.now += 121
+        self.assertTrue(self.pilot.run_once())
+        saved = self.store.task(action)
+        self.assertEqual(saved["state"], "verified")
+        self.assertEqual(saved["result"]["next_at"], utc(due))
+        self.assertTrue(self.pilot.run_once())
+        self.assertIn("reminder", self.sms.sent[-1]["body"].lower())
+        self.clock.now = due
+        for _ in range(4):
+            self.pilot.run_once()
+        self.assertEqual(
+            [send["body"] for send in self.sms.sent if send["body"].startswith("Reminder:")],
+            ["Reminder: " + note],
+        )
+
+    def test_legacy_saved_reminder_recovers_when_its_due_time_has_passed(self):
+        self.store.grant("owner", "reminder.create", {}, self.clock() + 3600)
+        due = self.clock() + 60
+        note = "Old saved reminder"
+        action = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "reminder.create", "arguments": {"at": utc(due), "text": note}},
+            "legacy-reminder",
+        )
+        with self.store.db() as db:
+            db.execute(
+                "INSERT INTO schedules(id,account_id,kind,args,next_at) VALUES(?,?,'reminder',?,?)",
+                (action, "owner", encode({"text": note}), due),
+            )
+        self.clock.now += 121
+        self.store = self.pilot.store = Store(self.store.path, clock=self.clock)
+        for _ in range(6):
+            self.pilot.run_once()
+        saved = self.store.task(action)
+        self.assertEqual(saved["state"], "verified")
+        self.assertEqual(saved["result"]["next_at"], utc(due))
+        self.assertEqual(
+            [send["body"] for send in self.sms.sent if send["body"].startswith("Reminder:")],
+            ["Reminder: " + note],
+        )
+
     def test_replayed_receipt_and_revoked_grant_do_not_execute_action(self):
         self.reasoner.plans = [
             {
@@ -234,14 +319,15 @@ class WorkerAdversarialTests(unittest.TestCase):
             },
             "revoked-schedule",
         )
-        account = self.store.account
+        authorized = self.pilot._action_authorized
 
-        def revoke_after_read(account_id):
-            value = account(account_id)
-            self.store.revoke(account_id, "reminder.create")
-            return value
+        def revoke_after_initial_permission(task):
+            allowed = authorized(task)
+            if allowed:
+                self.store.revoke(task["account_id"], "reminder.create")
+            return allowed
 
-        with patch.object(self.store, "account", side_effect=revoke_after_read):
+        with patch.object(self.pilot, "_action_authorized", side_effect=revoke_after_initial_permission):
             self.pilot.run_once()
         with self.store.db() as db:
             self.assertEqual(
@@ -280,10 +366,17 @@ class WorkerAdversarialTests(unittest.TestCase):
     def test_delayed_today_preference_expires_on_the_received_local_date(self):
         self.clock.now = datetime.fromisoformat("2026-11-15T23:59:50+00:00").timestamp()
         self.store.receive("owner", "late-policy", "Don't text or call today")
+        expires = self.clock() + 10
+        before = self.store.account("owner")["preferences"]
+        for channel in ("sms", "voice"):
+            self.assertEqual(contact_decision(before, self.clock(), channel=channel)["next_at"], expires)
         self.clock.now += 20
-        self.pilot.run_once()
-        until = self.store.account("owner")["preferences"]["temporary_restriction"]["until"]
-        self.assertEqual(until, datetime.fromisoformat("2026-11-16T00:00:00+00:00").timestamp())
+        self.assertTrue(self.pilot.run_once())
+        after = self.store.account("owner")["preferences"]
+        for channel in ("sms", "voice"):
+            self.assertTrue(contact_decision(after, self.clock(), channel=channel)["allowed"])
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(self.sms.sent, [])
 
     def test_received_contact_restriction_preempts_waiting_routine_sms(self):
         target = self.store.enqueue(

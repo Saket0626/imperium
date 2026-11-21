@@ -5,6 +5,7 @@ import json
 import re
 
 from .profiles import effective_profile, render_event
+from .policy import schedule_status
 from .receipts import render_receipt
 from .store import utc
 from .contracts import ProviderError
@@ -112,6 +113,13 @@ def _render(task, account, now, channel):
     state, stage = task["state"], task["stage"]
     evidence = {"version": VERSION, "task_id": task["id"], "state": state, "stage": stage, "as_of": utc(now)}
     if state == "verified":
+        if task["schedule_kind"] in {"reminder", "briefing"}:
+            enabled = bool(task["schedule_enabled"])
+            next_at = task["schedule_next_at"]
+            evidence.update(schedule_enabled=enabled, schedule_next_at=utc(next_at) if enabled else None)
+            return schedule_status(
+                task["schedule_kind"], enabled, next_at, now, account["timezone"]
+            ), evidence
         receipt = task.get("result")
         try:
             retrieved = datetime.fromisoformat(receipt["retrieved_at"].replace("Z", "+00:00"))
@@ -282,10 +290,14 @@ def _visible_task(db, account, task_id, *, home_draft=None):
     if home_draft is None and private_action(db, account["id"], task_id):
         return None
     row = db.execute(
-        "SELECT t.*,EXISTS(SELECT 1 FROM activity a WHERE a.account_id=t.account_id "
+        "SELECT t.*,s.kind AS schedule_kind,s.enabled AS schedule_enabled,s.next_at AS schedule_next_at,"
+        "EXISTS(SELECT 1 FROM activity a WHERE a.account_id=t.account_id "
         "AND a.task_id=t.id AND a.event='cancellation-requested') AS cancellation_requested,"
         "EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) AS held_for_revision "
-        "FROM tasks t WHERE t.id=? AND t.account_id=? AND t.epoch=? AND t.kind='action' "
+        "FROM tasks t LEFT JOIN schedules s ON s.id=t.id AND s.account_id=t.account_id "
+        "AND s.kind=CASE json_extract(t.args,'$.name') "
+        "WHEN 'reminder.create' THEN 'reminder' WHEN 'briefing.schedule' THEN 'briefing' END "
+        "WHERE t.id=? AND t.account_id=? AND t.epoch=? AND t.kind='action' "
         "AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM company_turns c JOIN owner_action_links l "
         "ON l.account_id=c.account_id AND l.event_id=c.event_id "
         "WHERE c.account_id=t.account_id AND l.action_id=t.id)) "

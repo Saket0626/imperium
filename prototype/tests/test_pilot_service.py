@@ -490,6 +490,37 @@ class PilotServiceTests(unittest.TestCase):
         self.drain()
         self.assertEqual([m["body"] for m in self.sends], ["Reminder: drink water"])
 
+    def test_briefing_status_refreshes_if_the_schedule_is_cancelled_before_send(self):
+        self.model.plan = {
+            "reply": "",
+            "action": {"name": "briefing.schedule", "arguments": {"local_time": "08:30"}},
+        }
+        self.assertEqual(self.post("Set a daily briefing for 8:30 AM.", 90), "200 OK")
+        self.drain()
+        action = self.action()["id"]
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertEqual(self.post("APPROVE " + action, 91), "200 OK")
+        self.drain()
+        schedule = self.store.task(action)
+        self.assertEqual(schedule["state"], "verified")
+        with self.subTest("confirmation uses owner time"):
+            self.assertIn("8:30 AM CST", self.sends[-1]["body"])
+        self.sends.clear()
+
+        status_turn = identity("owner", "conversation", "SM" + f"{92:032x}")
+        self.assertEqual(self.post("STATUS " + action, 92), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        with self.subTest("status reads the active schedule"):
+            self.assertIn("8:30 AM CST", self.store.task(status_turn)["result"]["reply"])
+        self.assertEqual(self.post("CANCEL " + action, 93), "200 OK")
+        self.drain()
+        self.assertIn("The daily briefing is off.", [item["body"] for item in self.sends])
+        self.assertFalse(any("8:30 AM CST" in item["body"] for item in self.sends))
+        self.now += 86400
+        self.drain()
+        self.assertEqual(self.connector.calls, [])
+        self.assertEqual(len(self.model.contexts), 1)
+
     def test_memory_corrected_and_deleted_with_account_isolation(self):
         self.post("Remember food: vegetarian", 2)
         self.drain()

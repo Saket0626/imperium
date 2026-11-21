@@ -16,6 +16,7 @@ from .policy import (
     next_occurrence,
     parse_contact_request,
     render_briefing,
+    schedule_status,
     temporary_contact_confirmation,
 )
 from .profiles import (
@@ -706,34 +707,55 @@ class Pilot:
         self.store.finish(task, "verified", result=evidence.as_dict(), reply=reply)
 
     def _local_action(self, task, name, args):
-        account = self.store.account(task["account_id"])
-        now = self.store.clock()
         if name == "reminder.create":
-            at = datetime.fromisoformat(args["at"].replace("Z", "+00:00"))
-            if (
-                at.tzinfo is None
-                or not now < at.timestamp() < now + 366 * 86400
-                or not 1 <= len(args["text"]) <= 1200
-            ):
+            try:
+                at = datetime.fromisoformat(args["at"].replace("Z", "+00:00"))
+            except ValueError:
+                raise ProviderError("invalid-reminder") from None
+            if at.tzinfo is None or not 1 <= len(args["text"]) <= 1200:
                 raise ProviderError("invalid-reminder")
-            next_at, local_time, kind, payload = at.timestamp(), None, "reminder", {"text": args["text"]}
+            due, local_time, kind, payload = at.timestamp(), None, "reminder", {"text": args["text"]}
         else:
-            next_at = next_occurrence(args["local_time"], account["timezone"], now)
-            local_time, kind, payload = args["local_time"], "briefing", {}
+            due, local_time, kind, payload = None, args["local_time"], "briefing", {}
         with self.store.db() as db:
             db.execute("BEGIN IMMEDIATE")
             if not self._action_authorized(task):
                 raise ProviderError("permission-missing-or-revoked")
-            db.execute(
-                "INSERT OR IGNORE INTO schedules(id,account_id,kind,args,local_time,next_at) VALUES(?,?,?,?,?,?)",
-                (task["id"], task["account_id"], kind, encode(payload), local_time, next_at),
-            )
-        self.store.finish(
-            task,
-            "verified",
-            result={"schedule_id": task["id"], "next_at": utc(next_at)},
-            reply=f"Scheduled {kind} for {utc(next_at)} ({account['timezone']}). Schedule {task['id']}.",
-        )
+            now = self.store.clock()
+            zone = db.execute("SELECT timezone FROM accounts WHERE id=?", (task["account_id"],)).fetchone()[0]
+            saved = db.execute("SELECT * FROM schedules WHERE id=?", (task["id"],)).fetchone()
+            if saved is None:
+                if due is None:
+                    assert local_time is not None
+                    next_at = next_occurrence(local_time, zone, now)
+                elif now < due < now + 366 * 86400:
+                    next_at = due
+                else:
+                    raise ProviderError("invalid-reminder")
+                enabled = True
+                db.execute(
+                    "INSERT INTO schedules(id,account_id,kind,args,local_time,next_at) VALUES(?,?,?,?,?,?)",
+                    (task["id"], task["account_id"], kind, encode(payload), local_time, next_at),
+                )
+            else:
+                # An older worker could have committed the schedule before its confirmation.
+                if (
+                    saved["account_id"] != task["account_id"]
+                    or saved["kind"] != kind
+                    or saved["local_time"] != local_time
+                    or json.loads(saved["args"]) != payload
+                    or (due is not None and saved["next_at"] != due)
+                ):
+                    raise ProviderError("local-schedule-conflict")
+                next_at, enabled = saved["next_at"], bool(saved["enabled"])
+            if not self.store.finish(
+                task,
+                "verified",
+                result={"schedule_id": task["id"], "next_at": utc(next_at), "enabled": enabled},
+                reply=schedule_status(kind, enabled, next_at, now, zone),
+                _db=db,
+            ):
+                raise ProviderError("local-schedule-authority-changed")
 
     def tick_schedules(self):
         now = self.store.clock()

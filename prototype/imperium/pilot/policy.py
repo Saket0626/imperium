@@ -150,6 +150,17 @@ def next_occurrence(local_time: str, timezone: str, after: float) -> float:
     raise ValueError("no next occurrence")
 
 
+def schedule_status(kind: str, enabled: bool, next_at: float, now: float, timezone: str) -> str:
+    if not enabled:
+        return "That reminder is no longer scheduled." if kind == "reminder" else "The daily briefing is off."
+    label = "Your reminder" if kind == "reminder" else "Your next daily briefing"
+    if next_at <= now:
+        return f"{label} is due."
+    local = datetime.fromtimestamp(next_at, _zone(timezone))
+    clock = local.strftime("%I:%M %p %Z").lstrip("0")
+    return f"{label} is scheduled for {local:%B} {local.day} at {clock}."
+
+
 def _categories(value: Any) -> set[str]:
     if not isinstance(value, list) or len(value) > 50:
         raise ValueError("invalid urgent categories")
