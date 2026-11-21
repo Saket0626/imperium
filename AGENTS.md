@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  Bounded pacing recovers from late polls and timestamps the clear path.
+  Matched whole calls keep the Friday receipt. The fast wait grammar
+  misheard lookalikes. Owner disabled, $0, the 300 ms target remains open.
+
 - Latest increment in docs/current-work-status.md and PROJECT_STATE.
   Saved Calendar writes get a shorter voice reply with the same exact
   action, event, time and zone. Native loopback neutral audio fell from

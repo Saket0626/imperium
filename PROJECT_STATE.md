@@ -1,5 +1,32 @@
 # VANCE project state
 
+## Active increment — phone playback pacing and clear timing
+
+The signed Bandwidth host carries the audio deadline across late polls.
+The scheduler recovers up to 20 ms per chunk. The echo window follows the
+estimated end of queued audio. The existing generation, exact receipt and
+approval checks still run at their usual boundaries.
+
+- Six matched local calls covered the prior wheel and current source and wheel.
+  Every call had two clears, one approved Friday event and the same fixture
+  follow-up text. Revised proposal submission fell from 13.14–13.25 s to
+  11.53–11.88 s. The neutral final status packet span varied around baseline.
+- In eight updated whole-call stops, local onset-to-clear was 835 ms median
+  and 844 ms p95. The median source interval was 800 ms and decoder-result
+  to clear took 16 ms. The seven preserved primary waveforms had four true
+  clears and zero false clears. Their median was 770 ms (n=4).
+- A fast “wait” grammar found all six explicit synthetic requests in
+  280 ms and also found all eight lookalike phrases. A wider grammar
+  missed all six requests. The existing recognition policy stays active.
+- Final source passed 124 checks and the exact wheel passed 151 with
+  154 matched source paths. Lint, format, targeted typing, compilation
+  and dependencies passed. Owner disabled, $0, real provider requests zero.
+
+See [pacing and reproduction](docs/bandwidth-provider.md#keep-packet-pacing-through-late-socket-polls)
+and [recognizer comparison](docs/recognition-interruption.md#locate-delay-before-the-clear).
+The 300 ms target, actual carrier playback, SMS authorization and Hume
+and participant verification remain open.
+
 ## Active increment — shorten spoken Calendar confirmations
 
 Saved Calendar create and update results use a spoken date and compact

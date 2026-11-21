@@ -241,3 +241,8 @@ class BandwidthMediaStream:
         self._submitted_until = 0
         self._send({"eventType": "clear"})
         return self.generation
+
+    @property
+    def estimated_playback_end(self):
+        """Local sample-clock estimate of pending audio, without carrier playback evidence."""
+        return self._submitted_until / 8000

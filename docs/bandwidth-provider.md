@@ -375,6 +375,49 @@ is absent.
 Before a real call, confirm eligible Build streaming credits and approve
 the dedicated Voice HTTPS and WebSocket ingress.
 
+### Keep packet pacing through late socket polls
+
+The Bandwidth speech loop schedules each packet on the previous audio
+deadline. When a socket poll or receipt check is late, it can recover up
+to 20 ms per packet. A long stall starts the schedule again near the
+current time. The socket still submits one packet per poll, checks the
+call, generation and saved receipt, and immediately clears cancelled
+audio. The echo window uses the actual send time and the locally estimated
+end of queued samples.
+
+The controlled test introduces a late poll followed by a long stall.
+It reproduces deadline drift on the previous wheel and checks recovery
+and bounded submission on the current code. Native comparisons repeat
+the signed Calendar workflow with the same synthetic inputs, worker hold,
+voice, approval and resulting SMS. The client records the wire span and
+compares the exact received bytes with the synthesized audio.
+
+The previous wheel and the updated source and wheel each ran both cadence
+conditions. All six calls verified one Friday event and the same follow-up
+SMS. The revised proposal's full packet span fell from 13.14–13.25 s to
+11.53–11.88 s. The short time reply fell from 4.17–4.22 s to 3.59–3.70 s.
+The adjusted final status fell from 13.44 s to 12.16–12.33 s. Its neutral
+match ranged from 11.92 to 12.53 s against a 12.11 s baseline. The captured
+sample counts match in every completed reply at the same speed.
+
+The initial fixed echo extension produced one additional clear in a source
+regression run. Basing the echo window on the estimated queued audio
+passed the final checks. Across eight stops in the four updated whole
+calls, the median intervals were 800 ms from the first voiced frame to
+the recognition source position, 14 ms from there to the decoder result,
+and 16 ms from the result to clear submission.
+Combined local onset-to-clear was 835 ms median and 844 ms p95.
+These intervals are measured on the local wire timeline.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_recognition_worker test_pilot_voice_interruption test_pilot_local_voice test_pilot_voice_endpoint test_pilot_windows_phone_synth -q
+.\.venv\Scripts\python.exe ops/probe_phone_work_conversation.py --source source --model .vance/assets/vosk-model-small-en-us-0.15 --listener-output .vance/phone-pacing-replay
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-pacing-final
+$env:PYTHONPATH = '.vance/wheels/phone-pacing-final/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/assets/vosk-model-small-en-us-0.15 --waveforms .vance/interruption-baseline-waveforms.json --decode-ms 100
+```
+
 ### Reuse Windows synthesis between replies
 
 On Windows, a trusted local host can prepare a

@@ -1,5 +1,33 @@
 # Recognition-confirmed local interruption
 
+## Locate delay before the clear
+
+The Bandwidth host now records the source audio duration used for a
+decision, the estimated delay from that source position to the decoder
+result, and the local time from that result to clear submission. This
+separates recognition from the socket control. The input sample time is
+estimated from the μ-law stream and available frame positions.
+
+Using the installed Vosk model, two synthetic Windows voices and phone
+μ-law conversion, a grammar limited to “wait” and unknown words showed
+the first “wait” partial after 280 ms on six explicit requests. The same
+result occurred on all eight tested lookalike inputs, including “Weight matters,”
+“Way too soon,” “Wake me later” and “What did you say?”. The unrestricted
+recognizer exposed the explicit “wait” partial in 520 to 760 ms. A grammar
+with competing near-sounding words missed all six explicit requests.
+The phone keeps the existing recognition gate. The local comparison is
+`.vance/compare-early-wait.py` with its output in
+`.vance/compare-early-wait-initial.json`.
+
+See [playback pacing](bandwidth-provider.md#keep-packet-pacing-through-late-socket-polls)
+for the matched whole-call comparison and current clear timing. Carrier
+clear-to-silence and human interruption feedback still need a live call.
+
+The same seven primary phone waveforms yielded four genuine clears and
+zero false clears. The paused correction produced one clear. Median
+estimated onset-to-clear was 770 ms and p95 was 838 ms (n=4).
+The second-speaker and exact-repeat counterexamples still apply.
+
 ## Keep a paused correction in one Bandwidth turn
 
 Vosk on the Bandwidth loopback heard the preserved synthetic

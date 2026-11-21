@@ -75,6 +75,7 @@ class _Capture:
     context: int
     intake: tuple
     start: int
+    first_voice_sample: int
     first_voice_at: float
     last_voice_end: int
     last_voice_at: float
@@ -234,6 +235,7 @@ class _Call:
                 context,
                 intake,
                 self.preroll[0].start_sample,
+                frame.start_sample,
                 frame.captured_at,
                 end,
                 frame.captured_at + frame.duration,
@@ -311,10 +313,18 @@ class _Call:
             if decision is not None:
                 submitted_at = self._clear()
                 if submitted_at is not None:
+                    assert result.ready_at is not None
+                    relative_end = result.source_end_sample or capture.cursor
+                    source_ms = (capture.start + relative_end - capture.first_voice_sample) / 16
                     self.interruptions.append(
                         {
                             "estimated_onset_to_clear_ms": (submitted_at - capture.first_voice_at) * 1000,
-                            "recognition_position_samples": result.source_end_sample or capture.cursor,
+                            "first_voice_to_recognition_source_end_ms": source_ms,
+                            "estimated_source_end_to_result_ready_ms": (
+                                (result.ready_at - capture.first_voice_at) * 1000 - source_ms
+                            ),
+                            "result_ready_to_clear_ms": (submitted_at - result.ready_at) * 1000,
+                            "recognition_position_samples": relative_end,
                             "transcript_review_required": decision["review_required"],
                         }
                     )
@@ -542,9 +552,19 @@ class _Call:
         self.generation, self.carrier_generation = reply.generation, reply.carrier_generation
         self.reference, self.playback = reply.reference, reply.audio
         self.play_at = time.monotonic()
+        self.playback_started_at = None
         self.progress = reply.progress
         self.status = reply.status
-        self.metrics = reply.metrics | timings | {"submitted_chunks": 0, "first_submission_ms": None}
+        self.metrics = (
+            reply.metrics
+            | timings
+            | {
+                "submitted_chunks": 0,
+                "submitted_samples": 0,
+                "first_submission_ms": None,
+                "submission_span_ms": None,
+            }
+        )
         if self.progress is None:
             self.timing.append(self.metrics)
 
@@ -586,16 +606,22 @@ class _Call:
         send_started = time.perf_counter()
         if not self.stream.play(self.carrier_generation, chunk):
             return
+        sent_at = time.monotonic()
         self.playback = self.playback[len(chunk) :]
-        if self.metrics["first_submission_ms"] is None:
-            sent_at = time.monotonic()
+        if self.playback_started_at is None:
+            self.playback_started_at = sent_at
             self.metrics["first_submission_ms"] = (sent_at - self.first_audio_origin) * 1000
             self.metrics["first_transport_submit_ms"] = (time.perf_counter() - send_started) * 1000
             if self.progress is not None:
                 self.timing.append(self.metrics)
-        self.play_at = now + len(chunk) / 8000
-        self.echo_until = self.play_at + 0.3
+        duration = len(chunk) / 8000
+        # Keep the sample cadence across late polls, but recover at most one
+        # poll of delay per chunk. Do not enqueue a backlog after a stall.
+        self.play_at = max(self.play_at, sent_at - _TICK_SECONDS) + duration
+        self.echo_until = max(sent_at + duration, self.stream.estimated_playback_end) + 0.3
         self.metrics["submitted_chunks"] += 1
+        self.metrics["submitted_samples"] += len(chunk)
+        self.metrics["submission_span_ms"] = (sent_at - self.playback_started_at) * 1000
 
     def poll(self):
         if not self.stream.active():

@@ -26,7 +26,7 @@ from cryptography.fernet import Fernet
 
 from imperium.pilot.bandwidth import BandwidthAdapter
 from imperium.pilot.bandwidth_media import BandwidthMediaError, BandwidthMediaOffer
-from imperium.pilot.bandwidth_speech_host import BandwidthSpeechHost
+from imperium.pilot.bandwidth_speech_host import BandwidthSpeechHost, _Call, _SpokenReply
 from imperium.pilot.bandwidth_speech import speak as render_speech
 from imperium.pilot.audio import decode_mulaw
 from imperium.pilot.contracts import ProviderError
@@ -343,6 +343,29 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_streamed_progress_is_withdrawn_if_work_finishes_during_synthesis(self):
         self.stream_calendar_work(finish_during_synthesis=True)
+
+    def test_late_socket_polls_keep_sample_cadence_with_bounded_catch_up(self):
+        call = object.__new__(_Call)
+        issued = []
+        call.stream = SimpleNamespace(
+            generation=3,
+            play=lambda generation, pcm: issued.append((generation, pcm)) or True,
+            estimated_playback_end=0.0,
+        )
+        call.session = SimpleNamespace(current=lambda generation: generation == 2)
+        call.timing = []
+        reply = _SpokenReply(2, 3, "fixture", b"x" * 1600, {})
+        with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.0):
+            call._receive_reply(reply, {"end_of_speech_at": 9.0})
+        for actual, deadline in ((10.0, 10.04), (10.055, 10.08), (10.08, 10.12), (10.5, 10.52)):
+            call.stream.estimated_playback_end = 10.14 if actual == 10.08 else 0.0
+            with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=actual):
+                call._submit_audio(actual)
+            self.assertAlmostEqual(call.play_at, deadline)
+            self.assertAlmostEqual(call.echo_until, 10.44 if actual == 10.08 else actual + 0.34)
+        self.assertEqual(issued, [(3, b"x" * 320)] * 4)
+        self.assertEqual(call.metrics["submitted_samples"], 1280)
+        self.assertAlmostEqual(call.metrics["submission_span_ms"], 500)
 
     def test_streamed_backchannel_does_not_create_an_owner_turn_between_replies(self):
         def synthesize(*_):
@@ -682,14 +705,16 @@ class BandwidthVoiceTests(unittest.TestCase):
             sent = []
             for (begin, index), (end, _) in zip(starts, starts[1:] + [(len(wire), None)], strict=True):
                 chunks = []
+                submitted = []
                 cleared = False
-                for _, event, data in wire[begin:end]:
+                for stamp, event, data in wire[begin:end]:
                     if event == "clear":
                         self.assertFalse(cleared)
                         cleared = True
                     elif event == "playAudio":
                         self.assertFalse(cleared, "Cancelled audio reached the fixture client")
                         chunks.append(data)
+                        submitted.append(stamp)
                 received = b"".join(chunks)
                 self.assertTrue(received and rendered[index].startswith(received))
                 self.assertEqual(len(received) == len(rendered[index]), not cleared)
@@ -699,6 +724,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                         "samples": len(received),
                         "cleared": cleared,
                         "speed": speeds[index],
+                        "wire_submission_span_ms": (submitted[-1] - submitted[0]) * 1000,
                     }
                 )
             result.update(wire=wire, replies=sent, follow_up=response, receipt=receipt)

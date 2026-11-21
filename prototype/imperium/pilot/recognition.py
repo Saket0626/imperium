@@ -27,6 +27,7 @@ class RecognitionResult:
     text: str = field(default="", repr=False)
     timing: dict = field(default_factory=dict)
     error: str | None = None
+    ready_at: float | None = None
 
 
 class RecognitionWorker:
@@ -270,7 +271,14 @@ class RecognitionWorker:
                         raise RecognitionError("capture-transcript-bounds")
                     source_end = frame.start_sample + frame.samples if frame is not None else 0
                     result = RecognitionResult(
-                        serial, capture, kind, source_end, bool(final), text, self._timing()
+                        serial,
+                        capture,
+                        kind,
+                        source_end,
+                        bool(final),
+                        text,
+                        self._timing(),
+                        ready_at=self.clock(),
                     )
                     frame = None
                     reset_segment = self._publish(result)
