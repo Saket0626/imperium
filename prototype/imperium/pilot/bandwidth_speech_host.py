@@ -175,6 +175,8 @@ class _StatusAudio:
     target: str
     text: str = field(repr=False)
     evidence: dict = field(repr=False)
+    apply_pronunciations: bool = False
+    refreshed_at_submission: bool = False
 
     def matches(self, snapshot):
         return snapshot is not None and (self.text, self.evidence) == (
@@ -333,6 +335,8 @@ class _Call:
                 return
             started = self.session.store.clock()
             intake = self.session.store.intake_context(self.session.account_id)
+            if self.future is not None and self.future[1].get("status_refresh"):
+                self.future[1]["caller_resumed"] = True
             watch = bool(self.future or self.playback or time.monotonic() < self.echo_until)
             capture = _Capture(
                 secrets.token_hex(12),
@@ -537,7 +541,7 @@ class _Call:
         if "status_target" in reply:
             target = reply["status_target"]
             original = {key: value for key, value in reply["timing"]["work_status"].items() if key != "as_of"}
-            status = _StatusAudio(event, target, reply["text"], original)
+            status = _StatusAudio(event, target, reply["text"], original, reply["apply_pronunciations"])
             self.session.pilot.sync_google_disconnect(self.session.account_id)
             try:
                 latest = self._read_spoken_status(generation, status)
@@ -551,7 +555,11 @@ class _Call:
             if not status.matches(latest):
                 message, evidence, preferences = latest
                 status = _StatusAudio(
-                    event, target, message, {key: value for key, value in evidence.items() if key != "as_of"}
+                    event,
+                    target,
+                    message,
+                    {key: value for key, value in evidence.items() if key != "as_of"},
+                    reply["apply_pronunciations"],
                 )
                 communication = validate_communication(preferences.get("communication", {}))
                 delivery = adapt(communication) if adapt is not None else {}
@@ -587,6 +595,34 @@ class _Call:
             if error.code != "work-status-context-changed":
                 raise
             return None
+
+    def _rerender_status(self, generation, carrier_generation, status, latest, token, *, attempts, submitted):
+        message, evidence, preferences = latest
+        status = _StatusAudio(
+            status.event_id,
+            status.target,
+            message,
+            {key: value for key, value in evidence.items() if key != "as_of"},
+            status.apply_pronunciations,
+            refreshed_at_submission=True,
+        )
+        voice = validate_communication(preferences.get("communication", {}))["voice"]
+        reference, audio, elapsed = self._render(
+            {
+                "text": "Update. " + message if submitted else message,
+                "voice": voice,
+                "apply_pronunciations": status.apply_pronunciations,
+            },
+            token,
+        )
+        return _SpokenReply(
+            generation,
+            carrier_generation,
+            reference,
+            audio,
+            {"kind": "status-refresh", "synthesis_ms": elapsed, "status_render_attempts": attempts + 1},
+            status=status,
+        )
 
     def _observe_work(self, work):
         try:
@@ -696,6 +732,13 @@ class _Call:
                 return
             self.first_audio_origin = timings.pop("observed_at")
         else:
+            if (
+                isinstance(reply.status, _StatusAudio)
+                and reply.status.refreshed_at_submission
+                and (timings.get("caller_resumed") or self.capture is not None or self.pending is not None)
+            ):
+                self.withdrawn_status += 1
+                return
             self.first_audio_origin = timings.pop("end_of_speech_at")
             self.work = reply.action
             self.handoff = (
@@ -725,18 +768,16 @@ class _Call:
         if self.progress is None:
             self.timing.append(self.metrics)
 
-    def _status_audio_current(self, status, now):
-        if isinstance(status, _HandoffNotice):
-            if self.capture or self.pending:
-                self.handoff = None
-                return False
-            return (
-                self.handoff is not None
-                and self.handoff.event == status.event
-                and now < self.handoff.deadline
-                and self._handoff_delivery_state(status.event) == status.state
-            )
-        return status.matches(self._read_spoken_status(self.generation, status))
+    def _handoff_audio_current(self, status, now):
+        if self.capture or self.pending:
+            self.handoff = None
+            return False
+        return (
+            self.handoff is not None
+            and self.handoff.event == status.event
+            and now < self.handoff.deadline
+            and self._handoff_delivery_state(status.event) == status.state
+        )
 
     def _submit_audio(self, now):
         if not self.session.current(self.generation):
@@ -779,9 +820,15 @@ class _Call:
                     self.last_filtered_sample = 0
                 self.playback, self.progress = b"", None
                 return
-        if self.status is not None:
+        status = self.status
+        if status is not None:
+            latest = None
             try:
-                current = self._status_audio_current(self.status, now)
+                if isinstance(status, _StatusAudio):
+                    latest = self._read_spoken_status(self.generation, status)
+                    current = status.matches(latest)
+                else:
+                    current = self._handoff_audio_current(status, now)
             except sqlite3.OperationalError as error:
                 if not _sqlite_busy(error):
                     raise
@@ -790,7 +837,8 @@ class _Call:
                 current = False
             if not current:
                 self.withdrawn_status += 1
-                if self.metrics["submitted_chunks"]:
+                submitted = bool(self.metrics["submitted_chunks"])
+                if submitted:
                     self.stream.interrupt()
                     self.clears += 1
                     self.echo.reset()
@@ -798,6 +846,26 @@ class _Call:
                 else:
                     self.reference = ""
                 self.playback, self.status = b"", None
+                if (
+                    isinstance(status, _StatusAudio)
+                    and latest is not None
+                    and not status.refreshed_at_submission
+                    and not (self.capture or self.pending or self.future)
+                ):
+                    future = self.reasoning.submit(
+                        self._rerender_status,
+                        self.generation,
+                        self.stream.generation,
+                        status,
+                        latest,
+                        self.session.token,
+                        attempts=self.metrics["status_render_attempts"],
+                        submitted=submitted,
+                    )
+                    self.future = (
+                        future,
+                        {"end_of_speech_at": self.first_audio_origin, "status_refresh": True},
+                    )
                 return
         hold = self.playback_yield
         if hold is not None:
@@ -906,6 +974,8 @@ class _Call:
                     self.handoff = None
                 elif "observed_at" in asr_timing:
                     self.withdrawn_progress += 1
+                elif asr_timing.get("status_refresh"):
+                    self.withdrawn_status += 1
                 elif not isinstance(error, ProviderError) or error.code != "voice-turn-interrupted":
                     raise
             else:

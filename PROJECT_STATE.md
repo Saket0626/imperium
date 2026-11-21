@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — recover a changed status in streamed voice
+
+The Bandwidth voice host can speak the latest saved result after its
+final audio check withdraws an older status. It clears previously
+submitted audio before the update, makes one additional render, and
+yields if the caller starts a new turn. Signed loopback fixtures
+exercised those paths and kept the earlier Calendar action verified.
+
+- [Streamed status evidence](docs/current-work-status.md#recover-a-changed-status-at-final-phone-playback).
+  Seven focused source and wheel cases passed. Wider timing, carrier
+  and physical hearing proof remain open. Owner disabled, $0.
+
 ## Active increment — refresh Bandwidth status after authentication
 
 The configured SMS transport checks the exact saved work status after

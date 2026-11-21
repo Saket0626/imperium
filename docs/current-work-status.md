@@ -35,6 +35,57 @@ the call continue while Calendar verification is pending. The signed phone
 result also [refreshes that exact selection](signed-call-correction.md#status-refreshed-at-phone-result)
 before generating speech.
 
+## Recover a changed status at final phone playback
+
+The streamed Bandwidth host already rechecked a status during synthesis
+and before each audio submission. A later change could withdraw the old
+audio and leave the caller without a reply. Signed loopback fixtures
+reproduced that silence before the first frame and after a partial reply.
+
+If the same call and turn still have a current status, the host can
+synthesize it once more at the final audio check. It uses the saved
+result and current voice settings without another model or Google call.
+If audio was already submitted, the host clears the transport and
+introduces the replacement with “Update.” A further evidence change
+withdraws that replacement. The host keeps track of resumed caller
+speech during synthesis. A new caller turn or a revoked session
+prevents playback of the earlier turn's replacement.
+
+The loopback verified that a Calendar result completing before the
+first frame used only the new audio. Completion mid-reply cleared the
+old preview and submitted the new result. Two successive evidence
+changes produced no audio and no third render. When the caller spoke
+during replacement synthesis, the loopback received only the next
+question's reply. The Calendar action remained verified. These
+checks distinguish audio submission and clear frames from handset
+playback. Physical hearing remains unverified.
+
+The earlier candidate passed 325 selected source regressions. Its broad
+wheel run exposed the caller-priority case and hit failures in eight
+existing timing-sensitive loopbacks. The last change records the caller's
+speech activity at socket intake, even if the capture finishes before the
+replacement renderer returns. The status fixtures synchronize on that
+intake, model synthetic packet times at the socket, and wait for their
+bounded synthesis worker before deleting temporary SQLite state. All
+seven focused cases passed from final source and the exact wheel.
+All 155 packaged runtime paths matched source. Lint, formatting, typing,
+compilation and dependency checks passed. Eight existing timing-sensitive
+loopbacks still failed in the final wheel replay. Three of those also
+failed on the previous wheel. The broader timed suite remains open.
+The owner runtime stayed disabled, protected carrier evidence matched,
+and spending was $0. The live handset still needs outbound authorization.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest test_pilot_bandwidth_voice -k streamed_status -q
+.\.vance\activity-env\Scripts\python.exe -m unittest test_pilot_bandwidth_voice.BandwidthVoiceTests.test_caller_can_interrupt_the_status_refresh -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-final-status-release
+$wheel = Get-Item .vance/wheels/voice-final-status-release/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest test_pilot_bandwidth_voice -k streamed_status -q
+.\.vance\activity-env\Scripts\python.exe -m unittest test_pilot_bandwidth_voice.BandwidthVoiceTests.test_caller_can_interrupt_the_status_refresh -q
+```
+
 ## Refresh again after Bandwidth authentication
 
 A waiting status used to be checked when the worker reserved its SMS

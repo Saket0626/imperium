@@ -3,6 +3,7 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, nullcontext
+from dataclasses import replace
 from datetime import datetime
 from http.client import HTTPConnection
 from io import BytesIO
@@ -1364,6 +1365,18 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_status_replaces_a_proposal_that_verified_during_synthesis(self):
         self.stream_status_race("completion")
 
+    def test_streamed_status_recovers_when_work_verifies_before_first_audio(self):
+        self.stream_status_race("completion-before-frame")
+
+    def test_streamed_status_recovers_when_work_verifies_mid_reply(self):
+        self.stream_status_race("completion-during-audio")
+
+    def test_streamed_status_refresh_is_bounded_when_evidence_keeps_changing(self):
+        self.stream_status_race("changed-twice")
+
+    def test_caller_can_interrupt_the_status_refresh(self):
+        self.stream_status_race("caller-resumes")
+
     def test_streamed_status_drops_a_receipt_on_google_disconnect_during_synthesis(self):
         self.stream_status_race("disconnect-before-audio")
 
@@ -1430,6 +1443,8 @@ class BandwidthVoiceTests(unittest.TestCase):
     def stream_status_race(self, scenario):
         from websockets.exceptions import ConnectionClosedError
 
+        before_first = scenario in {"completion-before-frame", "changed-twice", "caller-resumes"}
+        during_audio = scenario in {"completion-during-audio", "disconnect-during-audio"}
         start, end = "2026-12-04T14:00:00-06:00", "2026-12-04T14:30:00-06:00"
         arguments = {"summary": "Fixture practice", "start": start, "end": end, "timezone": "America/Chicago"}
         target = self.store.enqueue(
@@ -1453,6 +1468,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         )
         self.pilot.local_token_store = tokens
         entered, release = threading.Event(), threading.Event()
+        received_resumed_speech = threading.Event()
         speech = []
 
         def verify():
@@ -1478,36 +1494,116 @@ class BandwidthVoiceTests(unittest.TestCase):
                     "UPDATE tasks SET state='verified',result=? WHERE id=?", (json.dumps(receipt), target)
                 )
 
-        if scenario != "completion":
+        if scenario.startswith("disconnect-"):
             verify()
 
         def synthesize(reply, token):
             token.check()
             speech.append(reply["text"])
-            if len(speech) == 1 and scenario != "disconnect-during-audio":
+            if len(speech) == 1 and not before_first and not during_audio:
+                entered.set()
+                self.assertTrue(release.wait(5))
+            if len(speech) == 2 and scenario == "changed-twice":
+                with self.store.db() as db:
+                    db.execute("UPDATE tasks SET state='uncertain',result=NULL WHERE id=?", (target,))
+                entered.set()
+            if len(speech) == 2 and scenario == "caller-resumes":
                 entered.set()
                 self.assertTrue(release.wait(5))
             code = b"\x92" if "Google Calendar last confirmed" in reply["text"] else b"\x91"
+            if scenario == "caller-resumes" and len(speech) > 2:
+                code = b"\x93"
             return code * 320 * 25
 
-        utterance = "STATUS " + target
-        with self.stream_speech(lambda: SpeechFixture({b"\xa0": utterance}), synthesize) as (host, client):
+        receive_reply = _Call._receive_reply
+
+        def verify_after_initial_synthesis(call, reply, timings):
+            if before_first and len(speech) == 1:
+                verify()
+            receive_reply(call, reply, timings)
+
+        receive_audio = _Call.receive
+
+        def observe_resumed_speech(call, frame):
+            # These tests vary saved evidence during synthesis, independently of
+            # the wall-clock jitter of the synthetic carrier packet generator.
+            receive_audio(call, replace(frame, captured_at=time.monotonic()))
+            if scenario == "caller-resumes" and entered.is_set() and call.capture is not None:
+                received_resumed_speech.set()
+
+        close_call = _Call.close
+
+        def close_fixture(call):
+            close_call(call)
+            # The fixture's synthesis is bounded. Reap it before removing SQLite on Windows.
+            call.reasoning.shutdown(wait=True)
+
+        utterances = {b"\xa0": "STATUS " + target, b"\xa1": "What time is it?"}
+        with (
+            patch.object(_Call, "_receive_reply", verify_after_initial_synthesis),
+            patch.object(_Call, "receive", observe_resumed_speech),
+            patch.object(_Call, "close", close_fixture),
+            self.stream_speech(lambda: SpeechFixture(utterances), synthesize) as (host, client),
+        ):
             try:
                 began = time.monotonic()
                 for sequence, code in enumerate([b"\xa0"] * 14 + [b"\xff"] * 46, 1):
                     client.send(media_frame(sequence, code * 160))
                     time.sleep(max(0, began + sequence * 0.02 - time.monotonic()))
-                if scenario == "disconnect-during-audio":
+                if during_audio:
                     first = json.loads(client.recv(timeout=4))
-                    self.assertEqual(base64.b64decode(first["media"]["payload"]), b"\x92" * 320)
-                    tokens.revoke("owner")
+                    self.assertEqual(first["eventType"], "playAudio")
+                    if scenario == "completion-during-audio":
+                        self.assertEqual(base64.b64decode(first["media"]["payload"]), b"\x91" * 320)
+                        verify()
+                    else:
+                        self.assertEqual(base64.b64decode(first["media"]["payload"]), b"\x92" * 320)
+                        tokens.revoke("owner")
                     for _ in range(25):
                         if json.loads(client.recv(timeout=3))["eventType"] == "clear":
                             break
                     else:
-                        self.fail("The pending Google disconnect did not clear the media buffer")
+                        self.fail("The updated status did not clear the media buffer")
+                    if scenario == "completion-during-audio":
+                        updated = json.loads(client.recv(timeout=3))
+                        self.assertEqual(updated["eventType"], "playAudio")
+                        self.assertEqual(base64.b64decode(updated["media"]["payload"]), b"\x92" * 320)
+                    else:
+                        with self.assertRaises(TimeoutError):
+                            client.recv(timeout=0.15)
+                elif scenario == "completion-before-frame":
+                    first = json.loads(client.recv(timeout=3))
+                    self.assertEqual(first["eventType"], "playAudio")
+                    self.assertEqual(base64.b64decode(first["media"]["payload"]), b"\x92" * 320)
+                elif scenario == "changed-twice":
+                    self.assertTrue(entered.wait(4), host.report)
                     with self.assertRaises(TimeoutError):
-                        client.recv(timeout=0.15)
+                        client.recv(timeout=0.25)
+                elif scenario == "caller-resumes":
+                    try:
+                        for _ in range(180):
+                            if entered.is_set():
+                                break
+                            sequence += 1
+                            client.send(media_frame(sequence))
+                            time.sleep(max(0, began + sequence * 0.02 - time.monotonic()))
+                        self.assertTrue(entered.is_set(), host.report)
+                        for code in [b"\xa1"] * 14 + [b"\xff"] * 46:
+                            sequence += 1
+                            client.send(media_frame(sequence, code * 160))
+                            time.sleep(max(0, began + sequence * 0.02 - time.monotonic()))
+                    except ConnectionClosedError:
+                        self.assertTrue(host.done.wait(3))
+                        self.fail(host.report)
+                    self.assertTrue(received_resumed_speech.wait(3), host.report)
+                    release.set()
+                    for _ in range(4):
+                        message = json.loads(client.recv(timeout=3))
+                        if message["eventType"] == "playAudio":
+                            self.assertEqual(base64.b64decode(message["media"]["payload"]), b"\x93" * 320)
+                            break
+                    else:
+                        self.fail("No fresh answer to the caller's new question")
                 else:
                     self.assertTrue(entered.wait(3), host.report)
                     if scenario == "completion":
@@ -1532,6 +1628,24 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.assertIn("Google Calendar last confirmed", speech[1])
             [reply] = host.report["timing"]
             self.assertEqual(reply["status_render_attempts"], 2)
+        elif scenario.startswith("completion-"):
+            self.assertEqual(len(speech), 2)
+            self.assertIn("waiting for exact approval", speech[0])
+            self.assertIn("Google Calendar last confirmed", speech[1])
+            self.assertEqual(host.report["withdrawn_status"], 1)
+            self.assertEqual(host.report["clear_submissions"], int(during_audio))
+            self.assertEqual(host.report["timing"][-1]["status_render_attempts"], 2)
+            self.assertEqual(speech[1].startswith("Update. "), during_audio)
+        elif scenario == "changed-twice":
+            self.assertEqual(len(speech), 2)
+            self.assertEqual(host.report["withdrawn_status"], 2)
+            self.assertEqual(host.report["clear_submissions"], 0)
+            self.assertTrue(all(row["submitted_chunks"] == 0 for row in host.report["timing"]))
+        elif scenario == "caller-resumes":
+            self.assertEqual(len(speech), 3)
+            self.assertEqual(host.report["turns"], 2)
+            self.assertEqual(self.store.task(target)["state"], "verified")
+            self.assertTrue(all(row["kind"] != "status-refresh" for row in host.report["timing"]))
         elif scenario == "disconnect-during-audio":
             self.assertEqual(host.report["withdrawn_status"], 1)
             self.assertEqual(host.report["clear_submissions"], 1)

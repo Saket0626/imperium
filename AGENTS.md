@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/current-work-status.md and PROJECT_STATE.
+  The streamed Bandwidth host can render one refreshed status at the
+  audio boundary. A resumed caller turn or a second evidence change
+  withdraws that audio. The update uses saved status evidence.
+  Seven signed cases passed from source and wheel. Wider timing open.
+
+- Latest increment in docs/current-work-status.md and PROJECT_STATE.
   Configured Bandwidth status rechecks the journal after OAuth and
   before the message POST. Stale reservations are retired while issued
   parts retain their existing delivery evidence.
