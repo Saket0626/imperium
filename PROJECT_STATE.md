@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — review voice work in the authorized native thread
+
+Voice now uses the bound RCS or iMessage route for exact action review
+and results. Approval follows signed delivery and requires the same
+grant. A revoked grant blocks dispatch. The streaming phone fixture
+corrected Thursday to Friday and verified one Calendar effect and RCS
+receipt. A separate iMessage fixture verified one Gmail send.
+
+- Source and exact wheel each passed 331 tests. Five focused cases
+  passed four more packaged runs.
+- [Native voice review evidence](docs/voice-text-handoff.md#review-voice-proposed-work-on-the-bound-native-thread).
+  Owner disabled, $0. Physical call and native handset proof remain open.
+
 ## Active increment — retire old queued text that crossed Company contexts
 
 On reopen, the Store checks the selection that preceded each pending

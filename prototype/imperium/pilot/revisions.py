@@ -406,6 +406,9 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
     else:
         state = "reconcile-required"
         db.execute("INSERT INTO revision_holds VALUES(?,?)", (revision_id, target))
+        voice_review_native = channel == "voice" and original_data["args"].get("voice_review_native") is True
+        if voice_review_native:
+            messages_binding = original_data["args"]["messages_binding"]
         store._enqueue(
             db,
             account_id,
@@ -413,6 +416,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
             {
                 "revision_id": revision_id,
                 **({"messages_binding": messages_binding} if messages_binding is not None else {}),
+                **({"voice_review_native": True} if voice_review_native else {}),
             },
             "revision-reconcile:" + revision_id,
         )
@@ -915,7 +919,7 @@ def _finish_reconciliation(pilot, db, job, original, *, result, reply):
                         name,
                         args,
                         current=lambda: current_db(db, account_id, source["event_id"]),
-                        source="Calendar correction",
+                        source="voice" if job["args"].get("voice_review_native") else "Calendar correction",
                         revision_id=revision_id,
                         messages_binding=binding,
                         _db=db,

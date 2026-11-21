@@ -242,6 +242,11 @@ _EVENTS = {
         "robotic": "Proposal saved for SMS review. ",
         "friend": "I've saved the proposal for SMS review. ",
     },
+    "review_ready_native": {
+        "butler": "I have prepared the exact proposal for review. ",
+        "robotic": "Exact proposal saved. ",
+        "friend": "I've saved the exact proposal for you to review. ",
+    },
     "clarification": {"butler": "Please clarify: ", "robotic": "Clarify: ", "friend": "Could you clarify: "},
     "correction": {
         "butler": "The correction is: ",

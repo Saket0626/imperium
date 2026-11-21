@@ -24,27 +24,55 @@ def control_reply(text, account, clock):
     ):
         if local_profile:
             return "Use Company on habitat first to manage this profile's local recall."
-        return "To change saved memory, send Remember name: fact or Forget name by SMS. I use that same memory here."
+        return "To change saved memory, send Remember name: fact or Forget name in your text thread."
     if text.upper() in {"STOP", "START", "HELP", "STATUS"} or re.fullmatch(
         r"(?i)(approve|cancel|status)\s+[a-f0-9]{32}", text
     ):
         if local_profile:
             return "This profile uses local controls. Company status shows what's available here."
-        return "Send that control command by SMS. Voice requests for actions need the exact SMS approval before they run."
+        return "Send that command in your text thread. Voice requests for actions need approval of the exact review."
     if parse_contact_request(text, clock(), account["timezone"]) is not None:
         if local_profile:
             return "This profile stays on the device. Use Priority mute to pause for human communication."
-        return "To change contact preferences, send this request by SMS or use your local account controls."
+        return "To change contact preferences, send this request by text or use your local account controls."
     return None
 
 
-def revision_reply(preferences):
+def revision_reply(preferences, transport):
     return render_event(
         "proposed",
-        "The corrected payload needs a new exact SMS review. The old approval doesn't apply. It has not run.",
+        f"The corrected payload needs a new exact {transport} review. The old approval doesn't apply. It has not run.",
         preferences,
         "voice",
     )
+
+
+def _propose_review(pilot, account, event_id, name, arguments, current, **details):
+    route = pilot.voice_text_route(account)
+    if route is None:
+        return None, None
+    transport, binding = route
+    account_id = account["id"]
+
+    def authorized():
+        return current() and pilot.messages_binding_current(account_id, binding)
+
+    action = pilot.store.propose_from_channel(
+        account_id,
+        event_id,
+        name,
+        arguments,
+        current=authorized,
+        source="voice",
+        messages_binding=binding,
+        **details,
+    )
+    if action is None and not pilot.messages_binding_current(account_id, binding):
+        return None, None
+    return action, transport
+
+
+_REVIEW_ROUTE_UNAVAILABLE = "I couldn't queue a review on your text thread."
 
 
 def respond(
@@ -181,25 +209,27 @@ def respond(
             revisions.awaiting_details(pilot.store, revision)
             return revisions.clarification_reply(
                 revision,
-                "Please shorten the title or description so the corrected payload fits an exact SMS review.",
+                "Please shorten the title or description so the corrected payload fits an exact text review.",
                 trusted=True,
             ), None
         validate_arguments(pilot.capabilities[action["name"]]["parameters"], action["arguments"])
         began = time.monotonic()
-        action_id = pilot.store.propose_from_channel(
-            account_id,
+        action_id, transport = _propose_review(
+            pilot,
+            account,
             event_id,
             action["name"],
             action["arguments"],
             current=current,
-            source="voice",
             revision_id=revision["id"],
         )
+        if transport is None:
+            return _REVIEW_ROUTE_UNAVAILABLE, None
         if not action_id:
             raise ProviderError("voice-turn-interrupted")
         if timings is not None:
             timings["proposal_ms"] = (time.monotonic() - began) * 1000
-        return revision_reply(preferences), action_id
+        return revision_reply(preferences, transport), action_id
     from .calendar_plan import (
         clarification,
         clock_answer_action,
@@ -351,18 +381,18 @@ def respond(
             revisions.awaiting_details(pilot.store, revision)
             return revisions.clarification_reply(revision, "What exact change should I use?"), None
     if len(name + encode(args)) > 1000:
-        return "That action is too long for the exact SMS review. Please shorten the request.", None
+        return "That action is too long for the exact text review. Please shorten the request.", None
     proposal_started = time.monotonic()
     if calendar_context is not None:
         calendar_context["payload_digest"] = digest(name, args)
     try:
-        action_id = pilot.store.propose_from_channel(
-            account_id,
+        action_id, transport = _propose_review(
+            pilot,
+            account,
             event_id,
             name,
             args,
             current=current,
-            source="voice",
             revision_id=revision["id"] if revision else None,
             calendar_plan=calendar_context,
             mail_contact=mail_contact,
@@ -371,16 +401,19 @@ def respond(
         if error.code != contacts.CONFIRMATION_NEEDED:
             raise
         return contacts.CONFIRMATION_REPLY, None
+    if transport is None:
+        return _REVIEW_ROUTE_UNAVAILABLE, None
     if action_id is None:
         raise ProviderError("voice-turn-interrupted")
     if timings is not None:
         timings["proposal_ms"] = (time.monotonic() - proposal_started) * 1000
     if revision:
-        return revision_reply(preferences), action_id
+        return revision_reply(preferences, transport), action_id
+    review_route = "by SMS" if transport == "SMS" else f"in your {transport} thread"
     return (
         render_event(
-            "review_ready",
-            "It has not run. Approve the exact action by SMS. The review follows your contact preferences.",
+            "review_ready" if transport == "SMS" else "review_ready_native",
+            f"It has not run. Approve the exact action {review_route}. The review follows your contact preferences.",
             preferences,
             "voice",
         ),

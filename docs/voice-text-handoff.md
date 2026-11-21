@@ -145,6 +145,50 @@ The exact next live gate remains the saved Bandwidth outbound HTTP 403 plus
 eligible Voice transport and scoped TLS ingress. All exercised calls used
 fixture carrier evidence. The owner runtime stayed disabled and spending was $0.
 
+## Review voice-proposed work on the bound native thread
+
+The prior build at `a3ca76b` could use the configured native thread for
+“text me instead” and still send a voice-proposed action review to SMS.
+Voice proposals now use the same route selection as the handoff. A native
+review saves the exact authenticated binding with the action. If that route
+is unavailable the voice turn reports that the review could not be queued.
+Accounts with a configured SMS route and no native binding use SMS review.
+
+The exact review must have matching delivered evidence before an approval.
+Native approval must arrive from the bound thread and grant. The action
+executor checks that grant again before it touches the connector. Immediate
+corrections require a fresh review. A queued reconciliation of an already
+issued voice action retains the original binding for its follow-up and any
+new exact calendar review.
+
+The Bandwidth WebSocket fixture authenticated the caller, received a correction
+from Thursday to Friday, and submitted the new review over signed fixture
+RCS. It held the Calendar response to exercise progress speech, accepted the
+exact approved Calendar create once, and checked the resulting event and the
+delivered RCS receipt. Approval before delivery, using SMS for a native
+approval, and revoking the grant after approval were tested independently.
+The iMessage fixture delivered the exact Gmail review and verified one send.
+All carrier and Google effects described here are fixtures.
+
+Source and the exact wheel each passed 331 tests. Five focused cases passed
+four additional wheel runs. All 155 runtime paths matched source. Lint,
+formatting, compilation and dependency checks passed. Targeted typing
+showed the same existing schema-validator diagnostic as the prior wheel.
+
+```powershell
+$suite = 'test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_voice test_pilot_local_voice test_pilot_context_handoff test_pilot_revisions test_pilot_messages test_pilot_rbm test_pilot_rbm_runtime test_pilot_bandwidth_integration test_pilot_profiles' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-rcs-final
+$wheel = Get-Item .vance/wheels/voice-rcs-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.voice_conversation as voice; assert '.whl' in voice.__file__; unittest.main(module=None)" -q @suite
+```
+
+An actual call still needs eligible voice transport and approved ingress.
+Native delivery requires the authorized provider and device. The owner
+runtime stayed disabled at $0. [Pilot acceptance](PILOT_ACCEPTANCE.md).
+
 ## Initial handoff verification
 
 The signed Twilio voice fixture uses a six-digit owner PIN and replays a Gather.

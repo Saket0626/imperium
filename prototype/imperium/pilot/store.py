@@ -1079,7 +1079,14 @@ class Store:
         return True
 
     def approve(
-        self, account_id, task_id, *, source_current=None, source_event_id=None, source_transport=None
+        self,
+        account_id,
+        task_id,
+        *,
+        source_current=None,
+        source_event_id=None,
+        source_transport=None,
+        source_messages_binding=None,
     ):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -1097,6 +1104,13 @@ class Store:
                 "SELECT args FROM tasks WHERE account_id=? AND id=?", (account_id, task_id)
             ).fetchone()
             arguments = json.loads(frozen[0]) if frozen else {}
+            if arguments.get("voice_review_native") and (
+                source_event_id is None
+                or source_current is None
+                or source_messages_binding is None
+                or source_messages_binding != arguments.get("messages_binding")
+            ):
+                return False
             if self._google_change_blocks(db, account_id, arguments.get("name")):
                 return False
             from .contacts import current as contact_current
@@ -1321,6 +1335,11 @@ class Store:
                     "approval_required": True,
                     **contact,
                     **({"messages_binding": messages_binding} if messages_binding is not None else {}),
+                    **(
+                        {"voice_review_native": True}
+                        if source == "voice" and messages_binding is not None
+                        else {}
+                    ),
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
                 },
                 source + ":" + event_id,

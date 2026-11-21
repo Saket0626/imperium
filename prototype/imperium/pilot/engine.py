@@ -204,16 +204,26 @@ class Pilot:
         channel = self.messages.get(account_id)
         return channel.delivery(self.store, account_id, ingress) if channel else "refused"
 
-    def queue_voice_handoff(self, account, event_id, current):
+    def voice_text_route(self, account):
+        """Select the configured owner's text thread, preserving a native preference on failure."""
         channel = self.messages.get(account["id"])
-        if channel is not None:
-            if channel.owner is not None and channel.owner != account["owner"]:
-                return None
-            binding = channel.binding()
-            if binding is None:
-                return None
-        else:
-            binding = None
+        if channel is None:
+            return "SMS", None
+        if channel.owner is not None and channel.owner != account["owner"]:
+            return None
+        binding = channel.binding()
+        return (channel.transport, binding) if binding is not None else None
+
+    def messages_binding_current(self, account_id, binding):
+        channel = self.messages.get(account_id)
+        return binding is None or (channel is not None and channel.current(binding))
+
+    def queue_voice_handoff(self, account, event_id, current):
+        route = self.voice_text_route(account)
+        if route is None:
+            return None
+        _, binding = route
+        if binding is None:
             available = getattr(self.sms_adapter, "handoff_available", None)
             if not callable(available) or not available(account):
                 return None
@@ -286,7 +296,7 @@ class Pilot:
         messages = self.messages.get(account_id)
 
         def messages_current():
-            return messages_binding is None or (messages is not None and messages.current(messages_binding))
+            return self.messages_binding_current(account_id, messages_binding)
 
         if not messages_current():
             raise ProviderError("text-authority-changed")
@@ -394,6 +404,7 @@ class Pilot:
                     target,
                     source_current=messages_current,
                     source_event_id=task["args"]["event_id"],
+                    source_messages_binding=messages_binding,
                     source_transport=messages.transport
                     if messages_binding is not None and messages
                     else None,
@@ -651,6 +662,10 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
+        if args.get("voice_review_native"):
+            binding = args.get("messages_binding")
+            if binding is None or not self.messages_binding_current(task["account_id"], binding):
+                return False
         approved = task["approved_until"] is not None and task["approved_until"] > self.store.clock()
         if not approved and self.store.review_required(task):
             return False

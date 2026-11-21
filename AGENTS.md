@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/voice-text-handoff.md and PROJECT_STATE.
+  Native voice reviews, approvals and receipts retain the authorized
+  text binding. Wheel 331 with five repeated cases. Owner disabled, $0.
+  Physical call evidence remains open.
+
 - Latest increment in docs/company-preferences.md and PROJECT_STATE.
   Startup retires pending timed conversations proved to have crossed
   Company scope before intake, with the local audit preserved. Wheel 319

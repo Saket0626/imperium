@@ -37,10 +37,12 @@ from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.recognition import RecognitionResult
 from imperium.pilot.service import Application
 from imperium.pilot.profiles import preview_profile
+from imperium.pilot.rbm import RbmChannel, RbmTesterGrant
 from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, utc
 from imperium.pilot.voice_service import build_voice_services
 from imperium.pilot.voice_analysis import FixtureTransport
 from test_pilot_google import GoogleHTTP
+from test_pilot_rbm import AGENT, TOKEN, RbmTests
 from test_pilot_voice_service import BASE, OWNER, SERVICE, Model
 
 
@@ -200,6 +202,142 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_streamed_correction_after_backchannel_keeps_exact_calendar_approval(self):
         self.stream_calendar_work(acknowledged_correction=True)
+
+    def test_streamed_correction_and_calendar_receipt_use_the_bound_rcs_thread(self):
+        self.stream_calendar_work(rcs_review=True)
+
+    def rcs_review_route(self):
+        texts = []
+        self.review_grant = RbmTesterGrant(AGENT, OWNER, "ACCEPTED", "fixture-voice-rcs", self.now + 3600)
+
+        def post(url, *, params, json, **kwargs):
+            self.assertEqual(
+                url, f"https://us-rcsbusinessmessaging.googleapis.com/v1/phones/{OWNER}/agentMessages"
+            )
+            provider_id = params["messageId"]
+            with self.store.db() as db:
+                row = db.execute(
+                    "SELECT id,stage FROM tasks WHERE native_message_id=?", (provider_id,)
+                ).fetchone()
+            self.assertEqual(row["stage"], "issuing")
+            texts.append(
+                {"tag": row["id"], "provider_id": provider_id, "text": json["contentMessage"]["text"]}
+            )
+            return SimpleNamespace(
+                status_code=200,
+                json=lambda: {"name": f"phones/{OWNER}/agentMessages/{provider_id}"},
+                close=lambda: None,
+            )
+
+        self.pilot.messages["owner"] = RbmChannel(
+            AGENT,
+            OWNER,
+            region="us",
+            webhook_token=TOKEN,
+            tester_grant=lambda agent, phone: self.review_grant,
+            post=post,
+            clock=lambda: self.now,
+        )
+        return texts
+
+    def rcs_review_delivery(self, texts, start):
+        for item in texts[start:]:
+            signed = RbmTests.signed(
+                {
+                    "eventType": "DELIVERED",
+                    "agentId": AGENT,
+                    "senderPhoneNumber": OWNER,
+                    "eventId": "delivery-" + item["provider_id"],
+                    "messageId": item["provider_id"],
+                }
+            )
+            self.assertEqual(self.pilot.messages_delivery("owner", signed), "reconciled")
+
+    def rcs_approve(self, identifier, action):
+        signed = RbmTests.signed(
+            {
+                "agentId": AGENT,
+                "senderPhoneNumber": OWNER,
+                "messageId": identifier,
+                "text": "APPROVE " + action,
+                "sendTime": utc(self.now),
+            }
+        )
+        self.assertEqual(self.pilot.ingest_messages("owner", signed), "accepted")
+
+    def native_voice_search(self):
+        self.model.plan = {
+            "reply": "",
+            "action": {"name": "gmail.search", "arguments": {"query": "fixture radio log"}},
+        }
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        request = "Search my Gmail for the fixture radio log."
+        return session.generate(request, *session.begin(request))
+
+    def test_voice_review_requires_native_delivery_approval_and_live_grant(self):
+        texts = self.rcs_review_route()
+        result = self.native_voice_search()
+        action = result["action_id"]
+        self.drain()
+        (review,) = texts
+        self.assertEqual(self.store.task(review["tag"])["state"], "submitted")
+        self.now += 1
+        self.rcs_approve("before-delivery", action)
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.rcs_review_delivery([review], 0)
+
+        self.now += 1
+        self.sms("APPROVE " + action, "wrong-approval-route")
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        (refusal,) = self.payloads
+        self.assertIn("approval is unavailable", refusal["text"])
+
+        self.now += 1
+        self.rcs_approve("bound-approval", action)
+        self.drain(stop=lambda: self.store.task(action)["state"] == "waiting")
+        self.review_grant = None
+        self.pilot.connector = lambda _: self.fail("Revoked review must stop before Google access")
+        self.drain()
+        self.assertEqual(self.store.task(action)["error"], "permission-missing-or-revoked")
+        self.assertEqual(len(self.payloads), 1)
+
+    def test_voice_cannot_queue_a_review_when_bound_rcs_is_unavailable(self):
+        texts = self.rcs_review_route()
+        self.review_grant = None
+        result = self.native_voice_search()
+        self.assertIsNone(result["action_id"])
+        self.assertIn("couldn't queue a review", result["text"])
+        self.drain()
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(texts, [])
+        self.assertEqual(self.payloads, [])
+
+    def test_voice_reconciliation_keeps_the_original_native_review_binding(self):
+        self.rcs_review_route()
+        self.model.plan = {
+            "reply": "",
+            "action": {
+                "name": "gmail.send",
+                "arguments": {"to": "sam@example.test", "subject": "Practice", "body": "Are you free?"},
+            },
+        }
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        request = "Send an email to sam@example.test. Subject Practice. Body Are you free?"
+        original = session.generate(request, *session.begin(request))["action_id"]
+        self.assertIsNotNone(original)
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='uncertain',stage='issuing' WHERE id=?", (original,))
+        correction = "Wait, actually, change the subject to Friday practice."
+        session.begin(correction)
+        with self.store.db() as db:
+            [job] = db.execute("SELECT args FROM tasks WHERE kind='revision_reconcile'").fetchall()
+        args = json.loads(job["args"])
+        self.assertIs(args["voice_review_native"], True)
+        self.assertEqual(args["messages_binding"], self.store.task(original)["args"]["messages_binding"])
 
     def test_streamed_handoff_ends_on_matching_text_delivery(self):
         self.stream_text_handoff()
@@ -746,6 +884,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         acknowledged_correction=False,
         resume_during_reply=False,
         native=None,
+        rcs_review=False,
     ):
         from websockets.exceptions import ConnectionClosed
 
@@ -766,6 +905,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             account, tokens, session=http, clock=lambda: self.now
         )
         self.pilot.local_token_store = tokens
+        texts = self.rcs_review_route() if rcs_review else self.payloads
         thursday = (
             "Create Radio practice on Thursday December 3, 2026, "
             "from 2 PM to 2:30 PM America/Chicago on my primary calendar."
@@ -971,7 +1111,12 @@ class BandwidthVoiceTests(unittest.TestCase):
                     receive_reply(client, 0, b"\xa0")
                 [original] = self.actions()
                 self.assertEqual(original["state"], "proposed")
-                self.assertIn("Approve the exact action by SMS", speech[0])
+                expected_review = (
+                    "Approve the exact action in your RCS thread"
+                    if rcs_review
+                    else "Approve the exact action by SMS"
+                )
+                self.assertIn(expected_review, speech[0])
                 if not native:
                     feed(b"\x85", 10)
                     feed(b"\xff", 48)
@@ -989,10 +1134,19 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertEqual(new["state"], "proposed")
                 self.assertEqual(http.create_count, 0)
                 self.drain()
-                self.deliver(0)
+                if rcs_review:
+                    (review,) = texts
+                    self.assertIn("2026-12-04T14:00:00-06:00", review["text"])
+                    self.assertIn("APPROVE " + new["id"], review["text"])
+                    self.rcs_review_delivery(texts, 0)
+                else:
+                    self.deliver(0)
                 self.now += 1
-                first_response = len(self.payloads)
-                self.sms("APPROVE " + new["id"], "approve-streamed-friday")
+                first_response = len(texts)
+                if rcs_review:
+                    self.rcs_approve("approve-streamed-friday-rcs", new["id"])
+                else:
+                    self.sms("APPROVE " + new["id"], "approve-streamed-friday")
                 self.drain(stop=lambda: self.store.task(new["id"])["state"] == "waiting")
                 self.assertTrue(self.pilot.run_once())  # Approval acknowledgment.
                 http.before = before_lookup
@@ -1079,13 +1233,16 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(event["attendees"], [])
         receipt = self.store.task(new["id"])["result"]
         self.assertEqual((calendar, event_id), ("primary", receipt["external_id"]))
-        response = "".join(
-            re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in self.payloads[first_response:]
-        )
+        response = "".join(re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in texts[first_response:])
         self.assertIn("Confirmed in Google Calendar", response)
         expected_window = "3:00 PM CST to 4:00 PM CST" if native else "2:00 PM CST to 2:30 PM CST"
         self.assertIn(f"Fri, Dec 4, 2026 at {expected_window}", response)
-        self.deliver(first_response)
+        if rcs_review:
+            self.rcs_review_delivery(texts, first_response)
+            self.assertEqual(self.payloads, [])
+            self.assertEqual(self.store.task(texts[-1]["tag"])["state"], "delivered")
+        else:
+            self.deliver(first_response)
         result = host.report | {
             "fixture_verification_held_ms": verification_ms,
             "first_progress_read_busy": busy_read.is_set(),

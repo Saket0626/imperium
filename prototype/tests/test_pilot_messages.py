@@ -189,6 +189,26 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(self.delivery(operation), "reconciled")
         self.assertEqual(self.store.task(operation)["state"], "delivered")
 
+    def test_voice_gmail_review_and_verified_result_use_the_bound_imessage_thread(self):
+        self.plan = {"action": {"name": "gmail.send", "arguments": PAYLOAD}, "reply": "I sent it."}
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        request = "Draft an email to sam@example.test. Subject Practice. Body Are you free on Thursday?"
+        spoken = session.generate(request, *session.begin(request))
+        self.assertIn("Approve the exact action in your iMessage thread", spoken["text"])
+        self.drain()
+        ((review, body),) = self.outbox
+        action = spoken["action_id"]
+        self.assertIn("APPROVE " + action, body)
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
+        self.intake("approved-by-imessage", "APPROVE " + action)
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(self.sms_attempts, [])
+        self.assertIn("sam@example.test", self.outbox[-1][1])
+
     def test_native_exact_review_requires_delivered_evidence_and_executes_once(self):
         self.plan = {"action": {"name": "gmail.send", "arguments": PAYLOAD}, "reply": "I sent it."}
         self.intake("draft", "Draft a message for my approval asking Sam about Thursday.")
