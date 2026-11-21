@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — use a short AM or PM reply for the saved Calendar question
+
+Local voice retains the day and duration of a booking when the answer
+follows midnight. Signed RCS retains the original availability window
+through a Store reopen and requires the fresh review even with a read
+grant. A late reply, an expired question, incomplete playback or a
+changed source produced no Calendar call.
+
+- [Calendar question evidence](docs/calendar-intent-contract.md#link-a-short-am-or-pm-answer-to-its-calendar-request).
+  Source and wheel passed 319 tests each. Six focused cases passed
+  four more packaged runs. Owner disabled, $0. Live handset and
+  physical call proof remain open.
+
 ## Active increment — check AM or PM against the owner request
 
 The shared Calendar compiler holds ambiguous single-clause clocks and

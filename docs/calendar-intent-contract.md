@@ -7,6 +7,51 @@ remain unchanged; no new provider writes or spending are authorized here.
 Research baseline `d36b563` and its live Google connector evidence remain the
 baseline; this increment does not repeat consent or diagnostic sends.
 
+## Link a short AM or PM answer to its Calendar request
+
+For a direct Calendar request with a day and a full unqualified time
+range, VANCE records the question that asks for AM or PM. The same
+flow handles a named booking with a start time and a stated duration.
+It preserves the day and time zone of the original request, including
+when the answer arrives after midnight. A complete answer prepares an
+exact review. Approving that review and executing it remain separate.
+
+The short answer needs the immediately preceding owner turn and the
+stored text of the question that was delivered or played. The question
+expires after 15 minutes. The reply must belong to the same active
+context. Where the provider supplies a timestamp, it cannot predate
+the recorded question. VANCE recomputes the Calendar
+payload from the same sources at review and dispatch. A start time on
+its own still needs a duration or end time.
+
+Six focused cases passed from source. Local voice recovered a spoken
+“P M” after midnight and a Store reopen. The signed RCS fixture reopened
+the Store, deduplicated the “AM” reply and required a fresh delivered
+review despite a standing grant. Each positive path verified one exact
+fixture Calendar operation after approval. The rejection cases covered
+partial playback, expiry, an intervening turn, a prior provider
+timestamp and a changed booking source. The overnight fixture retained
+the stated two-hour duration across midnight. These paths used zero
+model calls and made no live Google or carrier requests.
+
+Source and the exact wheel each passed 319 targeted regression tests.
+The six new cases passed four more packaged runs and each exposed the
+missing behavior on the previous wheel. All 155 packaged runtime paths
+matched source. Lint, formatting, targeted typing, compilation and
+dependency checks passed. The owner runtime stayed disabled and the
+protected Bandwidth evidence matched. Spending was $0. The live handset
+gate still requires Bandwidth to resolve the saved outbound HTTP 403.
+
+```powershell
+$suite = 'test_pilot_calendar_plan test_pilot_quick_replies test_pilot_revisions test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_rbm test_pilot_rbm_runtime test_pilot_local_voice' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-period-final
+$wheel = Get-Item .vance/wheels/calendar-period-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.calendar_plan as c; assert '.whl' in c.__file__; unittest.main(module=None)" -q @suite
+```
+
 ## Confirm AM or PM before preparing the Calendar window
 
 The earlier compiler accepted model-selected clocks for “at three” and
@@ -30,8 +75,8 @@ read grant produced zero actions. The voice fixture selected the correct
 afternoon start. The previous package failed three of the five initial
 cases. These checks cover recognizable single-clause times. Requests
 with several scheduling clauses still need the existing interpretation
-and review flow. A bare “PM” response has no new saved clarification
-binding in this increment.
+and review flow. The later increment above records the saved question
+for supported short answers.
 
 Source and the exact wheel each passed 311 sequential tests. Six focused
 cases passed four additional packaged runs. All 155 runtime paths matched

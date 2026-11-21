@@ -16,6 +16,8 @@ VERSION = 3
 CLOCK_FOLLOWUP_VERSION = 4
 CLOCK_QUESTION = "calendar-clock-question"
 CLOCK_QUESTION_REPLY = "What are the final start and end times, including AM or PM or 24-hour time? No new calendar action was queued."
+PERIOD_QUESTION = "calendar-period-question"
+PERIOD_QUESTION_REPLY = "Did you mean AM or PM for that calendar window? No calendar action was queued."
 NAME = "calendar.plan"
 OPERATIONS = {"calendar.availability", "calendar.list", "calendar.create", "calendar.update"}
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -107,6 +109,26 @@ _DIRECT_BOOKING = re.compile(
     rf"\s+{_DIRECT_RANGE}{_DIRECT_ZONE}(?:,\s+no (?:invitees|attendees|notifications))?[.!?]?",
     re.IGNORECASE,
 )
+_PERIOD_ANSWER = re.compile(r"([ap])\.?\s*m\.?(?:\s*,?\s*please)?[.!]?", re.IGNORECASE)
+_PERIOD_DAY = rf"(?P<day>{_RELATIVE_DAY}|\d{{4}}-\d{{2}}-\d{{2}})"
+_PERIOD_RANGE = (
+    rf"(?:from|between)\s+(?P<start>{_BARE_CLOCK})\s+(?:to|until|through|and|[-–—])\s+"
+    rf"(?P<end>{_BARE_CLOCK})"
+)
+_PERIOD_POINT = (
+    rf"at\s+(?P<point>{_BARE_CLOCK})\s+for\s+(?P<count>[1-9]\d{{0,2}}|a|an|one)\s+"
+    r"(?P<unit>minutes?|hours?)"
+)
+_PERIOD_CHECK = re.compile(
+    rf"{_POLITE_REQUEST}check (?:my |the )?(?:primary )?calendar\s+(?:on\s+)?{_PERIOD_DAY}"
+    rf"\s+{_PERIOD_RANGE}{_DIRECT_ZONE}[.!?]?",
+    re.IGNORECASE,
+)
+_PERIOD_BOOK = re.compile(
+    rf"{_POLITE_REQUEST}(?:schedule|book)\s+(?P<title>[\w][\w -]{{0,79}}?)\s+(?:for\s+)?{_PERIOD_DAY}"
+    rf"\s+(?:{_PERIOD_RANGE}|{_PERIOD_POINT}){_DIRECT_ZONE}[.!?]?",
+    re.IGNORECASE,
+)
 _OTHER_SCHEDULE = re.compile(
     r"\b(?:reminders?|messages?|emails?|texts?|alarms?|posts?|payments?|calls?|and then|instead|or|maybe)\b",
     re.IGNORECASE,
@@ -153,7 +175,11 @@ def clarification(error):
     if error.code == "calendar-create-request-unverified":
         return "I left your calendar alone."
     if error.code == "calendar-clock-period-unverified":
-        return "Did you mean AM or PM? No new calendar action was queued."
+        return "Please give the full calendar window with AM or PM. No new calendar action was queued."
+    if error.code == "calendar-period-question-unavailable":
+        return (
+            "Please give the day and full time for the calendar request. No new calendar action was queued."
+        )
     if error.code == "calendar-clock-source-mismatch":
         return "I couldn't match the proposed time to your request. No new calendar action was queued."
     if error.code == "calendar-text-date-conflict":
@@ -865,7 +891,7 @@ def _clock_question_day(source, owner_timezone, *, direct=False):
     return None
 
 
-def _save_clock_question(store, account, event_id, source):
+def _save_clock_question(store, account, event_id, source, *, question=CLOCK_QUESTION):
     with store.db() as db:
         from .presence import current_db
 
@@ -875,7 +901,7 @@ def _save_clock_question(store, account, event_id, source):
                 (
                     account["id"],
                     event_id,
-                    CLOCK_QUESTION,
+                    question,
                     json.dumps(
                         {"epoch": account["epoch"], "digest": hashlib.sha256(source[0].encode()).hexdigest()}
                     ),
@@ -886,8 +912,100 @@ def _save_clock_question(store, account, event_id, source):
     return False
 
 
+def _period_plan(source, owner_timezone, pm):
+    """Derive a complete direct Calendar request from owner text and a period."""
+    text = source["content"].strip()
+    match = _PERIOD_CHECK.fullmatch(text)
+    operation = "calendar.availability"
+    if match is None:
+        match = _PERIOD_BOOK.fullmatch(text)
+        operation = "calendar.create"
+        if match is None or _OTHER_SCHEDULE.search(match["title"]):
+            return None
+    if not match["zone"] and source["intake_timezone"] != owner_timezone:
+        return None
+    zone = ZoneInfo(match["zone"] or owner_timezone)
+    local_day = datetime.fromtimestamp(source["created"], zone).date()
+    reference = _source_reference(match["day"], {})
+    if reference is None:
+        reference = {"kind": "date", "value": date.fromisoformat(match["day"]).isoformat()}
+    day = _agreed_day(reference, local_day, _provider_day(source["provider_time"], zone))
+    end_day = day
+    point = match.groupdict().get("point")
+    if point:
+        start = _owner_clock(point)
+        count = int(match["count"]) if match["count"].isdigit() else 1
+        duration = count * (60 if match["unit"].casefold().startswith("hour") else 1)
+        if start[3] or not 1 <= start[0] <= 12 or not 1 <= duration <= 720:
+            return None
+        end_minute = 60 * (start[0] % 12 + pm * 12) + start[1] + duration
+        next_days, end_minute = divmod(end_minute, 1440)
+        end_day = day + timedelta(days=next_days)
+        clocks = (_clock_value(start, pm), f"{end_minute // 60:02}:{end_minute % 60:02}")
+        if (
+            _instant(day, clocks[0], zone, None).utcoffset()
+            != _instant(end_day, clocks[1], zone, None).utcoffset()
+        ):
+            return None
+    else:
+        start, end = (_owner_clock(match[key]) for key in ("start", "end"))
+        if (
+            start[3]
+            or end[3]
+            or not all(1 <= clock[0] <= 12 for clock in (start, end))
+            or (start[0] % 12, start[1]) >= (end[0] % 12, end[1])
+        ):
+            return None
+        clocks = (_clock_value(start, pm), _clock_value(end, pm))
+    fields: dict[str, Any] = {
+        "operation": operation,
+        "day": {"kind": "date", "value": day.isoformat()},
+        "start_time": clocks[0],
+        "end_time": clocks[1],
+    }
+    if match["zone"]:
+        fields["timezone"] = match["zone"]
+    if end_day != day:
+        fields["end_day"] = {"kind": "date", "value": end_day.isoformat()}
+    if operation == "calendar.create":
+        fields["summary"] = match["title"]
+    else:
+        fields["calendar_ids"] = ["primary"]
+    return fields
+
+
+def _open_period_question(pilot, account, event_id, text):
+    if not (_PERIOD_CHECK.fullmatch(text) or _PERIOD_BOOK.fullmatch(text)):
+        return None
+    source = _owner_source(pilot.store, account["id"], event_id)
+    if (
+        not source
+        or source["content"].strip() != text
+        or not 0 <= pilot.store.clock() - source["created"] < 900
+    ):
+        return None
+    try:
+        preview = _period_plan(source, account["timezone"], False)
+    except ProviderError as error:
+        if error.code == "calendar-text-date-conflict":
+            return clarification(error)
+        return None
+    except (ValueError, OverflowError, ZoneInfoNotFoundError):
+        return None
+    if (
+        preview
+        and _supports_window(preview["operation"], pilot.model_capabilities(account["id"]))
+        and _save_clock_question(pilot.store, account, event_id, source, question=PERIOD_QUESTION)
+    ):
+        return PERIOD_QUESTION_REPLY
+    return None
+
+
 def open_clock_question(pilot, account, event_id, text):
-    """Ask for missing times on a closed, read-only request before inference."""
+    """Ask for the missing clock detail on a recognizable direct request."""
+    period_question = _open_period_question(pilot, account, event_id, text)
+    if period_question is not None:
+        return period_question
     if (
         not _PRIMARY_CHECK.match(text.strip().lower())
         or not _REPAIR.search(text)
@@ -932,31 +1050,27 @@ def record_clock_question(store, account, event_id, action, error):
     return None
 
 
-def clock_followup(db, account_id, event_id, owner_timezone):
-    """Join one clock-only reply to the immediately preceding host question."""
-    from .presence import current_db
-    from .store import identity
-
-    source = source_turn(db, account_id, event_id)
-    if not source or not _clock_response(source["content"]):
-        return None
+def _clock_sources(db, account_id, source, question):
     previous = db.execute(
         _TURN_SOURCE + " AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT 1",
         (account_id, source["prior_message_id"], source["id"]),
     ).fetchone()
-    recent_question = db.execute(
-        "SELECT task_id,detail FROM activity WHERE account_id=? AND event=? AND created BETWEEN ? AND ? "
+    recent = db.execute(
+        "SELECT task_id,detail,created FROM activity WHERE account_id=? AND event=? AND created BETWEEN ? AND ? "
         "ORDER BY id DESC LIMIT 1",
-        (account_id, CLOCK_QUESTION, source["created"] - 900, source["created"]),
+        (account_id, question, source["created"] - 900, source["created"]),
     ).fetchone()
-    corrected = _clock_question_day(previous, owner_timezone) if previous else None
-    if not corrected and not recent_question:
+    return previous, recent
+
+
+def _question_proof(db, account_id, source, previous, recent, reply):
+    from .presence import current_db
+    from .store import identity
+
+    if not previous or not recent or recent["task_id"] != previous["event_id"]:
         return None
-    if not corrected or not recent_question or recent_question["task_id"] != previous["event_id"]:
-        raise ProviderError("calendar-clock-question-unavailable")
     source_digest = hashlib.sha256(previous["content"].encode()).hexdigest()
     question_event = previous["event_id"]
-    day, explicit_zone = corrected
     epoch = db.execute("SELECT epoch FROM accounts WHERE id=?", (account_id,)).fetchone()
     shown = db.execute(
         "SELECT 1 FROM messages WHERE account_id=? AND role='assistant' AND event_id IN (?,?) "
@@ -967,18 +1081,54 @@ def clock_followup(db, account_id, event_id, owner_timezone):
             identity(account_id, "conversation", question_event),
             source["prior_message_id"],
             previous["created"],
-            CLOCK_QUESTION_REPLY,
+            reply,
         ),
     ).fetchone()
     if (
         not epoch
-        or json.loads(recent_question["detail"]) != {"epoch": epoch["epoch"], "digest": source_digest}
+        or json.loads(recent["detail"]) != {"epoch": epoch["epoch"], "digest": source_digest}
         or not shown
-        or (explicit_zone is None and source["intake_timezone"] != owner_timezone)
         or not 0 <= source["created"] - previous["created"] < 900
         or not current_db(db, account_id, question_event)
-        or not current_db(db, account_id, event_id)
+        or not current_db(db, account_id, source["event_id"])
     ):
+        return None
+    return {"event_id": question_event, "source_digest": source_digest}
+
+
+def _period_followup(db, account_id, source, owner_timezone, pm):
+    previous, recent = _clock_sources(db, account_id, source, PERIOD_QUESTION)
+    proof = _question_proof(db, account_id, source, previous, recent, PERIOD_QUESTION_REPLY)
+    if not proof or (source["provider_time"] is not None and source["provider_time"] < recent["created"]):
+        raise ProviderError("calendar-period-question-unavailable")
+    try:
+        fields = _period_plan(previous, owner_timezone, pm)
+    except (ValueError, OverflowError, ZoneInfoNotFoundError):
+        raise ProviderError("calendar-period-question-unavailable") from None
+    if not fields or ("timezone" not in fields and source["intake_timezone"] != owner_timezone):
+        raise ProviderError("calendar-period-question-unavailable")
+    return fields, proof
+
+
+def clock_followup(db, account_id, event_id, owner_timezone):
+    """Join one clock-only reply to the immediately preceding host question."""
+    source = source_turn(db, account_id, event_id)
+    if not source:
+        return None
+    period = _PERIOD_ANSWER.fullmatch(source["content"].strip())
+    if period:
+        return _period_followup(db, account_id, source, owner_timezone, period[1].casefold() == "p")
+    if not _clock_response(source["content"]):
+        return None
+    previous, recent = _clock_sources(db, account_id, source, CLOCK_QUESTION)
+    corrected = _clock_question_day(previous, owner_timezone) if previous else None
+    if not corrected and not recent:
+        return None
+    proof = _question_proof(db, account_id, source, previous, recent, CLOCK_QUESTION_REPLY)
+    if not corrected or not proof:
+        raise ProviderError("calendar-clock-question-unavailable")
+    day, explicit_zone = corrected
+    if explicit_zone is None and source["intake_timezone"] != owner_timezone:
         raise ProviderError("calendar-clock-question-unavailable")
     if not _CLOCK_ANSWER.fullmatch(source["content"].strip()):
         raise ProviderError("calendar-clock-question-unavailable")
@@ -991,7 +1141,7 @@ def clock_followup(db, account_id, event_id, owner_timezone):
     }
     if explicit_zone is not None:
         fields["timezone"] = explicit_zone
-    return fields, {"event_id": question_event, "source_digest": source_digest}
+    return fields, proof
 
 
 def planning_reference(store, account_id, event_id, text, owner_timezone):
@@ -1040,6 +1190,10 @@ def planning_reference(store, account_id, event_id, text, owner_timezone):
 
 
 def _clock_effective(action, fields):
+    if "operation" in fields:
+        if action != {"name": NAME, "arguments": fields}:
+            raise ProviderError("calendar-period-question-unavailable")
+        return deepcopy(action), fields["day"]
     plan = deepcopy(action)
     args = plan["arguments"]
     if plan["name"] != NAME or args["operation"] != "calendar.availability":
@@ -1051,10 +1205,11 @@ def _clock_effective(action, fields):
 
 
 def clock_answer_action(pilot, account, event_id, text):
-    """An explicit answer fills the clock of an already selected Calendar read."""
-    if not _clock_response(text) or not _supports_window(
-        "calendar.availability", pilot.model_capabilities(account["id"])
-    ):
+    """An explicit answer fills the clock of an already scoped Calendar request."""
+    if not (_clock_response(text) or _PERIOD_ANSWER.fullmatch(text)):
+        return None
+    capabilities = pilot.model_capabilities(account["id"])
+    if not any(_supports_window(name, capabilities) for name in ("calendar.availability", "calendar.create")):
         return None
     source = _owner_source(pilot.store, account["id"], event_id)
     if not source or source["content"].strip() != text:
@@ -1065,9 +1220,15 @@ def clock_answer_action(pilot, account, event_id, text):
         followup = clock_followup(db, account["id"], event_id, account["timezone"])
     if followup is None:
         return None
+    fields = followup[0]
+    operation = fields.get("operation", "calendar.availability")
+    if not _supports_window(operation, capabilities):
+        raise ProviderError("calendar-plan-operation-unavailable")
     return {
         "name": NAME,
-        "arguments": {"operation": "calendar.availability", "calendar_ids": ["primary"], **followup[0]},
+        "arguments": fields
+        if "operation" in fields
+        else {"operation": operation, "calendar_ids": ["primary"], **fields},
     }
 
 
@@ -1083,7 +1244,7 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
     if not source:
         raise ProviderError("calendar-plan-source-unavailable")
     followup = None
-    if not revision and _clock_response(source[0]):
+    if not revision and (_clock_response(source[0]) or _PERIOD_ANSWER.fullmatch(source[0].strip())):
         with store.db() as db:
             followup = clock_followup(db, account["id"], event_id, account["timezone"])
     if bound_clock_answer and followup is None:
@@ -1114,6 +1275,7 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
     proposal = action["arguments"]
     if (
         not revision
+        and followup is None
         and proposal.get("operation") == "calendar.create"
         and not _create_requested(source[0], proposal.get("summary"))
         and not _booking_date_answer(store, account, source, proposal)

@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/calendar-intent-contract.md and PROJECT_STATE.
+  A short AM or PM reply can fill the saved Calendar window or booking
+  after full delivery or playback. Approval binds to the exact source
+  and payload. Wheel 319 with six repeated cases. Owner disabled, $0.
+  Live proof remains open.
+
+- Latest increment in docs/calendar-intent-contract.md and PROJECT_STATE.
   Fresh Calendar plans compare a recognizable owner clock before review.
   Ambiguous ranges produced zero actions even under a standing read grant.
   Wheel 311 with six repeated cases. Owner disabled, $0.

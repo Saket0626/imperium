@@ -470,6 +470,57 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(event["summary"], "Workshop prep")
         self.assertFalse(self.sms_attempts)
 
+    def test_signed_am_answer_requires_exact_calendar_review_even_with_a_grant(self):
+        self.store.grant("owner", "calendar.availability", {}, self.now + 3600)
+        original = "Check my primary calendar tomorrow from 9 to 10."
+        self.assertEqual(self.incoming("period-question", original), "accepted")
+        self.drain()
+        self.assertIn("Did you mean AM or PM", self.requests[-1][1])
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.now += 5
+        self.assertEqual(self.incoming("period-answer", "AM"), "accepted")
+        self.assertEqual(self.incoming("period-answer", "AM"), "duplicate")
+        self.drain()
+        review = self.requests[-1][0]
+        action = self.store.task(review)["sms_review_action"]
+        task = self.store.task(action)
+        self.assertEqual(task["state"], "proposed")
+        self.assertTrue(task["args"]["approval_required"])
+        self.assertEqual(
+            task["args"]["arguments"],
+            {
+                "calendar_ids": ["primary"],
+                "time_min": "2026-11-20T09:00:00-06:00",
+                "time_max": "2026-11-20T10:00:00-06:00",
+            },
+        )
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 5
+        self.assertEqual(self.incoming("period-approval", "APPROVE " + action), "accepted")
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(sum(url.endswith("/freeBusy") for _, url, _ in self.http.calls), 1)
+        self.assertEqual(self.model_inputs, [])
+        self.assertFalse(self.sms_attempts)
+
+    def test_signed_period_answer_sent_before_question_is_not_reused(self):
+        original = "Check my primary calendar tomorrow from 9 to 10."
+        self.assertEqual(self.incoming("late-period-question", original), "accepted")
+        early_stamp = utc(self.now + 5)
+        self.now += 10
+        self.drain()
+        self.assertIn("Did you mean AM or PM", self.requests[-1][1])
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.assertEqual(self.incoming("early-period-answer", "PM", sendTime=early_stamp), "accepted")
+        self.drain()
+        self.assertIn("day and full time", self.requests[-1][1])
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT id FROM tasks WHERE kind='action'").fetchone())
+        self.assertEqual(self.model_inputs, [])
+        self.assertEqual(self.http.calls, [])
+
     def test_calendar_date_question_bypasses_cold_model_only_for_a_clear_request(self):
         self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()
         delayed = {"sendTime": utc(self.now - 24)}

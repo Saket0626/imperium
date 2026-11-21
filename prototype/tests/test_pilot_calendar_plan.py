@@ -389,6 +389,96 @@ class CalendarPlanTests(unittest.TestCase):
         self.assertIn("give the day and full time range", result["text"])
         self.assertEqual(self.http.calls, [])
 
+    def test_spoken_pm_keeps_original_booking_day_and_explicit_duration(self):
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        self.model.ready = lambda: False
+        original = "Schedule Rehearsal tomorrow at three for one hour."
+        question = voice.generate(original, *voice.begin(original))
+        self.assertIn("Did you mean AM or PM", question["text"])
+        self.assertIsNone(question["action_id"])
+        self.assertTrue(voice.acknowledge(question["generation"], len(question["text"]), complete=True))
+        self.now += 75  # The owner’s local date changes before answering.
+        self.pilot.store = self.store = Store(self.root / "pilot.sqlite3", clock=lambda: self.now)
+        reply = voice.generate("P M.", *voice.begin("P M."))
+        self.assertEqual(reply["timing"]["planning_path"], "calendar-clock-answer")
+        task = self.store.task(reply["action_id"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(
+            task["args"]["arguments"],
+            {
+                "summary": "Rehearsal",
+                "start": "2027-01-01T15:00:00-06:00",
+                "end": "2027-01-01T16:00:00-06:00",
+                "timezone": "America/Chicago",
+                "calendar_id": "primary",
+                "attendees": [],
+                "send_updates": "none",
+            },
+        )
+        self.assertEqual(self.model.calls, [])
+        repeated = voice.generate("PM", *voice.begin("PM"))
+        self.assertIsNone(repeated["action_id"])
+        self.assertIn("day and full time", repeated["text"])
+        self.assertEqual(self.http.calls, [])
+        self.pilot._action(self.running(task))
+        self.assertEqual(self.store.task(task["id"])["state"], "verified")
+        self.assertEqual(self.http.create_count, 1)
+
+    def test_unheard_period_question_cannot_start_review(self):
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        original = "Schedule Rehearsal tomorrow at three for one hour."
+        question = voice.generate(original, *voice.begin(original))
+        self.assertIn("Did you mean AM or PM", question["text"])
+        self.assertTrue(voice.acknowledge(question["generation"], 12))
+        reply = voice.generate("PM", *voice.begin("PM"))
+        self.assertIsNone(reply["action_id"])
+        self.assertIn("day and full time", reply["text"])
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.http.calls, [])
+
+    def test_period_answer_expires_and_cannot_skip_an_intervening_turn(self):
+        voice = LocalVoiceSession(self.pilot, "owner", lifetime=1800)
+        self.addCleanup(voice.close)
+        original = "Check my calendar tomorrow from 9 to 10."
+        for expired in (True, False):
+            with self.subTest(expired=expired):
+                question = voice.generate(original, *voice.begin(original))
+                self.assertIn("Did you mean AM or PM", question["text"])
+                self.assertTrue(
+                    voice.acknowledge(question["generation"], len(question["text"]), complete=True)
+                )
+                if expired:
+                    self.now += 901
+                else:
+                    voice.generate("What time is it?", *voice.begin("What time is it?"))
+                reply = voice.generate("AM", *voice.begin("AM"))
+                self.assertIsNone(reply["action_id"])
+                self.assertIn("day and full time", reply["text"])
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.http.calls, [])
+
+    def test_period_proof_freezes_an_overnight_explicit_duration(self):
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        original = "Schedule Rehearsal tomorrow at eleven for 2 hours."
+        question = voice.generate(original, *voice.begin(original))
+        self.assertIn("Did you mean AM or PM", question["text"])
+        self.assertTrue(voice.acknowledge(question["generation"], len(question["text"]), complete=True))
+        answer = voice.generate("PM", *voice.begin("PM"))
+        task = self.store.task(answer["action_id"])
+        self.assertEqual(task["args"]["arguments"]["start"], "2027-01-01T23:00:00-06:00")
+        self.assertEqual(task["args"]["arguments"]["end"], "2027-01-02T01:00:00-06:00")
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE messages SET content=replace(content,'eleven','ten') WHERE content=?", (original,)
+            )
+        self.assertFalse(self.store.approve("owner", task["id"]))
+        with self.assertRaisesRegex(ProviderError, "calendar-plan-needs-fresh-review"):
+            calendar.validate_dispatch(self.store, task)
+        self.assertEqual(self.http.calls, [])
+
     def test_incomplete_spoken_clock_answer_cannot_start_a_review(self):
         for answer in ("from two p m", "from to empty three p m"):
             with self.subTest(answer=answer):
