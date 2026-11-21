@@ -29,6 +29,7 @@ def _json_file(path):
 
 def _reconcile_google_action(pilot, store, account_id, task_id):
     from .contracts import ProviderError
+    from .google import recover_google_connection
     from .privacy import blocked
     from .revisions import receipt_matches
 
@@ -39,6 +40,10 @@ def _reconcile_google_action(pilot, store, account_id, task_id):
     tokens = pilot.local_token_store
     if not account["enabled"] or pilot.connector is None or tokens is None:
         raise ValueError("current-account-connection-required")
+    if store.google_connection_change(account_id) is not None and not recover_google_connection(
+        store, tokens, account_id
+    ):
+        raise ProviderError("google-connection-changing", uncertain=True)
     connection = tokens.status(account_id)
     if not connection.get("connected"):
         raise ProviderError("reconciliation-google-connection-unavailable", uncertain=True)
@@ -524,7 +529,12 @@ def main(argv=None):
             finally:
                 pilot.close()
         elif args.command in ("google-connect", "google-revoke"):
-            from .google import EncryptedTokenStore, authorize_google, revoke_google
+            from .google import (
+                EncryptedTokenStore,
+                authorize_google,
+                publish_google_connection,
+                revoke_google,
+            )
 
             store.account(args.account)
             token_store = EncryptedTokenStore(
@@ -535,8 +545,14 @@ def main(argv=None):
                 ),
             )
             if args.command == "google-connect":
-                store.revoke(args.account, "google")
-                authorize_google(args.account, config["google"]["client_secrets_file"], token_store)
+                authorize_google(
+                    args.account,
+                    config["google"]["client_secrets_file"],
+                    token_store,
+                    publish=lambda record, revision: publish_google_connection(
+                        store, token_store, args.account, record, revision
+                    ),
+                )
                 print("Google connection saved. Tool permissions remain separate.")
             else:
                 print(json.dumps(revoke_google(args.account, token_store)))

@@ -168,6 +168,50 @@ $env:PYTHONPATH = '.vance/wheels/google-connection-fence/vance_pilot-0.1.0-py3-n
 .\.venv\Scripts\python.exe .vance/probe-google-connection-fence.py
 ```
 
+### Publish a verified connection
+
+The owner setup command keeps the current connection usable while the
+browser consent is open. If the browser flow fails, the current
+credentials and pending reviews remain available. After verified consent,
+VANCE records a durable publication marker and retires the prior
+connection's approvals and imported working context in one journal
+transaction. The marker holds Google reads, grants, proposals and writes
+while the new encrypted credentials are being saved.
+
+The stored credentials carry the marker's identifier. If the publisher
+exits after saving, the next worker synchronization or explicit
+reconciliation can match the identifier and clear the marker. If it
+exits before saving, the previous token stays suspended. A completed
+consent can then publish the replacement. Local work queued during the
+hold survives its release. Issuing work keeps its uncertain outcome and
+existing read-only reconciliation path.
+
+In three matched trials the prior wheel sent an old review's email from
+the replacement mailbox. The new source and exact wheel made zero sends
+with that review. Each allowed one exact send after a fresh review.
+Three separate cancellation trials per build demonstrated that an
+unfinished consent preserves existing reviews on the new build. Two
+abrupt child exits, one on each side of the credential save, exercised
+the persisted marker. Competing stale consent and the verified identity
+check have independent fixture coverage.
+
+The source passed 155 focused tests and the exact wheel passed 225,
+including the voice service and signed Bandwidth voice suite. The wheel
+matched 155 source paths.
+
+This used real local CLI, encrypted SQLite and worker paths with synthetic
+OAuth responses and a fixture mailbox. The owner's existing connection
+and prior live evidence retain their scope.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_management test_pilot_google test_pilot_google_review test_pilot_receipts test_pilot_presence test_pilot_privacy test_pilot_adversarial -q
+.\.venv\Scripts\python.exe .vance/probe-google-publication.py
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-publication
+$env:PYTHONPATH = '.vance/wheels/google-publication/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe .vance/probe-google-publication.py
+```
+
 ## Reproducible checks and next proof
 
 From the repository root:

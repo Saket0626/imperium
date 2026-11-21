@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Active increment — fence reviewed work during Google consent publication
+
+The owner OAuth command waits for a verified Google identity before
+retiring old reviews. A durable journal marker holds Google actions,
+grants and provider access at publication. Its copy in the new encrypted
+record allows the runtime to finish publication after a process exit.
+A process exit before the save leaves the Google route paused.
+
+- The previous wheel sent three fixture emails under replacement
+  credentials using reviews accepted while the consent page was open.
+  The new source and wheel each sent zero. Fresh reviews still sent
+  once from the replacement mailbox. Abandoned consent preserved the
+  current epoch, credentials and existing review.
+- Two actual child-process exits exercised the pause before the
+  encrypted save and the recovery after it. A queued local reminder
+  survived recovery. The old issuing action remained uncertain.
+- The source passed 155 focused checks and the exact wheel passed 225.
+  The wheel matched 155 source paths. Lint, format, targeted typing,
+  compilation and dependencies passed. The broader typing comparison
+  retained the same four existing diagnostics.
+- Owner disabled, real provider requests zero, spending $0. The
+  Bandwidth rejection and original uncertain SMS are preserved.
+
+See [Google consent publication](docs/google-provider.md#publish-a-verified-connection).
+Live handset verification still depends on resolving the Bandwidth 403.
+
 ## Active increment — bind Google attempts to a connection revision
 
 The Gmail and Calendar connector binds each attempt to the revision it

@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/google-provider.md and PROJECT_STATE.
+  Verified Google consent now fences the old review before publishing
+  replacements. Cancelled consent preserves the previous connection.
+  An interrupted save is recovered using the matched publication marker.
+
+- Latest increment in docs/google-provider.md and PROJECT_STATE.
   Google operations hold one connection revision through dispatch and
   verification. Their own refresh advances it. A connection switch
   stops dispatch or leaves an accepted effect for read-only recovery.

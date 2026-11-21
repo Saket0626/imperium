@@ -20,6 +20,7 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
 import time
 from typing import Callable
@@ -486,7 +487,58 @@ def _request(session, method, url, *, mutation=False, **kwargs):
         raise ProviderError("google-network-error", retryable=not mutation, uncertain=mutation) from None
 
 
-def authorize_google(account_id, client_secrets_file, token_store, expected_email=None):
+def _publication_lock(token_store, account_id):
+    from .supervision import RuntimeLock
+
+    return RuntimeLock(Path(token_store.path).with_name(f"publication-{_account_id(account_id)}.lock"))
+
+
+def publish_google_connection(store, token_store, account_id, record, revision):
+    """Fence the journal while publishing a verified connection."""
+    lock = _publication_lock(token_store, account_id)
+    try:
+        if not lock.claim():
+            raise ProviderError("google-connection-changing")
+        if token_store.revision(account_id) != revision:
+            raise ProviderError("connection-changed")
+        publication_id = secrets.token_hex(16)
+        store.begin_google_connection_change(account_id, publication_id)
+        try:
+            token_store.save(
+                account_id, record | {"_publication_id": publication_id}, expected_revision=revision
+            )
+        except ProviderError as error:
+            if error.code == "connection-changed":
+                # A failed comparison leaves the previous connection as it was.
+                store.finish_google_connection_change(account_id, publication_id)
+            raise
+        if not store.finish_google_connection_change(account_id, publication_id):
+            raise ProviderError("google-connection-changing")
+    finally:
+        lock.close()
+
+
+def recover_google_connection(store, token_store, account_id):
+    """Complete a published credential handoff after the publisher exits."""
+    lock = _publication_lock(token_store, account_id)
+    try:
+        if not lock.acquire():
+            return False
+        publication_id = store.google_connection_change(account_id)
+        if publication_id is None:
+            return True
+        try:
+            record = token_store.load(account_id)
+        except ProviderError:
+            return False
+        if record.get("_publication_id") != publication_id:
+            return False
+        return store.finish_google_connection_change(account_id, publication_id)
+    finally:
+        lock.close()
+
+
+def authorize_google(account_id, client_secrets_file, token_store, expected_email=None, *, publish=None):
     """Interactive desktop PKCE login; no credentials or callback URLs printed.
 
     Start only from the owner-controlled setup CLI. Remote deployment requires
@@ -549,20 +601,20 @@ def authorize_google(account_id, client_secrets_file, token_store, expected_emai
         expiry = credentials.expiry
         if expiry is None:
             raise ProviderError("google-expiry-unverified")
-        token_store.save(
-            account_id,
-            {
-                "access_token": credentials.token,
-                "refresh_token": credentials.refresh_token,
-                "client_id": installed["client_id"],
-                "client_secret": installed.get("client_secret", ""),
-                "expires_at": expiry.replace(tzinfo=timezone.utc).timestamp(),
-                "scopes": scopes,
-                "subject": identity["sub"],
-                "email": identity["email"],
-            },
-            expected_revision=revision,
-        )
+        record = {
+            "access_token": credentials.token,
+            "refresh_token": credentials.refresh_token,
+            "client_id": installed["client_id"],
+            "client_secret": installed.get("client_secret", ""),
+            "expires_at": expiry.replace(tzinfo=timezone.utc).timestamp(),
+            "scopes": scopes,
+            "subject": identity["sub"],
+            "email": identity["email"],
+        }
+        if publish is None:
+            token_store.save(account_id, record, expected_revision=revision)
+        else:
+            publish(record, revision)
         return token_store.status(account_id)
     except ProviderError:
         raise
@@ -605,7 +657,9 @@ def revoke_google(account_id, token_store, *, session=None):
 
 
 class GoogleConnector:
-    def __init__(self, account_id, token_store, *, session=None, clock=time.time):
+    def __init__(
+        self, account_id, token_store, *, session=None, clock=time.time, connection_ready=lambda: True
+    ):
         self.account_id = _account_id(account_id)
         self.tokens = token_store
         self.session = session or requests.Session()
@@ -613,12 +667,18 @@ class GoogleConnector:
         if self._owns_session:
             self.session.trust_env = False
         self.clock = clock
+        self.connection_ready = connection_ready
 
     def close(self):
         if self._owns_session:
             self.session.close()
 
+    def _require_connection_ready(self):
+        if not self.connection_ready():
+            raise ProviderError("google-connection-changing")
+
     def _connection(self, authorized):
+        self._require_connection_ready()
         record = self.tokens.load(self.account_id)
         if record["_revision"] != authorized.revision:
             raise ProviderError("connection-changed")
@@ -631,6 +691,7 @@ class GoogleConnector:
 
     def _finish_verified(self, operation_id, digest, evidence, authorized):
         try:
+            self._require_connection_ready()
             _require_authorized(authorized)
         except ProviderError as error:
             raise ProviderError(error.code, uncertain=True) from None
@@ -654,6 +715,7 @@ class GoogleConnector:
         if not record.get("refresh_token"):
             raise ProviderError("google-reconnect-required")
         _require_authorized(authorized)
+        self._require_connection_ready()
         try:
             result = _request(
                 self.session,
@@ -690,12 +752,14 @@ class GoogleConnector:
         if result.get("refresh_token"):
             record["refresh_token"] = result["refresh_token"]
         _require_authorized(authorized)
+        self._require_connection_ready()
         authorized.revision = self.tokens.save(self.account_id, record, expected_revision=record["_revision"])
         return self._connection(authorized)
 
     def _call(self, scopes, authorized, method, url, *, mutation=False, **kwargs):
         record = self._credentials(scopes, authorized)
         _require_authorized(authorized)
+        self._require_connection_ready()
         if self.tokens.revision(self.account_id) != record["_revision"]:
             raise ProviderError("connection-changed")
         headers = {"Authorization": "Bearer " + record["access_token"], "Accept": "application/json"}
@@ -711,6 +775,7 @@ class GoogleConnector:
             # become fresh evidence or a retained verified operation receipt.
             # Write responses still reach their durable acceptance journal first.
             _require_authorized(authorized)
+            self._require_connection_ready()
             if self.tokens.revision(self.account_id) != record["_revision"]:
                 raise ProviderError("connection-changed")
         return result
@@ -754,6 +819,7 @@ class GoogleConnector:
             raise ProviderError("unsupported-reconciliation")
         _validate(args, CAPABILITIES[operation]["parameters"])
         _require_authorized(authorized)
+        self._require_connection_ready()
         identity = self.tokens.load(self.account_id)
         authorized = _GoogleAuthority(authorized, identity["_revision"])
         digest = _digest({"operation": operation, "args": args, "subject": identity["subject"]})

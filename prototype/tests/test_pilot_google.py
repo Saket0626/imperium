@@ -733,7 +733,7 @@ class GoogleTests(unittest.TestCase):
         self.assertTrue(outcome[0].verified)
         self.assertEqual(self.http.send_count, 1)
 
-    def oauth_fixture(self, identity, *, scope=None, during_login=None):
+    def oauth_fixture(self, identity, *, scope=None, during_login=None, publish=None):
         client = Path(self.temp.name) / "test-oauth-client.json"
         client.write_text(
             json.dumps(
@@ -769,7 +769,9 @@ class GoogleTests(unittest.TestCase):
             "google_auth_oauthlib.flow.InstalledAppFlow.from_client_config", return_value=fake
         ) as factory:
             with patch("imperium.pilot.google._request", return_value=identity):
-                result = authorize_google("owner", client, self.tokens, expected_email="owner@example.test")
+                result = authorize_google(
+                    "owner", client, self.tokens, expected_email="owner@example.test", publish=publish
+                )
             self.assertTrue(factory.call_args.kwargs["autogenerate_code_verifier"])
         return result
 
@@ -791,6 +793,24 @@ class GoogleTests(unittest.TestCase):
                 during_login=lambda: self.tokens.revoke("owner"),
             )
         self.assertFalse(self.tokens.status("owner")["connected"])
+
+    def test_oauth_publication_uses_verified_identity_and_the_original_revision(self):
+        starting = self.tokens.revision("owner")
+        published = []
+
+        def lifecycle(record, revision):
+            self.assertEqual(self.tokens.status("owner")["subject"], "google-subject")
+            self.assertEqual(record["subject"], "consented-subject")
+            self.assertEqual(record["email"], "owner@example.test")
+            published.append(revision)
+            self.tokens.save("owner", record, expected_revision=revision)
+
+        identity = {"sub": "consented-subject", "email": "owner@example.test", "email_verified": True}
+        with self.assertRaisesRegex(ProviderError, "google-identity-unverified"):
+            self.oauth_fixture(identity | {"email_verified": False}, publish=lifecycle)
+        self.assertEqual(published, [])
+        self.assertEqual(self.oauth_fixture(identity, publish=lifecycle)["subject"], "consented-subject")
+        self.assertEqual(published, [starting])
 
     def test_disconnect_stays_local_even_when_provider_revocation_fails(self):
         self.http.override = lambda *args: Response(status=503)

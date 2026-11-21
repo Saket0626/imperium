@@ -120,10 +120,15 @@ class Pilot:
             revision = self.local_token_store.revoked_revision(account_id)
             if revision is not None:
                 self.store.revoke(account_id, "google", provider_revision=revision)
+            if self.store.google_connection_change(account_id) is not None:
+                from .google import recover_google_connection
+
+                recover_google_connection(self.store, self.local_token_store, account_id)
 
     def model_capabilities(self, account_id):
-        if self.local_token_store is not None and not self.local_token_store.status(account_id).get(
-            "connected"
+        if self.local_token_store is not None and (
+            self.store.google_connection_change(account_id) is not None
+            or not self.local_token_store.status(account_id).get("connected")
         ):
             return {
                 key: value

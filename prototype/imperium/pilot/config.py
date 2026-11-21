@@ -229,7 +229,11 @@ def build(config, *, with_reasoning=True, rbm_role=None):
         )
 
         def connector(account_id):
-            return GoogleConnector(account_id, token_store)
+            return GoogleConnector(
+                account_id,
+                token_store,
+                connection_ready=lambda: store.google_connection_change(account_id) is None,
+            )
 
     messages = {}
     if rbm_role is not None and "rbm" in config:

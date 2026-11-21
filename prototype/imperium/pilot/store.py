@@ -124,6 +124,9 @@ CREATE TABLE IF NOT EXISTS grants (
  account_id TEXT NOT NULL REFERENCES accounts(id), capability TEXT NOT NULL,
  constraints_json TEXT NOT NULL, expires REAL NOT NULL, PRIMARY KEY(account_id,capability)
 );
+CREATE TABLE IF NOT EXISTS google_connection_changes (
+ account_id TEXT PRIMARY KEY REFERENCES accounts(id), publication_id TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tasks (
  id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), kind TEXT NOT NULL,
  args TEXT NOT NULL, state TEXT NOT NULL, due REAL NOT NULL, created REAL NOT NULL,
@@ -379,6 +382,10 @@ class Store:
             raise ValueError("unknown-account")
         if account["sms_provider"] == "local":
             raise ValueError("crew-profile-has-no-dispatch")
+        if kind == "action" and self._google_change_blocks(db, account_id, args.get("name")):
+            from .contracts import ProviderError
+
+            raise ProviderError("google-connection-changing")
         from .privacy import blocked
 
         if (parent and blocked(db, account_id, parent)) or (
@@ -869,17 +876,55 @@ class Store:
         if expires <= self.clock():
             raise ValueError("expired-grant")
         with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
             profile = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()
             if profile and profile[0] == "local":
                 raise ValueError("crew-profile-has-no-dispatch")
+            if self._google_change_blocks(db, account_id, capability):
+                raise ValueError("google-connection-changing")
             db.execute(
                 "INSERT OR REPLACE INTO grants VALUES(?,?,?,?)",
                 (account_id, capability, encode(constraints), expires),
             )
 
-    def revoke(self, account_id, capability, *, provider_revision=None):
+    def google_connection_change(self, account_id, *, _db=None):
+        with self.db() if _db is None else nullcontext(_db) as db:
+            row = db.execute(
+                "SELECT publication_id FROM google_connection_changes WHERE account_id=?", (account_id,)
+            ).fetchone()
+            return row[0] if row else None
+
+    def begin_google_connection_change(self, account_id, publication_id):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            pending = self.google_connection_change(account_id, _db=db)
+            db.execute(
+                "INSERT OR REPLACE INTO google_connection_changes VALUES(?,?)", (account_id, publication_id)
+            )
+            if pending is None:
+                self.revoke(account_id, "google", _db=db)
+
+    def finish_google_connection_change(self, account_id, publication_id):
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return bool(
+                db.execute(
+                    "DELETE FROM google_connection_changes WHERE account_id=? AND publication_id=?",
+                    (account_id, publication_id),
+                ).rowcount
+            )
+
+    def _google_change_blocks(self, db, account_id, name):
+        return (
+            isinstance(name, str)
+            and name.startswith(("gmail.", "calendar."))
+            and self.google_connection_change(account_id, _db=db) is not None
+        )
+
+    def revoke(self, account_id, capability, *, provider_revision=None, _db=None):
+        with self.db() if _db is None else nullcontext(_db) as db:
+            if _db is None:
+                db.execute("BEGIN IMMEDIATE")
             if capability == "google" and provider_revision is not None:
                 old = db.execute(
                     "SELECT revision,cached_reads_cleared FROM google_disconnects WHERE account_id=?",
@@ -956,6 +1001,8 @@ class Store:
                 "SELECT args FROM tasks WHERE account_id=? AND id=?", (account_id, task_id)
             ).fetchone()
             arguments = json.loads(frozen[0]) if frozen else {}
+            if self._google_change_blocks(db, account_id, arguments.get("name")):
+                return False
             from .contacts import current as contact_current
 
             if not contact_current(db, account_id, arguments, now):
@@ -1543,8 +1590,10 @@ class Store:
             if task["kind"] == "action":
                 from .contacts import current as contact_current
 
-                if not home_review_online(db, task["account_id"], task["id"]) or not contact_current(
-                    db, task["account_id"], task["args"], self.clock()
+                if (
+                    self._google_change_blocks(db, task["account_id"], task["args"].get("name"))
+                    or not home_review_online(db, task["account_id"], task["id"])
+                    or not contact_current(db, task["account_id"], task["args"], self.clock())
                 ):
                     return False
             return (
@@ -1592,6 +1641,8 @@ class Store:
 
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            if self._google_change_blocks(db, task["account_id"], task["args"].get("name")):
+                return False
             if not home_review_online(db, task["account_id"], task["id"]):
                 return False
             return bool(
