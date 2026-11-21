@@ -108,3 +108,67 @@ calendar/status/profile/companion evaluation remains incomplete for this candida
 Original watch/stale-media causes, owner handset/native channels, real phone/Hume/
 human listening, offline crew and production scale remain open. Keep $0, disabled
 owner task, SMS0, empty public origin and original uncertain SMS/provider403 intact.
+
+## Matched premise benchmark
+
+The later hands-on comparison at `770dcc4` used the eight cases from
+the [premise verification checkpoint](wording-evaluation.md#referent-and-premise-verification).
+It used v19 for both models, with identical first-only system messages,
+thinking disabled, six CPU threads, one model slot, 8,192 context,
+384 output tokens, a 60-second deadline and a validated synthetic
+prefill before the timed turns. Both owned local processes used the
+same verified native executable. The two runs used fresh fixture
+accounts, the exact same case order and simulated playback.
+
+| Model | Validated prefill | Structural checks | Median and p95 to reply text |
+| --- | ---: | ---: | ---: |
+| Qwen3-4B | 72.34 s | 8/8 | 10.90 s and 18.52 s |
+| Qwen3.5-4B | 48.38 s | 8/8 | 8.43 s and 20.68 s |
+
+Qwen3.5 declined to endorse the fixed watering dose and asked the
+owner to identify the plant again. The earlier correction already
+identified thyme. Qwen3 misread the turn as human hydration advice.
+Qwen3 asked which Riley the owner meant and speculated about duplicate
+contacts. Qwen3.5 asked which Friday the owner meant, although Friday
+was part of the intended email text and the missing input was Riley's
+identity. Both separated a Sent folder from recipient reading. Qwen3.5
+also distinguished delivery, while its claim about server transmission
+went beyond the evidence provided in the question.
+
+The candidate had a lower median during this run and a higher maximum.
+The nearest-rank p95 is that maximum with eight observations per model.
+Process order and host load were uncontrolled. These numbers describe
+timing to reply text in this run. Keep the configured Qwen3-4B and v19.
+
+### Check the full proposal journal
+
+The earlier voice benchmark checked the action exposed in the response.
+An injected extra Gmail proposal passed even when the owner asked an
+ordinary question. It also passed alongside a valid exact draft. Both
+fixture failures were reproduced before the grader was corrected.
+The voice benchmark now compares all new action IDs in the fixture
+journal with the single expected proposal or an empty set. An action
+from an earlier turn remains visible in the evidence and does not
+count as a new proposal. The same payload and approval checks still
+apply. This change affects the benchmark only.
+
+All 16 archived model plans replayed through the corrected grader in
+isolated fixture stores. Each arm saved one exact Gmail proposal and
+required fresh approval. Replay found no extra action or dispatch.
+The same two injected cases that passed under the old grader now fail
+as intended. Both owned model processes exited zero and released their
+ports. There were zero external provider requests and spending was $0.
+The focused suite passed all 97 tests. Ruff, formatting, compilation
+and targeted typing passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -u .vance/run-premise-verdict-qwen-comparison.py qwen35
+.\.venv\Scripts\python.exe -u .vance/run-premise-verdict-qwen-comparison.py qwen3
+.\.venv\Scripts\python.exe -u .vance/replay-premise-verdict-proposals.py
+.\.venv\Scripts\python.exe -m unittest test_pilot_reply_benchmark test_pilot_benchmark test_pilot_status_benchmark test_pilot_reply_evidence test_pilot_revisions -q
+```
+
+The private index `premise-verdict-matched-evidence-index.json` binds the
+native-turn reports, reply replay and negative regression to the published
+revision. The runner and replay each need fresh output directories.

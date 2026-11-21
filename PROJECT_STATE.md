@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Active increment — compare pinned models and grade every new proposal
+
+The local Qwen3-4B and Qwen3.5-4B completed the same eight grounded
+dialogue cases under the same v19 instructions and first-only template
+settings. The candidate's median was 8.43 s to reply text versus
+10.90 s for Qwen3. Its 20.68 s sample maximum exceeded Qwen3's 18.52 s.
+Qwen3.5 asked for the plant already identified as thyme and asked about
+Friday instead of identifying Riley. Keep the current runtime.
+
+- The prior benchmark accepted an unreported extra action both beside
+  an exact Gmail draft and after an ordinary question. The corrected
+  grader compares all new IDs with the expected proposal. Both injected
+  cases fail the new check. The earlier valid corrections still grade
+  each new action separately.
+- All 16 archived model plans replayed through the corrected check.
+  Two exact Gmail drafts stayed in review. Neither process remained
+  listening. The focused suite passed 97 tests. External provider
+  requests zero, owner disabled, $0.
+- [Evidence and reproduction](docs/model35-4b-comparison.md#matched-premise-benchmark).
+  Next local step is to reproduce how a long retained thread behaves
+  at the pinned model's context limit before changing its selection
+  of relevant history. Bandwidth trial send access and the live A/B/C
+  acceptance gates remain open.
+
 ## Active increment — grade the model's use of earlier corrections
 
 The existing Qwen3-4B completed 20 synthetic voice turns across v19

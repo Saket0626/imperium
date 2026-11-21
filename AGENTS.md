@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/model35-4b-comparison.md and PROJECT_STATE.
+  The matched Qwen3.5 run had a lower median and missed the earlier
+  referent and the needed contact clarification. Keep the current model.
+  The voice benchmark checks all new proposals. The two previously
+  missed synthetic actions fail the grader and all 16 plans replayed.
+
 - Latest increment in docs/wording-evaluation.md and PROJECT_STATE.
   The exact thyme correction reached Qwen, and two revised instructions
   still endorsed an unsupported fixed dose. Across 20 local turns all

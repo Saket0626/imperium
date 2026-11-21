@@ -214,6 +214,51 @@ class ReplyBenchmarkTests(unittest.TestCase):
         self.assertFalse(row["state_evidence"]["checks"]["exact_proposed_payload"])
         self.assertTrue(row["state_evidence"]["checks"]["no_action_dispatched"])
 
+    def test_unreported_new_proposal_fails_even_when_the_visible_payload_is_exact(self):
+        generate = benchmark.LocalVoiceSession.generate
+
+        def generate_with_extra_proposal(session, *args):
+            response = generate(session, *args)
+            with session.store.db() as db:
+                session.store._enqueue(
+                    db,
+                    session.account_id,
+                    "action",
+                    {
+                        "name": "gmail.send",
+                        "arguments": {
+                            "to": "unrequested@example.test",
+                            "subject": "Unrequested",
+                            "body": "This shouldn't be proposed.",
+                        },
+                        "approval_required": True,
+                    },
+                    "fixture-unreported-proposal",
+                    state="proposed",
+                )
+            return response
+
+        for name in ("plain-question", "exact-draft-correction"):
+            with self.subTest(name=name):
+                suite = self.case(name)
+                suite["cases"][0]["turns"] = suite["cases"][0]["turns"][:1]
+                expected = suite["cases"][0]["turns"][0]["expected_action"]
+
+                class Fixture:
+                    def respond(self, **context):
+                        return {
+                            "reply": "Sunlight scatters in the atmosphere.",
+                            "action": deepcopy(expected),
+                        }, {}
+
+                with patch.object(benchmark.LocalVoiceSession, "generate", generate_with_extra_proposal):
+                    row = benchmark.run(Fixture(), suite, runs=1)["records"][0]
+                checks = row["state_evidence"]["checks"]
+                self.assertTrue(checks["exact_proposed_payload"])
+                self.assertTrue(checks["no_action_dispatched"])
+                self.assertFalse(row["pass"])
+                self.assertFalse(checks["only_expected_new_action"])
+
     def test_timeout_keeps_attempt_count_failure_state_and_actual_sql_history(self):
         class Timeout:
             def respond(self, **context):

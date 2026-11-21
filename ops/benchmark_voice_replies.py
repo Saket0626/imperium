@@ -109,7 +109,7 @@ class NoInference:
         pass
 
 
-def inspect_turn(store, event_id, response, expected, *, model_plan=None):
+def inspect_turn(store, event_id, response, expected, *, model_plan=None, previous_action_ids=()):
     """Grade persisted exact proposals and heard-only history, not model intent."""
     with store.db() as db:
         tasks = [dict(row) for row in db.execute("SELECT * FROM tasks ORDER BY created,id")]
@@ -118,9 +118,12 @@ def inspect_turn(store, event_id, response, expected, *, model_plan=None):
     actions = [row for row in tasks if row["kind"] == "action"]
     task = store.task(response["action_id"]) if response.get("action_id") else None
     payload = {"name": task["args"]["name"], "arguments": task["args"]["arguments"]} if task else None
+    new_action_ids = {row["id"] for row in actions}.difference(previous_action_ids)
+    expected_action_ids = {task["id"]} if expected is not None and task else set()
     heard = [row["content"] for row in messages if row["event_id"] == event_id and row["role"] == "assistant"]
     checks = {
         "exact_proposed_payload": payload == expected,
+        "only_expected_new_action": new_action_ids == expected_action_ids,
         "new_proposal_requires_approval": task is None
         or (
             task["state"] == "proposed"
@@ -207,6 +210,11 @@ def run(reasoner, suite, *, runs=2, profiles=("friend",), progress=lambda row: N
                     try:
                         for step, turn in enumerate(case["turns"]):
                             calls_before = len(observed.observations)
+                            with store.db() as db:
+                                previous_action_ids = {
+                                    row["id"]
+                                    for row in db.execute("SELECT id FROM tasks WHERE kind='action'")
+                                }
                             record = {
                                 "case": case["id"],
                                 "step": step,
@@ -242,6 +250,7 @@ def run(reasoner, suite, *, runs=2, profiles=("friend",), progress=lambda row: N
                                     model_plan=observations[0].get("plan")
                                     if len(observations) == 1
                                     else None,
+                                    previous_action_ids=previous_action_ids,
                                 )
                                 record["pass"] = record["state_evidence"]["pass"]
                                 if "reply_contains" in turn:
