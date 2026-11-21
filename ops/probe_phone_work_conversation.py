@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 import struct
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from imperium.pilot import bandwidth_speech_host, voice_evaluation
 from imperium.pilot.audio import decode_mulaw
@@ -195,6 +196,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
+    parser.add_argument("--decode-ms", choices=(40, 100), type=int, default=100)
     parser.add_argument(
         "--acknowledged-correction",
         type=Path,
@@ -209,6 +211,7 @@ def main():
     mode.add_argument("--analysis", choices=("off", "fixture"))
     mode.add_argument("--listener-output", type=Path, help="New offline A/B bundle using both conditions")
     args = parser.parse_args()
+    stability_samples = getattr(bandwidth_speech_host, "_BACKCHANNEL_STABILITY_SAMPLES", args.decode_ms * 16)
     if args.resume_during_reply and not args.acknowledged_correction:
         parser.error("--resume-during-reply requires --acknowledged-correction")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
@@ -220,7 +223,10 @@ def main():
     if output:
         output.mkdir(parents=True, exist_ok=False)
     try:
-        with WindowsPhoneSynthesizer() as synthesize:
+        with (
+            WindowsPhoneSynthesizer() as synthesize,
+            patch.object(bandwidth_speech_host, "_FRAME_SAMPLES", args.decode_ms * 16),
+        ):
             synthesize.prepare()
             inputs = {
                 code: synthesize(
@@ -251,6 +257,8 @@ def main():
             }
         payload = {
             "source": args.source,
+            "decode_ms": args.decode_ms,
+            "backchannel_stability_ms": stability_samples / 16,
             "acknowledged_correction": bool(args.acknowledged_correction),
             "resume_during_reply": args.resume_during_reply,
             "input_sha256": [sha256(data).hexdigest() for data in inputs.values()],

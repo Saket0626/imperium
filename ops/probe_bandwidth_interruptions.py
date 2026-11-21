@@ -22,8 +22,20 @@ from probe_voice_interruptions import REPLY, load_cases, stats
 from test_pilot_bandwidth_voice import BandwidthVoiceTests, media_frame, stream_event
 
 
+_JITTER_SECONDS = (0.0, 0.005, 0.017, -0.004)
+
+
 def trial(
-    model, synthesize, opening, case, stimulus, *, during_render=False, return_echo=False, finish_reply=False
+    model,
+    synthesize,
+    opening,
+    case,
+    stimulus,
+    *,
+    during_render=False,
+    return_echo=False,
+    finish_reply=False,
+    jitter=False,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
@@ -119,7 +131,8 @@ def trial(
                         resumed_input_at = time.monotonic()
                     client.send(media_frame(sequence, packet))
                     supplied += len(packet)
-                    time.sleep(max(0, began + supplied / 8000 - time.monotonic()))
+                    offset_seconds = _JITTER_SECONDS[sequence % len(_JITTER_SECONDS)] if jitter else 0
+                    time.sleep(max(0, began + supplied / 8000 + offset_seconds - time.monotonic()))
 
             reader = pool.submit(receive, client)
             try:
@@ -254,6 +267,9 @@ def main():
     )
     parser.add_argument("--return-echo", action="store_true", help="Return a quiet copy of received packets")
     parser.add_argument(
+        "--jitter", action="store_true", help="Vary packet arrival timing while preserving order"
+    )
+    parser.add_argument(
         "--backchannel-impulse", action="store_true", help="Add a short click after a backchannel"
     )
     args = parser.parse_args()
@@ -312,11 +328,13 @@ def main():
                 during_render=args.during_render,
                 return_echo=args.return_echo,
                 finish_reply=args.finish_reply,
+                jitter=args.jitter,
             )
             for _ in range(args.repeat)
             for case, stimulus in rows
         ]
     scored = [row for row in records if not row["diagnostic"]]
+    stability_samples = getattr(bandwidth_speech_host, "_BACKCHANNEL_STABILITY_SAMPLES", args.decode_ms * 16)
     times = [
         row["interruptions"][0]["estimated_onset_to_clear_ms"]
         for row in scored
@@ -328,10 +346,12 @@ def main():
                 "evidence": "synthetic PCMU, actual loopback carrier boundary, real Vosk and SAPI",
                 "implementation": "wheel" if ".whl" in bandwidth_speech_host.__file__ else "source",
                 "decode_ms": args.decode_ms,
+                "backchannel_stability_ms": stability_samples / 16,
                 "during_render": args.during_render,
                 "playing_onset": args.playing_onset,
                 "finish_reply": args.finish_reply,
                 "return_echo": args.return_echo,
+                "jitter_seconds": _JITTER_SECONDS if args.jitter else (),
                 "positive": sum(row["expected_interrupt"] for row in scored),
                 "negative": sum(not row["expected_interrupt"] for row in scored),
                 "missed": sum(row["expected_interrupt"] and not row["observed_interrupt"] for row in scored),

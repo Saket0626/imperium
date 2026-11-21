@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/streaming-recognizer-comparison.md and
+  PROJECT_STATE. The full Calendar call passed with 40 ms and 100 ms
+  decoder packets at fixed backchannel stability. A recording injected
+  before playback still causes false clears. The 40 ms setting stays
+  in the lab. Source and wheel each passed 55 checks. Owner disabled, $0.
+
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   Authenticated Bandwidth stream callbacks and the local socket closure
   share a native stream ID in the activity journal. Reorder and duplicate

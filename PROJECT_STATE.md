@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — test shorter decoder packets through full calls
+
+The replay tools compare decoder packet size while keeping the decoder's
+backchannel stability requirement at 100 ms. Both sizes, with the same
+voice fixtures and six-frame model, kept the paused correction in one
+turn. They retired Thursday's proposal and recorded exactly one approved
+Friday fixture event with a matching text. Both also handled the paused
+backchannel and spoke an update during Calendar verification.
+
+- [Full call and jitter comparison](docs/streaming-recognizer-comparison.md#full-calendar-calls-and-jitter-at-reply-onset).
+  Both sizes heard archived assistant speech injected before reply
+  playback as caller input. The 40 ms replay split it into two turns.
+  The existing 100 ms setting remains the default. Source and exact
+  wheel each passed 55 checks. Physical call and listening evidence
+  remain open. Owner disabled, $0.
+
 ## Active increment — correlate the carrier stream and the local socket
 
 The Bandwidth stream offer requests authenticated lifecycle callbacks.

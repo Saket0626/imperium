@@ -274,15 +274,104 @@ audio over the same socket.
 The timing starts at estimated voiced input. The recognition source
 position for the correction was 600–620 ms and for quiet speech it was
 780–800 ms. Time from result readiness to sending clear was much
-smaller. The runner also changes the shared minimum ASR stability
-window with packet size. Treat the result as a comparison of these lab
-settings. Forty milliseconds remains a lab candidate pending replay of
-paused corrections, onset during synthesis, transport jitter and the
-full approved Calendar call. Neither arm met the 300 ms lab target.
+smaller. The runner at that checkpoint also changed the shared minimum
+ASR stability window with packet size. The follow-up below holds that
+window fixed and exercises the complete approved Calendar workflow.
+Neither original arm met the 300 ms lab target.
 
 ```powershell
 $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 foreach ($packet in 100,40) {
     .\.vance\activity-env\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/vosk-acoustic-window/6 --waveforms .vance/interruption-baseline-waveforms.json --playing-onset --return-echo --finish-reply --repeat 2 --decode-ms $packet --case quiet --case correction --case backchannel --case injected-assistant-echo --case continuous-noise
 }
+```
+
+### Full Calendar calls and jitter at reply onset
+
+The current comparison keeps the backchannel stability window at 100 ms
+for both decoder packet sizes. The earlier runner varied both. Each arm
+used the same six-frame Vosk model, synthetic 8 kHz μ-law conversation,
+Windows synthesis, and authenticated local media socket. The Calendar
+and messaging responses came from fixtures.
+
+| Full call | 100 ms median / p95 | 40 ms median / p95 |
+| --- | ---: | ---: |
+| “Wait” then a paused Friday correction | 676 / 723 ms | 672 / 672 ms |
+| Backchannel then a Friday correction as the reply starts | 1,232 / 1,748 ms | 1,187 / 1,703 ms |
+
+Each row has two interruptions per arm from one call. Times start at the
+first voiced frame of the capture and end at clear submission. The second
+row includes the backchannel and deliberate 600 ms gap on the correction
+turn. All four calls used identical input hashes by scenario, kept four
+caller turns, cancelled Thursday's proposal, and required a fresh review
+for Friday. Each continued through a spoken tool-wait update, one verified
+fixture Calendar write and the same exact fixture follow-up text.
+The 40 ms backchannel call also repeated from the exact wheel with the
+same input hashes, four turns, two clears, one write and the same text.
+
+The during-synthesis replay added repeating packet timing offsets of
+0, 5, 17 and −4 ms to the nominal send times. Both sizes handled three
+intended interruptions. The quiet request and direct correction sent
+zero stale reply samples. A backchannel followed by a correction yielded
+to the new speech and cleared 547 ms after the resumed input at 100 ms,
+and 500 ms at 40 ms. Backchannel alone, continuous noise and a click
+after a backchannel each let the reply finish.
+
+Both arms accepted the prerecorded assistant speech injected before any
+current reply was submitted. The 100 ms arm recorded one false clear and
+one extra caller turn. The 40 ms arm recorded two false clears and two
+extra caller turns. This case represents independently audible speech
+that matches VANCE's words before there is an outgoing reply to compare.
+It is a separate condition from echo returned during actual playback.
+
+The exact wheel also replayed the same five inputs under jitter while
+the reply was already playing. Both arms caught two interruptions and
+let all three negative cases finish byte-for-byte, including injected
+echo. The five input and rendered reply hashes match between arms.
+
+| Decoder packet | Median / p95 to clear submission | Missed / false clears |
+| --- | ---: | ---: |
+| 100 ms | 745 / 870 ms (n=2) | 0 / 0 |
+| 40 ms | 736 / 822 ms (n=2) | 0 / 0 |
+
+The 100 ms default stays in place. The shorter mode remains available
+in the probe, with no consistent timing advantage across the full calls
+and an extra false clear on the recording injected before playback.
+The roughly 300 ms lab target and carrier timing still need evidence.
+The next comparison should replay the same clip as returned audio and
+as independent room speech, grading interruptions and transcripts separately.
+
+The new stability regression reproduced early release on the previous
+wheel. The updated source and wheel each passed 55 targeted checks.
+All 156 runtime files in the wheel matched the source. Owner disabled,
+no live requests, and $0 spent.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+$model = '.vance/vosk-acoustic-window/6'
+$waveforms = '.vance/interruption-baseline-waveforms.json'
+foreach ($packet in 100,40) {
+    .\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --source source --model $model --decode-ms $packet --analysis off
+    .\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --source source --model $model --decode-ms $packet --analysis off --acknowledged-correction $waveforms --resume-during-reply
+    .\.vance\activity-env\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model $model --waveforms $waveforms --decode-ms $packet --during-render --return-echo --finish-reply --jitter --case quiet --case correction --case backchannel --case injected-assistant-echo --case continuous-noise --backchannel-gap 600 --backchannel-impulse
+}
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-short-packets
+$wheel = Get-Item .vance/wheels/phone-short-packets/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+foreach ($packet in 100,40) {
+    .\.vance\activity-env\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model $model --waveforms $waveforms --decode-ms $packet --playing-onset --return-echo --finish-reply --jitter --case quiet --case correction --case backchannel --case injected-assistant-echo --case continuous-noise
+}
+.\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --source wheel --model $model --decode-ms 40 --analysis off --acknowledged-correction $waveforms --resume-during-reply
+$voice = 'test_pilot_bandwidth_voice.BandwidthVoiceTests.'
+$tests = @('test_pilot_voice_interruption', 'test_pilot_recognition_worker')
+$tests += @(
+    $voice + 'test_shorter_decoder_packets_preserve_backchannel_stability'
+    $voice + 'test_backchannel_release_needs_stable_words_and_decoded_quiet'
+    $voice + 'test_guessed_word_after_backchannel_does_not_cut_streamed_reply'
+    $voice + 'test_reply_ready_during_backchannel_resumes_without_a_clear'
+    $voice + 'test_streamed_correction_after_backchannel_keeps_exact_calendar_approval'
+    $voice + 'test_streamed_correction_and_calendar_receipt_use_the_bound_rcs_thread'
+    $voice + 'test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval'
+)
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @tests
 ```

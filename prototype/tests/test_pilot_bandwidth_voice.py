@@ -986,6 +986,15 @@ class BandwidthVoiceTests(unittest.TestCase):
         capture.playback_filtered = True
         self.assertFalse(capture.recognized_backchannel())
 
+    def test_shorter_decoder_packets_preserve_backchannel_stability(self):
+        capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 4800, 0.3, True, "")
+        with patch("imperium.pilot.bandwidth_speech_host._FRAME_SAMPLES", 640):
+            capture.endpoint.observe("mmm", 12000)
+            capture.endpoint.observe("mmm", 12960)
+            self.assertFalse(capture.backchannel_quiet())
+            capture.endpoint.observe("mmm", 13600)
+            self.assertTrue(capture.backchannel_quiet())
+
     def test_streamed_backchannel_does_not_create_an_owner_turn_between_replies(self):
         def synthesize(*_):
             self.fail("A backchannel requested an assistant reply")

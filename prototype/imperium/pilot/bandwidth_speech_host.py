@@ -54,6 +54,7 @@ _HANDOFF_NOTICES = {
 _CALLER_FIRST_AUDIO_GRACE = 1.2
 _BACKCHANNEL_CONTINUATION_GRACE = 1.85
 _BACKCHANNEL_QUIET_SAMPLES = 16000 * 480 // 1000
+_BACKCHANNEL_STABILITY_SAMPLES = 1600
 _CONTINUATION_PAUSE_SAMPLES = 16000 * 100 // 1000
 _NASAL_BACKCHANNELS = {("mm",), ("mmm",), ("mhm",), ("mm", "him"), ("mm", "hm")}
 _BACKCHANNEL_YIELD_WINDOW = 1.0
@@ -139,7 +140,7 @@ class _Capture:
         cursor = self.endpoint.cursor
         return (
             self.start + cursor - self.last_voice_end >= _BACKCHANNEL_QUIET_SAMPLES
-            and cursor - self.endpoint.changed_at >= _FRAME_SAMPLES
+            and cursor - self.endpoint.changed_at >= _BACKCHANNEL_STABILITY_SAMPLES
         )
 
 
