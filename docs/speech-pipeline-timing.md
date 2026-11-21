@@ -1,5 +1,86 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Compare final transcripts on caller-only and mixed date corrections
+
+The caller-only probe reproduced “wait I'm in Friday afternoon”
+from the same Zira PCMU bytes as the earlier signed replay. The
+same phrase was exact with David. On a separate literal “I am in
+the Friday afternoon session” control, both voices decoded
+literally. These results isolate the original failure to
+recognition of that caller input.
+
+The lab now grades Whisper tiny.en and Vosk on identical decoded
+caller PCM. The signed path also copies the PCM submitted to Vosk
+for the first overlapping capture and compares completed captures
+after the fixture call ends. The report includes separate hashes for
+caller PCMU, returned audio, combined input and decoder input. It
+scores exact words after case and punctuation normalization and
+records first-reply completion and the actual admitted transcript.
+The Whisper model receives only synthetic capture audio in memory.
+
+Direct caller-only phone-format results were 8/10 exact for Vosk
+and 10/10 for Whisper. Whisper recovered the Zira Friday request
+and “Actually, make it Thursday at noon.” Its median/p95 decode
+was 875/1,319 ms across ten clips, with a 434 ms model load in
+the same process. The raw negative controls produced “Mm-home”
+for a backchannel, the assistant's own words on echo, and a
+blank-audio token on noise. The independent pass therefore needs
+the existing speech and interruption decisions in front of it.
+
+The local sherpa-onnx lab uses Whisper tiny.en at upstream revision
+`d026532c022fa99fd789d6b32446a1df7b6bfc43`. The INT8 encoder and
+decoder matched their upstream LFS SHA-256 values, and the token
+table matched its Git blob. The private provenance record lists all
+three digests. The production phone path uses the configured Vosk
+and the existing reply, action review and approval boundaries.
+[Sherpa Whisper documentation](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/whisper/tiny.en.html) · [Pinned model files](https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/tree/d026532c022fa99fd789d6b32446a1df7b6bfc43).
+
+| Signed fixture condition | Completed / attempted | Vosk final exact | Vosk exact admitted | Whisper final exact |
+| --- | ---: | ---: | ---: | ---: |
+| Caller-only | 10/10 | 8/10 | 7/10 | 10/10 |
+| Steady returned audio | 9/10 | 8/9 | 6/9 | 9/9 |
+
+One steady call failed its opening fixture before a comparable
+overlap was available. The original attempt is preserved. The
+isolated retry reached the overlap. Both recognizers agreed on
+the wrong “I'm in Friday afternoon” wording, and the current
+host asked for a repeat. In two additional shifted-return cases,
+Whisper recovered the exact Friday and Thursday wording from
+the same completed PCM that Vosk misheard. Together the signed
+comparisons contain 21 exact Whisper results in 22 completed
+speech captures. Replays of the same caller input contribute
+separate observations.
+
+Whisper took 878 ms median and 1,135 ms p95 on the 19 initial
+completed captures. This measures decoder work after call
+completion. All three
+signed controls preserved the first reply with zero clears or
+external effects. On those captured inputs the independent
+decoder produced a short syllable, part of the assistant's reply
+and a music token. A future readback experiment needs caller
+confirmation even when the models agree and needs to measure the
+additional wait. The current evaluation is synthetic. Physical
+handset acceptance and the playback timing target remain open.
+
+Source and the exact tested wheel each passed 60 focused tests.
+All 156 packaged runtime files matched source. Lint, formatting,
+typing, compilation and dependency checks passed. The owner
+runtime stayed disabled and the comparison cost $0.
+
+```powershell
+$wheel = Get-Item .vance/wheels/phone-revised-opening/vance_pilot-0.1.0-py3-none-any.whl
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;prototype;prototype/tests;ops'
+$assets = @('--vosk-model','.vance/vosk-acoustic-window/6','--whisper-model','.vance/whisper-tiny-en-d026532')
+$controls = @('--controls','.vance/interruption-baseline-waveforms.json')
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py --source source @assets --clean-only --output .vance/NEW-date-clean.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py --source source @assets --clean-only --case friday --voice zira @controls --output .vance/NEW-date-controls.jsonl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py --source wheel @assets --conditions caller-only steady @controls --output .vance/NEW-date-signed.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py --source wheel @assets --case friday --voice zira --conditions steady shifted --output .vance/NEW-date-friday-retry.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py --source wheel @assets --case thursday --voice zira --conditions shifted --output .vance/NEW-date-thursday-shifted.jsonl
+```
+
 ## Ask for a repeat when overlapping speech produces unstable opening words
 
 The saved high-confidence failure moved through “get on,” “I'm

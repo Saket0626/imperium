@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — isolate date-correction substitutions and compare final decoding
+
+- The exact archived Zira caller bytes reproduced “I'm in” for
+  “I meant” on Vosk. Whisper tiny.en recovered it and preserved
+  the literal “I am in” control. Direct comparison was 10/10
+  exact for Whisper and 8/10 for Vosk.
+- Whisper was exact on 21 of 22 completed signed synthetic captures.
+  Vosk decoded 16 exactly and admitted 13. On a steady retry both
+  agreed on the same wrong words and the host asked for a repeat.
+  Both shifted-return corrections were exact in Whisper. All three
+  playback controls completed, and the alternate also heard the
+  assistant's returned words on controls.
+- Next, evaluate a bounded confirmation flow for decoder
+  disagreement after the existing playback and action gates.
+  The independent replay took 878 ms median and 1,135 ms p95.
+  Physical handset verification is open. Owner disabled, $0.
+  [Date recognition evidence](docs/speech-pipeline-timing.md#compare-final-transcripts-on-caller-only-and-mixed-date-corrections)
+
 ## Active increment — stop a confident mixed-audio substitution from entering history
 
 - Three incompatible opening words within one decoder segment now

@@ -119,6 +119,17 @@ def provisional_replay(factory, pcm, reference, expected, preroll_samples, batch
     }
 
 
+def final_replay(decode, pcm, expected):
+    began = perf_counter()
+    transcript = decode(pcm)
+    elapsed = (perf_counter() - began) * 1000
+    return {
+        "final_transcript": transcript,
+        "exact_utterance": words(transcript) == expected if expected is not None else None,
+        "decode_ms": elapsed,
+    }
+
+
 def trace_call(
     model,
     synthesize,
@@ -130,6 +141,7 @@ def trace_call(
     fixed_echo=None,
     attenuation=True,
     provisional_decoders=(),
+    final_decoders=(),
 ):
     decoder = RecordedDecoder(model)
     wire = sha256()
@@ -140,6 +152,7 @@ def trace_call(
     send_to_decoder = bandwidth_speech_host._Call._send_to_decoder
     provisional_capture = None
     primary_cue = None
+    captured_final = None
     playback_pcm = bytearray()
     tail_frames = filtered_tail_frames = 0
 
@@ -177,11 +190,11 @@ def trace_call(
         return original_frame(sequence, packet)
 
     def decode(call, result):
-        nonlocal primary_cue
+        nonlocal primary_cue, captured_final
         capture = call.capture
         watched = capture is not None and capture.watch and call.recognition.current(result)
         original_decode(call, result)
-        if not watched or not (result.text or result.kind == "flush" or result.error):
+        if capture is None or not watched or not (result.text or result.kind == "flush" or result.error):
             return
         row = {
             "kind": result.kind,
@@ -213,9 +226,12 @@ def trace_call(
                     "unstable_mixed_opening": bool(capture.playback_mixed and opening and opening.unstable),
                 },
             )
+            if capture is provisional_capture:
+                captured_final = row["final_text"]
         watch_feeds.append(row)
         if (
-            capture is provisional_capture
+            provisional_capture is not None
+            and capture is provisional_capture
             and result.kind == "feed"
             and primary_cue is None
             and provisional_cue(result.text, set(words(capture.reference)))
@@ -228,7 +244,7 @@ def trace_call(
         patch.object(bandwidth_speech_host._Call, "_decode", decode),
         nullcontext() if attenuation else patch.object(PhoneEcho, "reduce", lambda _, frame, now: frame),
         patch.object(bandwidth_speech_host._Call, "_send_to_decoder", send)
-        if provisional_decoders
+        if provisional_decoders or final_decoders
         else nullcontext(),
     ):
         began = perf_counter()
@@ -252,9 +268,9 @@ def trace_call(
         native.update(method.encode("ascii") + b"\x00")
         if pcm is not None:
             native.update(len(pcm).to_bytes(2, "big") + pcm)
-    expected = _EXPECTED.get(case["case"])
+    expected = case.get("expected_words", _EXPECTED.get(case["case"]))
     turns = result["fixture_transcripts"][1:]
-    if provisional_capture is not None:
+    if provisional_capture is not None and provisional_decoders:
         reference = set(words(provisional_capture.reference))
         preroll = provisional_capture.first_voice_sample - provisional_capture.start
         provisional = {
@@ -269,6 +285,22 @@ def trace_call(
             "samples": len(playback_pcm) // 2,
             "current_decoder_cue": primary_cue,
             "offline_decoders": provisional,
+        }
+    if final_decoders:
+        # Compare only complete synthetic captures, after the signed call ends.
+        result["final_comparison"] = {
+            "pcm_sha256": sha256(playback_pcm).hexdigest() if playback_pcm else None,
+            "samples": len(playback_pcm) // 2,
+            "capture_finished": captured_final is not None,
+            "primary_transcript": captured_final,
+            "primary_exact": words(captured_final) == expected
+            if captured_final is not None and expected is not None
+            else None,
+            "alternates": {
+                name: final_replay(decode, playback_pcm, expected) for name, decode in final_decoders
+            }
+            if captured_final is not None and 0 < len(playback_pcm) <= 12 * 32000
+            else {},
         }
     return result | {
         "trial_ms": wall_ms,

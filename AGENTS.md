@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest date-correction evidence in docs/speech-pipeline-timing.md.
+  Caller-only audio reproduced the substitution. Whisper was exact
+  on 21 of 22 completed signed inputs offline. It agreed with Vosk on
+  one wrong phrase and decoded returned assistant speech. Test a
+  caller-confirmed readback with the existing gates. Owner disabled, $0.
+
 - Latest mixed phone wording evidence in docs/speech-pipeline-timing.md.
   Three incompatible opening words in one decoder segment now request
   a repeat on mixed playback. The archived high-confidence failure is
