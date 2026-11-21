@@ -210,6 +210,42 @@ def _urgent(preferences: dict[str, Any], urgency: str, category: Any) -> bool:
     return category.get("currency") == currency and value >= minimum
 
 
+def _temporary_rules(value: Any) -> dict[str, dict[str, Any]]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("invalid temporary restriction")
+    if "by_channel" in value:
+        rules = value["by_channel"]
+        if set(value) != {"by_channel"} or not isinstance(rules, dict) or set(rules) - CHANNELS:
+            raise ValueError("invalid temporary restriction channels")
+    else:
+        rules = {channel: value for channel in _channels(value.get("channels", ["sms", "voice"]))}
+    result = {}
+    for channel, rule in rules.items():
+        if not isinstance(rule, dict) or type(rule.get("allow_urgent", False)) is not bool:
+            raise ValueError("invalid temporary restriction")
+        result[channel] = {
+            "until": _epoch(rule.get("until")),
+            "allow_urgent": rule.get("allow_urgent", False),
+            "urgent_categories": sorted(_categories(rule.get("urgent_categories", []))),
+        }
+    return result
+
+
+def merge_contact_update(preferences: dict[str, Any], update: dict[str, Any], now: float) -> dict[str, Any]:
+    """Apply a parsed temporary edit only to the owner's selected channels."""
+    temporary = update.get("temporary_restriction")
+    if temporary is None:
+        return update
+    active = _temporary_rules(preferences.get("temporary_restriction"))
+    for channel, rule in _temporary_rules(temporary).items():
+        if rule["until"] > now:
+            active[channel] = rule
+    active = {channel: rule for channel, rule in active.items() if rule["until"] > now}
+    return update | {"temporary_restriction": {"by_channel": active} if active else None}
+
+
 def contact_decision(
     preferences: dict[str, Any],
     now: float,
@@ -240,21 +276,18 @@ def contact_decision(
         start = end = None
         if quiet_start is not None:
             start, end = _clock(quiet_start), _clock(quiet_end)
-        temporary = preferences.get("temporary_restriction")
-        if temporary is not None:
-            if not isinstance(temporary, dict):
-                return refused
-            until = _epoch(temporary.get("until"))
-            restricted = _channels(temporary.get("channels", ["sms", "voice"]))
-            allow_urgent = temporary.get("allow_urgent", False)
-            if type(allow_urgent) is not bool:
-                return refused
-        else:
-            until, restricted, allow_urgent = instant, set(), False
+        temporary = _temporary_rules(preferences.get("temporary_restriction")).get(channel)
         if channel not in preferred:
             return dict(allowed=False, reason="channel-not-preferred", next_at=None)
-        if channel in restricted and instant < until and not (urgent and allow_urgent):
-            return dict(allowed=False, reason="temporary-restriction", next_at=until)
+        temporary_exception = False
+        if temporary and instant < temporary["until"]:
+            name = category.get("name") if isinstance(category, dict) else category
+            temporary_exception = temporary["allow_urgent"] and (
+                urgent
+                or (urgency == "urgent" and isinstance(name, str) and name in temporary["urgent_categories"])
+            )
+            if not temporary_exception:
+                return dict(allowed=False, reason="temporary-restriction", next_at=temporary["until"])
         if start is not None and end is not None and not urgent:
             local = datetime.fromtimestamp(instant, zone)
             clock = local.time()
@@ -269,7 +302,11 @@ def contact_decision(
                 future = [value for value in candidates if value > instant]
                 resume = future[0] if future else _wall_instants(end_day + timedelta(days=1), end, zone)[0]
                 return dict(allowed=False, reason="quiet-hours", next_at=resume)
-        return dict(allowed=True, reason="urgent-exception" if urgent else "allowed", next_at=None)
+        return dict(
+            allowed=True,
+            reason="urgent-exception" if urgent or temporary_exception else "allowed",
+            next_at=None,
+        )
     except (ValueError, TypeError, OverflowError, OSError):
         return refused
 
@@ -329,12 +366,14 @@ def parse_contact_request(text: str, now: float, timezone: str) -> dict[str, Any
             scope = temporary[1]
             channels = ["sms"] if scope == "text" else ["voice"] if scope == "call" else ["sms", "voice"]
             allow_urgent = " unless " in normalized
-            update: dict[str, Any] = {
-                "temporary_restriction": dict(until=until, channels=channels, allow_urgent=allow_urgent)
+            return {
+                "temporary_restriction": {
+                    "until": until,
+                    "channels": channels,
+                    "allow_urgent": allow_urgent,
+                    "urgent_categories": ["important"] if allow_urgent else [],
+                }
             }
-            if allow_urgent:
-                update["urgent_categories"] = ["important"]
-            return update
         quiet = re.fullmatch(r"(?:set )?quiet hours (?:from )?(.+?) (?:to|until) (.+)", normalized)
         if quiet:
             return {"quiet_start": _natural_clock(quiet[1]), "quiet_end": _natural_clock(quiet[2])}
@@ -355,6 +394,20 @@ def parse_contact_request(text: str, now: float, timezone: str) -> dict[str, Any
     except (ValueError, TypeError, OverflowError, OSError):
         return None
     return None
+
+
+def temporary_contact_confirmation(update: dict[str, Any], timezone: str) -> str:
+    restriction = update["temporary_restriction"]
+    if restriction is None:
+        return "I cleared temporary contact pauses. Your usual contact settings still apply."
+    channels = {("sms",): "texts", ("voice",): "calls", ("sms", "voice"): "texts and calls"}
+    paused = channels[tuple(sorted(restriction["channels"]))]
+    until = datetime.fromtimestamp(restriction["until"], _zone(timezone))
+    local_time = until.strftime("%I:%M %p %Z").lstrip("0")
+    reply = f"I saved a pause on {paused} until {local_time} on {until:%B} {until.day}."
+    if restriction["allow_urgent"]:
+        reply += " Qualifying urgent updates can still get through. Quiet hours still apply."
+    return reply
 
 
 def _timestamp(value: Any) -> float:

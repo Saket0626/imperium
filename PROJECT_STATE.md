@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — keep contact pauses independent
+
+Signed text controls can pause texts and calls separately. A
+one-day urgent exception stays scoped to the selected pause.
+The final Bandwidth submission gate also checks the latest
+contact settings after OAuth. A late pause prevented the
+fixture message POST that the old wheel reached.
+
+- A reopened fixture held routine text and delivered one qualifying
+  test update. An old confirmation expired without sending.
+- Source and wheel each passed 267 tests. Four focused cases passed
+  four packaged repetitions.
+- [Contact policy evidence](docs/policy.md#verify-independent-pauses-through-the-outbound-boundary).
+  Owner disabled, $0. The live handset route remains open.
+
 ## Active increment — scope the text work overview
 
 Bare `STATUS` lists recent visible actions in the current account

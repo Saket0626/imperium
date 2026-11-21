@@ -669,18 +669,24 @@ class Store:
                 payload["status_target"] = status_target
             elif is_followup(text):
                 payload.update(capture_followup(self, db, account, event_id))
-            from .policy import parse_contact_request
+            from .policy import merge_contact_update, parse_contact_request
 
             update = parse_contact_request(text.strip(), now, account["timezone"])
             if update is not None:
                 prefs = json.loads(account["preferences"])
-                prefs.update(update)
-                db.execute("UPDATE accounts SET preferences=? WHERE id=?", (encode(prefs), account_id))
-                db.execute(
-                    "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'preferences-updated',?,?)",
-                    (account_id, encode({"source": event_id, "update": update}), now),
-                )
-                payload["preference_update"] = update
+                try:
+                    merged = merge_contact_update(prefs, update, now)
+                except (ValueError, TypeError, OverflowError, OSError):
+                    payload["preference_update_refused"] = True
+                else:
+                    prefs.update(merged)
+                    db.execute("UPDATE accounts SET preferences=? WHERE id=?", (encode(prefs), account_id))
+                    db.execute(
+                        "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'preferences-updated',?,?)",
+                        (account_id, encode({"source": event_id, "update": merged}), now),
+                    )
+                    payload["preference_update"] = update
+                    payload["preference_timezone"] = account["timezone"]
             cancel = re.fullmatch(r"(?i)cancel\s+([a-f0-9]{32})", text.strip())
             if cancel:
                 payload["cancel_result"] = self._cancel(db, account_id, cancel[1])
@@ -843,6 +849,7 @@ class Store:
         expected_epoch=None,
         command=None,
         channel="sms",
+        merge_contact=False,
     ):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -864,6 +871,10 @@ class Store:
                 if presentation is None or presentation["kind"] != "update":
                     return presentation
                 update = {"communication": presentation["preferences"]["communication"]}
+            if merge_contact:
+                from .policy import merge_contact_update
+
+                update = merge_contact_update(prefs, update, self.clock())
             prefs = update_preferences(prefs, update)
             ZoneInfo(prefs["timezone"])
             db.execute(
@@ -1681,12 +1692,13 @@ class Store:
             ).fetchone()
             if (
                 row is None
+                or row["expires"] <= self.clock()
                 or (source_owner is not None and row["owner"] != source_owner)
                 or (source_current is not None and not source_current())
             ):
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             handoff = task["args"].get("voice_handoff")
-            if handoff and (row["expires"] <= self.clock() or not row["provisioned"]):
+            if handoff and not row["provisioned"]:
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             from .privacy import blocked
 
@@ -1950,7 +1962,9 @@ class Store:
             )
         return True
 
-    def finish(self, task, state, *, result=None, error=None, retry_at=None, reply=None, _db=None):
+    def finish(
+        self, task, state, *, result=None, error=None, retry_at=None, reply=None, reply_expires=None, _db=None
+    ):
         with self.db() if _db is None else nullcontext(_db) as db:
             if _db is None:
                 db.execute("BEGIN IMMEDIATE")
@@ -2037,7 +2051,10 @@ class Store:
                         and status.get("resolution") == "ambiguous"
                     ):
                         metadata["status_target"] = target
-                self._enqueue_reply(db, task, reply, task["id"] + ":reply", metadata=metadata)
+                if reply_expires is None or self.clock() < reply_expires:
+                    self._enqueue_reply(
+                        db, task, reply, task["id"] + ":reply", metadata=metadata, expires=reply_expires
+                    )
             return True
 
     @staticmethod

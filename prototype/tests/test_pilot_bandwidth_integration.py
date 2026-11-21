@@ -27,6 +27,7 @@ from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, Goo
 from imperium.pilot.revisions import link_action
 from imperium.pilot.service import Application
 from imperium.pilot.store import Store, encode, identity, utc
+from imperium.pilot.policy import contact_decision
 from test_pilot_bandwidth import Response, Session, token
 from test_pilot_google import CALENDAR_URL, GoogleHTTP
 
@@ -585,6 +586,126 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertIn(f"{work} is cancelled.", updated["text"])
         self.assertEqual(self.post([self.terminal(updated["tag"], receipt="message2")]), "200 OK")
         self.assertEqual(self.store.task(updated["tag"])["state"], "delivered")
+
+    def test_two_text_contact_pauses_preserve_their_independent_scopes(self):
+        self.now = datetime.fromisoformat("2026-11-19T21:00:00+00:00").timestamp()
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.now += 61
+        self.assertEqual(self.post([self.event("Company on habitat", "company")]), "200 OK")
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        self.store.set_preferences("owner", {"urgent_categories": ["family"]})
+        routine = self.store.enqueue("owner", "sms", {"body": "Scheduled routine update"}, "routine")
+        pause_texts = self.event("Don't text me today unless something important happens", "pause-texts")
+        pause_calls = self.event("Don't call me today", "pause-calls")
+        self.assertEqual(self.post([pause_texts, pause_calls]), "200 OK")
+        self.assertEqual(self.post([pause_texts]), "200 OK")
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot.store = self.store
+        prefs = self.store.account("owner")["preferences"]
+        with self.subTest("standing urgent categories"):
+            self.assertEqual(prefs["urgent_categories"], ["family"])
+        with self.subTest("text pause after call pause"):
+            self.assertFalse(contact_decision(prefs, self.now)["allowed"])
+        self.assertFalse(
+            contact_decision(prefs, self.now, channel="voice", urgency="urgent", category="important")[
+                "allowed"
+            ]
+        )
+        while self.pilot.run_once():
+            pass
+        self.assertEqual(self.payloads, [])
+        self.assertEqual(self.store.task(routine)["error"], "temporary-restriction")
+        consent_turn = identity("owner", "conversation", "pause-texts")
+        saved = self.store.task(consent_turn)["result"]["reply"]
+        self.assertIn("pause on texts until 12:00 AM CST on November 20", saved)
+        self.assertIn("Quiet hours still apply", saved)
+        with self.store.db() as db:
+            updates = db.execute(
+                "SELECT COUNT(*) FROM activity WHERE event='preferences-updated' AND "
+                "json_extract(detail,'$.source') IN ('pause-texts','pause-calls')"
+            ).fetchone()[0]
+            self.assertEqual(updates, 2)
+
+        self.store.enqueue(
+            "owner",
+            "sms",
+            {"body": "Trusted important update"},
+            "important",
+            urgency="urgent",
+            category="important",
+        )
+        self.assertTrue(self.pilot.run_once())
+        (message,) = self.payloads
+        self.assertEqual(message["text"], "Trusted important update")
+        self.assertEqual(self.post([self.terminal(message["tag"], receipt="message1")]), "200 OK")
+        expiry = datetime.fromisoformat("2026-11-20T06:00:00+00:00").timestamp()
+        self.assertFalse(contact_decision(prefs, expiry - 1)["allowed"])
+        self.assertTrue(contact_decision(prefs, expiry)["allowed"])
+        self.assertTrue(contact_decision(prefs, expiry, channel="voice")["allowed"])
+
+    def test_contact_pause_arriving_during_configured_bandwidth_oauth_prevents_submission(self):
+        config = {
+            "public_base_url": "https://test.invalid",
+            "limits": {"sms_per_24h": 3},
+            "bandwidth": {
+                "owner": {
+                    "account_id": "1234567",
+                    "application_id": self.adapter.application,
+                    "client_id_env": "VANCE_TEST_ID",
+                    "client_secret_env": "VANCE_TEST_SECRET",
+                    "callback_username_env": "VANCE_TEST_USER",
+                    "callback_password_env": "VANCE_TEST_PASSWORD",
+                }
+            },
+        }
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        operation = self.store.enqueue("owner", "sms", {"body": "Routine update"}, "pending-oauth")
+        fixture = self
+
+        class PauseDuringOAuth(Session):
+            def mount(self, *_):
+                pass
+
+            def post(self, url, **kwargs):
+                response = super().post(url, **kwargs)
+                if url == TOKEN_URL:
+                    fixture.assertEqual(
+                        fixture.post([fixture.event("Don't text me today", "pause-during-oauth")]), "200 OK"
+                    )
+                return response
+
+        session = PauseDuringOAuth([token(), Response(403, {})])
+        environment = {
+            "VANCE_TEST_ID": "test-id",
+            "VANCE_TEST_SECRET": "test-secret",
+            "VANCE_TEST_USER": "test-user",
+            "VANCE_TEST_PASSWORD": "synthetic-callback-secret-0123456789",
+        }
+        adapters = Adapters(self.store, config)
+        self.addCleanup(adapters.close)
+        pilot = Pilot(self.store, reasoner=None, sms_adapter=adapters)
+        with (
+            patch.dict(os.environ, environment),
+            patch("imperium.pilot.bandwidth.requests.Session", return_value=session),
+        ):
+            self.assertTrue(pilot.run_once())
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        task = self.store.task(operation)
+        self.assertEqual((task["state"], task["error"]), ("failed", "contact-policy-changed"))
+        while pilot.run_once():
+            pass
+        expiry = self.store.task(identity("owner", "conversation", "pause-during-oauth"))["args"][
+            "preference_update"
+        ]["temporary_restriction"]["until"]
+        self.now = expiry
+        self.assertFalse(pilot.run_once())
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
 
     def test_stale_multipart_suffix_is_retired_after_first_part_issued(self):
         target, original = self.status_batch()

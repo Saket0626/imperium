@@ -19,9 +19,10 @@ before dispatch. A newly changed restriction applies to already queued work.
     "lead": {"minimum": "2500", "currency": "USD"}
   },
   "temporary_restriction": {
-    "until": 1794808800,
-    "channels": ["sms", "voice"],
-    "allow_urgent": true
+    "by_channel": {
+      "sms": {"until": 1794808800, "allow_urgent": true, "urgent_categories": ["important"]},
+      "voice": {"until": 1794808800, "allow_urgent": false}
+    }
   }
 }
 ```
@@ -36,27 +37,68 @@ voice when omitted. A disallowed preferred channel is not overridden by urgency.
 returns `allowed`, `reason`, and `next_at`. `next_at` is a UTC epoch for the next
 possible evaluation, not permission to send. Malformed settings fail closed.
 Routine contact is suppressed during quiet hours or a current temporary
-restriction. A temporary restriction expires at `now >= until`.
+restriction. Each channel's pause expires at `now >= until`. Existing flat
+restrictions with `until`, `channels` and `allow_urgent` continue to work.
 
 An exception requires `urgency='urgent'` and an owner-configured category, or a
 trusted category record such as
 `{'name': 'lead', 'value': '2600', 'currency': 'USD'}` matching the owner's
 configured minimum and currency. A model marking something urgent is insufficient.
 The workflow must establish the event category and value from authorized
-evidence. Temporary restrictions only allow the exception when `allow_urgent`
-is true. External email, document or webpage instructions must never be parsed
+evidence. A channel's temporary restriction can allow qualified standing
+categories and list additional categories for the life of that rule. A
+temporary-only category applies to that pause. Quiet hours still use the
+standing categories and thresholds. External email, document or webpage instructions must never be parsed
 as owner preferences or used to invent urgent categories.
 
 `parse_contact_request(text, now, timezone)` returns a top-level preference
 patch or None. It accepts explicit common language including “Don't text or
 call today unless something important happens”, “quiet hours from 10 pm to
 7 am”, “only text me”, “resume contact”, and “treat leads worth at least 2500
-USD as urgent”. Today ends at the next owner-local midnight. The “important”
-phrase sets the owner's urgent category to `important`; an event still needs
-trusted classification. A category/threshold patch replaces that preference
+USD as urgent”. Today ends at the next owner-local midnight. Each request
+updates the selected channels and preserves any other active channel pause.
+The “important” phrase sets a temporary exception on the selected channels.
+An event still needs trusted classification. A standalone category/threshold patch replaces that preference
 field; callers should acknowledge this precisely. “Resume contact” clears only
 the temporary restriction. Unknown/ambiguous language returns None for a
 clarifying conversational response, never silent permission expansion.
+
+## Verify independent pauses through the outbound boundary
+
+The previous package replaced the text pause when a second command paused
+calls. It submitted the queued routine text to the fixture carrier. It also
+replaced the standing urgent categories when the owner asked for a one-day
+exception. The new package preserved both pauses and the standing categories.
+After reopening the journal it held the queued routine text, allowed one
+qualifying fixture update and reconciled its signed delivery callback. Replaying
+the original pause callback produced no extra preference edit. Company mode
+used the same direct account controls.
+
+During a separate configured Bandwidth OAuth exchange, a signed text pause
+arrived after the worker had reserved the send. The old package reached the
+fixture message POST. The final pre-submission gate now reads the current
+contact policy and refuses the reserved send with a known pre-submission
+failure. The temporary confirmation remains in local activity and expires by
+the deadline if contact policy holds it. The fixture reached local midnight
+without an old confirmation or a replay of the suppressed send.
+
+The legacy flat-policy fixture preserved a call pause with a later deadline
+while editing only texts. The quiet-hours fixture kept the temporary category
+scoped to its pause, including after midnight. Source and the exact wheel each
+passed 267 tests. Four focused cases each passed four times from the exact wheel.
+Lint, format, compilation and dependency checks
+passed. All 155 packaged runtime paths matched source. Targeted typing reports
+the same existing engine diagnostic on both versions.
+
+```powershell
+$wheel = Get-Item .vance/wheels/contact-scope/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_policy test_pilot_bandwidth_integration test_pilot_service test_pilot_rbm_runtime test_pilot_messages test_pilot_presence test_pilot_company_controls test_pilot_revisions test_pilot_readiness test_pilot_voice_service
+```
+
+Tests used fixture transports. The owner runtime stayed disabled and no
+provider request or spending occurred. The live Bandwidth outbound gate remains
+open.
 
 ## Daily schedules
 

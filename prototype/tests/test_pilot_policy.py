@@ -61,6 +61,53 @@ class ContactPolicyTests(unittest.TestCase):
                 contact_decision(self.preferences, now, urgency="urgent", category=changed)["allowed"]
             )
 
+    def test_todays_important_exception_does_not_rewrite_standing_quiet_hours(self):
+        daytime = instant("2026-11-15T20:00:00Z")
+        quiet = instant("2026-11-16T05:00:00Z")
+        after_midnight = instant("2026-11-16T06:00:00Z")
+        patch = parse_contact_request(
+            "Don't text me today unless something important happens", daytime, "America/Chicago"
+        )
+        prefs = self.preferences | {"urgent_categories": ["family"]} | patch
+        self.assertEqual(prefs["urgent_categories"], ["family"])
+        self.assertTrue(contact_decision(prefs, daytime, urgency="urgent", category="important")["allowed"])
+        self.assertFalse(contact_decision(prefs, daytime, category="important")["allowed"])
+        self.assertEqual(
+            contact_decision(prefs, quiet, urgency="urgent", category="important")["reason"], "quiet-hours"
+        )
+        self.assertEqual(
+            contact_decision(prefs, after_midnight, urgency="urgent", category="important")["reason"],
+            "quiet-hours",
+        )
+        self.assertTrue(
+            contact_decision(prefs, after_midnight, urgency="urgent", category="family")["allowed"]
+        )
+
+    def test_updating_one_channel_preserves_a_legacy_pause_with_a_different_deadline(self):
+        from imperium.pilot.policy import merge_contact_update
+
+        now = instant("2026-11-15T20:00:00Z")
+        midnight = instant("2026-11-16T06:00:00Z")
+        timezone = "America/Chicago"
+        prefs = {
+            "timezone": timezone,
+            "temporary_restriction": {
+                "until": now + 86400,
+                "channels": ["voice"],
+                "allow_urgent": False,
+            },
+        }
+        patch = parse_contact_request("Don't text me today", now, timezone)
+        prefs.update(merge_contact_update(prefs, patch, now))
+        self.assertFalse(contact_decision(prefs, midnight - 1)["allowed"])
+        self.assertTrue(contact_decision(prefs, midnight)["allowed"])
+        voice = contact_decision(prefs, midnight, channel="voice")
+        self.assertEqual(voice["next_at"], now + 86400)
+        self.assertFalse(voice["allowed"])
+        patch = parse_contact_request("Resume contact", midnight, timezone)
+        prefs.update(merge_contact_update(prefs, patch, midnight))
+        self.assertTrue(contact_decision(prefs, midnight, channel="voice")["allowed"])
+
     def test_no_urgent_override_of_channel_or_absolute_temporary_restriction(self):
         now = instant("2026-11-15T20:00:00Z")
         self.preferences.update(urgent_categories=["important"], preferred_channels=["sms"])

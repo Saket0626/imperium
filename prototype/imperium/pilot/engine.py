@@ -11,7 +11,13 @@ import time
 
 from .contracts import Evidence, ProviderError
 from .store import encode, identity, utc
-from .policy import calendar_briefing_source, next_occurrence, parse_contact_request, render_briefing
+from .policy import (
+    calendar_briefing_source,
+    next_occurrence,
+    parse_contact_request,
+    render_briefing,
+    temporary_contact_confirmation,
+)
 from .profiles import (
     MODEL_FAILURE_EVENTS,
     effective_profile,
@@ -264,11 +270,11 @@ class Pilot:
                 outcomes.append("ignored")
         return outcomes
 
-    def _reply(self, task, text, *, presentation=None):
+    def _reply(self, task, text, *, presentation=None, reply_expires=None):
         result = {"reply": text}
         if presentation is not None:
             result["presentation"] = presentation
-        self.store.finish(task, "verified", result=result, reply=text)
+        self.store.finish(task, "verified", result=result, reply=text, reply_expires=reply_expires)
 
     def _conversation(self, task):
         self.sync_google_disconnect(task["account_id"])
@@ -285,6 +291,35 @@ class Pilot:
             raise ProviderError("text-authority-changed")
         text = revisions.control_text(text)
         account = self.store.account(account_id)
+        preference_error = "I couldn't update the contact settings. Review them in local account settings."
+        if task["args"].get("preference_update_refused"):
+            return self._reply(task, preference_error)
+        update = task["args"].get("preference_update")
+        if update is None:
+            # Earlier conversation records may predate the intake patch.
+            update = parse_contact_request(text, task["created"], account["timezone"])
+            if update is not None:
+                try:
+                    self.store.set_preferences(
+                        account_id,
+                        update,
+                        source=task["args"]["event_id"],
+                        expected_epoch=account["epoch"],
+                        merge_contact=True,
+                    )
+                except (ValueError, TypeError, OverflowError, OSError):
+                    return self._reply(task, preference_error)
+        if update is not None:
+            # Record confirmation locally even when the new preference suppresses the reply.
+            if "temporary_restriction" in update:
+                timezone_name = task["args"].get("preference_timezone", account["timezone"])
+                restriction = update["temporary_restriction"]
+                return self._reply(
+                    task,
+                    temporary_contact_confirmation(update, timezone_name),
+                    reply_expires=restriction["until"] if restriction else None,
+                )
+            return self._reply(task, "Contact preferences updated: " + encode(update))
         from .presence import respond as company_respond
 
         presentation_evidence: dict[str, object] = {}
@@ -390,14 +425,6 @@ class Pilot:
                 task,
                 "Removed that memory and cleared the conversation context. Retained audit records and backups follow their retention policy.",
             )
-        update = task["args"].get("preference_update")
-        if update is None:
-            update = parse_contact_request(text, task["created"], account["timezone"])
-        if update is not None:
-            if "preference_update" not in task["args"]:
-                self.store.set_preferences(account_id, update, source=task["args"]["event_id"])
-            # Record confirmation locally even when the new preference suppresses this reply.
-            return self._reply(task, "Contact preferences updated: " + encode(update))
         revision = revisions.for_turn(self.store, account_id, task["args"]["event_id"])
         preflight = revisions.reply_before_model(revision)
         if preflight is not None:

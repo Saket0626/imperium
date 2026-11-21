@@ -173,7 +173,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
     if saved:
         return saved[0]
     account = db.execute(
-        "SELECT enabled,epoch,provisioned,sms_provider FROM accounts WHERE id=?", (account_id,)
+        "SELECT enabled,epoch,provisioned,sms_provider,timezone FROM accounts WHERE id=?", (account_id,)
     ).fetchone()
     if not account or not account["enabled"]:
         return None
@@ -184,9 +184,15 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
 
     if bind_turn(store, db, account_id, event_id, text, channel=channel) or local_voice:
         return None  # Company or local-only turns never revise connected work.
+    from .policy import parse_contact_request
     from .work_status import explicit_task_id, is_followup, is_overview
 
-    if channel == "sms" and (explicit_task_id(text) is not None or is_followup(text) or is_overview(text)):
+    if channel == "sms" and (
+        explicit_task_id(text) is not None
+        or is_followup(text)
+        or is_overview(text)
+        or parse_contact_request(text, current["created"], account["timezone"]) is not None
+    ):
         return None
     control_source = repair_text if repair else text
     parsed_control = control_text(control_source)

@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/policy.md and PROJECT_STATE.
+  Per-channel text and call pauses preserve separate expiry and
+  urgency. The configured Bandwidth gate rechecks contact policy
+  after OAuth. Wheel 267 with four repeated regression cases.
+  Owner disabled, $0, live handset dependency open.
+
 - Latest increment in docs/current-work-status.md and PROJECT_STATE.
   STATUS now shows only visible actions or scoped home status guidance.
   HELP gives commands only. The outbound fence refreshes legacy and new
