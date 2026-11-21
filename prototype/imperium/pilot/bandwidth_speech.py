@@ -76,6 +76,15 @@ def _speak_names(parent, text, pronunciations):
         previous.tail = text[offset:]
 
 
+def pronunciation_preview(text, pronunciations):
+    """Apply the same bounded aliases to a renderer that takes plain speech."""
+    preview = ET.Element("preview")
+    _speak_names(preview, text, pronunciations)
+    return (preview.text or "") + "".join(
+        (alias.get("alias") or "") + (alias.tail or "") for alias in preview
+    )
+
+
 def speak(parent, text, settings=None, *, pronounce=False, style_preview=None):
     """Only the renderer creates markup. Alias guides stay out of receipts."""
     text = _NON_XML.sub("", text)

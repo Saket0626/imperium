@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — reuse local Windows phone synthesis
+
+A prewarmed Windows SAPI worker renders 8 kHz mono μ-law on private
+pipes. It applies saved speed, available installed voices and preview
+pronunciations. A cancellation, timeout or invalid response retires only
+that worker and does not replay the request.
+
+- Across 12 cold and 12 warm Vosk/WebSocket runs in source and wheel,
+  the same short reply produced identical μ-law bytes. Median first
+  submission moved from 1,224 ms to 839 ms. Interpolated p95 moved from
+  1,305 ms to 901 ms. Median synthesis moved from 381 ms to 6.5 ms.
+- Fixtures cover warm reuse, one in-flight render, mismatched and
+  oversized replies, and recovery after cancellation or timeout. Source
+  passed 99 checks. The exact wheel passed 149 and matched 153 paths.
+- These timings cover simple local submission. Heard phone latency,
+  tool-assisted timing and interruption-to-silence still need evidence.
+  The installed voices tested were en-US. Owner runtime disabled, $0,
+  public Voice and Build streaming gates open, outgoing SMS 403 open.
+
+See [warm synthesis evidence](docs/bandwidth-provider.md#reuse-windows-synthesis-between-replies).
+
 ## Active increment — recognize and respond through a Bandwidth loopback call
 
 The signed owner PIN and one-time Bandwidth media offer now bind a

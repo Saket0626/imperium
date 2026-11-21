@@ -5,7 +5,6 @@ import base64
 from hashlib import sha256
 import json
 from pathlib import Path
-import subprocess
 import time
 import warnings
 import wave
@@ -13,82 +12,29 @@ import wave
 from imperium.pilot import bandwidth_speech_host
 from imperium.pilot.local_voice import OfflineRecognizer
 from imperium.pilot.reasoning import Cancellation
+from imperium.pilot import windows_phone_synth
+from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
 from test_pilot_bandwidth_voice import BandwidthVoiceTests, media_frame, stream_event
 from websockets.exceptions import ConnectionClosed
 
 
-_SAPI = """
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Speech
-$data = [Console]::In.ReadToEnd() | ConvertFrom-Json
-$speaker = [System.Speech.Synthesis.SpeechSynthesizer]::new()
-$audio = [IO.MemoryStream]::new()
-try {
-    $speaker.Rate = [int]$data.rate
-    $format = [System.Speech.AudioFormat.SpeechAudioFormatInfo]::new(
-        8000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,
-        [System.Speech.AudioFormat.AudioChannel]::Mono)
-    $speaker.SetOutputToAudioStream($audio, $format)
-    $speaker.Speak([string]$data.text)
-    $speaker.SetOutputToNull()
-    [Console]::Write([Convert]::ToBase64String($audio.ToArray()))
-} finally {
-    $speaker.Dispose()
-    $audio.Dispose()
-}
-"""
-
-
-def synthesize(reply, cancellation):
-    """Fixture synthesis in RAM. No SSML or private logged process arguments."""
-    import audioop
-
-    cancellation.check()
-    speed = reply["voice"].get("speed", 1.0)
-    data = json.dumps({"text": reply["text"], "rate": max(-10, min(10, round((speed - 1) * 10)))})
-    command = base64.b64encode(_SAPI.encode("utf-16-le")).decode("ascii")
-    began = time.monotonic()
-    with subprocess.Popen(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", command],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    ) as process:
-        try:
-            payload = data.encode("ascii")
-            while time.monotonic() - began < 10:
-                cancellation.check()
-                try:
-                    output, _ = process.communicate(input=payload, timeout=0.05)
-                except subprocess.TimeoutExpired:
-                    payload = None
-                else:
-                    cancellation.check()
-                    if process.returncode:
-                        raise RuntimeError("local SAPI failed")
-                    pcm = base64.b64decode(output, validate=True)
-                    assert pcm and pcm[:4] != b"RIFF"
-                    return audioop.lin2ulaw(pcm, 2)
-            raise TimeoutError("local SAPI timed out")
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.communicate()
+def cold_synthesis(reply, cancellation):
+    with WindowsPhoneSynthesizer() as synthesize:
+        return synthesize(reply, cancellation)
 
 
 def input_audio(path):
     import audioop
 
     if path is None:
-        return synthesize({"text": "What time is it?", "voice": {}}, Cancellation())
+        return cold_synthesis({"text": "What time is it?", "voice": {}}, Cancellation())
     with wave.open(str(path), "rb") as source:
         assert (source.getnchannels(), source.getsampwidth(), source.getframerate()) == (1, 2, 16000)
         pcm = source.readframes(source.getnframes())
     return audioop.lin2ulaw(audioop.ratecv(pcm, 2, 1, 16000, 8000, None)[0], 2)
 
 
-def trial(model, utterance, sizes, delays):
+def trial(model, utterance, sizes, delays, synthesize):
     fixture = BandwidthVoiceTests()
     fixture.setUp()
     renders = []
@@ -133,7 +79,12 @@ def trial(model, utterance, sizes, delays):
         assert not fixture.payloads and not fixture.model.contexts
         assert host.report["turns"] == 1 and host.report["outcome"] == "carrier-stop", host.report
         assert host.report["playback_evidence"] == "unavailable"
-        return {"packet_samples": sizes, "input_packets": sequence, **host.report}
+        return {
+            "packet_samples": sizes,
+            "input_packets": sequence,
+            "render_sha256": sha256(renders[0]).hexdigest(),
+            **host.report,
+        }
     finally:
         fixture.doCleanups()
 
@@ -145,23 +96,42 @@ def main():
         "--input", type=Path, help="Optional synthetic 16 kHz mono PCM 'What time is it?' WAV"
     )
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
+    parser.add_argument("--synthesis", choices=("cold", "warm", "paired"), default="cold")
+    parser.add_argument("--repeat", type=int, choices=range(1, 6), default=1)
     args = parser.parse_args()
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
+    assert (".whl" in windows_phone_synth.__file__) == (args.source == "wheel")
     from vosk import Model, SetLogLevel
 
     SetLogLevel(-1)
-    with warnings.catch_warnings():
+    with warnings.catch_warnings(), WindowsPhoneSynthesizer() as warm_synthesis:
         warnings.filterwarnings("ignore", "'audioop' is deprecated", DeprecationWarning)
         model, utterance = Model(str(args.model)), input_audio(args.input)
-        trials = [
-            trial(model, utterance, (160,), (0.0,)),
-            trial(model, utterance, (80, 240, 160, 320), (0.0,)),
-            trial(model, utterance, (160,), (0.0, 0.005, 0.017, -0.004)),
-        ]
+        warmup_ms = None
+        if args.synthesis != "cold":
+            began = time.monotonic()
+            warm_synthesis.prepare()
+            warmup_ms = (time.monotonic() - began) * 1000
+        implementations = {"cold": cold_synthesis, "warm": warm_synthesis}
+        arms = ("cold", "warm") if args.synthesis == "paired" else (args.synthesis,)
+        layouts = (
+            ("fixed", (160,), (0.0,)),
+            ("varied", (80, 240, 160, 320), (0.0,)),
+            ("jittered", (160,), (0.0, 0.005, 0.017, -0.004)),
+        )
+        trials = []
+        for run in range(args.repeat):
+            for label, sizes, delays in layouts:
+                for arm in arms if run % 2 == 0 else reversed(arms):
+                    result = trial(model, utterance, sizes, delays, implementations[arm])
+                    trials.append(dict(result, synthesis=arm, layout=label, repetition=run + 1))
+        hashes = {row["render_sha256"] for row in trials}
+        assert len(hashes) == 1, "The comparison changed the synthesized audio"
     print(
         json.dumps(
             {
                 "source": args.source,
+                "synthesis_warmup_ms": warmup_ms,
                 "evidence": "loopback, synthetic phone audio, local Vosk and SAPI, no verified playback",
                 "input_mulaw_sha256": sha256(utterance).hexdigest(),
                 "trials": trials,

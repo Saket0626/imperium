@@ -307,6 +307,69 @@ disabled. The production callback still serves the existing Gather route.
 Before a real call, confirm eligible Build streaming credits and approve
 the dedicated Voice HTTPS and WebSocket ingress.
 
+### Reuse Windows synthesis between replies
+
+On Windows, a trusted local host can prepare a
+`WindowsPhoneSynthesizer` before creating the call offer and pass it as the
+`synthesize` callable. The worker uses installed Windows speech voices
+and renders directly to 8 kHz mono μ-law. It keeps one request in flight
+on private pipes. Cancelling a request retires that worker and discards
+its output. The next request gets a fresh worker. An expired, oversized,
+or mismatched response ends the attempt without replaying it.
+
+The renderer applies the saved speed, matches an available accent/language
+or exact `sapi:<installed voice name>`, and applies the saved aliases for
+pronunciation previews. A Butler preview prefers an installed British
+English voice. The test machine exposed en-US installed voices, so an
+actual British delivery still needs an appropriate voice and listening check.
+The provider's existing Gather voice remains separate. Microsoft documents
+the installed-voice and audio-stream interfaces.
+[Windows SpeechSynthesizer](https://learn.microsoft.com/en-us/dotnet/api/system.speech.synthesis.speechsynthesizer?view=netframework-4.8.1)
+· [Audio stream output](https://learn.microsoft.com/en-us/dotnet/api/system.speech.synthesis.speechsynthesizer.setoutputtoaudiostream?view=netframework-4.8.1).
+
+The paired Vosk/WebSocket probe makes the same time question and reply with
+both a new process per response and the prewarmed worker. It uses the same
+input bytes, packet layouts, endpoint policy, reasoner and voice, and checks
+that the complete rendered μ-law reply has the same hash in both arms.
+It reports endpointing, final recognition, reasoning and tool work,
+synthesis, and first WebSocket submission separately. The sample estimates
+the end of speech from the local audio timeline. Carrier time to first
+intelligible audio, interrupted playback and tool-assisted latency still
+need independent measurements.
+
+Source and wheel contributed six trials per arm each. All 24 rendered
+the same μ-law bytes. Preparing the worker took 406 ms in source and
+422 ms in the wheel. Here are the pooled medians and interpolated p95s
+for the 12 trials in each arm.
+
+| Measured stage | New process median / p95 | Prewarmed worker median / p95 |
+| --- | ---: | ---: |
+| Estimated end of speech to endpoint | 709 / 782 ms | 716 / 773 ms |
+| Endpoint to final transcript | 31 / 47 ms | 31 / 47 ms |
+| Reasoning and proposal | 39 / 62 ms | 34 / 48 ms |
+| Local synthesis | 381 / 417 ms | 6.5 / 14.9 ms |
+| First WebSocket submission work | 1.84 / 2.43 ms | 1.73 / 2.32 ms |
+| Estimated end of speech to first submission | 1,224 / 1,305 ms | 839 / 901 ms |
+
+Every warm reply was submitted within 907 ms. This was a simple local
+question using the deterministic route. There were zero model calls or
+tool writes. Source passed 99 tests. The wheel passed 149 and matched all
+153 source entries. The first build without isolation found no
+`bdist_wheel` command. The standard isolated build succeeded.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_windows_phone_synth test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_voice_endpoint test_pilot_recognition_worker
+.\.venv\Scripts\python.exe ops/probe_bandwidth_speech.py --source source --synthesis paired --repeat 2 --model .vance/assets/vosk-model-small-en-us-0.15 --input .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/warm-phone-speech
+$env:PYTHONPATH = '.vance/wheels/warm-phone-speech/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_windows_phone_synth test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_local_voice test_pilot_voice_endpoint test_pilot_recognition_worker test_pilot_voice_analysis test_pilot_twilio_media
+.\.venv\Scripts\python.exe ops/probe_bandwidth_speech.py --source wheel --synthesis paired --repeat 2 --model .vance/assets/vosk-model-small-en-us-0.15 --input .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav
+```
+
+This change uses local software only. The owner service is disabled and the
+previous carrier, SMS and Hume acceptance gates still apply.
+
 ## Read-only Voice provisioning check
 
 On November 20, the scoped OAuth credential confirmed inbound and national

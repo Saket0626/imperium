@@ -1,0 +1,119 @@
+"""Exercise the local process contract without requiring a Windows voice."""
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+import subprocess
+import sys
+from threading import Event
+import unittest
+from unittest.mock import patch
+
+from imperium.pilot import windows_phone_synth as speech
+from imperium.pilot.contracts import ProviderError
+from imperium.pilot.reasoning import Cancellation
+
+
+_WORKER = r"""
+from base64 import b64encode
+import json
+import sys
+import time
+for line in sys.stdin.buffer:
+    request = json.loads(line)
+    text = request["text"]
+    if text == "Hold this fixture":
+        time.sleep(30)
+    if text == "Old request fixture":
+        request["id"] -= 1
+    if text == "Out of bounds fixture":
+        sys.stdout.buffer.write(b"x" * 500000 + b"\n")
+        sys.stdout.buffer.flush()
+        continue
+    prefix = (str(request["id"]) + ":").encode("ascii")
+    sys.stdout.buffer.write(prefix + b64encode(line) + b"\n")
+    sys.stdout.buffer.flush()
+"""
+
+
+class WindowsPhoneSynthesisTests(unittest.TestCase):
+    def setUp(self):
+        self.started = []
+
+        def launch():
+            process = subprocess.Popen(
+                [sys.executable, "-u", "-c", _WORKER],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+            self.started.append(process)
+            return process
+
+        launch_patch = patch.object(speech, "_launch", side_effect=launch)
+        launch_patch.start()
+        self.addCleanup(launch_patch.stop)
+
+    def test_reuses_the_process_and_keeps_the_request_as_data(self):
+        text = "Say Jos\u00e9.\nNo new request."
+        with speech.WindowsPhoneSynthesizer() as synth:
+            synth.prepare()
+            token = Cancellation()
+            request = {
+                "text": text,
+                "voice": {
+                    "voice_id": "sapi:Fixture Voice",
+                    "accent": "British English",
+                    "speed": 0.8,
+                    "pronunciations": {"Jos\u00e9": "ho-zay"},
+                },
+            }
+            first = json.loads(synth(request, token))
+            self.assertEqual(
+                first, {"id": 2, "text": text, "rate": -2, "voice": "Fixture Voice", "locale": "en-GB"}
+            )
+            preview = json.loads(synth(request | {"timing": {"style_preview": "butler"}}, token))
+            self.assertEqual((preview["voice"], preview["locale"]), ("", "en-GB"))
+            pronunciation = json.loads(synth(request | {"apply_pronunciations": True}, token))
+            self.assertEqual(pronunciation["text"], text.replace("Jos\u00e9", "ho-zay"))
+            default = json.loads(synth({"text": "Next fixture", "voice": {}}, token))
+            self.assertEqual(
+                (default["id"], default["rate"], default["voice"], default["locale"]), (5, 0, "", "")
+            )
+            self.assertEqual(len(self.started), 1)
+        self.assertIsNotNone(self.started[0].poll())
+
+    def test_inflight_cancellation_retires_the_busy_process_and_future_reply_is_fresh(self):
+        token, entered = Cancellation(), Event()
+        exchange = speech._exchange
+
+        def mark(process, payload, result):
+            entered.set()
+            exchange(process, payload, result)
+
+        with speech.WindowsPhoneSynthesizer() as synth, ThreadPoolExecutor(1) as pool:
+            synth.prepare()
+            reply = {"text": "Hold this fixture", "voice": {}}
+            with patch.object(speech, "_exchange", side_effect=mark):
+                pending = pool.submit(synth, reply, token)
+                self.assertTrue(entered.wait(3))
+                with self.assertRaisesRegex(RuntimeError, "local-speech-busy"):
+                    synth(reply, Cancellation())
+                token.cancel()
+                with self.assertRaisesRegex(ProviderError, "voice-turn-interrupted"):
+                    pending.result(timeout=3)
+            self.assertIsNotNone(self.started[0].poll())
+            result = json.loads(synth({"text": "Replacement fixture", "voice": {}}, Cancellation()))
+            self.assertEqual(result["text"], "Replacement fixture")
+            self.assertEqual(len(self.started), 2)
+
+    def test_stale_oversized_and_stalled_replies_are_retired_without_retry(self):
+        with speech.WindowsPhoneSynthesizer() as synth:
+            for text in ("Old request fixture", "Out of bounds fixture"):
+                with self.assertRaisesRegex(RuntimeError, "local-speech-invalid-response"):
+                    synth({"text": text, "voice": {}}, Cancellation())
+                self.assertIsNotNone(self.started[-1].poll())
+            with patch.object(speech, "_TIMEOUT", 0.25):
+                with self.assertRaisesRegex(TimeoutError, "local-speech-timeout"):
+                    synth({"text": "Hold this fixture", "voice": {}}, Cancellation())
+            self.assertEqual(len(self.started), 3)
+            self.assertTrue(all(process.poll() is not None for process in self.started))

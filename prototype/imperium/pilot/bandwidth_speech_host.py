@@ -10,6 +10,7 @@ from threading import Event, Lock
 
 from .audio import PcmFrame
 from .bandwidth_media import BandwidthMediaError
+from .bandwidth_speech import pronunciation_preview
 from .company_controls import voice_capture_policy
 from .contracts import ProviderError
 from .local_voice import LocalVoiceSession
@@ -203,7 +204,16 @@ class _Call:
                 and not all(token in FILLER for token in tokens)
                 and (not capture.watch or capture.gate.confirmed)
             ):
-                self.pending = (text, capture, result.timing)
+                assert capture.finishing_at is not None
+                self.pending = (
+                    text,
+                    capture,
+                    result.timing
+                    | {
+                        "endpoint_ms": (capture.finishing_at - capture.last_voice_at) * 1000,
+                        "endpoint_to_transcript_ms": (time.monotonic() - capture.finishing_at) * 1000,
+                    },
+                )
             # Keep a bounded preroll of packets received during the decoder flush.
             self.capture = None
             self.recognition.cancel()
@@ -220,9 +230,15 @@ class _Call:
         token.check()
         if type(audio) is not bytes or not 1 <= len(audio) <= _PLAY_MAX_BYTES:
             raise BandwidthMediaError("bandwidth-synthesis-bounds")
-        metrics = {key: reply["timing"][key] for key in ("model_ms", "proposal_ms", "tool_ms")}
+        metrics = {
+            key: reply["timing"][key]
+            for key in ("reasoning_and_proposal_ms", "model_ms", "proposal_ms", "tool_ms")
+        }
         metrics["synthesis_ms"] = (time.perf_counter() - synthesis_start) * 1000
-        return generation, carrier_generation, reply["text"], audio, metrics
+        reference = reply["text"]
+        if reply["apply_pronunciations"]:
+            reference = pronunciation_preview(reference, reply["voice"]["pronunciations"])
+        return generation, carrier_generation, reference[:2000], audio, metrics
 
     def poll(self):
         if not self.stream.active():
@@ -257,11 +273,14 @@ class _Call:
                 self._clear()
             else:
                 chunk = self.playback[:_PLAY_CHUNK]
+                send_started = time.perf_counter()
                 if self.stream.play(self.carrier_generation, chunk):
                     self.playback = self.playback[len(chunk) :]
                     if self.metrics["first_submission_ms"] is None:
-                        self.metrics["first_submission_ms"] = (
-                            time.monotonic() - self.end_of_speech_at
+                        sent_at = time.monotonic()
+                        self.metrics["first_submission_ms"] = (sent_at - self.end_of_speech_at) * 1000
+                        self.metrics["first_transport_submit_ms"] = (
+                            time.perf_counter() - send_started
                         ) * 1000
                     self.play_at = now + len(chunk) / 8000
                     self.echo_until = self.play_at + 0.3

@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
+  A warm local Windows phone synth cut median first WebSocket
+  submission to 839 ms on a short deterministic turn. All matched
+  replays produced the same audio. Owner disabled, $0, actual carrier
+  hearing and outbound SMS 403 open.
+
+- Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   A PIN-bound Bandwidth WebSocket now runs the shared speech loop
   locally. The signed fixture clears playback on a Friday correction
   and checks the new exact approval. Separate Vosk and SAPI replays

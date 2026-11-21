@@ -169,7 +169,14 @@ class BandwidthVoiceTests(unittest.TestCase):
                 target = f"ws://127.0.0.1:{address[1]}" + host.offer.path
                 with self.assertRaises(InvalidStatus):
                     connect(target, additional_headers={"Authorization": basic(USER, PASSWORD)})
-                with connect(target, additional_headers={"Authorization": authorization}) as client:
+                # A paced probe can submit a short reply while the client is
+                # still sending silence. Give that fixture room to drain.
+                with connect(
+                    target,
+                    additional_headers={"Authorization": authorization},
+                    max_queue=64,
+                    close_timeout=1,
+                ) as client:
                     client.send(json.dumps(stream_event()))
                     with self.assertRaises(InvalidStatus):
                         connect(target, additional_headers={"Authorization": authorization})
