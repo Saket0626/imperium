@@ -108,6 +108,33 @@ class RecognitionGateTests(unittest.TestCase):
         self.assertIsNotNone(gate.offer("is a"))
         self.assertIsNone(gate.offer("another phrase"))
 
+    def test_partial_subtraction_can_distort_one_word_without_creating_a_caller_turn(self):
+        reference = "We can talk for a while."
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("we get", reply=reference, playback_filtered=True))
+        self.assertIsNone(gate.offer("we get talked", reply=reference, playback_filtered=True))
+        self.assertFalse(gate.contaminated)
+        self.assertIsNone(gate.offer("we get talk", reply=reference, playback_filtered=True))
+        self.assertTrue(gate.contaminated)
+        self.assertIsNone(gate.offer("we get talk for a wheel", reply=reference, playback_filtered=True))
+        self.assertIsNone(
+            gate.offer("we get talk for a wheel", reply=reference, playback_filtered=True, final=True)
+        )
+        self.assertTrue(gate.offer("wait", reply=reference, playback_filtered=True)["review_required"])
+        gate = InterruptionGate()
+        self.assertIsNone(
+            gate.offer("we get talk for a while", reply=reference, playback_filtered=True, final=True)
+        )
+        independent = InterruptionGate()
+        self.assertIsNone(independent.offer("we need", reply=reference, playback_filtered=True))
+        self.assertFalse(
+            independent.offer("we need lunch", reply=reference, playback_filtered=True)["review_required"]
+        )
+        self.assertFalse(
+            InterruptionGate().offer("wait", reply=reference, playback_filtered=True)["review_required"]
+        )
+        self.assertIsNotNone(InterruptionGate().offer("we get", reply=reference))
+
     def test_bounds_and_untrusted_strings_cannot_grant_permissions(self):
         for text in (None, "x" * 2001, "a\x00b"):
             with self.assertRaisesRegex(ValueError, "text-bounds"):

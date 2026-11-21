@@ -24,6 +24,7 @@ from .local_voice import (
     _sqlite_busy,
     _WorkProgress,
 )
+from .phone_echo import PhoneEcho
 from .profiles import validate_communication
 from .recognition import RecognitionError, RecognitionWorker
 from .voice_endpoint import EndpointPolicy
@@ -89,6 +90,7 @@ class _Capture:
     voiced: int = 0
     next_check: int = _PATIENCE_MS
     finishing_at: float | None = None
+    playback_filtered: bool = False
     analysis_binding: TurnBinding | None = None
     analysis_communication: dict | None = field(default=None, repr=False)
 
@@ -146,6 +148,8 @@ class _Call:
         self.status: _StatusAudio | None = None
         self.playback = b""
         self.reference = ""
+        self.echo = PhoneEcho()
+        self.last_filtered_sample = 0
         self.play_at = self.echo_until = 0.0
         self.timing: list[dict] = []
         self.interruptions: list[dict] = []
@@ -206,6 +210,10 @@ class _Call:
         capture.analysis_binding = self.analysis.start(capture.analysis_communication)
 
     def receive(self, frame):
+        cleaned = self.echo.reduce(frame, time.monotonic())
+        if cleaned is not frame:
+            self.last_filtered_sample = frame.start_sample + frame.samples
+            frame = cleaned
         capture = self.capture
         if capture and capture.finishing_at is not None:
             self._remember(frame)
@@ -251,6 +259,8 @@ class _Call:
             self.preroll_samples = 0
         else:
             self._feed(capture, frame)
+        if capture.watch and self.last_filtered_sample > capture.start:
+            capture.playback_filtered = True
         if voiced:
             capture.last_voice_end = end
             capture.last_voice_at = frame.captured_at + frame.duration
@@ -291,6 +301,8 @@ class _Call:
         self.status = None
         self.playback, self.reference = b"", ""
         self.echo_until = 0.0
+        self.echo.reset()
+        self.last_filtered_sample = 0
         if self.analysis is not None:
             self.analysis.invalidate()
         self.session.interrupt()
@@ -309,7 +321,12 @@ class _Call:
         if result.kind == "feed":
             capture.endpoint.observe(text, result.source_end_sample)
         if capture.watch and capture.voiced >= _SPEECH_SAMPLES:
-            decision = capture.gate.offer(text, final=result.kind == "flush", reply=capture.reference)
+            decision = capture.gate.offer(
+                text,
+                final=result.kind == "flush",
+                reply=capture.reference,
+                playback_filtered=capture.playback_filtered,
+            )
             if decision is not None:
                 submitted_at = self._clear()
                 if submitted_at is not None:
@@ -551,6 +568,8 @@ class _Call:
             self.work = reply.action
         self.generation, self.carrier_generation = reply.generation, reply.carrier_generation
         self.reference, self.playback = reply.reference, reply.audio
+        self.echo.reset()
+        self.last_filtered_sample = 0
         self.play_at = time.monotonic()
         self.playback_started_at = None
         self.progress = reply.progress
@@ -582,6 +601,8 @@ class _Call:
                 if submitted:
                     self.stream.interrupt()
                     self.clears += 1
+                    self.echo.reset()
+                    self.last_filtered_sample = 0
                 self.playback, self.progress = b"", None
                 return
         if self.status is not None:
@@ -598,6 +619,8 @@ class _Call:
                 if self.metrics["submitted_chunks"]:
                     self.stream.interrupt()
                     self.clears += 1
+                    self.echo.reset()
+                    self.last_filtered_sample = 0
                 else:
                     self.reference = ""
                 self.playback, self.status = b"", None
@@ -607,6 +630,7 @@ class _Call:
         if not self.stream.play(self.carrier_generation, chunk):
             return
         sent_at = time.monotonic()
+        self.echo.submitted(chunk, sent_at)
         self.playback = self.playback[len(chunk) :]
         if self.playback_started_at is None:
             self.playback_started_at = sent_at
@@ -696,6 +720,7 @@ class _Call:
         self.status = None
         self.playback, self.reference = b"", ""
         self.preroll.clear()
+        self.echo.reset()
 
 
 class BandwidthSpeechHost:
@@ -777,6 +802,7 @@ class BandwidthSpeechHost:
                 "withdrawn_status": call.withdrawn_status if call else 0,
                 "timing": call.timing if call else [],
                 "interruptions": call.interruptions if call else [],
+                "echo": call.echo.snapshot() if call else None,
                 "playback_evidence": "unavailable",
             }
             self.done.set()

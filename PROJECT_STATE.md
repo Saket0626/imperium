@@ -1,5 +1,34 @@
 # VANCE project state
 
+## Active increment — phone playback echo
+
+The signed Bandwidth host subtracts high-confidence matches to its own
+recent submitted audio. The current reply's reference is bounded and
+temporary. Echo changes go to recognition and optional analysis with the
+same source positions. A contaminated recognition capture now waits for
+an explicit leading control or a separate capture.
+
+The local signed replay re-injects actual submitted PCMU. The previous
+wheel turned “Weight matters” into a caller interruption. The expanded
+check includes unchanged and quieter echo, mixed Friday corrections,
+and caller-only speech. An earlier filter iteration also partially
+damaged the preserved “we can talk” echo. The final gate accounts for
+one changed interior word and an unstable trailing partial.
+
+- The baseline wheel produced four echo cuts in four echo-only calls.
+  The new source and wheel each had zero cuts and zero extra caller
+  turns in four echo-only calls. Each retained all four Friday
+  corrections with one clear. The wheel approved and verified a single
+  Friday Calendar event and a matching fixture SMS.
+- The archived echo passed three repeated source trials. All seven
+  primary waveforms passed in the exact wheel. The source passed 148
+  focused checks and the wheel passed 156 with 155 paths matched.
+  Lint, format, targeted typing, dependencies and compilation passed.
+
+See [echo measurements and reproduction](docs/recognition-interruption.md#filter-a-matching-phone-playback-waveform).
+The 300 ms target, physical phone playback and listener feedback remain
+open. The owner runtime remains disabled and the project used $0.
+
 ## Active increment — phone playback pacing and clear timing
 
 The signed Bandwidth host carries the audio deadline across late polls.

@@ -44,6 +44,22 @@ def is_backchannel(tokens):
     )
 
 
+def _filtered_echo(tokens, reference, *, trailing_prefix=False):
+    """Some words can be damaged by partial waveform subtraction."""
+    if len(tokens) < 2 or tokens[0] in CONTROLS:
+        return False
+    for start in range(len(reference) - len(tokens) + 1):
+        part = reference[start : start + len(tokens)]
+        if part[0] != tokens[0]:
+            continue
+        if len(tokens) == 2:
+            return True
+        same_end = part[-1] == tokens[-1] or (trailing_prefix and echo_prefix(tokens[-1:], part[-1:]))
+        if same_end and sum(a != b for a, b in zip(tokens[1:-1], part[1:-1], strict=True)) <= 1:
+            return True
+    return False
+
+
 class InterruptionGate:
     """One ephemeral ASR segment; only decides whether to pause local playback."""
 
@@ -51,13 +67,21 @@ class InterruptionGate:
         self.contaminated = False
         self.confirmed = False
 
-    def offer(self, text, *, final=False, reply="", work_update=""):
+    def offer(self, text, *, final=False, reply="", work_update="", playback_filtered=False):
         tokens = words(text)
         references = (words(reply), words(work_update))
         if self.confirmed:
             return None
         filler = is_backchannel(tokens)
         echo = any(echo_prefix(tokens, reference) for reference in references)
+        if playback_filtered and not echo:
+            echo = len(tokens) >= 3 and any(_filtered_echo(tokens, reference) for reference in references)
+            if (
+                not echo
+                and not final
+                and any(_filtered_echo(tokens, reference, trailing_prefix=True) for reference in references)
+            ):
+                return None
         # One trailing mismatch after matching the reply can be a partial
         # decoder revision. A final mismatch or further new words still count.
         unstable_echo = (
@@ -71,6 +95,10 @@ class InterruptionGate:
         if not tokens or filler or echo or unstable_echo:
             if final:
                 self.contaminated = False
+            return None
+        if playback_filtered and self.contaminated and tokens[0] not in CONTROLS:
+            # A damaged echo can briefly sound like new speech. Keep playback
+            # until a separate capture or an explicit leading control.
             return None
         if tokens[0] not in CONTROLS and len(tokens) < 2:
             return None

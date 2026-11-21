@@ -354,6 +354,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         )
         call.session = SimpleNamespace(current=lambda generation: generation == 2)
         call.timing = []
+        call.echo = SimpleNamespace(reset=lambda: None, submitted=lambda *_: None)
         reply = _SpokenReply(2, 3, "fixture", b"x" * 1600, {})
         with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.0):
             call._receive_reply(reply, {"end_of_speech_at": 9.0})

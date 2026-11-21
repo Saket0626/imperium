@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  Signed phone speech checks briefly retained submitted audio before ASR.
+  Filtered echo gets a conservative text check when partial words change.
+  The local Calendar fixture preserves the approved Friday result.
+
 - Latest increment in docs/bandwidth-provider.md and PROJECT_STATE.
   Bounded pacing recovers from late polls and timestamps the clear path.
   Matched whole calls keep the Friday receipt. The fast wait grammar

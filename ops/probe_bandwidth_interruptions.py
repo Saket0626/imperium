@@ -96,6 +96,8 @@ def trial(model, synthesize, opening, case, stimulus):
             "clear_events": events["clear"],
             "submitted_audio_chunks": events["audio"],
             "owner_turns": len(rows),
+            "fixture_transcripts": [row["content"] for row in rows],
+            "echo": host.report.get("echo"),
             "interruptions": host.report["interruptions"],
         }
     finally:

@@ -1,5 +1,66 @@
 # Recognition-confirmed local interruption
 
+## Filter a matching phone playback waveform
+
+The signed Bandwidth stream keeps up to 8,000 recent μ-law source samples
+from audio it actually submitted. It uses at most 1.25 seconds of
+reference time for the current reply. A clear, new reply or stream close
+discards the reference. The call path keeps only aggregate timing and
+match counts in its report.
+
+The filter compares the incoming decoded waveform with that reference
+before speech detection and Vosk. It checks a bounded set of candidate
+positions. A close match subtracts the fitted playback signal and keeps
+the residual, including any remaining caller audio. Low-confidence
+frames pass through. The existing recognition gate still owns clears
+and the existing executor owns corrections and approval. The PCM packet
+position remains the same, and the optional analysis sidecar sees the
+same input as recognition.
+
+Waveform subtraction can leave a broken echo. One archived replay
+changed “we can talk” into “we get talked” before Vosk settled on
+“we get talk.” When the filter has matched playback in that capture,
+two ambiguous words or a provisional final word get time to resolve.
+A reading with one changed interior word can still match playback when
+the surrounding words agree. A contaminated capture can still clear
+playback when it starts with a clear control such as “wait.” Ordinary
+ambiguous speech in that capture is discarded before it reaches the
+assistant, including after the endpoint.
+
+The full local replay injects PCMU frames the client actually received.
+It includes same-level playback, quieter requantized playback, a caller
+correction mixed over playback, and a caller-only control. The old build
+heard its own “Weight matters” as “wait matters” and accepted that as a
+caller turn. The revised filter acts on the matching frames before Vosk.
+Physical echo, speaker attribution, clipping and unfamiliar audio
+paths still need live listening. The 300 ms interruption target is open.
+
+In the matched replay, the old wheel cut off all four echo-only calls and
+journaled each as speech. The new source and wheel each had zero cuts and
+zero extra caller turns in those four calls. Each also accepted all four
+caller speech fixtures, with one clear and the Friday correction per call.
+In overlapping audio, Vosk sometimes began the correction at “actually”
+and omitted “wait.” A separate exact-wheel Calendar replay still required
+a fresh SMS approval, verified one Friday event and sent the matching
+fixture text.
+
+The archived echo that exposed damaged words passed three repeated source
+trials and the exact wheel's preserved seven-waveform run. Earlier
+intermediate failures stay in the private evidence record.
+The largest measured matching time was 1.53 ms on source and 1.33 ms
+on the wheel. In the preserved waveform run, genuine clear submission
+took 824 ms median and 853 ms p95 (n=4).
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_phone_echo.py --model .vance/assets/vosk-model-small-en-us-0.15 --repeat 2
+.\.venv\Scripts\python.exe -m unittest test_pilot_phone_echo test_pilot_bandwidth_voice test_pilot_recognition_worker test_pilot_voice_interruption test_pilot_local_voice test_pilot_voice_analysis test_pilot_voice_endpoint test_pilot_windows_phone_synth -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-echo-confirm
+$env:PYTHONPATH = '.vance/wheels/phone-echo-confirm/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_phone_echo.py --model .vance/assets/vosk-model-small-en-us-0.15 --repeat 2
+.\.venv\Scripts\python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --analysis off
+```
+
 ## Locate delay before the clear
 
 The Bandwidth host now records the source audio duration used for a
