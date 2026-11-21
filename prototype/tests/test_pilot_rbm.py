@@ -8,6 +8,7 @@ import json
 from types import SimpleNamespace
 import unittest
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -102,6 +103,137 @@ class RbmTests(unittest.TestCase):
                 key=key,
             ),
         )
+
+    def approve_schedule(self, text, name, arguments):
+        self.plan = {"action": {"name": name, "arguments": arguments}, "reply": ""}
+        self.assertEqual(self.incoming("schedule", text), "accepted")
+        self.drain()
+        review = self.requests[-1][0]
+        action = self.store.task(review)["sms_review_action"]
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("approve-schedule", "APPROVE " + action), "accepted")
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.requests.clear()
+        return action
+
+    def schedule_reminder(self):
+        due = self.now + 300
+        note = "Bring the fixture radio log"
+        action = self.approve_schedule(
+            "Set a reminder at " + utc(due) + " to bring the radio log.",
+            "reminder.create",
+            {"at": utc(due), "text": note},
+        )
+        self.now = due
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        return action, note
+
+    def test_scheduled_reminder_stays_on_rcs_after_reopening(self):
+        action, note = self.schedule_reminder()
+        self.drain()
+        self.assertEqual(self.sms_attempts, [])
+        ((operation, text),) = self.requests
+        self.assertEqual(text, "Reminder: " + note)
+        saved = self.store.task(operation)
+        occurrence = self.store.task(saved["parent"])
+        self.assertEqual(occurrence["parent"], action)
+        self.assertEqual(
+            saved["args"]["messages_binding"], self.store.task(action)["args"]["messages_binding"]
+        )
+        self.assertEqual(self.delivery(operation), "reconciled")
+        self.assertEqual(self.delivery(operation), "duplicate")
+        self.drain()
+        self.assertEqual(len(self.requests), 1)
+
+    def test_revoked_rcs_binding_cannot_send_a_due_reminder_on_another_route(self):
+        action, _ = self.schedule_reminder()
+        self.assertTrue(self.pilot.run_once())  # The scheduled occurrence saved its outbox.
+        self.grant = replace(self.grant, revision="fixture-rcs-removed")
+        self.drain()
+        self.assertEqual(self.sms_attempts, [])
+        self.assertEqual(self.requests, [])
+        with self.store.db() as db:
+            reply = db.execute(
+                "SELECT s.id FROM tasks s JOIN tasks p ON p.id=s.parent WHERE p.parent=? AND s.kind='sms'",
+                (action,),
+            ).fetchone()[0]
+        self.assertEqual(self.store.task(reply)["state"], "failed")
+
+    def test_unsent_legacy_reminder_reply_recovers_the_original_rcs_binding(self):
+        action, note = self.schedule_reminder()
+        self.assertTrue(self.pilot.run_once())
+        with self.store.db() as db:
+            occurrence = db.execute(
+                "SELECT id FROM tasks WHERE parent=? AND kind='reminder'", (action,)
+            ).fetchone()[0]
+            legacy = db.execute("SELECT id FROM tasks WHERE parent=?", (occurrence,)).fetchone()[0]
+            db.execute(
+                "UPDATE tasks SET args=json_remove(args,'$.messages_binding') WHERE id IN (?,?)",
+                (occurrence, legacy),
+            )
+        self.drain()
+        self.assertEqual(self.sms_attempts, [])
+        self.assertEqual(self.store.task(legacy)["state"], "cancelled")
+        ((operation, text),) = self.requests
+        self.assertNotEqual(operation, legacy)
+        self.assertEqual(text, "Reminder: " + note)
+        self.assertEqual(self.delivery(operation), "reconciled")
+
+    def test_legacy_reminder_with_a_submitted_part_never_resends_on_rcs(self):
+        action, _ = self.schedule_reminder()
+        self.assertTrue(self.pilot.run_once())
+        with self.store.db() as db:
+            occurrence = db.execute(
+                "SELECT id FROM tasks WHERE parent=? AND kind='reminder'", (action,)
+            ).fetchone()[0]
+            submitted = db.execute("SELECT id FROM tasks WHERE parent=?", (occurrence,)).fetchone()[0]
+            db.execute(
+                "UPDATE tasks SET args=json_remove(args,'$.messages_binding'),state='submitted',stage='issuing' "
+                "WHERE id=?",
+                (submitted,),
+            )
+        tail = self.store.enqueue(
+            "owner", "sms", {"body": "Old continuation"}, "legacy-tail", parent=occurrence
+        )
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET args=json_remove(args,'$.messages_binding'),sms_previous=? WHERE id=?",
+                (submitted, tail),
+            )
+        self.drain()
+        self.assertEqual(self.store.task(submitted)["state"], "submitted")
+        self.assertEqual(self.store.task(tail)["state"], "cancelled")
+        self.assertEqual(self.requests, [])
+        self.assertEqual(self.sms_attempts, [])
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM tasks WHERE parent=?", (occurrence,)).fetchone()[0], 2
+            )
+
+    def test_briefing_skips_calendar_when_the_scheduling_rcs_grant_has_changed(self):
+        due = self.now + 300
+        local_time = datetime.fromtimestamp(due, ZoneInfo("America/Chicago")).strftime("%H:%M")
+        self.store.grant("owner", "calendar.list", {"calendar_id": "primary"}, due + 600)
+        action = self.approve_schedule(
+            f"Schedule a daily briefing for {local_time}.",
+            "briefing.schedule",
+            {"local_time": local_time},
+        )
+        self.now = due
+        self.grant = replace(self.grant, revision="fixture-rcs-removed")
+        connector_reads = []
+        self.pilot.connector = lambda owner: connector_reads.append(owner)
+        self.drain()
+        self.assertEqual(connector_reads, [])
+        self.assertEqual(self.requests, [])
+        self.assertEqual(self.sms_attempts, [])
+        with self.store.db() as db:
+            occurrence = db.execute(
+                "SELECT id FROM tasks WHERE parent=? AND kind='briefing'", (action,)
+            ).fetchone()[0]
+        self.assertEqual(self.store.task(occurrence)["error"], "scheduled-route-unavailable")
 
     def test_signed_review_gates_exact_google_action_and_returns_receipt_over_rcs(self):
         pay = fixtures.PAYLOAD

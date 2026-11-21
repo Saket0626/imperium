@@ -400,13 +400,16 @@ class Store:
         task_id = identity(account_id, kind, key)
         if db.execute("SELECT 1 FROM tasks WHERE id=?", (task_id,)).fetchone():
             return task_id
-        if parent and kind in ("action", "sms"):
+        if parent and kind in ("action", "sms", "reminder", "briefing"):
             origin = db.execute(
                 "SELECT json_extract(args,'$.messages_binding') FROM tasks WHERE id=? AND account_id=?",
                 (parent, account_id),
             ).fetchone()
-            if origin and origin[0] is not None:
-                args = args | {"messages_binding": origin[0]}
+            binding = origin[0] if origin else None
+            if kind == "sms":
+                binding = self.scheduled_message_binding(account_id, parent, _db=db) or binding
+            if binding is not None:
+                args = args | {"messages_binding": binding}
         due = now if due is None else due
         if kind == "sms":
             from .policy import contact_decision
@@ -464,9 +467,13 @@ class Store:
     def _enqueue_reply(self, db, task, reply, key, *, metadata=None, expires=None):
         account_id = task["account_id"]
         provider = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
+        native = "messages_binding" in task["args"] or (
+            task.get("kind") in {"reminder", "briefing"}
+            and self.scheduled_message_binding(account_id, task["id"], _db=db) is not None
+        )
         parts = (
             [reply]
-            if provider == "bandwidth" or "messages_binding" in task["args"]
+            if provider == "bandwidth" or native
             else [reply[i : i + 1400] for i in range(0, len(reply), 1400)]
         )
         for index, part in enumerate(parts):
@@ -480,6 +487,19 @@ class Store:
                 parent=task["id"],
                 expires=expires,
             )
+
+    def scheduled_message_binding(self, account_id, occurrence_id, *, _db=None):
+        """Read the route of the action that created this local schedule."""
+        with self.db() if _db is None else nullcontext(_db) as db:
+            row = db.execute(
+                "SELECT json_extract(creator.args,'$.messages_binding') FROM tasks occurrence "
+                "JOIN schedules s ON s.id=occurrence.parent AND s.account_id=occurrence.account_id "
+                "AND s.kind=occurrence.kind JOIN tasks creator ON creator.id=s.id "
+                "AND creator.account_id=s.account_id AND creator.kind='action' "
+                "WHERE occurrence.id=? AND occurrence.account_id=? AND occurrence.kind IN ('reminder','briefing')",
+                (occurrence_id, account_id),
+            ).fetchone()
+            return row[0] if row else None
 
     def enqueue(self, account_id, kind, args, key, **kwargs):
         with self.db() as db:
@@ -1765,6 +1785,13 @@ class Store:
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             if row["stage"] == "issuing":
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
+            if parent:
+                scheduled_binding = self.scheduled_message_binding(account_id, parent, _db=db)
+                if scheduled_binding is not None and scheduled_binding != task["args"].get(
+                    "messages_binding"
+                ):
+                    self._retire_unbound_schedule_reply(db, task, scheduled_binding, row["expires"])
+                    return {"allowed": False, "reason": "scheduled-reply-retired", "next_at": None}
             from .revisions import held
 
             if row["sms_review_action"] and held(db, row["sms_review_action"]):
@@ -1855,6 +1882,28 @@ class Store:
                     (native_message_id, task["id"]),
                 )
             return decision
+
+    def _retire_unbound_schedule_reply(self, db, task, binding, expires):
+        """Replace an unsent legacy reply without replaying a possible submission."""
+        account_id, occurrence = task["account_id"], task["parent"]
+        issued = db.execute(
+            "SELECT 1 FROM tasks WHERE account_id=? AND parent=? AND kind='sms' "
+            "AND (stage='issuing' OR state IN ('submitted','delivered','undelivered','uncertain')) LIMIT 1",
+            (account_id, occurrence),
+        ).fetchone()
+        db.execute(
+            "UPDATE tasks SET state='cancelled',lease=NULL,error='scheduled-reply-retired' "
+            "WHERE account_id=? AND parent=? AND kind='sms' AND state IN ('waiting','running') AND stage='ready'",
+            (account_id, occurrence),
+        )
+        saved = db.execute(
+            "SELECT m.content FROM messages m JOIN tasks t ON t.id=m.event_id AND t.account_id=m.account_id "
+            "WHERE m.account_id=? AND m.event_id=? AND m.role='assistant' AND t.state='verified'",
+            (account_id, occurrence),
+        ).fetchone()
+        if not issued and saved and saved[0] and expires > self.clock():
+            origin = {"account_id": account_id, "id": occurrence, "args": {"messages_binding": binding}}
+            self._enqueue_reply(db, origin, saved[0], occurrence + ":bound-reply", expires=expires)
 
     def _retire_stale_briefing(self, db, task):
         """Check the saved source and exact Calendar grant at the SMS boundary."""

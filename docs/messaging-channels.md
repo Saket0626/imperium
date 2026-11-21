@@ -261,6 +261,45 @@ The managed pilot has one foreground text loop and a local
 SQLite journal. This covers a bounded pilot. Carrier acceptance and
 production capacity remain open.
 
+## Keep reminders and briefings on the approved native route
+
+An authenticated native schedule keeps its original route through the due
+occurrence and the outgoing reminder or briefing. The worker checks that same
+binding at dispatch and records a blocked send if the grant changes. A
+replacement grant requires a fresh scheduling request. The worker checks
+the binding before collecting Calendar data for a due briefing and again
+before saving its reply.
+
+An older occurrence can recover its binding from the saved scheduling action
+in the same account. Before a legacy SMS outbox entry reaches the carrier,
+the worker retires it. If every part is still unsent and the original
+occurrence reply is available, the worker creates one replacement on the
+original native route. If any part was submitted or could have been submitted,
+it retains that evidence and retires the remaining unsent parts.
+
+The signed fixtures exercised an RCS reminder with exact delivery of the
+review, approval, database reopen, one due reply and a matching native
+delivery callback. Changing the tester grant after the occurrence queued
+resulted in zero attempted sends. The legacy cases verified one recovered
+unsent reply and zero replays after a submitted part. The revoked briefing
+case made zero Calendar requests. All five cases failed on the previous
+wheel and passed four times on the new wheel.
+
+Source and wheel each passed 238 tests. Lint, formatting, compilation and
+dependency checks passed. All 155
+packaged runtime paths matched source. Targeted mypy retains the same
+existing engine diagnostic.
+
+```powershell
+$wheel = Get-Item .vance/wheels/scheduled-rcs/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_adversarial test_pilot_service test_pilot_policy test_pilot_bandwidth_integration test_pilot_company_controls test_pilot_context_handoff test_pilot_revisions test_pilot_leads
+```
+
+This verifies fixture callbacks and provider submissions. The owner runtime
+remained disabled and spending was $0. Live native messaging, handset delivery
+and approval of real transport access remain open.
+
 ## Production direction (proposed, not deployed)
 
 Use provider messaging connections around the shared assistant service, with

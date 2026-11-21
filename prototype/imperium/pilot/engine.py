@@ -786,6 +786,15 @@ class Pilot:
 
     def _briefing(self, task):
         account_id = task["account_id"]
+        binding = self.store.scheduled_message_binding(account_id, task["id"])
+        channel = self.messages.get(account_id)
+
+        def route_current():
+            return binding is None or (channel is not None and channel.current(binding))
+
+        if not route_current():
+            self.store.finish(task, "failed", error="scheduled-route-unavailable")
+            return
         self.sync_google_disconnect(account_id)
         start = datetime.fromtimestamp(self.store.clock(), timezone.utc)
         args = {
@@ -795,7 +804,11 @@ class Pilot:
         }
 
         def authorized():
-            return self.store.current(task) and self.store.permitted(account_id, "calendar.list", args)
+            return (
+                self.store.current(task)
+                and route_current()
+                and self.store.permitted(account_id, "calendar.list", args)
+            )
 
         evidence = None
         if self.connector and "calendar.list" in self.capabilities and authorized():
@@ -808,6 +821,9 @@ class Pilot:
             db.execute("BEGIN IMMEDIATE")
             if not self.store.current(task, _db=db):
                 self.store.finish(task, "cancelled", error="briefing-authority-changed", _db=db)
+                return
+            if not route_current():
+                self.store.finish(task, "failed", error="scheduled-route-unavailable", _db=db)
                 return
             now = self.store.clock()
             source = calendar_briefing_source(evidence, args["calendar_id"], now)
@@ -842,7 +858,11 @@ class Pilot:
         account = self.store.account(task["account_id"])
         decision = self.store.prepare_sms(task)
         if not decision["allowed"]:
-            if decision["reason"] in {"status-reply-retired", "briefing-reply-retired"}:
+            if decision["reason"] in {
+                "status-reply-retired",
+                "briefing-reply-retired",
+                "scheduled-reply-retired",
+            }:
                 return
             if decision["reason"] in {"contact-revoked", "work-notice-stale"}:
                 raise ProviderError(decision["reason"])
@@ -902,7 +922,11 @@ class Pilot:
         if decision is None:
             raise ProviderError(channel.transport.lower() + "-binding-refused")
         if not decision["allowed"]:
-            if decision["reason"] in {"status-reply-retired", "briefing-reply-retired"}:
+            if decision["reason"] in {
+                "status-reply-retired",
+                "briefing-reply-retired",
+                "scheduled-reply-retired",
+            }:
                 return
             if decision["reason"] in {"contact-revoked", "work-notice-stale"}:
                 raise ProviderError(decision["reason"])

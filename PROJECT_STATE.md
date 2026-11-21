@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — keep scheduled work on its approved native route
+
+Reminders and briefings inherit the native binding of the scheduling
+action. A due reply rechecks that grant. The legacy boundary recovers
+an untouched reply on its original route or retires unsent parts if an
+older part may already have reached a carrier.
+
+- The signed RCS fixture delivered one reminder after reopening, and
+  a changed grant stopped a reminder and prevented a Calendar read
+  for a briefing. Source and wheel each passed 238 tests. Five cases
+  passed four packaged repetitions.
+- [Scheduled route evidence](docs/messaging-channels.md#keep-reminders-and-briefings-on-the-approved-native-route).
+  Owner disabled, $0. Live native delivery remains open.
+
 ## Active increment — save local schedules with their receipts
 
 Reminder and briefing creation now commit the schedule, task result

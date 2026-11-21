@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/messaging-channels.md and PROJECT_STATE.
+  Scheduled replies retain their native route and recheck the original
+  grant. Legacy fallback is retired or repaired before submission.
+  Wheel 238 with five repeated cases. Owner disabled, $0.
+
 - Latest increment in docs/policy.md and PROJECT_STATE.
   Local schedule, receipt and outbox commit together. Actual worker
   exit and legacy due reminder tests passed. Signed status showed
