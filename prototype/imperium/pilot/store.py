@@ -922,6 +922,8 @@ class Store:
         )
 
     def revoke(self, account_id, capability, *, provider_revision=None, _db=None):
+        from .privacy import GOOGLE_REPLY_CACHE_VERSION, clear_google_reply_caches, disconnect_in_db
+
         with self.db() if _db is None else nullcontext(_db) as db:
             if _db is None:
                 db.execute("BEGIN IMMEDIATE")
@@ -931,13 +933,13 @@ class Store:
                     (account_id,),
                 ).fetchone()
                 if old and old[0] >= provider_revision:
-                    if old["revision"] == provider_revision and not old["cached_reads_cleared"]:
-                        from .privacy import clear_google_read_caches
-
-                        clear_google_read_caches(db, account_id, old_epochs_only=True)
+                    if old["revision"] == provider_revision and (
+                        old["cached_reads_cleared"] < GOOGLE_REPLY_CACHE_VERSION
+                    ):
+                        clear_google_reply_caches(db, account_id, old_epochs_only=True)
                         db.execute(
-                            "UPDATE google_disconnects SET cached_reads_cleared=1 WHERE account_id=?",
-                            (account_id,),
+                            "UPDATE google_disconnects SET cached_reads_cleared=? WHERE account_id=?",
+                            (GOOGLE_REPLY_CACHE_VERSION, account_id),
                         )
                     return False
             if capability == "google":
@@ -952,13 +954,12 @@ class Store:
                 (account_id,),
             )
             if capability == "google":
-                from .privacy import disconnect_in_db
-
                 disconnect_in_db(self, db, account_id)
                 if provider_revision is not None:
                     db.execute(
-                        "INSERT OR REPLACE INTO google_disconnects(account_id,revision,cached_reads_cleared) VALUES(?,?,1)",
-                        (account_id, provider_revision),
+                        "INSERT OR REPLACE INTO google_disconnects(account_id,revision,cached_reads_cleared) "
+                        "VALUES(?,?,?)",
+                        (account_id, provider_revision, GOOGLE_REPLY_CACHE_VERSION),
                     )
             return True
 

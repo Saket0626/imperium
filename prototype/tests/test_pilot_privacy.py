@@ -622,6 +622,96 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(self.store.task(reply_id)["state"], "cancelled")
         self.assertNotIn(SECRET, self.active_dump())
 
+    def test_disconnect_clears_ordinary_reply_copies_and_preserves_delivery_and_company(self):
+        action = self._cached_calendar_read()
+        read = self.store.task(action)["result"]
+        self.assertIn(SECRET, json.dumps(read))
+        self.store.remember("owner", "calendar label", SECRET, "calendar:cached-event")
+        sent = []
+
+        def submit(**payload):
+            sent.append(payload)
+            return f"fixture-native-{len(sent)}"
+
+        self.pilot.sms_adapter = lambda _: SimpleNamespace(submit=submit)
+        self.assertTrue(self.pilot.run_once())
+        self.model.reply = "The saved planning label was " + SECRET
+        first = self.sms("Tell me the saved planning label")
+        self.assertIn(SECRET, json.dumps(self.model.contexts[-1]["memories"]))
+        self.assertTrue(self.pilot.run_once())
+        second = self.sms("Repeat the label from your previous message")
+        self.assertIn(SECRET, json.dumps(self.model.contexts[-1]["history"]))
+        other = self.sms("Tell me about my own label", account="other")
+        self.sms("Company on personal")
+        company = self.sms("Short game")
+        self.assertTrue(company["result"]["reply"])
+        with self.store.db() as db:
+            copied = {
+                parent: db.execute(
+                    "SELECT id FROM tasks WHERE parent=? AND kind='sms'", (parent,)
+                ).fetchone()[0]
+                for parent in (first["id"], second["id"], company["id"], other["id"])
+            }
+        signed_id = copied[first["id"]]
+        accepted = self.store.task(signed_id)
+        self.assertEqual(accepted["state"], "submitted")
+        self.assertIn(SECRET, self.store.task(copied[second["id"]])["args"]["body"])
+
+        self.tokens.revoke("owner")
+        self.assertNotIn(SECRET, self.active_dump())
+        for turn in (first, second):
+            saved = self.store.task(turn["id"])
+            self.assertEqual(saved["args"]["text"], turn["args"]["text"])
+            self.assertEqual(saved["result"]["presentation"], turn["result"]["presentation"])
+            self.assertNotIn("reply", saved["result"])
+            self.assertNotIn("body", self.store.task(copied[turn["id"]])["args"])
+        self.assertEqual(self.store.task(copied[second["id"]])["state"], "cancelled")
+        self.assertEqual(self.store.task(company["id"])["result"], company["result"])
+        self.assertEqual(self.store.task(copied[company["id"]])["args"]["body"], company["result"]["reply"])
+        self.assertEqual(self.store.task(other["id"])["result"], other["result"])
+        self.assertIn(SECRET, self.store.task(copied[other["id"]])["args"]["body"])
+        receipt = accepted["result"]["external_id"]
+        self.assertEqual(self.store.delivery("owner", signed_id, "wrong-id", "delivered"), "refused")
+        self.assertEqual(self.store.delivery("owner", signed_id, receipt, "delivered"), "reconciled")
+        self.assertEqual(self.store.delivery("owner", signed_id, receipt, "delivered"), "duplicate")
+        self.assertEqual(len(sent), 2)
+
+    def test_previously_applied_disconnect_repairs_old_replies_and_keeps_current_epoch(self):
+        self.model.reply = "The earlier planning label was " + SECRET
+        old = self.sms("Tell me the earlier label")
+        self.tokens.on_revoke = None
+        self.tokens.revoke("owner")
+        revision = self.tokens.revision("owner")
+        with self.store.db() as db:
+            db.execute(
+                "INSERT INTO google_disconnects(account_id,revision,cached_reads_cleared) VALUES('owner',?,1)",
+                (revision,),
+            )
+            db.execute("UPDATE accounts SET epoch=epoch+1 WHERE id='owner'")
+            db.execute("DELETE FROM messages WHERE account_id='owner'")
+            db.execute(
+                "UPDATE tasks SET state='cancelled',error='google-disconnected' WHERE parent=?", (old["id"],)
+            )
+        epoch = self.store.account("owner")["epoch"]
+        # Let the fixture create a valid new reply as the previous worker did after cleanup.
+        with patch.object(self.pilot, "sync_google_disconnect"):
+            self.model.reply = "The local workshop starts soon."
+            fresh = self.sms("Tell me about the workshop")
+        self.assertIn(SECRET, self.active_dump())
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        self.pilot.sync_google_disconnect("owner")
+        self.pilot.sync_google_disconnect("owner")
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertEqual(self.store.account("owner")["epoch"], epoch)
+        self.assertEqual(self.store.task(fresh["id"])["result"], fresh["result"])
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT json_extract(args,'$.body') FROM tasks WHERE parent=?", (fresh["id"],)
+                ).fetchone()[0],
+                fresh["result"]["reply"],
+            )
+
     def test_disconnect_during_sms_adapter_setup_retires_saved_read(self):
         action = self._cached_calendar_read()
         with self.store.db() as db:

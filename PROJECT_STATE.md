@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — clear ordinary reply copies at Google disconnect
+
+The previous wheel retained paraphrased Calendar content in normal
+turn results and their outgoing text records after disconnect. The
+cleanup now removes rendered copies from the retired account epoch
+and keeps exact action and delivery records. The same marker upgrades
+an already disconnected database without changing its epoch.
+
+- A submitted SMS and RCS message still reconcile after their body is
+  cleared. An old waiting reply stays cancelled. Fresh local replies
+  and the fixture Company thread retain their contents.
+- Source and wheel each passed 273 tests. All three boundary cases
+  passed four packaged repetitions. All 155 package paths matched.
+- [Local fixture evidence](docs/privacy-lifecycle.md#clear-ordinary-reply-copies-from-the-retired-google-context).
+  Owner disabled, $0. Live handset acceptance remains open.
+
 ## Active increment — recheck RCS authority after credential refresh
 
 A signed STOP, a signed launch update and a pending Google disconnect

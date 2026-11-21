@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS google_disconnects (
 );
 """
 
+# The existing cached_reads_cleared integer stores the cleanup version.
+GOOGLE_REPLY_CACHE_VERSION = 2
+
 
 def blocked(db, account_id, item_id):
     return bool(
@@ -394,7 +397,9 @@ def google_reply_current(db, tokens, account_id):
             "SELECT revision,cached_reads_cleared FROM google_disconnects WHERE account_id=?",
             (account_id,),
         ).fetchone()
-        return bool(row and row["revision"] >= revision and row["cached_reads_cleared"])
+        return bool(
+            row and row["revision"] >= revision and row["cached_reads_cleared"] >= GOOGLE_REPLY_CACHE_VERSION
+        )
     except sqlite3.OperationalError:
         return False
 
@@ -413,8 +418,8 @@ def require_sms_submission(store, tokens, task):
         require_google_reply_current(db, tokens, task["account_id"])
 
 
-def clear_google_read_caches(db, account_id, *, old_epochs_only=False):
-    """Remove connected read results and their tracked text copies."""
+def clear_google_reply_caches(db, account_id, *, old_epochs_only=False):
+    """Clear connected receipts and cached replies from the retired working context."""
     db.execute("PRAGMA secure_delete=ON")
     db.execute(
         """WITH reads(id) AS MATERIALIZED (
@@ -443,6 +448,27 @@ def clear_google_read_caches(db, account_id, *, old_epochs_only=False):
             (kind='sms' AND parent IN (SELECT id FROM outputs) AND json_type(args,'$.body') IS NOT NULL)
         )""",
         {"account": account_id, "old_epochs_only": int(old_epochs_only)},
+    )
+    # An ordinary reply may paraphrase an imported fact or a previous paraphrase.
+    # These older rows have no per-reply source attribution. The account epoch
+    # scopes working copies without discarding the exact action or delivery journal.
+    db.execute(
+        """WITH retired(id) AS MATERIALIZED (
+            SELECT t.id FROM tasks t JOIN accounts a ON a.id=t.account_id
+            WHERE t.account_id=:account AND t.kind='conversation' AND t.epoch<a.epoch
+            AND NOT EXISTS (
+                SELECT 1 FROM company_turns c WHERE c.account_id=t.account_id
+                AND c.event_id IN (t.id,json_extract(t.args,'$.event_id'))
+            )
+        )
+        UPDATE tasks SET
+            args=CASE WHEN kind='sms' THEN json_remove(args,'$.body') ELSE args END,
+            result=CASE WHEN kind='conversation' THEN json_remove(result,'$.reply') ELSE result END
+        WHERE account_id=:account AND (
+            (id IN (SELECT id FROM retired) AND json_type(result,'$.reply') IS NOT NULL)
+            OR (kind='sms' AND parent IN (SELECT id FROM retired) AND json_type(args,'$.body') IS NOT NULL)
+        )""",
+        {"account": account_id},
     )
 
 
@@ -475,7 +501,7 @@ def disconnect_in_db(store, db, account_id):
         "AND state IN ('proposed','waiting','running')",
         (account_id,),
     )
-    clear_google_read_caches(db, account_id)
+    clear_google_reply_caches(db, account_id)
     if _table(db, "lead_records"):
         imported = [
             r[0]

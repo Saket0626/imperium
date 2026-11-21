@@ -1,5 +1,47 @@
 # Local privacy lifecycle increment
 
+## Clear ordinary reply copies from the retired Google context
+
+The earlier cleanup cleared a fixture Calendar read and its visible
+history. A later reply rephrased an imported Calendar memory, and the
+next turn could see that paraphrase in history. Both turn results and
+their outgoing text rows still held copies after disconnect. The same
+copies survived reopening a database whose disconnect had already
+been marked complete by the previous package.
+
+Disconnect now removes the rendered reply from each ordinary
+conversation in the retired account epoch and removes the matching
+text bodies. The retired scope covers replies whose old rows lack
+per-reply source attribution. The cleanup keeps the source prompt,
+action arguments, presentation metadata and delivery IDs. Company
+turns retain their existing separate scope. A still-disconnected
+account can upgrade the cleanup marker without changing its epoch or
+clearing fresh local replies from the current epoch.
+
+The fixtures use a real Calendar connector against local HTTP data
+and a synthetic reasoner that receives an imported memory. They
+exercise a paraphrase and follow-up, one submitted text and one
+cancelled text, plus a separate account and Company thread. The
+matching SMS delivery ID still reconciles. An independent configured
+RCS fixture keeps the exact native ID and reconciles matching signed
+delivery after clearing its body. Duplicate callbacks keep the
+verified state without another submission.
+
+Source and the exact wheel each passed 273 focused tests. The three
+boundary cases passed four packaged repetitions each. All 155
+package paths matched source. Lint, formatting, targeted typing,
+compilation and dependency checks passed.
+
+```powershell
+$wheel = Get-Item .vance/wheels/google-conversation-copies/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_privacy test_pilot_google test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_bandwidth_integration test_pilot_local_voice test_pilot_voice_service test_pilot_context_handoff test_pilot_revisions
+```
+
+This is local journal and transport fixture evidence. The owner runtime
+stayed disabled, the protected SMS evidence hashes matched, and
+spending was $0.
+
 ## Recheck queued text at transport submission
 
 The previous package released a cached Calendar reply when its SMS
@@ -280,8 +322,9 @@ Already issuing work remains uncertain. It clears ordinary work conversation
 retrieval, known provider-sourced memories, imported Gmail lead records/actions
 and cached read-result payloads. The cache cleanup follows the saved IDs to
 Google-backed briefings, saved read-status replies and their SMS or native text
-parts. The same transaction clears the rendered bodies and retains delivery
-identifiers. It clears revision focus so old imported context cannot enter the
+parts. It also clears [ordinary reply copies](#clear-ordinary-reply-copies-from-the-retired-google-context)
+from the retired account epoch. The same transaction clears the rendered bodies
+and retains delivery identifiers. It clears revision focus so old imported context cannot enter the
 next correction. The model's available operations exclude Google while the
 locally configured connection is absent or revoked.
 

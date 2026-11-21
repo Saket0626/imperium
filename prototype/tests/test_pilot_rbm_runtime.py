@@ -685,6 +685,11 @@ class RbmRuntimeTests(unittest.TestCase):
                 "correlations": {"x-goog-request-id": "fixture-sdk-request"},
             },
         )
+        self.assertTrue(self.store.revoke("owner", "google", provider_revision=1))
+        retired = self.store.task(operation)
+        self.assertNotIn("body", retired["args"])
+        self.assertEqual(retired["result"]["provider_message_id"], task["native_message_id"])
+        self.assertNotIn("reply", self.store.task(task["parent"])["result"])
         receipt = fixtures.RbmTests.signed(
             {
                 "agentId": AGENT,
