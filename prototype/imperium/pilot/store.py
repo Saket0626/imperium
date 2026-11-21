@@ -681,6 +681,15 @@ class Store:
                 return "link-proved"
             if not account["enabled"]:
                 return "disabled"
+            if provider_time is not None:
+                from .presence import rejects_earlier_context_text
+
+                if rejects_earlier_context_text(db, account, text, min(now, provider_time)):
+                    db.execute(
+                        "INSERT INTO activity(account_id,event,detail,created) VALUES(?,?,?,?)",
+                        (account_id, "company-context-stale-input", encode({"source": event_id}), now),
+                    )
+                    return "stale-inbound"
             _record_provider_time(db, account_id, event_id, column, provider_time)
             intake_zone, prior_message_id = self.intake_context(account_id, db)
             db.execute(

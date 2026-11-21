@@ -525,6 +525,58 @@ class RbmRuntimeTests(unittest.TestCase):
     def test_reordered_sms_company_off_stops_the_context_and_its_checkins(self):
         self.reordered_company_stop("SMS", "Company off!")
 
+    def test_delayed_private_text_cannot_enter_ordinary_conversation_after_company_off(self):
+        self.late_company_text(leave_company=True)
+
+    def test_delayed_ordinary_text_cannot_enter_the_new_company_context(self):
+        self.late_company_text(leave_company=False)
+
+    def late_company_text(self, *, leave_company):
+        now = 1_800_000_000.0
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
+        worker = self.worker()
+        worker.store.clock = lambda: now
+        self.assertFalse(worker.run_once())
+        now += 20
+        bandwidth, rcs = self.timed_text_routes()
+        if leave_company:
+            bandwidth("company-private", "Company on habitat", now - 10)
+        transition = "Company off" if leave_company else "Company on drycrew"
+        bandwidth("company-transition", transition, now - 2)
+        delayed = "Send Sam an email with the private fixture note about the greenhouse."
+        current = "I'd like to talk about the rainy weather."
+        rcs("old-scope-text", delayed, now - 4)
+        rcs("old-scope-text", delayed, now - 4)
+        if leave_company:
+            rcs("owner-contact-pause", "Don't text me today", now - 3)
+            self.assertFalse(contact_decision(self.store.account("owner")["preferences"], now)["allowed"])
+            now += 1
+        rcs("new-scope-text", current, now if leave_company else now - 1)
+
+        reopened = Store(self.store.path, clock=lambda: now)
+        with reopened.db() as db:
+            current_id = db.execute("SELECT event_id FROM messages WHERE content=?", (current,)).fetchone()[0]
+            self.assertIsNone(db.execute("SELECT 1 FROM messages WHERE content=?", (delayed,)).fetchone())
+            self.assertIsNone(
+                db.execute("SELECT 1 FROM tasks WHERE json_extract(args,'$.text')=?", (delayed,)).fetchone()
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM activity WHERE event='company-context-stale-input'"
+                ).fetchone()[0],
+                1,
+            )
+            binding = db.execute(
+                "SELECT context FROM company_turns WHERE event_id=?", (current_id,)
+            ).fetchone()
+            self.assertEqual(binding[0] if binding else None, None if leave_company else "drycrew")
+        history = [
+            item["content"] for item in reopened.history("owner", event_id=current_id, for_reasoning=True)
+        ]
+        self.assertNotIn(delayed, history)
+        self.assertIn(current, history)
+        self.assertEqual(self.provider.posts, [])
+
     def reordered_company_stop(self, transport, command):
         now = 1_800_000_000.0
         self.store.clock = self.ingress_owner.store.clock = lambda: now

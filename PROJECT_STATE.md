@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — keep delayed text out of the wrong Company context
+
+Signed fixtures reproduced delayed private text entering ordinary work
+and delayed ordinary text entering Company. Intake now keeps the receipt
+digest and drops the older body before history or work queueing. Fresh
+text and explicit protective controls retain their usual paths.
+
+- Source and exact wheel each passed 318 tests. Four focused cases
+  passed four more packaged runs.
+- [Text scope evidence](docs/company-preferences.md#keep-delayed-messages-out-of-a-different-company-context).
+  Owner disabled, $0. Live handset verification remains open.
+
 ## Active increment — honor reordered Company opt-outs
 
 An exact Company opt-out with a verified fresh timestamp can stop

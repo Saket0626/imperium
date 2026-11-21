@@ -167,6 +167,44 @@ The owner runtime stayed disabled at $0. The saved Bandwidth outbound
 HTTP 403 and native handset access remain the live-path gates.
 [Pilot acceptance](PILOT_ACCEPTANCE.md).
 
+## Keep delayed messages out of a different Company context
+
+The prior build at `3859553` could admit timed RCS text in a different context
+when the owner switched over SMS before that text arrived. A private drafting
+request could enter ordinary work after `Company off`. An earlier ordinary
+request could also enter Company after activation.
+
+The intake guard compares the verified send time with the latest saved
+Company selection. A text dated before that selection is dropped from the
+conversation path. The journal retains the authenticated receipt digest and a
+reason for the disposition. The message body and a conversation task are never
+written for that intake. A repeated callback is deduplicated by that receipt.
+Exact stop commands, protective contact pauses and already fenced Company
+selections and opt-ins still use their corresponding controls.
+
+Signed fixtures crossed the boundary in both directions, repeated the delayed
+callback and reopened the store. The delayed request was absent from messages,
+tasks and reasoning history. New text entered the correct context in each
+case. A delayed account-wide contact pause still took effect before the next
+ordinary message. Transports without verified send times still use arrival
+order. Journals written before this guard may contain previously admitted text.
+
+Source and the exact wheel each passed 318 tests. The four focused cases
+passed four additional wheel runs. All 155 runtime paths matched source.
+Lint, formatting, targeted typing, compilation and dependency checks passed.
+
+```powershell
+$suite = 'test_pilot_company_controls test_pilot_presence test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_policy test_pilot_privacy test_pilot_service test_pilot_revisions test_pilot_context_handoff' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/company-scope
+$wheel = Get-Item .vance/wheels/company-scope/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.store as store; assert '.whl' in store.__file__; unittest.main(module=None)" -q @suite
+```
+
+The owner runtime stayed disabled at $0. [Pilot acceptance](PILOT_ACCEPTANCE.md).
+
 ## Choose what VANCE can recall
 
 First select `Company on personal` (or another context), then use:

@@ -199,6 +199,30 @@ def home_review_online(db, account_id, task_id):
     return not private_action(db, account_id, task_id)
 
 
+_COMPANY_ON = re.compile(r"company on(?: ([a-z0-9_-]{1,32}))?[.! ]*", re.IGNORECASE)
+
+
+def rejects_earlier_context_text(db, account, text, sent_at):
+    """Reject timed text whose original context can no longer be assigned."""
+    from .company_controls import context_selected_at, is_stop_text, parse
+    from .policy import parse_contact_request
+
+    state = db.execute(
+        "SELECT account_id,selected_at FROM company_state WHERE account_id=?", (account["id"],)
+    ).fetchone()
+    selected_at = context_selected_at(db, state)
+    if selected_at is None or sent_at >= selected_at:
+        return False
+    # These explicit controls already preserve the stop or reject an older selection/opt-in.
+    if is_stop_text(text) or _COMPANY_ON.fullmatch(text.strip()):
+        return False
+    command = parse(text, account["timezone"])
+    if command and command["kind"] == "schedule":
+        return False
+    contact = parse_contact_request(text, sent_at, account["timezone"])
+    return not (contact and contact.get("temporary_restriction") is not None)
+
+
 def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_binding=None):
     """Bind the authenticated turn once, inside its existing intake transaction."""
     saved = db.execute(
@@ -228,7 +252,7 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
             exclude=control["command"] == "settings-context-changed",
         )
         return control
-    start = re.fullmatch(r"(?i)company on(?: ([a-z0-9_-]{1,32}))?[.! ]*", text.strip())
+    start = _COMPANY_ON.fullmatch(text.strip())
     normalized = text.strip().lower().rstrip(".! ")
     stop = normalized == "company off"
     crew_muted = bool(
