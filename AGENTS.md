@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/company-preferences.md and PROJECT_STATE.
+  Company check-ins retain the opt-in's native binding. Old ambiguous
+  routes pause for fresh consent. Opt-out is rechecked before the
+  reserved SMS or RCS request. Wheel 296 with eight repeated cases.
+  Owner disabled, $0.
+
 - Latest increment in docs/voice-text-handoff.md and PROJECT_STATE.
   Streaming phone failure and unconfirmed delivery get distinct
   profile-aware updates. Playback yields to renewed speech and checks

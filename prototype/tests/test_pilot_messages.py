@@ -15,6 +15,7 @@ from imperium.messages_conversation import (
     MessagesRoute,
 )
 from imperium.pilot.engine import Pilot
+from imperium.pilot.company_controls import settings
 from imperium.pilot.google import CAPABILITIES, EncryptedTokenStore, GoogleConnector, SCOPES
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.messages import MessagesChannel
@@ -173,6 +174,20 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(len(self.outbox), 1)
         self.assertFalse(self.sms_attempts)
         self.assertEqual(self.model_inputs, [])
+
+    def test_company_checkin_returns_to_the_authorized_imessage_thread(self):
+        self.intake("company", "Company on personal")
+        self.intake("checkin", "Company check-ins daily at 09:01 America/Chicago")
+        self.drain()
+        self.outbox.clear()
+        self.now = settings(self.store, "owner", "personal")["next_at"]
+        self.drain()
+        self.assertEqual(self.sms_attempts, [])
+        ((operation, body),) = self.outbox
+        self.assertEqual(body, "I'm here if you'd like a chat. No need to reply.")
+        self.assertEqual(self.store.task(operation)["args"]["messages_binding"], self.channel.binding())
+        self.assertEqual(self.delivery(operation), "reconciled")
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
 
     def test_native_exact_review_requires_delivered_evidence_and_executes_once(self):
         self.plan = {"action": {"name": "gmail.send", "arguments": PAYLOAD}, "reply": "I sent it."}

@@ -8,6 +8,47 @@ SMS/phone/browser company path. All Batches A–C remain open. No real owner
 check-ins were enabled, no provider request was sent, and no spending occurred.
 The owner worker remains disabled and its SMS allowance stays0.
 
+## Deliver check-ins on the thread that enabled them
+
+A schedule saved from authenticated RCS or iMessage retains the exact native
+binding and grant in its schedule task. Each occurrence uses that route and must
+still pass current contact policy, Company context and grant checks. A schedule
+saved from SMS or local account controls uses the configured SMS pair. A recall
+change leaves the original route in place. Revoking a native grant stops sends
+through that schedule until the owner opts in again on an authorized route.
+
+On reopen, the worker can recover an older route from the saved authenticated
+conversation task that enabled the exact schedule. If that source is missing or
+was replaced by a later preference change, the schedule shows that fresh opt-in
+is needed. Previously queued items with the wrong route stop before dispatch.
+Already issued items keep their original delivery records. Recovery creates no
+replacement for an old slot.
+
+The previous build at `547ac92` attempted SMS for a check-in enabled on signed
+RCS. The updated fixtures deliver the due check-in once over RCS or iMessage,
+preserve an older provable SMS schedule, and stop a revoked grant. An opt-out
+after outbox reservation prevented submission through both the SMS guard and the
+configured RCS request guard. Older ambiguous schedules stayed paused, and the
+legacy wrong-route queue produced no provider attempt.
+
+Source and the exact wheel each passed 296 tests. Eight focused cases passed
+four additional wheel runs. All 155 runtime paths matched source. Lint,
+formatting, targeted typing, compilation and dependency checks passed.
+
+```powershell
+$suite = 'test_pilot_company_controls test_pilot_context_handoff test_pilot_messages test_pilot_rbm test_pilot_rbm_runtime test_pilot_policy test_pilot_privacy test_pilot_service test_pilot_bandwidth_integration test_pilot_revisions test_pilot_voice_service test_pilot_voice_intake_time' -split ' '
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q @suite
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/checkin-route-final
+$wheel = Get-Item .vance/wheels/checkin-route-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -c "import unittest, imperium.pilot.company_controls as controls; assert '.whl' in controls.__file__; unittest.main(module=None)" -q @suite
+```
+
+The tests used fixture transports. Live native delivery still needs the approved
+provider and authorized device for its selected route. No owner check-ins were
+enabled and spending was $0. [Native messaging gates](messaging-channels.md).
+
 ## Choose what VANCE can recall
 
 First select `Company on personal` (or another context), then use:

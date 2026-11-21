@@ -203,6 +203,36 @@ class CompanyControlsTests(unittest.TestCase):
         self.assertEqual(controls.settings(self.store, "owner", "habitat")["cadence"], "off")
         self.assertEqual(self.adapter.messages, [])
 
+    def test_checkin_opt_out_after_sms_reservation_stops_transport(self):
+        self.start()
+        self.schedule()
+        row = self.due()
+
+        def stop_before_transport(account):
+            self.assertEqual(self.store.task(row["id"])["stage"], "issuing")
+            self.assertEqual(self.store.receive(account, "off-now", "Company check-ins off"), "accepted")
+            return self.adapter
+
+        self.pilot.sms_adapter = stop_before_transport
+        self.pilot._run_task(self.running(row["id"]))
+        saved = self.store.task(row["id"])
+        self.assertEqual((saved["state"], saved["error"]), ("failed", "contact-revoked"))
+        self.assertEqual(self.adapter.messages, [])
+
+    def test_legacy_sms_schedule_with_exact_source_retains_the_sms_route(self):
+        self.start()
+        self.schedule()
+        anchor = controls.settings(self.store, "owner", "habitat")["anchor"]
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET args=? WHERE id=?", (json.dumps({"context": "habitat"}), anchor))
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertTrue(controls.settings(self.store, "owner", "habitat")["authorization_current"])
+        row = self.due()
+        self.pilot._sms(self.running(row["id"]))
+        (outbound,) = self.adapter.messages
+        self.assertEqual(outbound["recipient"], self.store.account("owner")["owner"])
+        self.assertEqual(self.store.task(row["id"])["state"], "submitted")
+
     def test_stop_and_company_off_require_fresh_optin(self):
         self.start()
         self.schedule()

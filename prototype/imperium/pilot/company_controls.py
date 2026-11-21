@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from .crew_mute import read_request, request_path
 from .policy import contact_decision, next_occurrence
 from .profiles import effective_profile
-from .store import identity
+from .store import encode, identity
 
 
 SCHEMA = """
@@ -290,7 +290,7 @@ def stop(db, account_id, context=None, *, source=None, now=None):
     cancel_queued(db, account_id, context)
 
 
-def configure_db(store, db, account_id, context, change, *, source):
+def configure_db(store, db, account_id, context, change, *, source, messages_binding=None):
     """Called only by authenticated intake or trusted local owner management."""
     value = settings_db(db, account_id, context)
     account = db.execute(
@@ -320,11 +320,14 @@ def configure_db(store, db, account_id, context, change, *, source):
     value.update(revision=value["revision"] + 1, source=source, updated=store.clock())
     cancel_queued(db, account_id, context)
     if change["kind"] == "schedule":
+        arguments = {"context": context, "checkin_route_saved": True}
+        if messages_binding is not None:
+            arguments["messages_binding"] = messages_binding
         anchor = store._enqueue(
             db,
             account_id,
             "company_checkin_schedule",
-            {"context": context},
+            arguments,
             identity("company-checkins", context, value["revision"], source, secrets.token_hex(16)),
             state="verified",
         )
@@ -361,7 +364,7 @@ def configure_db(store, db, account_id, context, change, *, source):
     return settings_db(db, account_id, context)
 
 
-def bind(store, db, account_id, event_id, text, state, *, channel):
+def bind(store, db, account_id, event_id, text, state, *, channel, messages_binding=None):
     if not text.strip().lower().startswith(("company recall", "company check-ins")):
         return None
     account = db.execute("SELECT timezone FROM accounts WHERE id=?", (account_id,)).fetchone()
@@ -387,7 +390,9 @@ def bind(store, db, account_id, event_id, text, state, *, channel):
     elif not state["enabled"]:
         marker = "settings-inactive"
     else:
-        configure_db(store, db, account_id, context, command, source=event_id)
+        configure_db(
+            store, db, account_id, context, command, source=event_id, messages_binding=messages_binding
+        )
     if marker in {"settings", "settings-off"}:
         generation += 1
         db.execute("UPDATE company_state SET generation=? WHERE account_id=?", (generation, account_id))
@@ -431,18 +436,74 @@ def status_text(value):
         day = "" if value["weekday"] is None else " on " + list(WEEKDAYS)[value["weekday"]].title()
         schedule = f"Saved {value['cadence']} check-ins{day} at {value['local_time']} {value['timezone']}. Delivery follows your contact rules, provider access and budget."
         if not value["authorization_current"]:
-            schedule += " They are suspended after contact or permission changes; set the schedule again for a fresh opt-in."
+            schedule += " Check-ins are suspended. Set the schedule again in your preferred text thread or in local account controls."
     return f"Recall uses {recall}. Saved copies remain until removed separately. " + schedule
 
 
-def dispatch_allowed(db, account_id, payload, now, preferences):
+def _checkin_route(db, account_id, anchor):
+    return db.execute(
+        "SELECT json_extract(args,'$.messages_binding') AS binding FROM tasks "
+        "WHERE account_id=? AND id=? AND kind='company_checkin_schedule' "
+        "AND json_type(args,'$.checkin_route_saved')='true'",
+        (account_id, anchor),
+    ).fetchone()
+
+
+def repair_checkin_routes(db):
+    """Migrate legacy consent only when its original authenticated text proves the route."""
+    rows = db.execute(
+        "SELECT c.*,a.args AS anchor_args FROM company_controls c LEFT JOIN tasks a "
+        "ON a.account_id=c.account_id AND a.id=c.anchor AND a.kind='company_checkin_schedule' "
+        "WHERE c.cadence!='off' AND c.consent_epoch IS NOT NULL "
+        "AND COALESCE(json_type(a.args,'$.checkin_route_saved'),'')!='true'"
+    ).fetchall()
+    for value in rows:
+        account_id, context, event = value["account_id"], value["context"], value["source"]
+        source = db.execute(
+            "SELECT t.args FROM tasks t JOIN company_turns c ON c.account_id=t.account_id "
+            "AND c.event_id=? AND c.context=? AND c.command='settings' "
+            "WHERE t.id=? AND t.account_id=? AND t.kind='conversation' AND t.epoch=? "
+            "AND json_extract(t.args,'$.event_id')=c.event_id",
+            (event, context, identity(account_id, "conversation", event), account_id, value["consent_epoch"]),
+        ).fetchone()
+        args = json.loads(source[0]) if source else {}
+        legacy_anchor = json.loads(value["anchor_args"]) if value["anchor_args"] else {}
+        text = args.get("text")
+        change = parse(text, value["timezone"]) if isinstance(text, str) else None
+        binding = args.get("messages_binding")
+        if (
+            legacy_anchor.get("context") != context
+            or not change
+            or change["kind"] != "schedule"
+            or any(change[key] != value[key] for key in ("cadence", "local_time", "timezone", "weekday"))
+            or ("messages_binding" in args and not isinstance(binding, str))
+        ):
+            db.execute(
+                "UPDATE company_controls SET consent_epoch=NULL WHERE account_id=? AND context=?",
+                (account_id, context),
+            )
+            cancel_queued(db, account_id, context)
+            continue
+        anchor = {"context": context, "checkin_route_saved": True}
+        if binding is not None:
+            anchor["messages_binding"] = binding
+        db.execute("UPDATE tasks SET args=? WHERE id=?", (encode(anchor), value["anchor"]))
+
+
+def dispatch_allowed(db, account_id, payload, now, preferences, *, messages_binding=None):
     value = settings_db(db, account_id, payload.get("context"))
-    account = db.execute("SELECT enabled,epoch FROM accounts WHERE id=?", (account_id,)).fetchone()
+    account = db.execute(
+        "SELECT enabled,provisioned,epoch FROM accounts WHERE id=?", (account_id,)
+    ).fetchone()
     state = db.execute("SELECT * FROM company_state WHERE account_id=?", (account_id,)).fetchone()
+    route = _checkin_route(db, account_id, value["anchor"])
     return bool(
         account
         and state
         and account["enabled"]
+        and account["provisioned"]
+        and route is not None
+        and route["binding"] == messages_binding
         and value["cadence"] != "off"
         and value["consent_epoch"] == account["epoch"]
         and payload.get("revision") == value["revision"]
@@ -468,7 +529,10 @@ def tick(store, db, now):
         account = db.execute("SELECT preferences FROM accounts WHERE id=?", (value["account_id"],)).fetchone()
         preferences = json.loads(account[0])
         # At most one occurrence; outages/quiet hours are skipped, never accumulated.
-        if dispatch_allowed(db, value["account_id"], payload, now, preferences):
+        route = _checkin_route(db, value["account_id"], value["anchor"])
+        if route is not None and dispatch_allowed(
+            db, value["account_id"], payload, now, preferences, messages_binding=route["binding"]
+        ):
             task = store._enqueue(
                 db,
                 value["account_id"],

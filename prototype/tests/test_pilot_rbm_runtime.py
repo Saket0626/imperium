@@ -738,6 +738,37 @@ class RbmRuntimeTests(unittest.TestCase):
         task = self.store.task(operation)
         self.assertEqual((task["state"], task["error"]), ("failed", "rcs-binding-refused"))
 
+    def test_signed_checkin_opt_out_after_reservation_blocks_provider_post(self):
+        worker = self.worker()
+        self.assertFalse(worker.run_once())
+        for identifier, wording in (
+            ("company", "Company on habitat"),
+            ("checkin", "Company check-ins daily at 18:00 America/Chicago"),
+        ):
+            incoming = self.text(identifier, wording)
+            self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
+            self.assertTrue(worker.run_once())
+            self.assertTrue(worker.run_once())
+        self.provider.posts.clear()
+        with self.store.db() as db:
+            db.execute("UPDATE company_controls SET next_at=?", (self.store.clock(),))
+
+        def stop_after_reservation(url, **kwargs):
+            stop = self.text("company-stop", "Company check-ins off")
+            self.assertEqual(self.request(stop.body, signature=stop.signature)[0], "200 OK")
+            self.assertTrue(self.store.account("owner")["enabled"])
+            return self.provider.post(url, **kwargs)
+
+        with patch.object(self.provider.messages, "post", side_effect=stop_after_reservation) as boundary:
+            self.assertTrue(worker.run_once())
+        self.assertEqual(boundary.call_count, 1)
+        self.assertEqual(self.provider.posts, [])
+        with self.store.db() as db:
+            task = db.execute(
+                "SELECT state,error FROM tasks WHERE kind='sms' AND json_type(args,'$.company_checkin')='object'"
+            ).fetchone()
+        self.assertEqual(tuple(task), ("failed", "contact-revoked"))
+
     def test_sdk_401_does_not_replay_the_reserved_rcs_reply(self):
         operation, posts = self.sdk_dispatch(post_status=401)
         task = self.store.task(operation)

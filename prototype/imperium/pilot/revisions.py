@@ -182,7 +182,10 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         return None
     from .presence import bind_turn
 
-    if bind_turn(store, db, account_id, event_id, text, channel=channel) or local_voice:
+    if (
+        bind_turn(store, db, account_id, event_id, text, channel=channel, messages_binding=messages_binding)
+        or local_voice
+    ):
         return None  # Company or local-only turns never revise connected work.
     from .policy import parse_contact_request
     from .work_status import explicit_task_id, is_followup, is_overview

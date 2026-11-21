@@ -424,8 +424,22 @@ def require_sms_submission(store, tokens, task):
         ).fetchone()
         if row["expires"] <= now:
             raise ProviderError("contact-revoked")
+        preferences = json.loads(row["preferences"])
+        args = task["args"]
+        if checkin := args.get("company_checkin"):
+            from .company_controls import dispatch_allowed
+
+            if not dispatch_allowed(
+                db,
+                task["account_id"],
+                checkin,
+                now,
+                preferences,
+                messages_binding=args.get("messages_binding"),
+            ):
+                raise ProviderError("contact-revoked")
         decision = contact_decision(
-            json.loads(row["preferences"]),
+            preferences,
             now,
             channel="sms",
             urgency=task["urgency"],

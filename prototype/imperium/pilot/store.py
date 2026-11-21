@@ -194,6 +194,7 @@ class Store:
 
             db.executescript(PRIVACY_SCHEMA)
             from .company_controls import SCHEMA as COMPANY_CONTROLS_SCHEMA
+            from .company_controls import repair_checkin_routes
 
             db.executescript(COMPANY_CONTROLS_SCHEMA)
             # Serialize additive migrations across independently starting roles.
@@ -229,6 +230,7 @@ class Store:
                 "WHERE rcs_sent_at IS NOT NULL"
             )
             repair_google_reply_caches(db)
+            repair_checkin_routes(db)
 
     @contextmanager
     def db(self, *, timeout=None):
@@ -1780,7 +1782,12 @@ class Store:
                 from .company_controls import dispatch_allowed
 
                 if not dispatch_allowed(
-                    db, task["account_id"], task["args"]["company_checkin"], self.clock(), json.loads(row[0])
+                    db,
+                    task["account_id"],
+                    task["args"]["company_checkin"],
+                    self.clock(),
+                    json.loads(row[0]),
+                    messages_binding=task["args"].get("messages_binding"),
                 ):
                     return {"allowed": False, "reason": "contact-revoked", "next_at": None}
             from .presence import current_db, private_revision_turn, unbound_private_action

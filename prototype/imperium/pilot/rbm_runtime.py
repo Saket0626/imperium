@@ -329,8 +329,10 @@ class ConfiguredRbm(RbmChannel):
             with store.db(timeout=0.5) as db:
                 db.execute("BEGIN")
                 task = db.execute(
-                    "SELECT id,account_id,kind,lease,json_extract(args,'$.messages_binding') AS binding "
-                    "FROM tasks WHERE account_id=? AND native_message_id=? AND kind='sms' AND stage='issuing'",
+                    "SELECT t.id,t.account_id,t.kind,t.lease,json_extract(t.args,'$.messages_binding') AS binding, "
+                    "json_extract(t.args,'$.company_checkin') AS checkin,a.preferences "
+                    "FROM tasks t JOIN accounts a ON t.account_id=a.id "
+                    "WHERE t.account_id=? AND t.native_message_id=? AND t.kind='sms' AND t.stage='issuing'",
                     (account_id, message_id),
                 ).fetchone()
                 grant = self._cache.lookup(_db=db)
@@ -341,6 +343,18 @@ class ConfiguredRbm(RbmChannel):
                     or not store.current(task, _db=db)
                 ):
                     raise ProviderError("rcs-binding-refused")
+                if task["checkin"] is not None:
+                    from .company_controls import dispatch_allowed
+
+                    if not dispatch_allowed(
+                        db,
+                        account_id,
+                        json.loads(task["checkin"]),
+                        store.clock(),
+                        json.loads(task["preferences"]),
+                        messages_binding=task["binding"],
+                    ):
+                        raise ProviderError("contact-revoked")
                 privacy.require_google_reply_current(db, self._local_token_store, account_id)
         except sqlite3.OperationalError:
             raise ProviderError("rcs-dispatch-unavailable", retryable=True) from None

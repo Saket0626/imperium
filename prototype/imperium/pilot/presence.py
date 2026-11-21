@@ -199,7 +199,7 @@ def home_review_online(db, account_id, task_id):
     return not private_action(db, account_id, task_id)
 
 
-def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
+def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_binding=None):
     """Bind the authenticated turn once, inside its existing intake transaction."""
     saved = db.execute(
         "SELECT * FROM company_turns WHERE account_id=? AND event_id=?", (account_id, event_id)
@@ -213,7 +213,9 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms"):
     state = db.execute("SELECT * FROM company_state WHERE account_id=?", (account_id,)).fetchone()
     from .company_controls import bind as bind_control
 
-    control = bind_control(store, db, account_id, event_id, text, state, channel=channel)
+    control = bind_control(
+        store, db, account_id, event_id, text, state, channel=channel, messages_binding=messages_binding
+    )
     if control:
         from .company_controls import bind_recall
 

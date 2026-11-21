@@ -13,9 +13,10 @@ from zoneinfo import ZoneInfo
 import requests
 
 from imperium.pilot.rbm import RbmChannel, RbmTesterGrant, RbmWebhook
+from imperium.pilot.company_controls import settings
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.privacy import erase_company
-from imperium.pilot.store import Store, utc
+from imperium.pilot.store import Store, identity, utc
 import test_pilot_messages as fixtures
 
 AGENT = "vance-test@rbm.goog"
@@ -146,6 +147,94 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(self.delivery(operation), "duplicate")
         self.drain()
         self.assertEqual(len(self.requests), 1)
+
+    def company_checkin(self):
+        self.assertEqual(self.incoming("company", "Company on habitat"), "accepted")
+        self.assertEqual(
+            self.incoming("checkin", "Company check-ins daily at 09:01 America/Chicago"), "accepted"
+        )
+        self.drain()
+        self.requests.clear()
+        saved = settings(self.store, "owner", "habitat")
+        self.now = saved["next_at"]
+        return saved
+
+    def test_company_checkin_uses_original_rcs_route_after_reopen(self):
+        saved = self.company_checkin()
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.drain()
+        self.assertEqual(self.sms_attempts, [])
+        ((operation, body),) = self.requests
+        self.assertEqual(body, "I'm here if you'd like a chat. No need to reply.")
+        task = self.store.task(operation)
+        self.assertEqual(task["parent"], saved["anchor"])
+        self.assertEqual(task["args"]["messages_binding"], self.channel.binding())
+        self.assertEqual(task["state"], "submitted")
+        self.assertEqual(self.delivery(operation), "reconciled")
+        self.assertEqual(self.delivery(operation), "duplicate")
+        self.drain()
+        self.assertEqual(len(self.requests), 1)
+
+    def test_company_checkin_does_not_follow_a_rotated_native_grant(self):
+        self.company_checkin()
+        self.pilot.tick_schedules()
+        self.grant = replace(self.grant, revision="fixture-new-grant")
+        self.drain()
+        self.assertEqual(self.sms_attempts, [])
+        self.assertEqual(self.requests, [])
+
+    def test_legacy_company_checkin_recovers_route_and_retires_wrong_queued_sms(self):
+        saved = self.company_checkin()
+        anchor = saved["anchor"]
+        slot = self.now
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET args=? WHERE id=?", (json.dumps({"context": "habitat"}), anchor))
+            legacy = self.store._enqueue(
+                db,
+                "owner",
+                "sms",
+                {
+                    "body": "Old check-in",
+                    "company_checkin": {
+                        "context": "habitat",
+                        "revision": saved["revision"],
+                        "slot": slot,
+                        "expires_at": slot + 300,
+                    },
+                },
+                identity("company-checkin-slot", anchor, slot),
+                parent=anchor,
+            )
+            db.execute(
+                "UPDATE company_turns SET generation=(SELECT generation FROM company_state WHERE account_id='owner'),"
+                "command='checkin' WHERE account_id='owner' AND event_id=?",
+                (legacy,),
+            )
+            db.execute("UPDATE tasks SET expires=? WHERE id=?", (slot + 300, legacy))
+            db.execute("UPDATE company_controls SET next_at=? WHERE anchor=?", (slot + 86400, anchor))
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.drain()
+        self.assertEqual(self.sms_attempts, [])
+        self.assertEqual(self.requests, [])
+        self.assertEqual(self.store.task(legacy)["state"], "failed")
+        self.assertEqual(self.store.task(anchor)["args"]["messages_binding"], self.channel.binding())
+
+    def test_legacy_company_checkin_with_replaced_provenance_needs_fresh_opt_in(self):
+        saved = self.company_checkin()
+        self.now -= 30
+        self.assertEqual(self.incoming("recall", "Company recall facts"), "accepted")
+        self.drain()
+        self.requests.clear()
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET args=? WHERE id=?", (json.dumps({"context": "habitat"}), saved["anchor"])
+            )
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertFalse(settings(self.store, "owner", "habitat")["authorization_current"])
+        self.now = saved["next_at"]
+        self.drain()
+        self.assertEqual(self.sms_attempts, [])
+        self.assertEqual(self.requests, [])
 
     def test_revoked_rcs_binding_cannot_send_a_due_reminder_on_another_route(self):
         action, _ = self.schedule_reminder()

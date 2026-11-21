@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — keep Company check-ins on their approved route
+
+Authenticated RCS and iMessage opt-ins bind the exact route to the
+check-in schedule. SMS and local opt-ins use the approved SMS pair.
+A revoked native grant stops dispatch. Older schedules can recover
+their route from the original opt-in and pause if provenance is lost.
+An opt-out after reservation stopped the fixture SMS and RCS requests.
+
+- Source and exact wheel each passed 296 tests. Eight focused cases
+  passed four more packaged runs.
+- [Check-in evidence](docs/company-preferences.md#deliver-check-ins-on-the-thread-that-enabled-them).
+  Owner disabled, $0. Live check-in delivery remains open.
+
 ## Active increment — explain a failed or uncertain handoff on the call
 
 An idle streaming phone turn gets a short, profile-aware update when
