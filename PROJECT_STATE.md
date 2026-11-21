@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Active increment — clear playback sooner for a finalized hold on
+
+The local phone host can use Vosk's finalized “hold on” segment
+before closing the entire caller capture. It needs strong scores on
+both words and still rejects echo first. A standalone pause avoids
+the model and leaves action state alone. In the matched wheel
+replay, the two short requests cleared 298 and 328 ms sooner.
+
+- All five intended source and wheel clears were kept and three acknowledgment
+  replies played through. Both one-second continuation cases joined
+  “actually, Friday” into the same turn. Exact assistant pause echo
+  left playback intact.
+- The signed Calendar wheel run passed a pause, correction, tool wait,
+  fresh approval, one verified Friday event and matching follow-up.
+  All 241 focused wheel tests passed on rerun and 155 package paths
+  matched source.
+  [Replay evidence](docs/recognition-interruption.md#honor-a-finalized-hold-on-while-the-capture-stays-open).
+- Owner disabled, $0. The 300 ms target, handset listening and
+  Bandwidth trial SMS send access remain open.
+
 ## Active increment — ask for a repeat before revising work from doubtful speech
 
 The phone host retains confirmed mixed playback across an interruption.

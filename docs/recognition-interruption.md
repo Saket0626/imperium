@@ -1,5 +1,55 @@
 # Recognition-confirmed local interruption
 
+## Honor a finalized hold on while the capture stays open
+
+Two short synthetic “hold on” requests were clearing at about
+2.1 seconds during returned phone playback. The signed trace showed
+an exact two-word segment with scores of 1.0 on both words. The
+interruption gate treated it as still partial because the larger
+capture had yet to finish. The endpoint allowed its usual additional
+time for a phrase ending in “on.”
+
+Playback can now clear from that finalized segment when both words
+score at least 0.90. An unscored partial still waits. Echo rejection
+still runs first. The capture remains open so someone can finish
+“actually, Friday” in the same turn. On its own, “hold on” takes
+the local voice pause path and preserves the current action state.
+
+| Same mixed phone audio and rendered reply | Previous clear receipt | Candidate source | Candidate wheel |
+| --- | ---: | ---: | ---: |
+| David “hold on” | 2094 ms | 1812 ms | 1796 ms |
+| Zira “hold on” | 2156 ms | 1813 ms | 1828 ms |
+
+These are local socket clear receipt times from the first voiced
+fixture packet. The source and wheel retained all five intended
+clears and let all three acknowledgment controls finish. In a
+separate wheel comparison both voices continued to the Friday
+correction after a one-second gap. The clear moved 531 and 468 ms
+earlier, measured relative to the start of the second phrase.
+Each yielded one clear and one correction turn. A matched replay
+of the assistant saying “hold on” let its reply finish without a
+clear. The Calendar wheel fixture used the new pause, exact Friday
+correction, fresh approval and one verified write with matching
+follow-up.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/trace-phone-pause-phrases.py
+.\.vance\activity-env\Scripts\python.exe .vance/probe-phone-hold-continuations.py
+$wheel = Get-Item .vance/wheels/early-final-phone-hold/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/trace-phone-pause-phrases.py
+.\.vance\activity-env\Scripts\python.exe .vance/probe-phone-hold-continuations.py
+.\.vance\activity-env\Scripts\python.exe .vance/probe-phone-hold-calendar.py --model .vance/assets/vosk-model-small-en-us-0.15 --source wheel --analysis off
+```
+
+The exact wheel matched all 155 packaged source paths and passed 241
+focused tests on rerun. A browser priority-mute case errored in the
+first run and passed in isolation on both revisions. Lint,
+formatting, typing, compilation and dependency checks passed. The
+timing improvement is specific to this finalized pause phrase.
+The 300 ms target and actual acoustic stop on a handset remain open.
+
 ## Ask for a repeat before using a doubtful phone transcript
 
 When someone speaks over returned playback, Vosk can hear that the

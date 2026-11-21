@@ -134,7 +134,7 @@ def respond(
         return presentation["reply"], None
     if normalized == "wait":
         return "I'll pause here. Pending work hasn't been cancelled. What would you like changed?", None
-    if normalized in {"give me a second", "just listen"}:
+    if normalized in {"hold on", "give me a second", "just listen"}:
         return "I'll wait.", None
     if is_ending(text):
         return render_event("ending", preferences=preferences, channel="voice"), None

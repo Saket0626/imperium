@@ -201,6 +201,23 @@ class RecognitionGateTests(unittest.TestCase):
         )
         self.assertIsNotNone(InterruptionGate().offer("move Friday", final=True, word_confidences=(0.6, 0.7)))
 
+    def test_mixed_hold_on_waits_for_finalized_words_and_respects_echo(self):
+        context = {"playback_filtered": True, "playback_mixed": True}
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("hold on", **context))
+        self.assertIsNone(gate.offer("hold on", word_confidences=(1.0, 0.88), **context))
+        self.assertIsNotNone(gate.offer("hold on", word_confidences=(1.0, 0.98), **context))
+        self.assertIsNone(gate.offer("hold on actually Friday", **context))
+        echoed = InterruptionGate()
+        self.assertIsNone(
+            echoed.offer(
+                "hold on", reply="You can hold on to the rail.", word_confidences=(1.0, 1.0), **context
+            )
+        )
+        self.assertIsNone(
+            InterruptionGate().offer("hold on tight", reply="Can you hold onto the rail?", **context)
+        )
+
     def test_local_decoder_confidences_align_to_one_result_and_clear_on_next_feed(self):
         from imperium.pilot.local_voice import OfflineRecognizer
 

@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  A strongly scored finalized “hold on” clears phone playback while
+  the capture stays open for a correction. The wheel gained 298–328 ms
+  on two controls and passed 241 tests on rerun. Owner disabled, $0.
+
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   A weak final detail during mixed phone playback prompts a repeat before
   history, reasoning or action revision. The original action keeps its
   current approval state until a clear correction. Source 98, wheel

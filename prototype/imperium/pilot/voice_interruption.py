@@ -138,7 +138,12 @@ class InterruptionGate:
             # until a separate capture or an explicit leading control.
             return None
         if playback_mixed and len(tokens) < 3 and not any(token in CONTROLS for token in tokens):
-            if not final:
+            # Word scores come from a finalized decoder segment. The capture
+            # can still be open for a correction after this exact pause.
+            finalized_pause = (
+                tokens == ["hold", "on"] and len(word_confidences) == 2 and min(word_confidences) >= 0.90
+            )
+            if not final and not finalized_pause:
                 return None
             # A well-recognized hesitation does not support the next guessed word.
             if len(word_confidences) == len(tokens) and not any(

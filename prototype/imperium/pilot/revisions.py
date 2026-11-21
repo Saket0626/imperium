@@ -90,6 +90,7 @@ REPAIR = re.compile(
 )
 CONTROLS = {
     "wait",
+    "hold on",
     "give me a second",
     "just listen",
     "let's drop it",

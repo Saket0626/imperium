@@ -817,6 +817,8 @@ class RevisionTests(unittest.TestCase):
         for text in (
             "wait",
             "actually, wait",
+            "hold on",
+            "actually, hold on",
             "wait, actually give me a second",
             "actually, just listen",
             "actually, let's drop it",
