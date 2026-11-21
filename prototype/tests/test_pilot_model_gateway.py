@@ -7,17 +7,28 @@ import select
 import threading
 import unittest
 
+from imperium.pilot.contracts import ProviderError
 from imperium.pilot.model_gateway import ModelGateway
-from imperium.pilot.reasoning import _stream_local, Cancellation
+from imperium.pilot.reasoning import _stream_local, Cancellation, ChatReasoner
 
 
 APP_KEY = "app-fixture"
 NATIVE_KEY = "native-fixture"
+CONTEXT_REJECTION = {
+    "error": {
+        "type": "exceed_context_size_error",
+        "code": 400,
+        "n_prompt_tokens": 17450,
+        "n_ctx": 8192,
+        "message": "private native diagnostic",
+    }
+}
 
 
 class ModelGatewayTests(unittest.TestCase):
     def setUp(self):
         self.calls = []
+        self.rejections = []
         self.cancellable = False
         self.native_received = threading.Event()
         self.native_disconnected = threading.Event()
@@ -45,6 +56,14 @@ class ModelGatewayTests(unittest.TestCase):
                     self.connection.settimeout(2)
                     if self.rfile.read(1) == b"":
                         fixture.native_disconnected.set()
+                    return
+                if fixture.rejections:
+                    error = json.dumps(fixture.rejections.pop(0)).encode()
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(error)))
+                    self.end_headers()
+                    self.wfile.write(error)
                     return
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
@@ -150,6 +169,78 @@ class ModelGatewayTests(unittest.TestCase):
         finally:
             connection.close()
         self.assertEqual(self.calls, [])
+
+    def send_reasoning_turn(self, *, mode="separate", history=None):
+        reasoner = ChatReasoner(
+            f"http://127.0.0.1:{self.gateway.server_port}/v1/chat/completions",
+            "test-model",
+            api_key=APP_KEY,
+            timeout=5,
+            system_message_mode=mode,
+        )
+        try:
+            return reasoner.respond(
+                history=history
+                if history is not None
+                else [
+                    {"role": "user", "content": "earlier question"},
+                    {"role": "assistant", "content": "earlier answer"},
+                    {"role": "user", "content": "latest correction"},
+                    {"role": "assistant", "content": "correction acknowledged"},
+                    {"role": "user", "content": "current request"},
+                ],
+                memories=[{"name": "fixture", "fact": "a retained record"}],
+                capabilities={},
+                now="2026-11-17T18:07:00Z",
+                timezone="America/Chicago",
+            )
+        finally:
+            reasoner.close()
+
+    def test_context_recovery_keeps_the_latest_exchange_and_original_schema(self):
+        for mode in ("separate", "first-only"):
+            with self.subTest(mode=mode):
+                self.calls.clear()
+                self.rejections = [CONTEXT_REJECTION]
+                plan, usage = self.send_reasoning_turn(mode=mode)
+                self.assertEqual(plan, {"reply": "fixture", "action": None, "host_context_reduced": True})
+                self.assertEqual(usage["total_tokens"], 18)
+                initial, retry = [call[2] for call in self.calls]
+                self.assertEqual(initial["response_format"], retry["response_format"])
+                retained = [item["content"] for item in retry["messages"] if item["role"] != "system"]
+                self.assertIn("a retained record", retained[0])
+                self.assertEqual(
+                    retained[1:], ["latest correction", "correction acknowledged", "current request"]
+                )
+                system = "\n".join(item["content"] for item in retry["messages"] if item["role"] == "system")
+                self.assertIn("Current UTC:", system)
+                self.assertIn("If a detail the owner refers to is missing, ask for it.", system)
+
+    def test_unrelated_model_error_is_forwarded_without_retry(self):
+        self.rejections = [{"error": {"type": "invalid_request_error", "code": 400}}]
+        with self.assertRaisesRegex(ProviderError, "reasoning-temporarily-unavailable"):
+            self.send_reasoning_turn()
+        self.assertEqual(len(self.calls), 1)
+
+    def test_context_recovery_stops_after_one_attempt_and_never_leaks_model_diagnostics(self):
+        self.rejections = [CONTEXT_REJECTION]
+        self.assertEqual(
+            self.request(
+                "POST", "/v1/chat/completions", body=b"{}", headers={"Content-Type": "application/json"}
+            ),
+            (400, {"error": {"type": "exceed_context_size_error", "code": 400}}),
+        )
+        self.calls.clear()
+        self.rejections = [CONTEXT_REJECTION, CONTEXT_REJECTION]
+        with self.assertRaisesRegex(ProviderError, "reasoning-context-limit") as limit:
+            self.send_reasoning_turn()
+        self.assertFalse(limit.exception.retryable)
+        self.assertEqual(len(self.calls), 2)
+        self.calls.clear()
+        self.rejections = [CONTEXT_REJECTION]
+        with self.assertRaisesRegex(ProviderError, "reasoning-context-limit"):
+            self.send_reasoning_turn(history=[{"role": "user", "content": "current request"}])
+        self.assertEqual(len(self.calls), 1)
 
     def test_disconnect_reaches_native_during_prefill(self):
         self.cancellable = True

@@ -93,6 +93,14 @@ class LocalVoiceTests(unittest.TestCase):
         self.assertEqual([row["role"] for row in self.store.history("owner")], ["user"])
         self.assertEqual(self.store.status("owner")["tasks"], [])
 
+    def test_unrecoverable_context_limit_asks_for_key_details_without_creating_work(self):
+        with patch.object(self.model, "respond", side_effect=ProviderError("reasoning-context-limit")):
+            reply = self.turn()
+        self.assertIn("repeat just the key details", reply["text"])
+        self.assertEqual(reply["timing"]["model_error"], "reasoning-context-limit")
+        self.assertIsNone(reply["action_id"])
+        self.assertEqual(self.store.status("owner")["tasks"], [])
+
     def test_only_acknowledged_prefix_enters_shared_context(self):
         reply = self.turn()
         with self.store.db() as db:

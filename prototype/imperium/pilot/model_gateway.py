@@ -9,6 +9,8 @@ import select
 import socket
 import threading
 
+from .reasoning import _local_context_limited, _NATIVE_CONTEXT_LIMIT
+
 
 _READ_ROUTES = {"/health", "/v1/models", "/slots"}
 _CHAT = "/v1/chat/completions"
@@ -170,6 +172,8 @@ class _Request(BaseHTTPRequestHandler):
             )
             with upstream.getresponse() as response:
                 if response.status != 200:
+                    if _local_context_limited(response):
+                        return self._json(400, {"error": _NATIVE_CONTEXT_LIMIT})
                     status = response.status if response.status in {429, 502, 503, 504} else 502
                     return self._json(status, {"error": "model-request-failed"})
                 media = response.getheader("Content-Type", "").split(";", 1)[0].strip()

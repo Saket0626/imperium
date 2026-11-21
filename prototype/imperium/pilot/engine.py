@@ -11,7 +11,13 @@ import time
 from .contracts import Evidence, ProviderError
 from .store import encode, identity, utc
 from .policy import calendar_briefing_source, next_occurrence, parse_contact_request, render_briefing
-from .profiles import effective_profile, is_ending, parse_preference_command, render_event
+from .profiles import (
+    MODEL_FAILURE_EVENTS,
+    effective_profile,
+    is_ending,
+    parse_preference_command,
+    render_event,
+)
 from .receipts import render_receipt
 from . import contacts, revisions
 from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
@@ -490,6 +496,7 @@ class Pilot:
             return self._reply(task, clarification(error))
         bound_clock_answer = action is not None
         mail_contact = None
+        context_reduced = False
         if not bound_clock_answer:
             from .model_readiness import available
 
@@ -531,6 +538,7 @@ class Pilot:
                 outcome="completed",
             )
             action = plan.get("action")
+            context_reduced = plan.get("host_context_reduced") is True
         if not self.store.current(task):
             return
         if not messages_current():
@@ -600,6 +608,7 @@ class Pilot:
                 calendar_plan=calendar_context,
                 source_current=messages_current,
                 mail_contact=mail_contact,
+                require_review=context_reduced,
             )
         except ProviderError as error:
             if error.code != contacts.CONFIRMATION_NEEDED:
@@ -1017,11 +1026,12 @@ class Pilot:
                 message = None
             elif (
                 task["kind"] == "conversation"
-                and failure.code == "reasoning-deadline-exceeded"
+                and failure.code in MODEL_FAILURE_EVENTS
                 and not failure.uncertain
             ):
                 message = render_event(
-                    "model_timeout", preferences=self.store.account(task["account_id"])["preferences"]
+                    MODEL_FAILURE_EVENTS[failure.code],
+                    preferences=self.store.account(task["account_id"])["preferences"],
                 )
             else:
                 message = render_event(

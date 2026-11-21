@@ -6,7 +6,13 @@ import time
 from .contracts import ProviderError
 from .engine import validate_arguments
 from .policy import parse_contact_request
-from .profiles import effective_profile, is_ending, parse_preference_command, render_event
+from .profiles import (
+    MODEL_FAILURE_EVENTS,
+    effective_profile,
+    is_ending,
+    parse_preference_command,
+    render_event,
+)
 from .store import encode, utc
 from . import contacts, revisions
 
@@ -255,13 +261,15 @@ def respond(
         try:
             plan, usage = pilot.reasoner.respond(**context)
         except ProviderError as error:
-            if error.code != "reasoning-deadline-exceeded" or error.uncertain:
+            if error.code not in MODEL_FAILURE_EVENTS or error.uncertain:
                 raise
             if not current():
                 raise ProviderError("voice-turn-interrupted") from None
             if timings is not None:
                 timings["model_error"] = error.code
-            return render_event("model_timeout", preferences=preferences, channel="voice"), None
+            return render_event(
+                MODEL_FAILURE_EVENTS[error.code], preferences=preferences, channel="voice"
+            ), None
         finally:
             if timings is not None:
                 timings["model_ms"] = (time.monotonic() - started) * 1000

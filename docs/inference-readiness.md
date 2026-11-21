@@ -168,3 +168,89 @@ Next: controlled latency profiling and voice continuation against the same compl
 turns, preserving power interruptions and failed cases. The owner runtime still needs
 its independent activation/live transport gates; local inference proof is not live
 Gmail/Calendar/SMS/phone acceptance. Never promote an entire batch from this component.
+
+## Recover long conversations within the local context limit
+
+At `6cd3e1b`, the pinned owned Qwen3-4B accepted the two short control
+turns. The same requests with twenty older synthetic history rows were
+rejected. A separate native probe observed HTTP 400 with
+`exceed_context_size_error` for 17,450 and 17,451 prompt tokens against
+the configured 8,192-token context. The previous application surfaced a
+generic request rejection. Both long fixtures put the correction in the
+latest prior exchange.
+
+The local client now recognises that exact bounded JSON error and
+makes one shorter attempt inside the original request deadline. It keeps
+the most recent prior owner turn and its following replies, the current
+owner request, retained account data, the host clock, planning rules,
+and the original structured response schema. The host tells the model
+to ask for details missing from the shorter context. Stored history is
+untouched. The restricted model gateway passes only the typed error
+marker and strips native diagnostic fields. Other model and transport
+failures still follow their existing paths.
+
+If the smaller request yields an action, the host records an exact
+approval requirement for that proposed action. The standing grant alone
+cannot dispatch it, including after an expired approval. Voice retains
+its exact SMS review requirement. If the context still cannot fit, the
+wording profile asks the owner for the key details and no work starts.
+
+| Voice fixture | Baseline short prompt and reply time | Baseline long prompt | Recovered long prompt and reply time |
+| --- | ---: | ---: | ---: |
+| Corrected workshop name | 2,918 tokens, 12.55 s | 17,450 tokens, rejected | 2,956 tokens, 13.04 s |
+| Exact Gmail draft | 2,919 tokens, 12.82 s | 17,451 tokens, rejected | 2,957 tokens, 12.70 s |
+
+The recovered reply used `ORCHID-42`. The draft had the exact expected
+recipient, subject and body and stayed unapproved. These are individual
+voice-text measurements after isolated prefill, with simulated playback.
+They establish recovery for these fixtures. Broader relevance selection
+and content that is still too large for a shorter request remain limits.
+
+The baseline and diagnostic probes, then the fixed-source voice probe,
+ran as follows. Each uses a separate synthetic state directory and owned
+local process. Choose a fresh output directory on repeat.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -u .vance/run-retained-context-probe.py baseline
+.\.venv\Scripts\python.exe -u .vance/run-retained-context-diagnostic.py diagnostic
+.\.venv\Scripts\python.exe -u .vance/run-retained-context-probe.py recovery
+```
+
+The final source regression passed 195 checks. The exact wheel passed
+194 checks and all 155 packaged paths matched source. Ruff, formatting,
+compilation and dependencies passed. Targeted runtime typing has the
+same one pre-existing engine diagnostic as `6cd3e1b`. An initial
+no-build-isolation attempt lacked `bdist_wheel`. The normal isolated
+build succeeded.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest test_pilot_reasoning test_pilot_model_gateway test_pilot_model_runtime test_pilot_request_deadline test_pilot_draft_review test_pilot_service test_pilot_local_voice test_pilot_profile_threads test_pilot_presence test_pilot_reply_benchmark -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/retained-context-final
+.\.venv\Scripts\python.exe -u .vance/check-retained-context-final-wheel.py
+```
+
+The final wheel also ran the actual local model through the signed SMS
+fixture. A direct send request arrived with a standing grant and the
+same long history. It produced the exact corrected draft in 15.46 s
+through the synthetic review submission, with zero connector effects.
+The successful inference used 2,968 prompt tokens. A fresh signed exact
+approval caused one fixture connector effect, the task reached verified,
+and replaying the same approval created no additional effect. Three
+outbound fixture submissions were recorded. No external transport or
+connected account took part. The first harness run stopped on a status
+summary without task arguments. The corrected run reads the full task
+journal. Both owned wrappers closed cleanly.
+
+```powershell
+$wheel = Get-Item .vance/wheels/retained-context-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.venv\Scripts\python.exe -u .vance/run-retained-context-sms-wheel-final.py sms-wheel-final
+```
+
+The owner service stayed disabled, the earlier Bandwidth receipt and
+owner config hashes matched, and spending was $0. The private evidence
+index links the two native errors, recovery records, package hash and
+the signed fixture counts to the published revision. The next input-size
+check should cover a single very large prior exchange that leaves too
+little room even after older turns are removed.

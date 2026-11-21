@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — recover a turn after the local model rejects long history
+
+The owned Qwen rejected two long fixture turns at 17,450 and 17,451
+prompt tokens against its 8,192-token limit. The same long voice
+cases now answer with the corrected name and save the expected exact
+Gmail draft for review. The shorter request keeps the latest exchange
+and preserves the tool schema, trusted boundaries and original deadline.
+
+- One local retry follows the exact typed error. Unrelated failures
+  keep their existing paths. A second context rejection asks for the
+  key details. Existing standing grants cannot dispatch a proposal
+  inferred from the shorter context, even if an approval expires.
+- The final source passed 195 tests, the exact wheel passed 194 and
+  all 155 package paths match source. Targeted typing matches its
+  pre-existing engine diagnostic.
+- The final wheel and actual local model took a signed fixture SMS
+  through exact draft review in 15.46 s. A standing grant produced
+  zero effects before review. Fresh approval produced one verified
+  fixture effect and replay produced none. Owner disabled, $0.
+- [Native evidence and reproduction](docs/inference-readiness.md#recover-long-conversations-within-the-local-context-limit).
+  Bandwidth send access and the real handset, voice, listening and
+  other batch acceptance gates remain open.
+
 ## Active increment — compare pinned models and grade every new proposal
 
 The local Qwen3-4B and Qwen3.5-4B completed the same eight grounded

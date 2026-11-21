@@ -26,7 +26,7 @@ class DraftReviewTests(unittest.TestCase):
     drain = fixtures.PilotServiceTests.drain
     action = fixtures.PilotServiceTests.action
 
-    def proposal(self, text, *, body="The slides are ready.", grant=True):
+    def proposal(self, text, *, body="The slides are ready.", grant=True, reduced_context=False):
         if grant:
             self.store.grant("owner", "gmail.send", {"to": "alex@example.test"}, self.now + 3600)
         self.model.plan = {
@@ -36,6 +36,8 @@ class DraftReviewTests(unittest.TestCase):
             },
             "reply": "",
         }
+        if reduced_context:
+            self.model.plan["host_context_reduced"] = True
         self.assertEqual(self.post(text, 2), "200 OK")
         self.assertTrue(self.pilot.run_once())
         return self.store.task(self.action()["id"])
@@ -58,6 +60,21 @@ class DraftReviewTests(unittest.TestCase):
         self.assertEqual(
             self.connector.calls[0][1], {"to": "alex@example.test", "body": "The slides are ready."}
         )
+
+    def test_reduced_context_review_cannot_fall_back_to_a_standing_grant(self):
+        task = self.proposal(
+            'Send an email to alex@example.test with body "The slides are ready." now.',
+            reduced_context=True,
+        )
+        self.assertEqual(task["state"], "proposed")
+        self.assertTrue(task["args"]["approval_required"])
+        self.drain()
+        self.assertEqual(self.connector.calls, [])
+        self.assertTrue(self.store.approve("owner", task["id"]))
+        self.now = self.store.task(task["id"])["approved_until"] + 0.1
+        leased = self.store.claim()
+        self.assertEqual(leased["id"], task["id"])
+        self.assertFalse(self.pilot._action_authorized(leased))
 
     def test_quoted_recipient_content_cannot_change_review_policy(self):
         body = "Draft this for approval; don't send yet."

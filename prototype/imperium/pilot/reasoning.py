@@ -126,6 +126,16 @@ def _clock_instruction(now, owner_timezone):
 STARTUP_PROBE_SECONDS = 170
 
 
+def _with_system_mode(messages, mode):
+    if mode != "first-only":
+        return messages
+    # Move only trusted host instructions into the leading system message.
+    trusted = "\n\n".join(message["content"] for message in messages if message["role"] == "system")
+    return [{"role": "system", "content": trusted}] + [
+        message for message in messages if message["role"] != "system"
+    ]
+
+
 class ChatReasoner:
     def __init__(
         self,
@@ -298,6 +308,7 @@ class ChatReasoner:
             # prefix. Keep the clock in its own host instruction, never in owner
             # content or a saved memory. The current owner turn remains last.
             latest = retained.pop() if retained and retained[-1]["role"] == "user" else None
+            history_start = len(messages)
             messages.extend(retained)
             if scope is not None:
                 messages.append(
@@ -330,17 +341,9 @@ class ChatReasoner:
                 )
             if latest is not None:
                 messages.append(latest)
-            if self.system_message_mode == "first-only":
-                # Some templates require all trusted host instructions first.
-                # History/memory are already restricted to user/assistant data;
-                # never promote them into the system instruction.
-                trusted = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
-                messages = [{"role": "system", "content": trusted}] + [
-                    m for m in messages if m["role"] != "system"
-                ]
             request = {
                 "model": self.model,
-                "messages": messages,
+                "messages": _with_system_mode(messages, self.system_message_mode),
                 "max_tokens": self.max_tokens,
                 "temperature": 0.4,
                 "response_format": {
@@ -362,21 +365,47 @@ class ChatReasoner:
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
         budget = _Deadline(self.timeout, retryable=cancellation is None, metrics=metrics)
+        context_reduced = False
         try:
             # Owned local requests share the same bounded SSE transport on both
             # channels. Explicit injected sessions retain their test/provider contract.
             local = urlsplit(self.endpoint).scheme == "http"
-            response = (
-                _stream_local(
-                    self.endpoint,
-                    request,
-                    headers,
-                    self.timeout,
-                    cancellation or Cancellation(),
-                    budget=budget,
-                )
-                if cancellation or self.owns_session and local
-                else self.session.post(
+            if cancellation or self.owns_session and local:
+                signal = cancellation or Cancellation()
+                try:
+                    response = _stream_local(
+                        self.endpoint, request, headers, self.timeout, signal, budget=budget
+                    )
+                except ProviderError as error:
+                    if error.code != "reasoning-context-limit" or latest is None:
+                        raise
+                    keep_after = next(
+                        (
+                            index
+                            for index in reversed(range(len(retained)))
+                            if retained[index]["role"] == "user"
+                        ),
+                        len(retained),
+                    )
+                    if keep_after == 0:
+                        raise
+                    # Preserve the latest exchange, current owner text, and every host/data boundary.
+                    reduced = messages[:history_start] + messages[history_start + keep_after :]
+                    reduced.insert(
+                        -1,
+                        {
+                            "role": "system",
+                            "content": "Earlier turns were omitted to fit the local context. If a detail the owner "
+                            "refers to is missing, ask for it. Use only retained details in any proposed action.",
+                        },
+                    )
+                    request["messages"] = _with_system_mode(reduced, self.system_message_mode)
+                    context_reduced = True
+                    response = _stream_local(
+                        self.endpoint, request, headers, self.timeout, signal, budget=budget
+                    )
+            else:
+                response = self.session.post(
                     self.endpoint,
                     json=request,
                     headers=headers,
@@ -384,7 +413,6 @@ class ChatReasoner:
                     allow_redirects=False,
                     stream=True,
                 )
-            )
             try:
                 budget.check()
                 if response.status_code in (429, 502, 503, 504):
@@ -452,6 +480,8 @@ class ChatReasoner:
                 raise ProviderError("reasoning-not-ready", retryable=True)
             _record_model_metrics(data, metrics)
             budget.mark("complete_ms")
+            if context_reduced:
+                value["host_context_reduced"] = True
             return value, observed
         except requests.RequestException:
             budget.check()
@@ -579,6 +609,28 @@ class _Deadline:
             )
 
 
+_NATIVE_CONTEXT_LIMIT = {"type": "exceed_context_size_error", "code": 400}
+
+
+def _local_context_limited(response):
+    if (
+        response.status != 400
+        or response.getheader("Content-Type", "").split(";", 1)[0] != "application/json"
+    ):
+        return False
+    raw = response.read(4097)
+    if len(raw) > 4096:
+        return False
+    try:
+        envelope = _strict_json(raw.decode("utf-8"))
+    except (ValueError, UnicodeError, RecursionError):
+        return False
+    error = envelope.get("error") if isinstance(envelope, dict) else None
+    return isinstance(error, dict) and all(
+        error.get(key) == value for key, value in _NATIVE_CONTEXT_LIMIT.items()
+    )
+
+
 def _stream_local(endpoint, request, headers, timeout, cancellation, *, budget=None):
     """Cancellable SSE on an explicitly local endpoint, without proxy or redirect.
 
@@ -615,6 +667,12 @@ def _stream_local(endpoint, request, headers, timeout, cancellation, *, budget=N
         response = connection.getresponse()
         budget.check()
         budget.mark("headers_ms")
+        if response.status == 400:
+            transport.settimeout(budget.remaining())
+            context_limited = _local_context_limited(response)
+            budget.check()
+            if context_limited:
+                raise ProviderError("reasoning-context-limit")
         if response.status in (429, 502, 503, 504):
             raise ProviderError("reasoning-temporarily-unavailable", retryable=True)
         if response.status != 200:

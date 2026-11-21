@@ -188,6 +188,17 @@ class ProfileThreadTests(unittest.TestCase):
         task = next(task for task in tasks if task["error"] == "reasoning-deadline-exceeded")
         self.assertEqual(task["state"], "failed")
 
+    def test_sms_context_limit_asks_for_key_details_without_retrying(self):
+        self.say("style butler")
+        self.sent.clear()
+        self.error = ProviderError("reasoning-context-limit")
+        self.say("Tell me about the workshop.")
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("repeat only the essential details", self.sent[0])
+        self.assertEqual(self.effects, [])
+        self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
+
     def test_reset_clears_channel_override_preserves_voice_and_rejects_stale_preferences(self):
         self.store.set_preferences(
             "owner",

@@ -1354,6 +1354,7 @@ class Store:
         calendar_plan=None,
         source_current=None,
         mail_contact=None,
+        require_review=False,
     ):
         """Commit the exact action, review text and conversation result as one transaction."""
         if len(name + encode(args)) > 1000:
@@ -1386,6 +1387,7 @@ class Store:
                     (task["id"], task["lease"]),
                 )
                 return False
+            needs_review = bool(revision_id or review_policy or require_review)
             action_id = self._enqueue(
                 db,
                 task["account_id"],
@@ -1394,12 +1396,12 @@ class Store:
                     "name": name,
                     "arguments": args,
                     **contact,
-                    **({"approval_required": True} if revision_id or review_policy else {}),
+                    **({"approval_required": True} if needs_review else {}),
                     **({"review_policy": review_policy} if review_policy else {}),
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
                 },
                 task["id"],
-                state="waiting" if allowed and not revision_id and not review_policy else "proposed",
+                state="waiting" if allowed and not needs_review else "proposed",
                 parent=task["id"],
             )
             from .revisions import commit_replacement, link_action

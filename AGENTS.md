@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/inference-readiness.md and PROJECT_STATE.
+  The existing Qwen recovers one turn after a typed context rejection.
+  Native voice fixtures keep the correction and exact Gmail draft.
+  Recovered proposals require durable review. Source 195, wheel 194
+  and 155 package paths verified. Owner runtime disabled, $0.
+
 - Latest increment in docs/model35-4b-comparison.md and PROJECT_STATE.
   The matched Qwen3.5 run had a lower median and missed the earlier
   referent and the needed contact clarification. Keep the current model.

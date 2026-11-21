@@ -10,7 +10,7 @@ import re
 import time
 
 from .contracts import ProviderError
-from .profiles import effective_profile
+from .profiles import effective_profile, render_event
 from .store import encode, identity, utc
 
 
@@ -965,14 +965,22 @@ def respond(
     try:
         plan, usage = reasoner.respond(**kwargs)
     except ProviderError as error:
-        if error.uncertain or error.code not in _MODEL_OUTAGES:
+        limit = error.code == "reasoning-context-limit"
+        if error.uncertain or (error.code not in _MODEL_OUTAGES and not limit):
             raise
         if cancellation is not None:
             cancellation.check()
         with store.db() as db:
             _assert_current(store, db, account, event_id, live)
         if timings is not None:
-            timings.update(model_outcome="unavailable", model_ms=(time.monotonic() - started) * 1000)
+            timings.update(
+                model_outcome="context-limit" if limit else "unavailable",
+                model_ms=(time.monotonic() - started) * 1000,
+            )
+        if limit:
+            return render_event(
+                "model_context_limit", preferences=account["preferences"], channel=channel
+            ), None
         return _LOCAL_FALLBACK, None
     elapsed = (time.monotonic() - started) * 1000
     if timings is not None:

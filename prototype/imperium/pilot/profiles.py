@@ -263,6 +263,11 @@ _EVENTS = {
         "robotic": "Reply timed out.",
         "friend": "I ran out of time before I could answer.",
     },
+    "model_context_limit": {
+        "butler": "There is more detail than I can process at once. Please repeat only the essential details.",
+        "robotic": "Too much text to process at once. Repeat the key details.",
+        "friend": "There's more text here than I can handle in one turn. Could you repeat just the key details?",
+    },
     "ending": {"butler": "Of course.", "robotic": "Understood.", "friend": "All right."},
     "ack": {"butler": "Certainly.", "robotic": "Understood.", "friend": "Got it."},
     "text_handoff": {
@@ -275,6 +280,11 @@ _EVENTS = {
         "robotic": "Text queued.",
         "friend": "I've queued a text so we can pick up there.",
     },
+}
+
+MODEL_FAILURE_EVENTS = {
+    "reasoning-deadline-exceeded": "model_timeout",
+    "reasoning-context-limit": "model_context_limit",
 }
 
 
