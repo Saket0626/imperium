@@ -42,6 +42,7 @@ class MessagesChannel:
         digest = messages_route_digest(route)
         self.route_key = digest if transport == "iMessage" else identity(transport, digest)
         self.authorized = authorized
+        self._resolve = resolve
         self._verify = messages_ingress_verifier(route, resolve, authorized=authorized, transport=transport)
         self._submit = messages_outbound_submitter(route, prepare, transport=transport)
         self._verify_delivery = verify_delivery
@@ -71,6 +72,22 @@ class MessagesChannel:
 
     def _receipt_id(self, identifier):
         return self.transport.lower() + ":" + identity(self.route_key, identifier)
+
+    def unseen_ingress(self, store, account_id, identifiers):
+        """Use durable receipts to skip re-reading bodies while polling a native inbox."""
+        receipts = {identifier: self._receipt_id(identifier) for identifier in identifiers}
+        if not receipts:
+            return ()
+        placeholders = ",".join("?" for _ in receipts)
+        with store.read_db(timeout=0.5) as db:
+            seen = {
+                row[0]
+                for row in db.execute(
+                    f"SELECT event_id FROM receipts WHERE account_id=? AND event_id IN ({placeholders})",
+                    (account_id, *receipts.values()),
+                )
+            }
+        return tuple(identifier for identifier, receipt in receipts.items() if receipt not in seen)
 
     def receive(self, store, account_id, ingress):
         try:

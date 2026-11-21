@@ -234,8 +234,55 @@ python -m pip install '/path/to/vance_pilot-0.1.0-py3-none-any.whl[mac-messages]
 ```
 
 The current evidence uses Windows SQLite fixtures and Mac-generated public
-archive bytes. The authorized Mac watcher, causal native send correlation
+archive bytes. On-device watcher verification, causal native send correlation
 and actual iPhone receipt remain open. The owner task stayed disabled and
+spending was $0.
+
+## Watch one private iMessage chat
+
+The local relay can attach `MacMessagesWatcher(inbox, pilot, account_id)`
+after registering `inbox.resolve` and the current grant with that account's
+iMessage channel. Call `watcher.run(stop_event)` in the relay's foreground
+or integrate `watcher.poll_once()` into its loop. The watcher discovers
+input and submits it to the existing durable worker. It exposes no
+network route and does not start the worker or enable the account.
+
+Each poll takes a fresh read-only snapshot and returns status counts. It
+selects up to 32 timestamped IDs from the exact chat and live window. The
+resolver rechecks the grant, route, message type and send time before
+reading any body. The sliding scan wraps after each sweep, so a late
+chat link or late text field can be seen. The pilot's own journal keeps
+the original ordering policy, including when an older input appears
+after a newer one has been admitted. Durable receipts skip already
+processed IDs before body reads, including after a watcher restart.
+The pilot still checks for duplicates when committing the turn.
+[SQLite WAL snapshots](https://sqlite.org/wal.html)
+
+The Windows SQLite fixtures committed a chat link from a second WAL
+connection, picked up a lower row ID after the scan wrapped, refused
+older synced text, and recovered from an unavailable schema. Restart
+skipped the received body and the worker produced one reply. Revoking
+the grant or stopping the watcher prevented further intake. Replacing
+the relay between discovery and intake kept the old page out. The
+attributed-body test used the same watcher and worker path.
+
+Source passed 40 focused tests and the exact package passed 333.
+The package without the optional reader passed 36 with four archive
+cases skipped. All 158 runtime paths byte-matched source.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/mac-inbox-watcher
+$parser = Get-Item .vance/mac-typedstream/pytypedstream-0.1.0-py3-none-any.whl
+$wheel = Get-Item .vance/wheels/mac-inbox-watcher/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $parser.FullName + ';' + $wheel.FullName + ';prototype/tests;ops'
+$env:OPENBLAS_NUM_THREADS = '1'
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.mac_messages as native, typedstream; assert '.whl' in native.__file__ and '.whl' in typedstream.__file__; unittest.main(module=None)" -q test_pilot_mac_attributed_text test_pilot_mac_messages test_pilot_messages test_pilot_rbm test_pilot_rbm_runtime test_pilot_calendar_plan test_pilot_privacy test_pilot_company_controls test_pilot_presence test_pilot_context_handoff test_pilot_bandwidth_integration test_pilot_bandwidth_voice.BandwidthVoiceTests.test_streamed_correction_and_calendar_receipt_use_the_bound_rcs_thread
+```
+
+Next, check the private chat schema and live WAL on the approved Mac,
+attach the trusted local sender and verify one distinct owner exchange
+with a causal native ID and handset receipt. The owner task remains
+disabled. No external message or action was sent in this increment and
 spending was $0.
 
 ## Bind an iMessage receipt to the exact native message

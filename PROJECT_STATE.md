@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — watch one private iMessage chat
+
+- The relay can poll the selected chat for recent GUIDs and feed them
+  through the normal account-bound intake. The scan can revisit late
+  chat links. A durable receipt skips a body after restart, and late
+  older text cannot displace a newer accepted turn.
+- SQLite fixtures exercised a deferred WAL commit, page wrap, restart,
+  unavailable schema, revoked grant and relay replacement. Archived
+  text produced one model turn and reply through the shared worker.
+  The exact package passed 333 tests.
+- Next, run the watcher on the approved Mac and attach a trusted sender
+  that can capture the causal native GUID. Live iPhone receipt, free
+  Bandwidth outbound access and the RCS route remain open. Owner
+  disabled, $0. [Watcher evidence](docs/messaging-channels.md#watch-one-private-imessage-chat)
+
 ## Active increment — read attributed iMessage text from the selected row
 
 - The optional Mac reader decodes the exact visible text from a bounded

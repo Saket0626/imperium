@@ -1,5 +1,7 @@
-"""Read one explicitly selected Messages route and optional message metadata."""
+"""Read and watch one explicitly selected Messages route."""
 
+from collections import Counter
+import math
 from pathlib import Path
 import re
 import sqlite3
@@ -7,13 +9,14 @@ import time
 
 from ..messages_conversation import MessagesIngressProof, MessagesRoute
 from .mac_attributed_text import MAX_ARCHIVE_BYTES, MAX_TEXT_BYTES, decode_attributed_text
-from .provider_time import fresh_provider_time
+from .provider_time import fresh_provider_time, fresh_provider_window
 from .sqlite_reads import read_connection
 
 
 _PARTICIPANT = re.compile(r"\+[1-9][0-9]{7,14}|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+")
 _GUID = re.compile(r"[A-Za-z0-9_.:-]{1,160}")
 _APPLE_EPOCH = 978307200
+_PAGE_SIZE = 32
 
 
 def _valid_chat_binding(participant, login):
@@ -117,6 +120,29 @@ class MacMessagesInbox:
         self.route, self.participant, self.account_login = route, participant, account_login
         self.grant, self.input_since, self.authorized, self.clock = grant, input_since, authorized, clock
 
+    def _watch_page(self, after):
+        earliest, latest = fresh_provider_window(self.clock())
+        # Leave rounding at the boundary to the resolver's exact time checks.
+        start = math.floor((max(earliest, self.input_since) - _APPLE_EPOCH) * 1_000_000_000)
+        end = math.ceil((latest - _APPLE_EPOCH) * 1_000_000_000)
+        with read_connection(self.database, timeout=0.5) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            _, target = _find_chat(db, self.participant, self.account_login)
+            if target is None:
+                return []
+            chat_id, handle = target
+            return db.execute(
+                "SELECT m.date, m.rowid, m.guid FROM chat_message_join j "
+                "JOIN message m ON m.rowid=j.message_id "
+                "WHERE j.chat_id=? AND m.handle_id=? AND m.service='iMessage' AND m.is_from_me=0 "
+                "AND m.item_type=0 AND m.cache_has_attachments=0 "
+                "AND COALESCE(m.associated_message_type,0)=0 AND COALESCE(m.date_edited,0)=0 "
+                "AND typeof(m.date)='integer' AND m.date BETWEEN ? AND ? AND (m.date,m.rowid)>(?,?) "
+                "AND typeof(m.guid)='text' AND length(m.guid) BETWEEN 1 AND 160 "
+                "ORDER BY m.date,m.rowid LIMIT ?",
+                (chat_id, handle, start, end, *(after or (start, 0)), _PAGE_SIZE),
+            ).fetchall()
+
     def _fresh_row(self, db, guid):
         _, target = _find_chat(db, self.participant, self.account_login)
         if target is None:
@@ -197,6 +223,61 @@ class MacMessagesInbox:
         return MessagesIngressProof(
             self.route, guid, "incoming", "iMessage", True, self.grant, read_text, sent_at
         )
+
+
+class MacMessagesWatcher:
+    """Discover recent GUIDs and pass them through the bound pilot intake."""
+
+    def __init__(self, inbox, pilot, account_id):
+        self.inbox, self.pilot, self.account_id = inbox, pilot, account_id
+        self._after: tuple[int, int] | None = None
+
+    def poll_once(self, *, stop=None):
+        """Process one page and return status counts without message data."""
+        if stop is not None and stop.is_set():
+            return {}
+        inbox = self.inbox
+        channel = self.pilot.messages.get(self.account_id)
+        if (
+            channel is None
+            or channel.transport != "iMessage"
+            or channel.route != inbox.route
+            or channel._resolve != inbox.resolve
+            or channel._grant() != inbox.grant
+        ):
+            return {"inactive": 1}
+        try:
+            if inbox.authorized(inbox.route) != inbox.grant:
+                return {"inactive": 1}
+        except Exception:
+            return {"inactive": 1}
+
+        counts: Counter[str] = Counter()
+        try:
+            page = inbox._watch_page(self._after)
+            pending = channel.unseen_ingress(
+                self.pilot.store,
+                self.account_id,
+                (row["guid"].lower() for row in page if _GUID.fullmatch(row["guid"])),
+            )
+            for guid in pending:
+                if stop is not None and stop.is_set():
+                    return dict(counts)
+                counts[self.pilot.ingest_messages(self.account_id, guid, expected_channel=channel)] += 1
+        except sqlite3.Error:
+            counts["unavailable"] += 1
+            return dict(counts)
+
+        # Wrap even after successful reads. The chat link or text can be
+        # committed after a row was first encountered during the sweep.
+        self._after = (page[-1]["date"], page[-1]["rowid"]) if len(page) == _PAGE_SIZE else None
+        return dict(counts)
+
+    def run(self, stop):
+        """Poll in the relay's foreground until its stop event is set."""
+        while not stop.is_set():
+            self.poll_once(stop=stop)
+            stop.wait(1)
 
 
 def inspect_readiness(database: Path, binding: dict) -> dict[str, str]:

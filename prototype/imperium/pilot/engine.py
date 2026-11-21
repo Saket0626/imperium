@@ -197,9 +197,11 @@ class Pilot:
             return "refused"
         return self.store.receive(account_id, event["receipt"], event["body"])
 
-    def ingest_messages(self, account_id, ingress):
+    def ingest_messages(self, account_id, ingress, *, expected_channel=None):
         channel = self.messages.get(account_id)
-        return channel.receive(self.store, account_id, ingress) if channel else "refused"
+        if channel is None or (expected_channel is not None and channel is not expected_channel):
+            return "refused"
+        return channel.receive(self.store, account_id, ingress)
 
     def messages_delivery(self, account_id, ingress):
         channel = self.messages.get(account_id)

@@ -23,3 +23,7 @@ def parse_provider_time(value):
 
 def fresh_provider_time(created, now):
     return type(created) in (int, float) and -_CLOCK_SKEW_SECONDS <= now - created <= _FRESH_SECONDS
+
+
+def fresh_provider_window(now):
+    return now - _FRESH_SECONDS, now + _CLOCK_SKEW_SECONDS

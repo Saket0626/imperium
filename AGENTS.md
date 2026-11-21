@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest iMessage watcher evidence in docs/messaging-channels.md.
+  The bounded local scan revisits late links and skips journaled IDs
+  after a restart. On-device sender and handset verification remain
+  open. Owner disabled, $0.
+
 - Latest attributed iMessage evidence in docs/messaging-channels.md.
   The optional bounded typedstream reader decoded six matched public
   Mac-generated text archives and held out the two non-text controls.

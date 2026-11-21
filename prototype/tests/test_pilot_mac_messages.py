@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
+from threading import Event
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -13,7 +14,7 @@ from unittest.mock import patch
 from imperium.messages_conversation import MessagesDelivery, MessagesOutboundRoute, MessagesRoute
 from imperium.pilot.cli import main
 from imperium.pilot.engine import Pilot
-from imperium.pilot.mac_messages import MacMessagesInbox, inspect_readiness
+from imperium.pilot.mac_messages import MacMessagesInbox, MacMessagesWatcher, inspect_readiness
 from imperium.pilot.messages import MessagesChannel
 from imperium.pilot.sqlite_reads import read_connection
 from imperium.pilot.store import Store
@@ -190,9 +191,9 @@ class MacMessagesInboxTests(unittest.TestCase):
             "UPDATE message SET text=NULL, attributedBody=?",
             (attributed_archive("Tell me about orchids."),),
         )
-        self._verify_shared_intake()
+        self._verify_shared_intake(watch=True)
 
-    def _verify_shared_intake(self):
+    def pilot_fixture(self):
         store = Store(self.path.with_name("pilot.sqlite3"), clock=lambda: self.now)
         store.register("owner", PEER, "+13125550102", "1234567", "America/Chicago", sms_provider="bandwidth")
         store.set_provisioned("owner", verified=True)
@@ -225,7 +226,15 @@ class MacMessagesInboxTests(unittest.TestCase):
             messages={"owner": channel},
             daily_model_calls=4,
         )
-        self.assertEqual(pilot.ingest_messages("owner", MESSAGE), "accepted")
+        return pilot, model_history, outgoing
+
+    def _verify_shared_intake(self, *, watch=False):
+        pilot, model_history, outgoing = self.pilot_fixture()
+        store = pilot.store
+        if watch:
+            self.assertEqual(MacMessagesWatcher(self.inbox, pilot, "owner").poll_once(), {"accepted": 1})
+        else:
+            self.assertEqual(pilot.ingest_messages("owner", MESSAGE), "accepted")
         self.assertEqual(pilot.ingest_messages("owner", MESSAGE.lower()), "duplicate")
         self.assertTrue(pilot.run_once())
         self.assertTrue(pilot.run_once())
@@ -245,6 +254,126 @@ class MacMessagesInboxTests(unittest.TestCase):
             )
         self.assertEqual(store.task(dispatch)["state"], "delivered")
         self.assertFalse(pilot.run_once())
+
+    def add_message(self, guid, sent_at, text, *, chat_id=1):
+        with self.db:
+            row = self.db.execute(
+                "INSERT INTO message(guid,service,is_from_me,handle_id,date,text) VALUES(?,'iMessage',0,1,?,?)",
+                (guid, self.apple_time(sent_at), text),
+            )
+            if chat_id is not None:
+                self.db.execute("INSERT INTO chat_message_join VALUES(?,?)", (chat_id, row.lastrowid))
+        return row.lastrowid
+
+    def test_watcher_sees_late_wal_link_and_restart_skips_received_bodies(self):
+        self.db.execute("PRAGMA journal_mode=WAL")
+        pilot, model_history, outgoing = self.pilot_fixture()
+        watcher = MacMessagesWatcher(self.inbox, pilot, "owner")
+        self.write("DELETE FROM chat_message_join WHERE message_id=1")
+        with closing(sqlite3.connect(self.path)) as writer:
+            writer.execute("INSERT INTO chat_message_join VALUES(1,1)")
+            self.assertEqual(watcher.poll_once(), {})
+            writer.commit()
+        self.assertEqual(watcher.poll_once(), {"accepted": 1})
+        restarted = MacMessagesWatcher(self.inbox, pilot, "owner")
+        with patch.object(
+            pilot, "ingest_messages", side_effect=AssertionError("received GUID re-entered intake")
+        ):
+            self.assertEqual(watcher.poll_once(), {})
+            self.assertEqual(restarted.poll_once(), {})
+        self.assertEqual(outgoing, [])
+        self.assertTrue(pilot.run_once())
+        self.assertTrue(pilot.run_once())
+        self.assertFalse(pilot.run_once())
+        self.assertEqual(model_history[-1]["content"], "Tell me about orchids.")
+        self.assertEqual(len(outgoing), 1)
+
+    def test_watcher_pages_and_revisits_unfinished_rows_without_admitting_stale_input(self):
+        pilot, _, _ = self.pilot_fixture()
+        watcher = MacMessagesWatcher(self.inbox, pilot, "owner")
+        self.write("UPDATE message SET date=?, text=NULL", (self.apple_time(self.now - 30),))
+        for ix in range(31):
+            self.add_message(f"empty-{ix}", self.now - 29, None)
+        self.add_message("next-page", self.now - 5, "My new request")
+        self.add_message("wrong-thread", self.now - 1, "Private other chat", chat_id=2)
+        self.add_message("expired", self.now - 301, "Expired history")
+        self.assertEqual(watcher.poll_once(), {"refused": 32})
+        self.write("UPDATE message SET text='An older synced request' WHERE rowid=1")
+        self.assertEqual(watcher.poll_once(), {"accepted": 1})
+        self.assertEqual(watcher.poll_once(), {"stale-inbound": 1, "refused": 31})
+        self.assertEqual([row["content"] for row in pilot.store.history("owner")], ["My new request"])
+
+    def test_watcher_wraps_to_find_delayed_lower_rowid_at_same_send_time(self):
+        pilot, _, _ = self.pilot_fixture()
+        watcher = MacMessagesWatcher(self.inbox, pilot, "owner")
+        self.write("DELETE FROM chat_message_join")
+        for ix in range(32):
+            self.add_message(f"other-{ix}", self.now - 5, None)
+        self.assertEqual(watcher.poll_once(), {"refused": 32})
+        self.write("INSERT INTO chat_message_join VALUES(1,1)")
+        self.assertEqual(watcher.poll_once(), {})
+        self.assertEqual(watcher.poll_once(), {"accepted": 1, "refused": 31})
+
+    def test_watcher_only_sends_valid_scoped_identifiers_to_resolver(self):
+        pilot, _, _ = self.pilot_fixture()
+        watcher = MacMessagesWatcher(self.inbox, pilot, "owner")
+        self.write("UPDATE message SET date_retracted=1 WHERE rowid=1")
+        self.add_message("other-thread", self.now - 5, "Other chat", chat_id=2)
+        self.add_message("has spaces", self.now - 4, "Bad GUID")
+        self.add_message("too-early", self.cutoff - 1, "Pre-grant")
+        self.add_message("too-late", self.now + 31, "Future")
+        self.add_message("valid", self.now - 1, "Keep this one")
+        with patch.object(pilot, "ingest_messages", wraps=pilot.ingest_messages) as intake:
+            self.assertEqual(watcher.poll_once(), {"refused": 1, "accepted": 1})
+        self.assertEqual([call.args[1] for call in intake.call_args_list], [MESSAGE.lower(), "valid"])
+        self.assertEqual([row["content"] for row in pilot.store.history("owner")], ["Keep this one"])
+
+    def test_watcher_checks_grant_before_opening_database_and_stops(self):
+        pilot, _, _ = self.pilot_fixture()
+        watcher = MacMessagesWatcher(self.inbox, pilot, "owner")
+        stop = Event()
+        with patch.object(self.inbox, "_watch_page", side_effect=AssertionError("opened without grant")):
+            stop.set()
+            self.assertEqual(watcher.poll_once(stop=stop), {})
+            stop.clear()
+            self.grant = "rotated-grant"
+            self.assertEqual(watcher.poll_once(), {"inactive": 1})
+        self.grant = "current-grant"
+        with patch.object(stop, "wait", side_effect=lambda _: stop.set()) as wait:
+            watcher.run(stop)
+            wait.assert_called_once_with(1)
+        self.assertEqual(len(pilot.store.history("owner")), 1)
+
+    def test_watcher_defers_missing_schema_then_recovers_without_an_advanced_cursor(self):
+        pilot, _, _ = self.pilot_fixture()
+        watcher = MacMessagesWatcher(self.inbox, pilot, "owner")
+        self.write("ALTER TABLE chat_message_join RENAME TO unseen_links")
+        self.assertEqual(watcher.poll_once(), {"unavailable": 1})
+        self.write("ALTER TABLE unseen_links RENAME TO chat_message_join")
+        self.assertEqual(watcher.poll_once(), {"accepted": 1})
+
+    def test_watcher_cannot_admit_an_old_page_to_a_replaced_relay(self):
+        pilot, _, _ = self.pilot_fixture()
+        watcher = MacMessagesWatcher(self.inbox, pilot, "owner")
+        original = pilot.messages["owner"]
+        replacement = MessagesChannel(
+            self.route,
+            resolve=lambda _: self.fail("old candidate reached a different resolver"),
+            authorized=lambda _: self.grant,
+            prepare=lambda *_: None,
+            verify_delivery=lambda _: None,
+        )
+
+        def swap(*args):
+            pending = get_pending(*args)
+            pilot.messages["owner"] = replacement
+            return pending
+
+        get_pending = original.unseen_ingress
+        with patch.object(original, "unseen_ingress", side_effect=swap):
+            self.assertEqual(watcher.poll_once(), {"refused": 1})
+        self.assertEqual(watcher.poll_once(), {"inactive": 1})
+        self.assertEqual(pilot.store.history("owner"), [])
 
     def test_plain_text_has_precedence_and_oversized_rows_never_use_the_archive(self):
         proof = self.inbox.resolve(MESSAGE)
