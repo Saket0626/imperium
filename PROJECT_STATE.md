@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — verify dry-crew media mute with an independent channel
+
+Native Chrome and a separate armed CLI exercised the exact Windows
+crew-mute fix with an old read handle held open and SQLite locked.
+The previous wheel rejected all three publications. The current
+wheel stopped synthesis and fake microphone capture in all three
+runs before the journal unlocked. Its last Windows digital audio
+packet landed at 131.3 ms median and 143.2 ms p95 after Enter (n=3).
+
+- A second Chrome process supplied an independent synthetic tone in
+  three additional runs. It kept rendering through the mute. VANCE's
+  last audio packet landed at 96.7 ms median and 107.1 ms p95 (n=3).
+- Actual Chrome exited cleanly in each fixture. No external work or
+  live provider calls. Owner disabled, $0. Real crew participants and
+  physical audio remain open. Outbound Bandwidth trial access
+  retains its earlier dependency.
+  [Native rehearsal](docs/drycrew-contact-loss.md#chrome-media-and-a-separate-synthetic-channel)
+
 ## Active increment — publish dry-crew priority mute through Windows read contention
 
 With three readers on the previous Windows signal, only 198 of

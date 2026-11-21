@@ -1,6 +1,12 @@
 # VANCE working agreement
 
 - Latest increment in docs/drycrew-contact-loss.md and PROJECT_STATE.
+  Native Chrome confirmed media mute before the busy journal unlocked.
+  The older wheel rejected all three held-file publications. A separate
+  synthetic audio process continued in three new trials while VANCE
+  stopped. Owner disabled, $0.
+
+- Latest increment in docs/drycrew-contact-loss.md and PROJECT_STATE.
   Windows priority mute shares reads with atomic replacement. Source
   and wheel completed 1,500 of 1,500 stress publications with no read
   errors. All 80 packaged priority notices reached loopback while

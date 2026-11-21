@@ -3,6 +3,12 @@
 The [shared-room speech review](drycrew-speech-review.md) adds a host
 boundary for automatic capture and tests two overlapping synthetic speakers.
 
+The browser lab combines actual Chrome playback, local Vosk, authenticated
+loopback traffic and an isolated Store. The dry-crew fixture rehearses human
+contact, priority mute, private reconnect and the protected home draft. The
+crew link and its three-day outage are simulated. The emitted speech comes
+from synthetic fixtures in an isolated browser with fake input.
+
 ## Publish priority mute while another process reads the signal
 
 A Windows NTFS stress replay reproduced a file-sharing race. With
@@ -50,12 +56,52 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 .\.vance\activity-env\Scripts\python.exe -m unittest test_pilot_local_voice test_pilot_company_controls test_pilot_presence test_pilot_voice_contention test_pilot_voice_worker_storage test_pilot_context_handoff -q
 ```
 
-The browser lab combines actual Chrome playback, local Vosk, authenticated
-loopback traffic and an isolated Store. The dry-crew fixture rehearses human
-contact, priority mute, private reconnect and the protected home draft. The
-crew link and its three-day outage are simulated. The only emitted speech is
-from synthetic fixtures in an isolated browser. No carrier or microphone is
-used.
+### Chrome media and a separate synthetic channel
+
+The native rehearsal ran the armed operator in its own process
+while Chrome was speaking and using its fake microphone. The
+fixture held a read handle to the previous signal open and kept
+SQLite write-locked for about 562 ms after Enter. The earlier
+wheel rejected all three publications with a Windows access
+error. Chrome received no mute notice and its fake microphone
+remained live. The current wheel accepted all three publications
+and both media controls stopped while the journal was still
+locked. After unlock, the mute persisted and the text interface
+became available.
+
+Three more trials ran a quiet two-second tone in a second
+Chrome process with a separate browser profile and no VANCE
+session. Process-scoped Windows render measurements showed
+VANCE audio stopping while the other process still emitted
+25 signal packets per trial from 300 ms after Enter until the
+journal unlocked.
+
+| Current wheel, time from Enter | Trials | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Browser observed synthesis stopped and fake input ended | 3 | 24.3 ms | 37.1 ms |
+| Last VANCE digital audio packet | 3 | 131.3 ms | 143.2 ms |
+| Browser observed both stopped with a separate channel playing | 3 | 23.5 ms | 23.6 ms |
+| Last VANCE digital audio packet with a separate channel playing | 3 | 96.7 ms | 107.1 ms |
+
+Each setup has its own three-sample timing estimate with
+nearest-rank p95. Recorded media evidence comprises browser
+events and process-scoped digital signal levels. Participant
+listening, physical acoustics and operational crew
+communications remain open.
+
+```powershell
+$old = Get-Item .vance/wheels/early-final-phone-hold/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $old.FullName + ';.vance;prototype/tests;ops'
+.\.venv\Scripts\python.exe -X faulthandler .vance/probe-crew-signal-sharing-native-prior.py
+$wheel = Get-Item .vance/wheels/crew-signal-sharing/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';.vance;prototype/tests;ops'
+.\.venv\Scripts\python.exe -X faulthandler .vance/probe-crew-signal-sharing-native.py
+.\.venv\Scripts\python.exe -X faulthandler .vance/probe-crew-signal-sharing-independent.py
+```
+
+Use new report directories for further trials. All fixture
+Chrome processes exited cleanly. No provider calls or external
+work occurred, and spending was $0.
 
 ## Private session fixes
 
