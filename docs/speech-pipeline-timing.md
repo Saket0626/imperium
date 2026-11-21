@@ -1,5 +1,75 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Compare early decoder words and protect the mixed backchannel
+
+The signed probe can copy the frames submitted to Vosk for the
+first overlapped capture and replay them into local Zipformer
+models at 40 and 100 ms per feed. Each alternative starts fresh
+on the same audio and records the source position of its first
+words and first prospective cue. The cue screen looks for an
+unmatched explicit control or two distinct non-filler words
+outside the reply. The screen is a measurement only. The alternate
+models run after the call and their numbers are source positions
+with separately measured decode cost.
+
+An initial offline screen across steady and shifted echo put the
+chunk-16 quiet cue around 1,920 ms after fixture onset. Its partial
+began with “for a.” The 20m model produced no quiet cue. Neither
+model produced a qualifying cue on the nine control recordings in
+that screen. The signed frames provide a separate comparison under
+the phone host's actual capture and echo handling.
+
+Across 11 signed replays, both Zipformer variants produced zero
+qualifying cues on six control inputs. On all three quiet inputs,
+the chunk-16 cue was the incomplete “for a short conver” at
+1,980–2,000 ms of source audio. The 20m model produced no quiet cue.
+Vosk's provisional cue arrived in 1,118–1,391 ms on those inputs
+and also had incorrect words. On the correction, Vosk surfaced
+“wait” in 588–725 ms. Chunk-16 reached “wait” at 1,020–1,100 ms
+on one schedule and “wake actu” at 1,980–2,000 ms on the other.
+The 20m correction cue was a fragment near 2,900 ms. These
+results keep the alternate cues in the lab.
+
+One signed replay revealed a false clear in the current Vosk
+path. The mixed backchannel first produced “and then” and “mm hum.”
+The final decoder segment revised it to “and then hum.” Only “hum”
+had a word score above 0.75. The previous confidence rule applied
+to fewer than three words, so the reply cleared before VANCE
+asked for a repeat. No extra caller message entered history.
+
+The mixed gate now also checks longer phrases containing a filler
+when scores are available. At least one non-filler word must meet
+the existing confidence threshold. Echo checks still run first.
+Explicit controls follow their existing path. The preserved
+backchannel sequence passes the patched gate and fails on the
+earlier wheel.
+
+The packaged replay used the same caller, rendered reply, returned
+prefix and mixed PCMU hashes. It completed the original reply on
+four backchannel runs, the injected-echo case and the noise case.
+The correction stayed a single exact Friday turn. The quiet
+request still needed a repeat.
+
+The packaged Calendar rehearsal verified one exact Friday fixture
+event from 3 to 4 PM Central and produced matching follow-up text.
+It recorded four owner turns and two clears. The receive grader
+matched four of five reply openings. The caller interrupted the
+original review before the grader had enough words. The 300 ms
+target and physical handset verification remain open. The runs
+used synthetic audio and fixture accounts at $0. Source and the
+exact package each passed 62 focused tests. Lint, formatting,
+targeted typing, compilation and dependency checks passed. All
+156 runtime files in the wheel matched source.
+
+```powershell
+$original = Get-Item .vance/wheels/phone-fixed-echo-fit/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $original.FullName + ';prototype/tests;ops'
+$probe = @('--source','wheel','--model','.vance/vosk-acoustic-window/6','--waveforms','.vance/interruption-baseline-waveforms.json','--repeat','1','--echo','fixed','--echo-ms','640','--zipformer-model','.vance/zipformer-lab/chunk16','--zipformer-model','.vance/zipformer-lab/20m')
+$cases = @('--case','quiet','--case','correction','--case','backchannel','--case','injected-assistant-echo','--case','continuous-noise')
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_recognition_repeats.py @probe @cases --echo-gain 0.46 --echo-schedule jump-then-hold --output .vance/NEW-provisional-jump.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_recognition_repeats.py @probe @cases --echo-gain 0.29 --echo-schedule lag-then-catch-up --output .vance/NEW-provisional-lag.jsonl
+```
+
 ## Measure reversible phone playback pauses
 
 The louder shifted-echo trace gave the experimental decoder its

@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest provisional phone words in docs/speech-pipeline-timing.md.
+  Chunk-16 produced an incomplete quiet cue near 2 s. A scored
+  mixed hum with weak extra words now holds playback. The package
+  preserved four complete backchannel replies and one exact Friday
+  correction. Owner disabled, $0.
+
 - Latest reversible phone pause evidence in docs/speech-pipeline-timing.md.
   Activity paused two negative controls. With transcript evidence
   the controls kept playing and the quiet pause began at 2.11 s.

@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — protect the reply when a backchannel acquires guessed words
+
+- The signed comparison replays the same captured phone speech into
+  two local Zipformer variants. The earlier cue screen stayed in
+  the lab. Chunk-16 emitted an incomplete quiet cue near two seconds
+  and the 20m variant produced none.
+- A mixed “mm hum” received a false clear when Vosk finalized two
+  weak words beside it. The guard extends the existing confidence
+  check to longer scored phrases containing filler. The packaged
+  build preserved the full reply on all four matched backchannel
+  runs. The Friday correction stayed exact.
+- Next, verify quiet-speech recognition with the existing clear and
+  readback gates. Physical handset timing and the 300 ms target
+  remain open. Owner disabled, $0.
+  [Provisional words and backchannel evidence](docs/speech-pipeline-timing.md#compare-early-decoder-words-and-protect-the-mixed-backchannel)
+
 ## Active increment — assess reversible pauses for overlapped phone speech
 
 - The activity cue started a pause near 100 ms on the quiet request

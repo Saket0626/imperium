@@ -28,6 +28,18 @@ class RecognitionGateTests(unittest.TestCase):
         self.assertIsNone(gate.offer("mmm", final=True))
         self.assertFalse(gate.confirmed)
 
+    def test_mixed_hum_with_weak_extra_words_does_not_clear_on_segment_or_flush(self):
+        gate = InterruptionGate()
+        mixed = {"playback_filtered": True, "playback_mixed": True}
+        scores = (0.615473, 0.615473, 0.807834)
+        self.assertIsNone(gate.offer("and then", **mixed))
+        self.assertIsNone(gate.offer("mm hum", **mixed))
+        self.assertIsNone(gate.offer("and then hum", word_confidences=scores, **mixed))
+        self.assertIsNone(gate.offer("and then hum", final=True, word_confidences=scores, **mixed))
+        self.assertFalse(gate.confirmed)
+        self.assertIsNotNone(gate.offer("um could you stay", word_confidences=(0.9, 0.8, 0.77, 0.9), **mixed))
+        self.assertIsNotNone(InterruptionGate().offer("um wait", word_confidences=(0.85, 0.73), **mixed))
+
     def test_split_nasal_backchannel_without_word_scores_holds_playback(self):
         gate = InterruptionGate()
         self.assertIsNone(gate.offer("M M"))

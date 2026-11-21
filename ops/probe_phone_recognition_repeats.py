@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import nullcontext
+from functools import partial
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -14,7 +15,7 @@ from imperium.pilot.local_voice import OfflineRecognizer
 from imperium.pilot.phone_echo import PhoneEcho
 from imperium.pilot.reasoning import Cancellation
 from imperium.pilot.voice_evaluation import CASES
-from imperium.pilot.voice_interruption import echo_prefix, uncertain_transcript, words
+from imperium.pilot.voice_interruption import CONTROLS, FILLER, echo_prefix, uncertain_transcript, words
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
 import probe_bandwidth_interruptions as phone_lab
 from probe_voice_faults import phone
@@ -65,18 +66,85 @@ def replay(model, steps):
     return mismatches
 
 
-def trace_call(model, synthesize, opening, case, stimulus, *, return_echo, fixed_echo=None, attenuation=True):
+def provisional_cue(text, reference):
+    tokens = words(text)
+    if len(tokens) == 1 and tokens[0] in CONTROLS and tokens[0] not in reference:
+        return True
+    new_words = {
+        token
+        for token in tokens
+        if len(token) >= 3 and token not in FILLER and not any(word.startswith(token) for word in reference)
+    }
+    return len(new_words) >= 2
+
+
+def provisional_replay(factory, pcm, reference, expected, preroll_samples, batch_ms):
+    decoder = factory()
+    first_words = cue = None
+    elapsed = 0.0
+    for start in range(0, len(pcm), batch_ms * 32):
+        batch = pcm[start : start + batch_ms * 32]
+        began = perf_counter()
+        _, text = decoder.feed(batch)
+        elapsed += (perf_counter() - began) * 1000
+        if not text:
+            continue
+        tokens = words(text)
+        observation = {
+            "source_ms_from_detected_onset": ((start + len(batch)) // 2 - preroll_samples) / 16,
+            "cumulative_decode_ms": elapsed,
+            "text": text,
+            "exact_caller_prefix": bool(expected and tokens == expected[: len(tokens)]),
+        }
+        if first_words is None:
+            first_words = observation
+        if provisional_cue(text, reference):
+            cue = observation
+            break
+    return {"batch_ms": batch_ms, "first_words": first_words, "cue": cue}
+
+
+def trace_call(
+    model,
+    synthesize,
+    opening,
+    case,
+    stimulus,
+    *,
+    return_echo,
+    fixed_echo=None,
+    attenuation=True,
+    provisional_decoders=(),
+):
     decoder = RecordedDecoder(model)
     wire = sha256()
     watch_feeds = []
     original_frame = phone_lab.media_frame
     original_decode = bandwidth_speech_host._Call._decode
+    send_to_decoder = bandwidth_speech_host._Call._send_to_decoder
+    provisional_capture = None
+    primary_cue = None
+    playback_pcm = bytearray()
+
+    def send(call, capture, frame, size):
+        nonlocal provisional_capture
+        collect = (
+            capture.watch
+            and capture.reference
+            and (provisional_capture is None or capture is provisional_capture)
+        )
+        submitted = bytes(capture.buffer[:size]) if collect else None
+        send_to_decoder(call, capture, frame, size)
+        if submitted is not None:
+            provisional_capture = capture
+            playback_pcm.extend(submitted)
 
     def frame(sequence, packet):
         wire.update(packet)
         return original_frame(sequence, packet)
 
     def decode(call, result):
+        nonlocal primary_cue
         capture = call.capture
         watched = capture is not None and capture.watch and call.recognition.current(result)
         original_decode(call, result)
@@ -111,11 +179,21 @@ def trace_call(model, synthesize, opening, case, stimulus, *, return_echo, fixed
                 },
             )
         watch_feeds.append(row)
+        if (
+            capture is provisional_capture
+            and result.kind == "feed"
+            and primary_cue is None
+            and provisional_cue(result.text, set(words(capture.reference)))
+        ):
+            primary_cue = row
 
     with (
         patch.object(phone_lab, "media_frame", frame),
         patch.object(bandwidth_speech_host._Call, "_decode", decode),
         nullcontext() if attenuation else patch.object(PhoneEcho, "reduce", lambda _, frame, now: frame),
+        patch.object(bandwidth_speech_host._Call, "_send_to_decoder", send)
+        if provisional_decoders
+        else nullcontext(),
     ):
         began = perf_counter()
         result = phone_lab.trial(
@@ -140,6 +218,22 @@ def trace_call(model, synthesize, opening, case, stimulus, *, return_echo, fixed
             native.update(len(pcm).to_bytes(2, "big") + pcm)
     expected = _EXPECTED.get(case["case"])
     turns = result["fixture_transcripts"][1:]
+    if provisional_capture is not None:
+        reference = set(words(provisional_capture.reference))
+        preroll = provisional_capture.first_voice_sample - provisional_capture.start
+        provisional = {
+            name: [
+                provisional_replay(factory, playback_pcm, reference, expected, preroll, batch_ms)
+                for batch_ms in (40, 100)
+            ]
+            for name, factory in provisional_decoders
+        }
+        result["provisional_comparison"] = {
+            "pcm_sha256": sha256(playback_pcm).hexdigest(),
+            "samples": len(playback_pcm) // 2,
+            "current_decoder_cue": primary_cue,
+            "offline_decoders": provisional,
+        }
     return result | {
         "trial_ms": wall_ms,
         "whole_wire_sha256": wire.hexdigest(),
@@ -170,6 +264,13 @@ def main():
     )
     parser.add_argument("--case", action="append", choices=sorted(_EXPECTED.keys() | _CONTROLS))
     parser.add_argument("--bypass-attenuation", action="store_true")
+    parser.add_argument(
+        "--zipformer-model",
+        type=Path,
+        action="append",
+        default=[],
+        help="Replay the first overlapped decoder input offline through this local model",
+    )
     args = parser.parse_args()
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
     if args.output.exists():
@@ -178,6 +279,15 @@ def main():
 
     SetLogLevel(-1)
     model = Model(str(args.model))
+    provisional_decoders = []
+    if args.zipformer_model:
+        from probe_streaming_recognizers import Zipformer, transducer
+
+        if len({path.name for path in args.zipformer_model}) != len(args.zipformer_model):
+            parser.error("use distinct local Zipformer model directory names")
+        provisional_decoders = [
+            (path.name, partial(Zipformer, transducer(path))) for path in args.zipformer_model
+        ]
     selected = set(args.case or _EXPECTED)
     fixtures = [(case, phone(pcm)) for case, pcm in load_cases(args.waveforms) if case["case"] in selected]
     assert {case["case"] for case, _ in fixtures} == selected
@@ -199,6 +309,7 @@ def main():
                         return_echo=args.echo == "returned",
                         fixed_echo=fixed_echo,
                         attenuation=not args.bypass_attenuation,
+                        provisional_decoders=provisional_decoders,
                     )
                 except (AssertionError, TimeoutError, ConnectionClosed) as error:
                     failures += 1

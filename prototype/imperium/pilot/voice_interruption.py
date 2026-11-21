@@ -150,18 +150,23 @@ class InterruptionGate:
         if playback_filtered and self.contaminated and tokens[0] not in CONTROLS:
             if not (final and playback_mixed and _distinct_mixed_tail(tokens, references)):
                 return None
-        if playback_mixed and len(tokens) < 3 and not any(token in CONTROLS for token in tokens):
-            # Word scores come from a finalized decoder segment. The capture
-            # can still be open for a correction after this exact pause.
-            finalized_pause = (
-                tokens == ["hold", "on"] and len(word_confidences) == 2 and min(word_confidences) >= 0.90
-            )
-            if not final and not finalized_pause:
-                return None
-            # A well-recognized hesitation does not support the next guessed word.
-            if len(word_confidences) == len(tokens) and not any(
-                token not in FILLER and confidence >= 0.75
-                for token, confidence in zip(tokens, word_confidences, strict=True)
+        if playback_mixed and not any(token in CONTROLS for token in tokens):
+            short = len(tokens) < 3
+            if short and not final:
+                # A finalized segment can precede more speech in this capture.
+                finalized_pause = (
+                    tokens == ["hold", "on"] and len(word_confidences) == 2 and min(word_confidences) >= 0.90
+                )
+                if not finalized_pause:
+                    return None
+            # A confident hum cannot validate the other guessed words.
+            if (
+                (short or any(token in FILLER for token in tokens))
+                and len(word_confidences) == len(tokens)
+                and not any(
+                    token not in FILLER and confidence >= 0.75
+                    for token, confidence in zip(tokens, word_confidences, strict=True)
+                )
             ):
                 return None
         if tokens[0] not in CONTROLS and len(tokens) < 2:
