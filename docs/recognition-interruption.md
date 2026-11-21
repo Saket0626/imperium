@@ -1,5 +1,74 @@
 # Recognition-confirmed local interruption
 
+## Let an active caller finish before starting a reply
+
+The signed Bandwidth stream checks for an active caller capture before
+submitting the first audio packet of a regular reply. A capture can begin
+while VANCE is reasoning or rendering. The ready reply now waits up to
+1.2 seconds for that capture to resolve. Confirmed speech supersedes the
+reply through the existing recognition and clear path. A backchannel
+keeps the reply available. Continuous unrecognized noise can delay first
+audio until the deadline. Later audio packets still use the existing pacing
+and recognition-confirmed clear. Work progress keeps its own stricter
+withdrawal rule while the caller is active.
+
+The hold acts only on playback. It uses no cue to change a transcript,
+cancel an external action or change permissions. At eventual submission
+the existing generation and receipt checks still apply. The timing report
+records the hold when audio starts. It also identifies a reply held and
+cancelled with zero packets submitted.
+
+The comparison releases the already rendered reply when the next caller
+capture starts. Both builds receive the same preserved synthetic PCMU over
+the signed loopback socket. Vosk and Windows speech are real local
+components. The first reply and provider accounts are fixtures. The
+separate already-playing run includes the archived assistant echo.
+
+| Build | Interrupted reply packets submitted | Caller turns kept | False clears on backchannel or noise |
+| --- | --- | ---: | ---: |
+| Prior wheel `f7a7696` | 14–19 per interruption | 8/8 | 0/4 |
+| Updated source | 0 across all eight | 8/8 | 0/4 |
+| Updated wheel | 0 across all eight | 8/8 | 0/4 |
+
+Backchannels and continuous noise delayed the first packet by
+1,203–1,219 ms in the updated builds, including the socket poll.
+That cost applies when the reply becomes ready during the active
+capture. It is an open tuning point. The waveform hashes, synthesized
+first reply hashes and accepted caller transcripts matched across all
+36 trials. The names and code-switch fixtures still contain ASR errors.
+The control event in these runs still took roughly 750–770 ms median.
+The improvement is avoiding audio overlap at reply start.
+
+When playback had already started, the exact wheel stopped for all four
+intended interruptions and kept playing for the backchannel, archived
+echo and continuous noise. Estimated onset-to-clear submission was
+762 ms median and 869 ms p95 (n=4). The 300 ms target and actual carrier
+clear-to-silence remain unverified.
+
+The full packaged Calendar replay finished with two clears, four caller
+turns, a spoken tool-wait update and one verified Friday fixture event.
+The fixture SMS reported the same date, time range and time zone.
+The next local comparison should try releasing the hold earlier for a
+recognized backchannel with measured silence, including backchannels
+followed by a correction.
+
+The source suite passed 151 focused checks. The exact wheel passed
+228 and matched 155 source paths.
+
+```powershell
+$callerCases = @('--case', 'quiet', '--case', 'correction', '--case', 'names', '--case', 'code-switch', '--case', 'backchannel', '--case', 'continuous-noise')
+$env:PYTHONPATH = '.vance/wheels/google-publication/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/assets/vosk-model-small-en-us-0.15 --waveforms .vance/interruption-baseline-waveforms.json --during-render --repeat 2 @callerCases
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/assets/vosk-model-small-en-us-0.15 --waveforms .vance/interruption-baseline-waveforms.json --during-render --repeat 2 @callerCases
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_phone_echo test_pilot_recognition_worker test_pilot_voice_interruption test_pilot_voice_endpoint test_pilot_voice_analysis test_pilot_local_voice test_pilot_windows_phone_synth -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-caller-first
+$env:PYTHONPATH = '.vance/wheels/phone-caller-first/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/assets/vosk-model-small-en-us-0.15 --waveforms .vance/interruption-baseline-waveforms.json --during-render --repeat 2 @callerCases
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/assets/vosk-model-small-en-us-0.15 --waveforms .vance/interruption-baseline-waveforms.json @callerCases --case injected-assistant-echo
+.\.venv\Scripts\python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --analysis off
+```
+
 ## Filter a matching phone playback waveform
 
 The signed Bandwidth stream keeps up to 8,000 recent μ-law source samples

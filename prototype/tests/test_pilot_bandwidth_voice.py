@@ -353,6 +353,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             estimated_playback_end=0.0,
         )
         call.session = SimpleNamespace(current=lambda generation: generation == 2)
+        call.capture = None
         call.timing = []
         call.echo = SimpleNamespace(reset=lambda: None, submitted=lambda *_: None)
         reply = _SpokenReply(2, 3, "fixture", b"x" * 1600, {})
@@ -367,6 +368,106 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(issued, [(3, b"x" * 320)] * 4)
         self.assertEqual(call.metrics["submitted_samples"], 1280)
         self.assertAlmostEqual(call.metrics["submission_span_ms"], 500)
+
+    def test_reply_ready_during_caller_speech_stays_off_wire(self):
+        self.stream_reply_at_caller_onset("Wait, actually Friday.")
+
+    def test_reply_ready_during_backchannel_resumes_without_a_clear(self):
+        self.stream_reply_at_caller_onset("mm him")
+
+    def stream_reply_at_caller_onset(self, interruption):
+        rendered, onset, decode = (threading.Event() for _ in range(3))
+        release_reply = threading.Event()
+        stimulus = b"\x90"
+        marker = b"\x89" * 320
+
+        class HeldDecoder(SpeechFixture):
+            def feed(self, pcm):
+                final, text = super().feed(pcm)
+                if text == interruption:
+                    onset.set()
+                    if not decode.wait(4):
+                        raise RuntimeError("fixture-decode-timeout")
+                return final, text
+
+        decoder = HeldDecoder({b"\xa0": "What time is it?", stimulus: interruption})
+
+        def synthesize(reply, token):
+            rendered.set()
+            if not release_reply.wait(4):
+                raise RuntimeError("fixture-render-timeout")
+            token.check()
+            return marker
+
+        with self.stream_speech(lambda: decoder, synthesize) as (host, client):
+            try:
+                started = time.monotonic()
+                sequence = 0
+
+                def send(code, count):
+                    nonlocal sequence
+                    for _ in range(count):
+                        sequence += 1
+                        client.send(media_frame(sequence, code * 160))
+                        time.sleep(max(0, started + sequence / 50 - time.monotonic()))
+
+                send(b"\xa0", 14)
+                send(b"\xff", 51)
+                self.assertTrue(rendered.wait(2))
+                send(stimulus, 15)
+                self.assertTrue(onset.wait(2))
+                release_reply.set()
+                with self.assertRaises(TimeoutError):
+                    client.recv(timeout=0.16)
+                decode.set()
+                send(b"\xff", 57)
+                event = json.loads(client.recv(timeout=2))
+                if interruption == "mm him":
+                    self.assertEqual(event["eventType"], "playAudio")
+                    self.assertEqual(base64.b64decode(event["media"]["payload"]), marker)
+                else:
+                    self.assertEqual(event["eventType"], "clear")
+                client.send(json.dumps(stream_event("stop")))
+                self.assertTrue(host.done.wait(3))
+            finally:
+                decode.set()
+                release_reply.set()
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.assertEqual(host.report["clear_submissions"], int(interruption != "mm him"))
+        self.assertEqual(host.report["turns"], 1 if interruption == "mm him" else 2)
+        first = host.report["timing"][0]
+        self.assertTrue(first["held_for_caller"])
+        if interruption == "mm him":
+            self.assertGreater(first["first_audio_hold_ms"], 100)
+            self.assertEqual(first["submitted_samples"], len(marker))
+        else:
+            self.assertEqual(first["submitted_samples"], 0)
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
+
+    def test_first_audio_hold_expires_during_continuous_unresolved_noise(self):
+        call = object.__new__(_Call)
+        issued = []
+        call.stream = SimpleNamespace(
+            generation=3,
+            play=lambda generation, pcm: issued.append((generation, pcm)) or True,
+            estimated_playback_end=0.0,
+        )
+        call.session = SimpleNamespace(current=lambda generation: generation == 2)
+        call.capture = object()
+        call.timing = []
+        call.echo = SimpleNamespace(reset=lambda: None, submitted=lambda *_: None)
+        reply = _SpokenReply(2, 3, "fixture", b"x" * 640, {})
+        with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.0):
+            call._receive_reply(reply, {"end_of_speech_at": 9.0})
+        call._submit_audio(11.19)
+        self.assertEqual(issued, [])
+        with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=11.21):
+            call._submit_audio(11.21)
+        with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=11.25):
+            call._submit_audio(11.25)
+        self.assertEqual(issued, [(3, b"x" * 320)] * 2)
+        self.assertAlmostEqual(call.metrics["first_audio_hold_ms"], 1210)
 
     def test_streamed_backchannel_does_not_create_an_owner_turn_between_replies(self):
         def synthesize(*_):

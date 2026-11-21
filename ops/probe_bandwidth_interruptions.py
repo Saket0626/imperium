@@ -2,6 +2,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -18,19 +19,30 @@ from probe_voice_interruptions import REPLY, load_cases, stats
 from test_pilot_bandwidth_voice import BandwidthVoiceTests, media_frame, stream_event
 
 
-def trial(model, synthesize, opening, case, stimulus):
+def trial(model, synthesize, opening, case, stimulus, *, during_render=False):
     from websockets.exceptions import ConnectionClosed
 
     fixture = BandwidthVoiceTests()
     fixture.setUp()
     fixture.model.plan = {"reply": REPLY, "action": None}
     first_audio, stop = Event(), Event()
+    first_rendered, release_render = Event(), Event()
     events = {"audio": 0, "clear": 0}
     clips = []
+    receive_frame = bandwidth_speech_host._Call.receive
+
+    def release_at_speech(call, frame):
+        receive_frame(call, frame)
+        if first_rendered.is_set() and call.capture is not None and call.capture.watch:
+            release_render.set()
 
     def render(reply, token):
         clip = synthesize(reply, token)
         clips.append((reply["text"], sha256(clip).hexdigest()))
+        if during_render and len(clips) == 1:
+            first_rendered.set()
+            if not release_render.wait(6):
+                raise TimeoutError("fixture-caller-onset-timeout")
         return clip
 
     def receive(client):
@@ -49,8 +61,14 @@ def trial(model, synthesize, opening, case, stimulus):
 
     quiet = b"\xff" * 160
     supplied = sequence = 0
+    boundary = (
+        patch.object(bandwidth_speech_host._Call, "receive", release_at_speech)
+        if during_render
+        else nullcontext()
+    )
     try:
         with (
+            boundary,
             fixture.stream_speech(lambda: OfflineRecognizer(model), render) as (host, client),
             ThreadPoolExecutor(1) as pool,
         ):
@@ -68,15 +86,18 @@ def trial(model, synthesize, opening, case, stimulus):
             reader = pool.submit(receive, client)
             try:
                 send(quiet * 18 + opening + quiet * 35)
-                while not first_audio.is_set() and time.monotonic() - began < 7:
+                ready = first_rendered if during_render else first_audio
+                while not ready.is_set() and time.monotonic() - began < 7:
                     send(quiet)
-                assert first_audio.is_set(), host.report
-                # The parent is still rendering while actual phone PCM is arriving.
+                assert ready.is_set(), host.report
                 send(stimulus)
+                released_with_capture = release_render.is_set()
+                release_render.set()
                 send(quiet * 60)
                 client.send(json.dumps(stream_event("stop")))
                 assert host.done.wait(4)
             finally:
+                release_render.set()
                 stop.set()
                 reader.result(timeout=4)
         assert host.report["outcome"] == "carrier-stop", host.report
@@ -85,6 +106,14 @@ def trial(model, synthesize, opening, case, stimulus):
         with fixture.store.db() as db:
             rows = db.execute("SELECT role,content FROM messages ORDER BY id").fetchall()
         assert all(row["role"] == "user" for row in rows)
+        overlap = {}
+        if during_render:
+            first = host.report["timing"][0]
+            overlap = {
+                "render_released_with_capture": released_with_capture,
+                "first_reply_submitted_samples": first["submitted_samples"],
+                "first_audio_hold_ms": first.get("first_audio_hold_ms"),
+            }
         return {
             "case": case["case"],
             "expected_interrupt": case["expected_interrupt"],
@@ -99,7 +128,7 @@ def trial(model, synthesize, opening, case, stimulus):
             "fixture_transcripts": [row["content"] for row in rows],
             "echo": host.report.get("echo"),
             "interruptions": host.report["interruptions"],
-        }
+        } | overlap
     finally:
         fixture.doCleanups()
 
@@ -111,6 +140,11 @@ def main():
     parser.add_argument("--case", action="append", help="Replay only a named case; repeatable")
     parser.add_argument("--decode-ms", choices=(40, 100), type=int, default=100)
     parser.add_argument("--repeat", choices=range(1, 4), type=int, default=1)
+    parser.add_argument(
+        "--during-render",
+        action="store_true",
+        help="Release the already rendered first reply at caller onset",
+    )
     args = parser.parse_args()
     from vosk import Model, SetLogLevel
 
@@ -130,7 +164,7 @@ def main():
         synthesize.prepare()
         opening = synthesize({"text": "How are you today?", "voice": {}}, Cancellation())
         records = [
-            trial(model, synthesize, opening, case, stimulus)
+            trial(model, synthesize, opening, case, stimulus, during_render=args.during_render)
             for _ in range(args.repeat)
             for case, stimulus in rows
         ]
@@ -146,6 +180,7 @@ def main():
                 "evidence": "synthetic PCMU, actual loopback carrier boundary, real Vosk and SAPI",
                 "implementation": "wheel" if ".whl" in bandwidth_speech_host.__file__ else "source",
                 "decode_ms": args.decode_ms,
+                "during_render": args.during_render,
                 "positive": sum(row["expected_interrupt"] for row in scored),
                 "negative": sum(not row["expected_interrupt"] for row in scored),
                 "missed": sum(row["expected_interrupt"] and not row["observed_interrupt"] for row in scored),

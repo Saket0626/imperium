@@ -1,5 +1,37 @@
 # VANCE project state
 
+## Active increment — let the caller speak before the first packet
+
+A ready Bandwidth reply waits for an already active caller capture, with
+a 1.2-second deadline. The recognizer still resolves whether to clear
+or continue. After the first packet the existing pacing and recognition
+policy apply. Work progress uses its existing withdrawal rule. No part
+of this hold grants authority or cancels external work.
+
+- The prior packaged build sent 14–19 packets of its opening reply over
+  the caller in all eight intended interruption trials. The new source
+  and wheel each sent zero in all eight. The two backchannels and two
+  noisy inputs in each build resumed playback after about 1.2 seconds
+  with no new caller turn or clear. The unchanged ASR transcripts have
+  known name and code-switch recognition errors.
+- With audio already playing, the exact wheel accepted four of four
+  interruptions and rejected all three backchannel, echo and noise
+  controls. Clear submission was 762 ms median and 869 ms p95 (n=4).
+- The full packaged phone fixture kept two clears, four caller turns,
+  a spoken tool-wait update and exactly one verified Friday Calendar
+  event. A fixture SMS reported the same saved event and time zone.
+- Source passed 151 focused checks. The exact wheel passed 228 and
+  matched 155 source paths. Lint, format, targeted typing, compilation
+  and dependencies passed.
+- Owner disabled, real provider requests zero, $0. The Bandwidth
+  outbound rejection and original uncertain SMS are preserved.
+
+See [phone overlap and reproduction](docs/recognition-interruption.md#let-an-active-caller-finish-before-starting-a-reply).
+The already-playing interruption target, actual carrier audio and
+independent listener verification remain open. Next measure whether
+recognized backchannels can release the hold sooner without letting
+the first packet overlap a continued caller turn.
+
 ## Active increment — fence reviewed work during Google consent publication
 
 The owner OAuth command waits for a verified Google identity before

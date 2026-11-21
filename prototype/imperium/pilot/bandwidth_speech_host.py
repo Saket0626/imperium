@@ -42,6 +42,7 @@ _PLAY_CHUNK = 320
 _PLAY_MAX_BYTES = 8000 * 45
 _TICK_SECONDS = 0.02
 _PLAYBACK_READ_GRACE = 0.25
+_CALLER_FIRST_AUDIO_GRACE = 1.2
 
 
 def _listen_loopback(handler, upgrade, port=0):
@@ -591,6 +592,16 @@ class _Call:
         if not self.session.current(self.generation):
             self._clear()
             return
+        if (
+            self.progress is None
+            and self.playback_started_at is None
+            and self.capture is not None
+            and now - self.play_at < _CALLER_FIRST_AUDIO_GRACE
+        ):
+            # Give an already active caller capture time to resolve before the
+            # first packet. Noise cannot hold the reply past this deadline.
+            self.metrics["held_for_caller"] = True
+            return
         if self.progress is not None:
             submitted = self.metrics["submitted_chunks"]
             current = self._work_current(self.progress) if submitted or self.capture is None else False
@@ -634,6 +645,8 @@ class _Call:
         self.playback = self.playback[len(chunk) :]
         if self.playback_started_at is None:
             self.playback_started_at = sent_at
+            if self.metrics.get("held_for_caller"):
+                self.metrics["first_audio_hold_ms"] = (sent_at - self.play_at) * 1000
             self.metrics["first_submission_ms"] = (sent_at - self.first_audio_origin) * 1000
             self.metrics["first_transport_submit_ms"] = (time.perf_counter() - send_started) * 1000
             if self.progress is not None:

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  A ready phone reply waits up to 1.2 seconds before its first packet
+  when the caller is already speaking. Recognition still owns clearing.
+  The owner runtime remains disabled, $0. Live handset proof stays open.
+
 - Latest increment in docs/google-provider.md and PROJECT_STATE.
   Verified Google consent now fences the old review before publishing
   replacements. Cancelled consent preserves the previous connection.
