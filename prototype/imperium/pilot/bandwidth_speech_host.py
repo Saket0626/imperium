@@ -390,6 +390,7 @@ class _Call:
                 final=result.kind == "flush",
                 reply=capture.reference,
                 playback_filtered=capture.playback_filtered,
+                playback_mixed=self.echo.last_mixed_sample > capture.start,
             )
             if decision is not None:
                 submitted_at = self._clear()

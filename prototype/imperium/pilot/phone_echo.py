@@ -13,6 +13,7 @@ _HISTORY_SECONDS = 1.25
 _ANCHOR = 24
 _MAX_CANDIDATES = 16
 _CONTINUATION_SAMPLES = 1600
+_MIXED_CONFIRM_SAMPLES = 640
 
 
 def _clipped_fit(observed, reference, energy, limit):
@@ -41,8 +42,14 @@ class PhoneEcho:
     """One reply's submitted μ-law reference. An uncertain match passes through."""
 
     def __init__(self):
+        try:
+            import numpy as np
+        except ImportError:
+            np = None
+        self._numeric = np
         self.frames = self.samples = 0
         self.clipped_frames = self.continued_frames = 0
+        self.mixed_frames = 0
         self.max_processing_ms = 0.0
         self.reset()
 
@@ -52,6 +59,9 @@ class PhoneEcho:
         self.chunks: deque[tuple[float, int]] = deque()
         self.first_sample = 0
         self.alignment: tuple[TurnBinding, int, int, float, int | None] | None = None
+        self._mixed_seed: tuple[TurnBinding, int, int, float] | None = None
+        self._mixed_alignment = False
+        self.last_mixed_sample = 0
 
     def _trim(self, now):
         removed = 0
@@ -83,12 +93,16 @@ class PhoneEcho:
             return frame
         match = self._match(observed, energy)
         if match is not None:
-            start, gain, limit = match
-            self.alignment = (frame.binding, frame.start_sample, self.first_sample + start, gain, limit)
+            self._mixed_seed = None
+            self._align(frame, match, mixed=False)
         else:
             match = self._continue_alignment(frame, observed)
             if match is not None:
                 self.continued_frames += 1
+            else:
+                match = self._match_mixed(frame, observed, energy)
+                if match is not None:
+                    self._align(frame, match, mixed=True)
         if match is None:
             self.max_processing_ms = max(self.max_processing_ms, (time.perf_counter() - started) * 1000)
             return frame
@@ -105,8 +119,49 @@ class PhoneEcho:
                 residual.append(max(-32768, min(32767, sample - round(gain * echo))))
         self.frames += 1
         self.samples += len(residual)
+        if self._mixed_alignment:
+            self.mixed_frames += 1
+            self.last_mixed_sample = frame.start_sample + frame.samples
         self.max_processing_ms = max(self.max_processing_ms, (time.perf_counter() - started) * 1000)
         return replace(frame, pcm=struct.pack(f"<{len(residual)}h", *residual))
+
+    def _align(self, frame, match, *, mixed):
+        start, gain, limit = match
+        self.alignment = (frame.binding, frame.start_sample, self.first_sample + start, gain, limit)
+        self._mixed_alignment = mixed
+
+    def _match_mixed(self, frame, observed, energy):
+        np = self._numeric
+        if np is None or len(self.reference) <= len(observed):
+            return None
+        reference = np.asarray(self.reference, dtype=np.float64)
+        length = len(observed)
+        # Leave one sample for interpolation at the end of the matched frame.
+        dots = np.correlate(reference, np.asarray(observed, dtype=np.float64), mode="valid")[:-1]
+        prefix = np.concatenate(([0.0], np.cumsum(reference * reference)))
+        squares = prefix[length:-1] - prefix[: -length - 1]
+        gains = np.divide(dots, squares, out=np.zeros_like(dots), where=squares > 0)
+        scores = np.where((gains >= 0.08) & (gains <= 1.25), dots * gains / energy, 0)
+        start = int(scores.argmax())
+        if scores[start] < 0.42:
+            return None
+        offset = self.first_sample + start - frame.start_sample // 2
+        gain = float(gains[start])
+        prior = self._mixed_seed
+        self._mixed_seed = frame.binding, frame.start_sample, offset, gain
+        # A weaker fit earns subtraction only after an independent recent frame
+        # supports the same delay and amplitude on this stream.
+        if prior is None:
+            return None
+        binding, position, prior_offset, prior_gain = prior
+        if (
+            binding == frame.binding
+            and 0 < frame.start_sample - position <= _MIXED_CONFIRM_SAMPLES
+            and offset == prior_offset
+            and abs(prior_gain - gain) <= 0.30 * max(prior_gain, gain)
+        ):
+            return start, min(prior_gain, gain), None
+        return None
 
     def _continue_alignment(self, frame, observed):
         if self.alignment is None:
@@ -179,5 +234,6 @@ class PhoneEcho:
             "samples": self.samples,
             "clipped_frames": self.clipped_frames,
             "continued_frames": self.continued_frames,
+            "mixed_frames": self.mixed_frames,
             "max_processing_ms": self.max_processing_ms,
         }

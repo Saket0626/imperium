@@ -1,5 +1,76 @@
 # Recognition-confirmed local interruption
 
+## Match mixed phone playback across successive frames
+
+At `05792d5`, the two remaining synthetic false clears mixed actual
+returned reply packets with a brief acknowledgment and with continuous
+noise. The trace marked the exact returned source sample and accounted
+for the resampler's held input sample. In the noise case, several known
+alignments explained 84–89% of incoming energy and had no exact 24-sign
+anchor. The known acknowledgment alignment peaked at 61%. The original
+strong match requires 99% explained energy. It matched no frames in
+either replay.
+
+The phone filter keeps the existing strong and continuation paths. If
+those miss and NumPy is available, it finds a weaker fit within the
+bounded submitted waveform. Subtraction requires a second observation
+within 40 ms at the same delay and stream binding, with gains within 30%
+of the larger estimate. The fit uses the smaller gain. A single weak
+match leaves the audio intact. Reset discards its alignment and speech
+timing evidence. `voice-lab` now includes the existing pinned NumPy
+dependency. Hosts without NumPy keep their prior filter path.
+
+The first correlation-only candidate removed the noise false clear. The
+acknowledgment still cleared on the decoder's short partial “and then”.
+The final text was “mm hum”. After a confirmed mixed return, the
+recognition gate now lets a short non-control partial settle before
+clearing. A leading control and a divergent longer or final phrase can
+still qualify. A short genuine overlap can take longer to confirm.
+
+| Signed local replay | Genuine clears | False clears | Median / p95 clear reception |
+| --- | ---: | ---: | --- |
+| Prior source, full returned-packet matrix | 4/4 | 2/3 | 718 / 766 ms, n=4 |
+| Updated source, full dry matrix | 4/4 | 0/3 | 757 / 844 ms, n=4 |
+| Updated source, full returned-packet matrix | 4/4 | 0/3 | 844 / 969 ms, n=4 |
+| Updated wheel, correction and both mixed controls twice | 2/2 | 0/4 | 812 / 813 ms, n=2 |
+
+The packaged repetitions each detected four mixed frames during the
+correction, two during the acknowledgment and thirty during the noise
+case. The full mixed source run measured at most 2.51 ms in a filter
+call. Mixed replay clear reception was slower than the prior sample.
+Packet timestamps describe the signed replay client. Audible carrier
+playback and the 300 ms target remain open. The identical-waveform
+speaker and verbatim repetition controls still cannot establish whom
+the signal came from.
+
+An isolated test checked that one weak fit leaves PCM unchanged, an
+unrelated binding stays unmodified, and a confirmed fit reduces the
+measured echo while preserving the competing input. The full packaged
+Friday correction still required fresh review, verified one fixture
+Calendar write and produced the matching text. Source passed 163 tests
+and the exact wheel passed 201 with 155 source paths matched. The base
+environment passed 35 tests with the new NumPy-specific test skipped.
+The affected type check retained one prior host diagnostic. Lint,
+format, compilation and dependency checks passed.
+
+The probes used NumPy 2.4.6 in the existing local activity environment.
+Baseline and candidate inputs and diagnostics are indexed privately. The
+owner task stayed disabled, the prior SMS and config hashes matched, and
+there were zero external provider requests and zero spending.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+$vanceReplay = @('--model','.vance/assets/vosk-model-small-en-us-0.15','--waveforms','.vance/interruption-baseline-waveforms.json','--playing-onset')
+.\.vance\activity-env\Scripts\python.exe ops/probe_bandwidth_interruptions.py @vanceReplay
+.\.vance\activity-env\Scripts\python.exe ops/probe_bandwidth_interruptions.py @vanceReplay --return-echo
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/known-phone-echo-final
+.\.vance\activity-env\Scripts\python.exe -u .vance/check-known-phone-echo-wheel.py
+$wheel = Get-Item .vance/wheels/known-phone-echo-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe ops/probe_bandwidth_interruptions.py @vanceReplay --return-echo --case backchannel --case continuous-noise --case correction --repeat 2
+.\.vance\activity-env\Scripts\python.exe ops/probe_phone_work_conversation.py --model .vance/assets/vosk-model-small-en-us-0.15 --source wheel --analysis off --acknowledged-correction .vance/interruption-baseline-waveforms.json --resume-during-reply
+```
+
 ## Wait for clearer recognition after filtering playback echo
 
 A signed phone replay started sending the reply before injecting the

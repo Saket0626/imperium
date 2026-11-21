@@ -107,6 +107,39 @@ class PhoneEchoTests(unittest.TestCase):
         self.assertEqual(self.echo.reference, [])
         self.assertEqual(self.echo.signs, b"")
 
+    def test_competing_speech_requires_a_second_consistent_echo_fit(self):
+        if self.echo._numeric is None:
+            self.skipTest("requires the optional voice-lab numerical dependency")
+        self.echo.submitted(self.audio, 10.0)
+        noise = random.Random(25)
+        frames = []
+        for index, start in enumerate((27, 187)):
+            phone = self.frame(self.audio[start : start + 161])
+            signal = struct.unpack("<320h", phone.pcm)
+            caller = [noise.randint(-4000, 4000) for _ in signal]
+            mixed = [round(0.35 * sample) + voice for sample, voice in zip(signal, caller, strict=True)]
+            frame = PcmFrame(self.binding, 1600 + 320 * index, 10.4, struct.pack("<320h", *mixed))
+            frames.append((frame, caller, mixed))
+        first, _, _ = frames[0]
+        second, caller, mixed = frames[1]
+        self.assertIs(self.echo.reduce(first, 10.5), first)
+        other_binding = TurnBinding("other", "owner-route", "turn", 0)
+        other_stream = PcmFrame(other_binding, second.start_sample, second.captured_at, second.pcm)
+        self.assertIs(self.echo.reduce(other_stream, 10.52), other_stream)
+        self.echo.reset()
+        self.echo.submitted(self.audio, 10.0)
+        self.assertIs(self.echo.reduce(first, 10.5), first)
+        residual = self.echo.reduce(second, 10.52)
+        self.assertIsNot(residual, second)
+        raw = struct.unpack("<320h", residual.pcm)
+        after = sum((one - other) ** 2 for one, other in zip(raw, caller, strict=True))
+        before = sum((one - other) ** 2 for one, other in zip(mixed, caller, strict=True))
+        self.assertLess(after, 0.1 * before)
+        self.assertEqual(self.echo.snapshot()["mixed_frames"], 1)
+        self.assertEqual(self.echo.last_mixed_sample, second.start_sample + second.samples)
+        self.echo.reset()
+        self.assertEqual(self.echo.last_mixed_sample, 0)
+
     def test_busy_stream_keeps_a_bounded_reference(self):
         for index in range(100):
             self.echo.submitted(self.audio[:320], 10 + index * 0.02)

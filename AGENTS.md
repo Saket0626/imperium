@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  A quieter mixed return needs two consistent fits before subtraction.
+  The source and exact wheel removed both mixed false clears and kept
+  genuine corrections. Source 163, wheel 201, owner disabled, $0.
+
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   Short partials after playback filtering wait when they begin like the
   reply. Signed dry cases removed the echo's false clear and kept the
   four genuine clears. Two mixed false clears with no matched filtering

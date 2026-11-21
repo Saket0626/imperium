@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — match quieter returned phone playback across frames
+
+The returned-noise trace found known alignments at 84–89% explained
+energy without a qualifying sign anchor. The updated local filter
+requires two weaker fits with consistent timing and gain before
+subtracting. After a confirmed mixed return, a short non-control
+partial can settle before recognition clears playback. The existing
+NumPy pin is now part of the `voice-lab` extra. The base path still
+works without it.
+
+- The full dry and mixed source matrices each kept four genuine clears
+  and zero false clears. The wheel repeated the two former false
+  clears and a genuine Friday correction twice with no failures.
+  Closing playback reached 844 ms median and 969 ms p95 in the mixed
+  source run (n=4). Carrier hearing and the 300 ms target remain open.
+- The signed wheel Calendar fixture kept one exact Friday event behind
+  fresh approval and returned the matching text. Source passed 163,
+  wheel passed 201 and 155 paths match. Owner disabled, zero live
+  requests and $0.
+- [Trace and reproduction](docs/recognition-interruption.md#match-mixed-phone-playback-across-successive-frames).
+  Next measure whether cleaner residual audio can support a bounded
+  pause during ordinary playback. Bandwidth SMS send access is open.
+
 ## Active increment — suppress a premature clear on distorted reply echo
 
 A signed phone loopback exposed a false clear when Vosk heard two

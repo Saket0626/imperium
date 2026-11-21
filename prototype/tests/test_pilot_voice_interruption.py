@@ -169,6 +169,20 @@ class RecognitionGateTests(unittest.TestCase):
                 InterruptionGate().offer(text)
         self.assertEqual(set(InterruptionGate().offer("send money now")), {"review_required", "basis"})
 
+    def test_short_partial_after_mixed_echo_waits_for_speech_or_a_control(self):
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("and then", playback_filtered=True, playback_mixed=True))
+        self.assertIsNone(gate.offer("mm hum", final=True, playback_filtered=True, playback_mixed=True))
+        self.assertFalse(gate.confirmed)
+        self.assertFalse(gate.offer("wait", playback_filtered=True, playback_mixed=True)["review_required"])
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("move Friday", playback_filtered=True, playback_mixed=True))
+        self.assertFalse(
+            gate.offer("move Friday", final=True, playback_filtered=True, playback_mixed=True)[
+                "review_required"
+            ]
+        )
+
 
 class WatchTransportTests(unittest.TestCase):
     setUp = fixtures.VoiceAnalysisTests.setUp

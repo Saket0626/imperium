@@ -77,7 +77,9 @@ class InterruptionGate:
         self.contaminated = False
         self.confirmed = False
 
-    def offer(self, text, *, final=False, reply="", work_update="", playback_filtered=False):
+    def offer(
+        self, text, *, final=False, reply="", work_update="", playback_filtered=False, playback_mixed=False
+    ):
         tokens = words(text)
         references = (words(reply), words(work_update))
         if self.confirmed:
@@ -114,6 +116,13 @@ class InterruptionGate:
         if playback_filtered and self.contaminated and tokens[0] not in CONTROLS:
             # A damaged echo can briefly sound like new speech. Keep playback
             # until a separate capture or an explicit leading control.
+            return None
+        if (
+            playback_mixed
+            and not final
+            and len(tokens) < 3
+            and not any(token in CONTROLS for token in tokens)
+        ):
             return None
         if tokens[0] not in CONTROLS and len(tokens) < 2:
             return None
