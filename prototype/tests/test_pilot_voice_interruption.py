@@ -183,6 +183,48 @@ class RecognitionGateTests(unittest.TestCase):
             ]
         )
 
+    def test_mixed_short_turn_requires_confident_non_filler_word_when_scores_are_available(self):
+        context = {"playback_filtered": True, "playback_mixed": True}
+        for partial in ("I'll have", "I’ll have"):
+            gate = InterruptionGate()
+            self.assertIsNone(gate.offer(partial, **context))
+            self.assertIsNone(gate.offer("i hat", final=True, word_confidences=(0.38, 0.21), **context))
+            self.assertFalse(gate.confirmed)
+        gate = InterruptionGate()
+        self.assertIsNone(gate.offer("mmm ohio", final=True, word_confidences=(0.96, 0.68), **context))
+        self.assertIsNotNone(gate.offer("hold on", final=True, word_confidences=(1.0, 1.0), **context))
+        self.assertIsNotNone(
+            InterruptionGate().offer("um Friday", final=True, word_confidences=(0.40, 1.0), **context)
+        )
+        self.assertIsNotNone(
+            InterruptionGate().offer("wait", final=True, word_confidences=(0.20,), **context)
+        )
+        self.assertIsNotNone(InterruptionGate().offer("move Friday", final=True, word_confidences=(0.6, 0.7)))
+
+    def test_local_decoder_confidences_align_to_one_result_and_clear_on_next_feed(self):
+        from imperium.pilot.local_voice import OfflineRecognizer
+
+        decoder = Mock()
+        decoder.AcceptWaveform.return_value = False
+        decoder.PartialResult.return_value = json.dumps({"partial": "hold"})
+        decoder.FinalResult.side_effect = [
+            json.dumps(
+                {"text": "hold on", "result": [{"word": "hold", "conf": 0.8}, {"word": "on", "conf": 1}]}
+            ),
+            json.dumps(
+                {"text": "hold on", "result": [{"word": "hold", "conf": 1}, {"word": "up", "conf": 1}]}
+            ),
+        ]
+        with patch("vosk.KaldiRecognizer", return_value=decoder):
+            recognizer = OfflineRecognizer(object(), include_word_confidence=True)
+            decoder.SetWords.assert_called_once_with(True)
+            self.assertEqual(recognizer.flush(), "hold on")
+            self.assertEqual(recognizer.word_confidences, (0.8, 1.0))
+            self.assertEqual(recognizer.feed(bytes(2)), (False, "hold"))
+            self.assertEqual(recognizer.word_confidences, ())
+            self.assertEqual(recognizer.flush(), "hold on")
+            self.assertEqual(recognizer.word_confidences, ())
+
 
 class WatchTransportTests(unittest.TestCase):
     setUp = fixtures.VoiceAnalysisTests.setUp

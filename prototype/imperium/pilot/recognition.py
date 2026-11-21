@@ -28,6 +28,7 @@ class RecognitionResult:
     timing: dict = field(default_factory=dict)
     error: str | None = None
     ready_at: float | None = None
+    word_confidences: tuple[float, ...] = field(default=(), repr=False)
 
 
 class RecognitionWorker:
@@ -279,6 +280,7 @@ class RecognitionWorker:
                         text,
                         self._timing(),
                         ready_at=self.clock(),
+                        word_confidences=getattr(self.decoder, "word_confidences", ()) if final else (),
                     )
                     frame = None
                     reset_segment = self._publish(result)

@@ -549,34 +549,59 @@ class LocalVoiceSession:
 class OfflineRecognizer:
     """Streaming local Vosk. No downloader, remote recognizer or recording."""
 
-    def __init__(self, model):
+    def __init__(self, model, *, include_word_confidence=False):
         from vosk import KaldiRecognizer
 
         self.decoder = KaldiRecognizer(model, 16000)
+        if include_word_confidence:
+            self.decoder.SetWords(True)
+        self.word_confidences: tuple[float, ...] = ()
         self._timing = {"asr_feed_ms": 0.0, "asr_feed_calls": 0, "asr_flush_ms": 0.0}
+
+    def _final_text(self, value):
+        text = value.get("text", "")
+        entries = value.get("result")
+        if (
+            isinstance(text, str)
+            and isinstance(entries, list)
+            and len(entries) <= 2000
+            and all(
+                isinstance(entry, dict)
+                and isinstance(entry.get("word"), str)
+                and type(entry.get("conf")) in (int, float)
+                and 0 <= entry["conf"] <= 1
+                for entry in entries
+            )
+            and [entry["word"] for entry in entries] == text.split()
+        ):
+            self.word_confidences = tuple(float(entry["conf"]) for entry in entries)
+        return text
 
     def feed(self, pcm):
         if type(pcm) is not bytes or not 2 <= len(pcm) <= 6400 or len(pcm) % 2:
             raise ValueError("local-voice-pcm-frame")
         began = time.perf_counter()
+        self.word_confidences = ()
         final = self.decoder.AcceptWaveform(pcm)
         value = json.loads(self.decoder.Result() if final else self.decoder.PartialResult())
         self._timing["asr_feed_ms"] += (time.perf_counter() - began) * 1000
         self._timing["asr_feed_calls"] += 1
-        return bool(final), value.get("text" if final else "partial", "")
+        return bool(final), self._final_text(value) if final else value.get("partial", "")
 
     def flush(self):
         began = time.perf_counter()
-        value = json.loads(self.decoder.FinalResult()).get("text", "")
+        self.word_confidences = ()
+        text = self._final_text(json.loads(self.decoder.FinalResult()))
         self.decoder.Reset()
         self._timing["asr_flush_ms"] += (time.perf_counter() - began) * 1000
-        return value
+        return text
 
     def timing(self):
         """Capture-local decoder work, without audio, text or an acoustic claim."""
         return dict(self._timing)
 
     def reset(self):
+        self.word_confidences = ()
         self.decoder.Reset()
         self._timing = {"asr_feed_ms": 0.0, "asr_feed_calls": 0, "asr_flush_ms": 0.0}
 

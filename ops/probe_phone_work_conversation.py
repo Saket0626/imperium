@@ -58,7 +58,7 @@ def trial(
             resume_during_reply=resume_during_reply,
             native=SimpleNamespace(
                 analysis=analysis,
-                decoder=OfflineRecognizer(model),
+                decoder=OfflineRecognizer(model, include_word_confidence=True),
                 synthesize=synthesize,
                 audio=input_audio,
                 transcripts=transcripts,

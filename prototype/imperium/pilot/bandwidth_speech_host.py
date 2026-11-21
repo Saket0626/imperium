@@ -378,6 +378,7 @@ class _Call:
             return
         if result.error:
             raise RecognitionError(result.error)
+        word_confidences = result.word_confidences if not capture.segments else ()
         if result.text and result.final:
             capture.segments.append(result.text)
         text = " ".join(capture.segments + ([result.text] if result.text and not result.final else []))
@@ -391,6 +392,7 @@ class _Call:
                 reply=capture.reference,
                 playback_filtered=capture.playback_filtered,
                 playback_mixed=self.echo.last_mixed_sample > capture.start,
+                word_confidences=word_confidences,
             )
             if decision is not None:
                 submitted_at = self._clear()

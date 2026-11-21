@@ -767,7 +767,10 @@ class VoiceServices:
         with WindowsPhoneSynthesizer() as synthesize:
             synthesize.prepare()
             with BandwidthStreamIngress(
-                runtime, settings["port"], decoder=lambda: OfflineRecognizer(model), synthesize=synthesize
+                runtime,
+                settings["port"],
+                decoder=lambda: OfflineRecognizer(model, include_word_confidence=True),
+                synthesize=synthesize,
             ) as stream:
                 self._streaming_account = runtime.account_id
                 try:

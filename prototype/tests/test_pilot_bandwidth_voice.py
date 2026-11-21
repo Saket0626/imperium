@@ -1354,13 +1354,18 @@ class BandwidthVoiceTests(unittest.TestCase):
         synthesize.prepare = lambda: None
         with ExitStack() as stack:
             if not native:
+
+                def recognizer(_, *, include_word_confidence):
+                    self.assertTrue(include_word_confidence)
+                    return SpeechFixture({b"\xa0": "What time is it?"})
+
                 stack.enter_context(
                     patch.dict("sys.modules", {"vosk": SimpleNamespace(Model=lambda _: object())})
                 )
                 stack.enter_context(
                     patch(
                         "imperium.pilot.local_voice.OfflineRecognizer",
-                        side_effect=lambda _: SpeechFixture({b"\xa0": "What time is it?"}),
+                        side_effect=recognizer,
                     )
                 )
                 stack.enter_context(

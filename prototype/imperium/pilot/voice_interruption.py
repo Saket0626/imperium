@@ -15,7 +15,7 @@ CONTROLS = {"wait", "stop", "pause", "actually", "no"}
 def words(text):
     if type(text) is not str or len(text) > 2000 or "\x00" in text:
         raise ValueError("interruption-text-bounds")
-    return re.findall(r"[^\W_]+", text.casefold(), re.UNICODE)
+    return re.findall(r"[^\W_]+(?:'[^\W_]+)*", text.casefold().replace("’", "'"), re.UNICODE)
 
 
 def echo_prefix(tokens, reference):
@@ -78,7 +78,15 @@ class InterruptionGate:
         self.confirmed = False
 
     def offer(
-        self, text, *, final=False, reply="", work_update="", playback_filtered=False, playback_mixed=False
+        self,
+        text,
+        *,
+        final=False,
+        reply="",
+        work_update="",
+        playback_filtered=False,
+        playback_mixed=False,
+        word_confidences=(),
     ):
         tokens = words(text)
         references = (words(reply), words(work_update))
@@ -117,13 +125,15 @@ class InterruptionGate:
             # A damaged echo can briefly sound like new speech. Keep playback
             # until a separate capture or an explicit leading control.
             return None
-        if (
-            playback_mixed
-            and not final
-            and len(tokens) < 3
-            and not any(token in CONTROLS for token in tokens)
-        ):
-            return None
+        if playback_mixed and len(tokens) < 3 and not any(token in CONTROLS for token in tokens):
+            if not final:
+                return None
+            # A well-recognized hesitation does not support the next guessed word.
+            if len(word_confidences) == len(tokens) and not any(
+                token not in FILLER and confidence >= 0.75
+                for token, confidence in zip(tokens, word_confidences, strict=True)
+            ):
+                return None
         if tokens[0] not in CONTROLS and len(tokens) < 2:
             return None
         self.confirmed = True

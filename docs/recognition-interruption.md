@@ -1,5 +1,74 @@
 # Recognition-confirmed local interruption
 
+## Weak final recognition during mixed phone playback
+
+Two signed local replays cut off a reply on short acknowledgments. The
+partial “I'll have” counted as three words because the apostrophe split
+the contraction. A separate trace collected final word scores with
+Vosk's existing local decoder. “I hat” scored 0.38 and 0.21 in that
+trace. “Mmm ohio” scored 0.96 on the filler and 0.68 on the other word.
+The two installed voices both produced 1.0 on each word of “hold on.”
+The trace enabled extra decoder detail for diagnosis. The candidate
+enabled final word scores only.
+
+The interruption gate treats contractions as one word. When a phone
+capture includes confirmed mixed playback, a partial under three
+words still needs a control. A final answer of that size with aligned
+local scores needs a score of at least 0.75 on a non-filler word or
+an explicit control. The narrow threshold is a lab heuristic. Word
+scores can be wrong. The decoder keeps only the current result's
+scores in memory, and the phone host uses them only when the result
+covers the entire text under review. Capture resets clear the scores.
+The assistant, tool executor and activity journals receive no scores.
+
+| Same synthetic input and reply audio | Prior wheel | Candidate source | Candidate wheel (two passes) |
+| --- | ---: | ---: | ---: |
+| Acknowledgments that cleared playback | 2/3 | 0/3 | 0/6 |
+| Intended interruptions that cleared playback | 5/5 | 5/5 | 10/10 |
+
+The three candidate acknowledgments each let the same 50,472 reply
+samples reach the client in order. Only the opening caller turn
+entered history. The five positives include two “hold on” clips,
+an explicit wait and two shorter Friday corrections with hesitations.
+One Friday clip was mistranscribed as “ah make it writing” in both
+builds. The four “hold on” clears in the candidate wheel took
+2.09–2.19 seconds after the first voiced fixture packet. Explicit
+wait took 0.80–0.81 seconds (n=2). The 300 ms target, real callers,
+and actual acoustic stop still need evidence.
+
+The private driver `.vance/probe-short-phone-recognition.py` uses
+the checked-in signed replay and the installed David and Zira
+voices. The reports retain exact input and reply hashes and scores
+from synthetic audio only. Run the same driver against source or
+an isolated wheel by setting the import path.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/probe-short-phone-recognition.py --mixed
+$wheel = Get-Item .vance/wheels/short-phone-recognition/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe .vance/probe-short-phone-recognition.py --mixed --repeat 2
+```
+
+The exact wheel passed 203 focused tests with all 155 package paths
+matching source. A source run timed out waiting for a status fixture.
+That case, the mounted listener and the confidence regressions passed
+in the focused rerun. The first source run also exposed the mounted
+fixture's old constructor signature, which now verifies that the
+production factory opts in to word scores. Lint, formatting,
+compilation and dependency checks passed. The sole typing diagnostic
+in the affected service was reproduced against the prior source.
+
+The original mixed-playback wheel matrix retained all four intended
+clears and let all three negative controls finish. Clear timing in
+that matrix was 877 ms median and 951 ms p95 (n=4). The identical
+second-speaker waveform and the caller repeating the assistant's
+exact words still expose the known attribution limits. The scored
+wheel also ran the signed Calendar fixture with a correction, tool
+wait and fresh review. The fixture recorded one verified Friday
+event at 3:00 PM CST and a follow-up text with the same details.
+Actual handset hearing and outbound delivery remain open.
+
 ## Ordinary playback pause experiment
 
 The signed local replay started the reply before the caller stimulus.

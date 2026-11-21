@@ -94,7 +94,10 @@ def trial(
     try:
         with (
             boundary,
-            fixture.stream_speech(lambda: OfflineRecognizer(model), render) as (host, client),
+            fixture.stream_speech(lambda: OfflineRecognizer(model, include_word_confidence=True), render) as (
+                host,
+                client,
+            ),
             ThreadPoolExecutor(1) as pool,
         ):
             began = time.monotonic()

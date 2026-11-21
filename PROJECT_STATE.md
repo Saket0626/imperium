@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Active increment — let weak acknowledgments finish without a false interruption
+
+In a matched signed phone replay, the previous wheel cleared two of
+three acknowledgments and the candidate cleared none. All five
+intentional interruptions cleared in both. A contraction counts as
+one word. During mixed playback a short final phrase with aligned
+local scores needs support from a non-filler word or explicit control.
+Each candidate acknowledgment let the full original reply finish.
+
+- The exact wheel repeated all eight inputs twice with zero false
+  clears and ten genuine clears. All 203 focused wheel tests passed
+  and 155 package paths matched source. The original mixed matrix
+  retained all four clears and no false clears. Fresh review in the
+  signed fixture led to one exact Friday Calendar write and matching
+  text.
+- Two short “hold on” cases took over two seconds to clear and one
+  Friday clip was mistranscribed in both builds. The remaining
+  questions are quicker intent evidence and critical transcript
+  readback on actual calls.
+- [Replay method and evidence](docs/recognition-interruption.md#weak-final-recognition-during-mixed-phone-playback).
+  The owner task is disabled. No live requests, $0. Outbound
+  Bandwidth trial access and its scoped credential grant remain open.
+
 ## Active increment — measure reversible pauses in ordinary phone playback
 
 The signed local experiment measured first holds from 47 to 110 ms
