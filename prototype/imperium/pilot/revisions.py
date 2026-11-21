@@ -83,6 +83,7 @@ def receipt_matches(original, evidence):
 
 EXPLICIT = re.compile(r"(?is)^revise\s+([a-f0-9]{32})\s*:\s*(.{1,1900})$")
 _REPAIR_SEPARATOR = r"[,.;:!?\s—–-]+"
+_VOICE_ACKNOWLEDGMENT = re.compile(r"(?i)^(?:mm(?:[\s-]+(?:him|hm))?|mmm|mhm)" + _REPAIR_SEPARATOR)
 REPAIR = re.compile(
     r"(?is)^(?:(?:wait|hold on)" + _REPAIR_SEPARATOR + r")?"
     r"(?:actually" + _REPAIR_SEPARATOR + r"|make that\s+|change that to\s+|correction:\s*)(\S.{0,1900})$"
@@ -144,7 +145,9 @@ def latest_target(db, account_id, target, *, before_message_id=None):
 
 def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_binding=None):
     """Caller has authenticated the owner/current epoch in this same transaction."""
-    explicit, repair = EXPLICIT.fullmatch(text.strip()), REPAIR.fullmatch(text.strip())
+    wording = text.strip()
+    repair_text = _VOICE_ACKNOWLEDGMENT.sub("", wording, count=1) if channel == "voice" else wording
+    explicit, repair = EXPLICIT.fullmatch(wording), REPAIR.fullmatch(repair_text)
     current = db.execute(
         "SELECT id,content,created,prior_message_id FROM messages WHERE account_id=? AND event_id=? AND role='user'",
         (account_id, event_id),
@@ -184,11 +187,13 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
 
     if channel == "sms" and (explicit_task_id(text) is not None or is_followup(text)):
         return None
-    normalized_control = control_text(text).lower().rstrip(".! ")
+    control_source = repair_text if repair else text
+    parsed_control = control_text(control_source)
+    normalized_control = parsed_control.lower().rstrip(".! ")
     if normalized_control in {"let's drop it", "lets drop it"}:
         clear_focus()
         return None  # Leave the topic; no task or dispatch hold is cancelled.
-    if control_text(text) != text:
+    if parsed_control != control_source:
         return None  # Pausing speech or changing style never cancels work.
     conversational = repair[1] if repair else text
     if (
@@ -230,7 +235,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         return None
     targets = []
     private_boundary = False
-    cue_text = re.sub(r'"(?:[^"\\]|\\.)*"', '""', text)
+    cue_text = re.sub(r'"(?:[^"\\]|\\.)*"', '""', repair_text)
     cue_repair = REPAIR.fullmatch(cue_text.strip())
     unclear_repair = bool(repair and (not cue_repair or not MATERIAL.search(cue_repair[1])))
     if explicit:

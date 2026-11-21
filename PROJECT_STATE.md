@@ -1,5 +1,39 @@
 # VANCE project state
 
+## Active increment — distinguish a backchannel from a continued correction
+
+The phone host can release a ready reply after a stable nasal
+acknowledgment and 480 ms of decoded quiet. If the caller resumes after a
+pause before recognition has caught up, a narrow hold can last up to
+1.85 seconds total. Noise without the recognized wording keeps the
+existing 1.2-second limit. Recognition still owns playback clearing.
+
+- Previously the explicit repair parser treated “mmm actually Friday”
+  as a fresh request. The voice intake now recognizes the explicit
+  correction while preserving the full saved transcript. The exact
+  SMS review still owns authorization.
+- In 32 matched local timing calls, the packaged stand-alone backchannel
+  resumed at 1,109 ms, compared with 1,203–1,219 ms before. At all eight
+  120–480 ms continued corrections, superseded reply packets fell from
+  3–14 to zero after the resumed signal. At the 600 ms gap the new
+  build still sent 14–15 packets after continuation, one more per trial.
+  Each build kept all 12 intended interruptions with zero false clears.
+- Two full signed local calls using real Vosk and Windows speech
+  cancelled Thursday, required a replacement review and verified one
+  Friday event. They each retained one spoken tool-wait update and
+  the matching fixture SMS. The previous wheel failed the new signed
+  fixture at the replacement review.
+- Source passed 189 focused checks. The exact wheel passed 266 and
+  matched 155 source paths. Lint, format, targeted typing, compilation
+  and dependencies passed.
+- Owner disabled, real provider requests zero, $0. The SMS 403 and the
+  original uncertain SMS remain preserved.
+
+See [continuation evidence and commands](docs/recognition-interruption.md#distinguish-a-backchannel-from-a-continued-correction).
+Live hearing and the 300 ms already-playing interruption target remain
+open. Next replay returned playback echo after an early release and
+compare short and long continuations before tuning that boundary.
+
 ## Active increment — let the caller speak before the first packet
 
 A ready Bandwidth reply waits for an already active caller capture, with

@@ -11,6 +11,7 @@ import time
 from unittest.mock import patch
 
 from imperium.pilot import bandwidth_speech_host
+from imperium.pilot.audio import decode_mulaw
 from imperium.pilot.local_voice import OfflineRecognizer
 from imperium.pilot.reasoning import Cancellation
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
@@ -29,6 +30,8 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False):
     first_rendered, release_render = Event(), Event()
     events = {"audio": 0, "clear": 0}
     clips = []
+    first_reply_packets = []
+    resumed_input_at = None
     receive_frame = bandwidth_speech_host._Call.receive
 
     def release_at_speech(call, frame):
@@ -54,6 +57,8 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False):
             except ConnectionClosed:
                 return
             if message["eventType"] == "playAudio":
+                if not events["clear"] and "resume_byte" in case:
+                    first_reply_packets.append(time.monotonic())
                 events["audio"] += 1
                 first_audio.set()
             elif message["eventType"] == "clear":
@@ -74,11 +79,13 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False):
         ):
             began = time.monotonic()
 
-            def send(pcmu):
-                nonlocal supplied, sequence
+            def send(pcmu, *, resume_byte=None):
+                nonlocal supplied, sequence, resumed_input_at
                 for offset in range(0, len(pcmu), 160):
                     packet = pcmu[offset : offset + 160]
                     sequence += 1
+                    if offset == resume_byte:
+                        resumed_input_at = time.monotonic()
                     client.send(media_frame(sequence, packet))
                     supplied += len(packet)
                     time.sleep(max(0, began + supplied / 8000 - time.monotonic()))
@@ -90,7 +97,7 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False):
                 while not ready.is_set() and time.monotonic() - began < 7:
                     send(quiet)
                 assert ready.is_set(), host.report
-                send(stimulus)
+                send(stimulus, resume_byte=case.get("resume_byte"))
                 released_with_capture = release_render.is_set()
                 release_render.set()
                 send(quiet * 60)
@@ -113,7 +120,12 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False):
                 "render_released_with_capture": released_with_capture,
                 "first_reply_submitted_samples": first["submitted_samples"],
                 "first_audio_hold_ms": first.get("first_audio_hold_ms"),
+                "released_after_backchannel": first.get("released_after_backchannel", False),
             }
+        if resumed_input_at is not None:
+            overlap["first_reply_packets_received_after_continuation"] = sum(
+                at >= resumed_input_at for at in first_reply_packets
+            )
         return {
             "case": case["case"],
             "expected_interrupt": case["expected_interrupt"],
@@ -133,6 +145,31 @@ def trial(model, synthesize, opening, case, stimulus, *, during_render=False):
         fixture.doCleanups()
 
 
+def voiced_extent(pcmu):
+    voiced = []
+    for start in range(0, len(pcmu), 160):
+        chunk = decode_mulaw(pcmu[start : start + 160])
+        if sum(sample**2 for sample in chunk) >= len(chunk) * 300**2:
+            voiced.append(start)
+    return voiced[0], voiced[-1] + 160
+
+
+def backchannel_continuations(backchannel, correction, gaps):
+    _, end = voiced_extent(backchannel)
+    start, _ = voiced_extent(correction)
+    for gap_ms in gaps:
+        stimulus = backchannel[:end] + b"\xff" * (gap_ms * 8) + correction[start:]
+        yield (
+            {
+                "case": f"backchannel-then-friday-{gap_ms}ms",
+                "expected_interrupt": True,
+                "sha256": None,
+                "resume_byte": end + gap_ms * 8,
+            },
+            stimulus,
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
@@ -141,20 +178,26 @@ def main():
     parser.add_argument("--decode-ms", choices=(40, 100), type=int, default=100)
     parser.add_argument("--repeat", choices=range(1, 4), type=int, default=1)
     parser.add_argument(
+        "--backchannel-gap",
+        type=int,
+        choices=range(120, 681, 120),
+        action="append",
+        help="Add synthetic backchannel followed by a Friday correction at this gap in ms",
+    )
+    parser.add_argument(
         "--during-render",
         action="store_true",
         help="Release the already rendered first reply at caller onset",
     )
     args = parser.parse_args()
+    if args.backchannel_gap and not args.during_render:
+        parser.error("--backchannel-gap requires --during-render")
     from vosk import Model, SetLogLevel
 
     SetLogLevel(-1)
     model = Model(str(args.model))
-    rows = [
-        (case, phone(data))
-        for case, data in load_cases(args.waveforms)
-        if not args.case or case["case"] in args.case
-    ]
+    preserved = [(case, phone(data)) for case, data in load_cases(args.waveforms)]
+    rows = [(case, data) for case, data in preserved if not args.case or case["case"] in args.case]
     if not rows or args.case and {case["case"] for case, _ in rows} != set(args.case):
         parser.error("Supply case names from the preserved synthetic waveform manifest")
     with (
@@ -163,6 +206,16 @@ def main():
     ):
         synthesize.prepare()
         opening = synthesize({"text": "How are you today?", "voice": {}}, Cancellation())
+        if args.backchannel_gap:
+            backchannel = next(data for case, data in preserved if case["case"] == "backchannel")
+            correction = synthesize(
+                {
+                    "text": "Actually, Friday this week, same time.",
+                    "voice": {"voice_id": "sapi:Microsoft Zira Desktop"},
+                },
+                Cancellation(),
+            )
+            rows.extend(backchannel_continuations(backchannel, correction, args.backchannel_gap))
         records = [
             trial(model, synthesize, opening, case, stimulus, during_render=args.during_render)
             for _ in range(args.repeat)

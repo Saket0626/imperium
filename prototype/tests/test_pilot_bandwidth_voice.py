@@ -26,7 +26,7 @@ from cryptography.fernet import Fernet
 
 from imperium.pilot.bandwidth import BandwidthAdapter
 from imperium.pilot.bandwidth_media import BandwidthMediaError, BandwidthMediaOffer
-from imperium.pilot.bandwidth_speech_host import BandwidthSpeechHost, _Call, _SpokenReply
+from imperium.pilot.bandwidth_speech_host import BandwidthSpeechHost, _Call, _Capture, _SpokenReply
 from imperium.pilot.bandwidth_speech import speak as render_speech
 from imperium.pilot.audio import decode_mulaw
 from imperium.pilot.contracts import ProviderError
@@ -196,6 +196,9 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval(self):
         self.stream_calendar_work()
+
+    def test_streamed_correction_after_backchannel_keeps_exact_calendar_approval(self):
+        self.stream_calendar_work(acknowledged_correction=True)
 
     def test_streamed_analysis_fixture_matches_decoded_audio_and_adjusts_speed(self):
         self.stream_analysis_trial("confusion", expected_speed=0.9)
@@ -439,13 +442,14 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertTrue(first["held_for_caller"])
         if interruption == "mm him":
             self.assertGreater(first["first_audio_hold_ms"], 100)
+            self.assertTrue(first["released_after_backchannel"])
             self.assertEqual(first["submitted_samples"], len(marker))
         else:
             self.assertEqual(first["submitted_samples"], 0)
         self.assertEqual(self.actions(), [])
         self.assertEqual(self.payloads, [])
 
-    def test_first_audio_hold_expires_during_continuous_unresolved_noise(self):
+    def test_unresolved_noise_and_backchannel_continuation_have_bounded_holds(self):
         call = object.__new__(_Call)
         issued = []
         call.stream = SimpleNamespace(
@@ -454,20 +458,50 @@ class BandwidthVoiceTests(unittest.TestCase):
             estimated_playback_end=0.0,
         )
         call.session = SimpleNamespace(current=lambda generation: generation == 2)
-        call.capture = object()
         call.timing = []
         call.echo = SimpleNamespace(reset=lambda: None, submitted=lambda *_: None)
         reply = _SpokenReply(2, 3, "fixture", b"x" * 640, {})
-        with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.0):
-            call._receive_reply(reply, {"end_of_speech_at": 9.0})
-        call._submit_audio(11.19)
-        self.assertEqual(issued, [])
-        with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=11.21):
-            call._submit_audio(11.21)
-        with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=11.25):
-            call._submit_audio(11.25)
-        self.assertEqual(issued, [(3, b"x" * 320)] * 2)
-        self.assertAlmostEqual(call.metrics["first_audio_hold_ms"], 1210)
+        for backchannel, deadline in ((False, 1.20), (True, 1.85)):
+            with self.subTest(backchannel=backchannel):
+                issued.clear()
+                call.capture = SimpleNamespace(
+                    recognized_backchannel=lambda: backchannel,
+                    resumed_after_pause=True,
+                    backchannel_quiet=lambda: False,
+                )
+                with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.0):
+                    call._receive_reply(reply, {"end_of_speech_at": 9.0})
+                call._submit_audio(10 + deadline - 0.01)
+                self.assertEqual(issued, [])
+                first = 10 + deadline + 0.01
+                with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=first):
+                    call._submit_audio(first)
+                with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=first + 0.04):
+                    call._submit_audio(first + 0.04)
+                self.assertEqual(issued, [(3, b"x" * 320)] * 2)
+                self.assertAlmostEqual(call.metrics["first_audio_hold_ms"], (first - 10) * 1000)
+
+    def test_backchannel_release_needs_stable_words_and_decoded_quiet(self):
+        capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, True, "")
+        capture.endpoint.observe("mm", 11200)
+        capture.endpoint.observe("mm him", 14080)
+        self.assertTrue(capture.recognized_backchannel())
+        self.assertFalse(capture.backchannel_quiet())
+        capture.endpoint.observe("mm him", 15680)
+        self.assertTrue(capture.backchannel_quiet())
+        capture.last_voice_end = 16000
+        self.assertFalse(capture.backchannel_quiet())
+
+    def test_hesitation_and_possible_echo_keep_the_normal_hold(self):
+        capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, True, "")
+        capture.endpoint.observe("um", 8800)
+        capture.endpoint.observe("um", 13600)
+        self.assertFalse(capture.recognized_backchannel())
+        capture.endpoint.observe("mm", 14400)
+        capture.endpoint.observe("mm", 16000)
+        self.assertTrue(capture.recognized_backchannel())
+        capture.playback_filtered = True
+        self.assertFalse(capture.recognized_backchannel())
 
     def test_streamed_backchannel_does_not_create_an_owner_turn_between_replies(self):
         def synthesize(*_):
@@ -486,7 +520,9 @@ class BandwidthVoiceTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM messages").fetchone()[0], 0)
 
-    def stream_calendar_work(self, *, finish_during_synthesis=False, native=None):
+    def stream_calendar_work(
+        self, *, finish_during_synthesis=False, acknowledged_correction=False, native=None
+    ):
         from websockets.exceptions import ConnectionClosed
 
         http = GoogleHTTP()
@@ -509,7 +545,11 @@ class BandwidthVoiceTests(unittest.TestCase):
             "Create Radio practice on Thursday December 3, 2026, "
             "from 2 PM to 2:30 PM America/Chicago on my primary calendar."
         )
-        friday = "Wait, actually, Friday December 4, 2026, same time."
+        friday = (
+            "Mmm, actually, Friday December 4, 2026, same time."
+            if acknowledged_correction
+            else ("Wait, actually, Friday December 4, 2026, same time.")
+        )
         start_clock, end_clock = ("15:00", "16:00") if native else ("14:00", "14:30")
         self.model.plan = {
             "reply": "",
@@ -693,10 +733,11 @@ class BandwidthVoiceTests(unittest.TestCase):
                 if not native:
                     feed(b"\x85", 10)
                     feed(b"\xff", 48)
-                feed(b"\x83", 12)
+                feed(b"\x90" if acknowledged_correction else b"\x83", 12)
                 self.assertEqual(receive_until(client, "clear"), {"eventType": "clear"})
-                feed(b"\xff", 50 if not native else 24)
-                feed(b"\x90", 12)
+                if not acknowledged_correction:
+                    feed(b"\xff", 50 if not native else 24)
+                    feed(b"\x90", 12)
                 receive_reply(client, 1, b"\x90", complete=True)
                 self.assertIn("old approval doesn't apply", speech[1])
                 old, new = self.actions()

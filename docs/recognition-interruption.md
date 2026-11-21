@@ -1,5 +1,67 @@
 # Recognition-confirmed local interruption
 
+## Distinguish a backchannel from a continued correction
+
+A ready phone reply can resume before the ordinary 1.2-second deadline
+after an isolated nasal acknowledgment. The recognizer must keep the
+same wording across adjacent results and cover at least 480 ms of
+quiet since the latest voiced frame the host has received. Hesitations
+and captures marked as possible playback do not get an early release.
+When voiced audio has already resumed after a pause and the recognizer
+still sees the acknowledgment, the deadline can extend to 1.85 seconds
+to let recognition catch up. Playback already in progress still uses
+the existing clear path.
+
+The correction intake recognizes an explicit spoken correction after a
+leading acknowledgment. It keeps the full owner transcript and uses
+the correction wording to select eligible recent work. The resulting
+proposal still needs a fresh exact review. Playback timing and partial
+recognition do not create or approve any external action.
+
+The comparison keeps the archived backchannel, noise and correction
+controls and adds synthetic “actually, Friday” after measured pause
+lengths. The first version tried 360 ms of decoded quiet. It resumed
+earlier on a standalone backchannel and sent more packets before clearing
+the continued corrections after 480 and 600 ms gaps, so that version was
+held back. The final comparison measures packet arrival at the local
+client after the sender begins the continued input. That is a loopback
+timing measurement. Carrier buffering and acoustic overlap need
+independent listener evidence.
+
+| Input | Prior package | Updated package |
+| --- | --- | --- |
+| Stand-alone backchannel hold (n=2 per build) | 1,203–1,219 ms | 1,109 ms in both |
+| 120–480 ms gaps (n=8 per build) | 3–14 superseded packets after continued input | Zero superseded packets |
+| 600 ms gap (n=2 per build) | 13–14 superseded packets after continued input | 14–15 superseded packets after continued input |
+
+Both builds accepted all 12 intentional interruptions and had zero
+false clears in four standalone backchannel or noise controls. Each
+continued correction remained one caller turn. Longer gaps and
+returned playback echo after early release need further replay. The
+roughly 300 ms already-playing stop target and live carrier playback
+remain open.
+
+The previous wheel failed the signed Calendar regression at the
+replacement proposal. The updated source and wheel each completed a
+real local recognition and Windows speech replay of “mmm actually
+Friday.” Each cancelled Thursday, verified one Friday event after a
+fresh exact SMS approval, and returned the matching fixture text. Both
+kept the spoken tool-wait update and the separate time question during
+verification. The source passed 189 focused checks. The exact wheel
+passed 266 and matched 155 source paths.
+
+```powershell
+$phoneCases = @('--case', 'backchannel', '--case', 'continuous-noise', '--case', 'correction', '--backchannel-gap', '120', '--backchannel-gap', '240', '--backchannel-gap', '360', '--backchannel-gap', '480', '--backchannel-gap', '600')
+$env:PYTHONPATH = '.vance/wheels/phone-caller-first/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/assets/vosk-model-small-en-us-0.15 --waveforms .vance/interruption-baseline-waveforms.json --during-render --repeat 2 @phoneCases
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe -m unittest test_pilot_bandwidth_voice test_pilot_phone_echo test_pilot_recognition_worker test_pilot_voice_interruption test_pilot_voice_endpoint test_pilot_voice_analysis test_pilot_local_voice test_pilot_revisions test_pilot_windows_phone_synth -q
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-backchannel
+$env:PYTHONPATH = '.vance/wheels/phone-backchannel/vance_pilot-0.1.0-py3-none-any.whl;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_bandwidth_interruptions.py --model .vance/assets/vosk-model-small-en-us-0.15 --waveforms .vance/interruption-baseline-waveforms.json --during-render --repeat 2 @phoneCases
+.\.venv\Scripts\python.exe ops/probe_phone_work_conversation.py --model .vance/assets/vosk-model-small-en-us-0.15 --source wheel --analysis off --acknowledged-correction .vance/interruption-baseline-waveforms.json
+```
+
 ## Let an active caller finish before starting a reply
 
 The signed Bandwidth stream checks for an active caller capture before

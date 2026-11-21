@@ -43,6 +43,10 @@ _PLAY_MAX_BYTES = 8000 * 45
 _TICK_SECONDS = 0.02
 _PLAYBACK_READ_GRACE = 0.25
 _CALLER_FIRST_AUDIO_GRACE = 1.2
+_BACKCHANNEL_CONTINUATION_GRACE = 1.85
+_BACKCHANNEL_QUIET_SAMPLES = 16000 * 480 // 1000
+_CONTINUATION_PAUSE_SAMPLES = 16000 * 100 // 1000
+_NASAL_BACKCHANNELS = {("mm",), ("mmm",), ("mhm",), ("mm", "him"), ("mm", "hm")}
 
 
 def _listen_loopback(handler, upgrade, port=0):
@@ -92,8 +96,23 @@ class _Capture:
     next_check: int = _PATIENCE_MS
     finishing_at: float | None = None
     playback_filtered: bool = False
+    resumed_after_pause: bool = False
     analysis_binding: TurnBinding | None = None
     analysis_communication: dict | None = field(default=None, repr=False)
+
+    def recognized_backchannel(self):
+        return (
+            not self.playback_filtered
+            and not self.gate.contaminated
+            and tuple(words(self.endpoint.text)) in _NASAL_BACKCHANNELS
+        )
+
+    def backchannel_quiet(self):
+        cursor = self.endpoint.cursor
+        return (
+            self.start + cursor - self.last_voice_end >= _BACKCHANNEL_QUIET_SAMPLES
+            and cursor - self.endpoint.changed_at >= _FRAME_SAMPLES
+        )
 
 
 @dataclass
@@ -263,6 +282,8 @@ class _Call:
         if capture.watch and self.last_filtered_sample > capture.start:
             capture.playback_filtered = True
         if voiced:
+            if frame.start_sample - capture.last_voice_end >= _CONTINUATION_PAUSE_SAMPLES:
+                capture.resumed_after_pause = True
             capture.last_voice_end = end
             capture.last_voice_at = frame.captured_at + frame.duration
             capture.voiced += frame.samples
@@ -592,16 +613,22 @@ class _Call:
         if not self.session.current(self.generation):
             self._clear()
             return
-        if (
-            self.progress is None
-            and self.playback_started_at is None
-            and self.capture is not None
-            and now - self.play_at < _CALLER_FIRST_AUDIO_GRACE
-        ):
-            # Give an already active caller capture time to resolve before the
-            # first packet. Noise cannot hold the reply past this deadline.
-            self.metrics["held_for_caller"] = True
-            return
+        released_after_backchannel = False
+        capture = self.capture
+        if self.progress is None and self.playback_started_at is None and capture is not None:
+            backchannel = capture.recognized_backchannel()
+            grace = (
+                _BACKCHANNEL_CONTINUATION_GRACE
+                if backchannel and capture.resumed_after_pause
+                else _CALLER_FIRST_AUDIO_GRACE
+            )
+            if now - self.play_at < grace:
+                # A brief acknowledgment can end in quiet or lead into more
+                # speech. Only the quiet branch releases before its deadline.
+                self.metrics["held_for_caller"] = True
+                if not (backchannel and capture.backchannel_quiet()):
+                    return
+                released_after_backchannel = True
         if self.progress is not None:
             submitted = self.metrics["submitted_chunks"]
             current = self._work_current(self.progress) if submitted or self.capture is None else False
@@ -647,6 +674,8 @@ class _Call:
             self.playback_started_at = sent_at
             if self.metrics.get("held_for_caller"):
                 self.metrics["first_audio_hold_ms"] = (sent_at - self.play_at) * 1000
+            if released_after_backchannel:
+                self.metrics["released_after_backchannel"] = True
             self.metrics["first_submission_ms"] = (sent_at - self.first_audio_origin) * 1000
             self.metrics["first_transport_submit_ms"] = (time.perf_counter() - send_started) * 1000
             if self.progress is not None:

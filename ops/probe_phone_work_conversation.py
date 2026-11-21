@@ -14,6 +14,9 @@ from imperium.pilot.audio import decode_mulaw
 from imperium.pilot.local_voice import OfflineRecognizer
 from imperium.pilot.reasoning import Cancellation
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
+from probe_bandwidth_interruptions import backchannel_continuations
+from probe_voice_faults import phone
+from probe_voice_interruptions import load_cases
 from test_pilot_bandwidth_voice import BandwidthVoiceTests
 
 
@@ -32,7 +35,7 @@ _TRANSCRIPTS = (
 )
 
 
-def trial(model, synthesize, input_audio, analysis):
+def trial(model, synthesize, input_audio, analysis, *, acknowledged_correction=False):
     case = BandwidthVoiceTests()
     case.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
     try:
@@ -45,14 +48,18 @@ def trial(model, synthesize, input_audio, analysis):
                 }
             },
         )
+        transcripts = _TRANSCRIPTS
+        if acknowledged_correction:
+            transcripts = (_TRANSCRIPTS[0], "mmm actually friday this week same time", *_TRANSCRIPTS[2:])
         return case.stream_calendar_work(
+            acknowledged_correction=acknowledged_correction,
             native=SimpleNamespace(
                 analysis=analysis,
                 decoder=OfflineRecognizer(model),
                 synthesize=synthesize,
                 audio=input_audio,
-                transcripts=_TRANSCRIPTS,
-            )
+                transcripts=transcripts,
+            ),
         )
     finally:
         case.doCleanups()
@@ -185,6 +192,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
+    parser.add_argument(
+        "--acknowledged-correction",
+        type=Path,
+        help="Synthetic waveform manifest for a backchannel leading into the correction",
+    )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--analysis", choices=("off", "fixture"))
     mode.add_argument("--listener-output", type=Path, help="New offline A/B bundle using both conditions")
@@ -206,14 +218,28 @@ def main():
                 )
                 for code, wording in _INPUTS.items()
             }
+            if args.acknowledged_correction:
+                backchannel = next(
+                    phone(data)
+                    for case, data in load_cases(args.acknowledged_correction)
+                    if case["case"] == "backchannel"
+                )
+                _, inputs[b"\x90"] = next(backchannel_continuations(backchannel, inputs[b"\x90"], (120,)))
             conditions = {"analysis-off": None, "fixture-analysis": "confusion"}
             results = {
-                label: trial(model, synthesize, inputs, stimulus)
+                label: trial(
+                    model,
+                    synthesize,
+                    inputs,
+                    stimulus,
+                    acknowledged_correction=bool(args.acknowledged_correction),
+                )
                 for label, stimulus in conditions.items()
                 if output or (args.analysis == "off") == (stimulus is None)
             }
         payload = {
             "source": args.source,
+            "acknowledged_correction": bool(args.acknowledged_correction),
             "input_sha256": [sha256(data).hexdigest() for data in inputs.values()],
             "trials": {label: report(result) for label, result in results.items()},
             "real_provider_requests": 0,

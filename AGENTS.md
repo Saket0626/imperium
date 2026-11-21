@@ -1,6 +1,11 @@
 # VANCE working agreement
 
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
+  Standalone acknowledgment can release held audio sooner. A resumed
+  caller gets a bounded wait for recognition. The exact Friday review
+  works with a leading acknowledgment in two full local calls.
+
+- Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   A ready phone reply waits up to 1.2 seconds before its first packet
   when the caller is already speaking. Recognition still owns clearing.
   The owner runtime remains disabled, $0. Live handset proof stays open.
