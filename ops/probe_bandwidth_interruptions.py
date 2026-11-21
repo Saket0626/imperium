@@ -230,8 +230,10 @@ def trial(
             )
         if resumed_input_at is not None:
             after = [at for at in first_reply_packets if at >= resumed_input_at]
+            gaps = [(right - left) * 1000 for left, right in zip(after, after[1:])]
             overlap.update(
                 first_reply_packets_received_after_continuation=len(after),
+                largest_reply_packet_gap_ms=max(gaps, default=None),
                 last_old_packet_after_continuation_ms=(after[-1] - resumed_input_at) * 1000
                 if after
                 else None,

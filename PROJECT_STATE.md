@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — assess reversible pauses for overlapped phone speech
+
+- The activity cue started a pause near 100 ms on the quiet request
+  and also paused playback on the backchannel and echo-only controls.
+  The transcript-assisted pause preserved all three controls and
+  started at 2.11 seconds. Both policies stay in the lab. All three
+  Friday corrections and nine exact original control replies passed.
+- Next, compare a faster cue for words during overlap on these same
+  packets. Keep separate grades for a reversible pause, a clear,
+  transcription and safe execution. Physical handset verification
+  remains open. Owner disabled, $0.
+  [Reversible pause evidence](docs/speech-pipeline-timing.md#measure-reversible-phone-playback-pauses)
+
 ## Active increment — qualify interruption when phone echo timing changes
 
 - Identical PCMU with two changing-delay schedules exposed quiet

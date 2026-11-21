@@ -1,5 +1,78 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Measure reversible phone playback pauses
+
+The louder shifted-echo trace gave the experimental decoder its
+first matching partial, “a,” at 800 ms of input. It later returned
+“you can pay for a short conversation.” The opening “you can”
+matches the assistant's reply. The independent tail “short
+conversation” first appeared at 2,100 ms. The interruption gate
+cleared only on later recognition evidence.
+
+Silero on the same phone-path residual produced a cue for all six
+genuine quiet or correction inputs across steady and shifted echo.
+Three consecutive 32 ms windows at probability 0.65 also flagged
+seven of nine controls. Even a threshold of 0.96 with four windows
+and recent waveform subtraction flagged six controls and caught
+three genuine requests. Direct speech activity is an early signal
+and has trouble distinguishing a backchannel or surviving echo.
+
+The signed lab compares the same inference in shadow mode and with
+one 300 ms pause in reply submission. The host retains the reply's
+unsent packets and resumes its normal pacing. Recognition still
+owns clear, transcript admission and repeat prompts. A third trial
+requires the existing mixed-echo rule for two distinct tail words
+before the reversible pause may start. The tool checks the exact
+reply bytes and records the largest gap between local client
+receipts during the original reply. Physical playback is a separate
+measurement.
+
+| Same louder shifted PCMU | Shadow gap | Activity-only gap | Activity-only pause applied |
+| --- | ---: | ---: | --- |
+| Quiet request | 63 ms | 360 ms | Yes |
+| Friday correction | 47 ms | 312 ms | Yes |
+| Backchannel | 63 ms | 329 ms | Yes |
+| Echo-only | 78 ms | 328 ms | Yes |
+| Continuous noise | 78 ms | 63 ms | No |
+
+The activity-only pause engaged at about 101 ms on the quiet
+request and 83 ms on the correction, measured from the host's
+detected onset. Playback resumed and finished on all three
+controls without a clear or extra caller turn. The two gaps on
+controls are unwanted pauses. The quiet words still needed a
+repeat and the Friday transcript remained exact.
+
+The transcript-assisted pause ran on the experimental echo-recovery
+wheel. It paused the quiet reply at 2,113 ms from detected onset and
+none of its three controls. On the exact matched quiet input its
+packet gap was 313 ms with the pause and 78 ms in shadow mode. The
+clear arrived at 2,703 ms with the pause and 2,735 ms in shadow mode.
+Each timing has one trial. Both required a repeat. The three
+correction trials across the signed arms retained one exact Friday
+turn each. All nine controls received their complete original reply.
+
+The first fixture launch read a playback field before the initial
+reply. The harness now checks for queued audio first. The corrected
+campaign verified 16 signed calls. The two pause policies stay in
+the lab. A useful next cue must arrive earlier than the two-word
+matching rule and distinguish caller words from returned playback
+and acknowledgments. The 300 ms interruption target and physical
+playback measurement remain open. The lab used synthetic audio
+and fixture accounts at $0. Source and the current wheel each
+passed 61 focused checks, including the exact Calendar approval
+and RCS review cases.
+
+```powershell
+$current = Get-Item .vance/wheels/phone-fixed-echo-fit/vance_pilot-0.1.0-py3-none-any.whl
+$recovery = Get-Item .vance/wheels/phone-shifting-echo/vance_pilot-0.1.0-py3-none-any.whl
+$argsForProbe = @('--source','wheel','--model','.vance/vosk-acoustic-window/6','--activity-model','.vance/assets/silero-vad-066409f/silero_vad.onnx','--waveforms','.vance/interruption-baseline-waveforms.json')
+$env:PYTHONPATH = $current.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_playback_pause.py @argsForProbe --condition shadow --output .vance/NEW-pause-shadow.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_playback_pause.py @argsForProbe --condition activity --output .vance/NEW-pause-activity.jsonl
+$env:PYTHONPATH = $recovery.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_playback_pause.py @argsForProbe --condition words --output .vance/NEW-pause-words.jsonl
+```
+
 ## Follow changes in phone echo delay
 
 The signed loopback client received the first 640 ms of reply audio

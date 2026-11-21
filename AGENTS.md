@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest reversible phone pause evidence in docs/speech-pipeline-timing.md.
+  Activity paused two negative controls. With transcript evidence
+  the controls kept playing and the quiet pause began at 2.11 s.
+  Both options stay in the lab. All three Friday corrections and nine
+  full control replies passed. Owner disabled, $0.
+
 - Latest changing-delay PCMU evidence in docs/speech-pipeline-timing.md.
   Timed gaps and skips exposed quiet wording errors. The recovery
   experiment reduced waveform error and delayed the clear to 2.72 s
