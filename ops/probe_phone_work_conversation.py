@@ -15,6 +15,7 @@ from imperium.pilot.audio import decode_mulaw
 from imperium.pilot.local_voice import OfflineRecognizer
 from imperium.pilot.reasoning import Cancellation
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
+from grade_voice_render import grade_phone_packets
 from probe_bandwidth_interruptions import backchannel_continuations
 from probe_voice_faults import phone
 from probe_voice_interruptions import load_cases
@@ -34,10 +35,24 @@ _TRANSCRIPTS = (
     "what time is it",
     "any update on radio practice",
 )
+_OPENINGS = (
+    ("original-review", "i've saved the proposal"),
+    ("replacement-review", "here's the proposed action"),
+    ("work-progress", "i'm still working"),
+    ("clock-during-work", "it's twelve"),
+    ("verified-status", "google calendar last confirmed"),
+)
 
 
 def trial(
-    model, synthesize, input_audio, analysis, *, acknowledged_correction=False, resume_during_reply=False
+    model,
+    synthesize,
+    input_audio,
+    analysis,
+    *,
+    acknowledged_correction=False,
+    resume_during_reply=False,
+    progress_audio_ms=0,
 ):
     case = BandwidthVoiceTests()
     case.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
@@ -63,6 +78,7 @@ def trial(
                 synthesize=synthesize,
                 audio=input_audio,
                 transcripts=transcripts,
+                progress_audio_samples=progress_audio_ms * 8,
             ),
         )
     finally:
@@ -73,7 +89,8 @@ def reconstruct(wire):
     """Rebuild an illustrative client mix from the saved send/receipt times."""
     origin, first_kind, first_input = wire[0]
     assert first_kind == "inbound"
-    caller, assistant = [], []
+    caller: list[int] = []
+    assistant: list[int] = []
 
     def place(track, index, data):
         assert len(track) <= index
@@ -143,11 +160,12 @@ def inspect_pair(results):
 def listening_bundle(root, results):
     inspect_pair(results)
     pair = secrets.token_hex(12)
+    variants: list[dict[str, str]] = []
     pair_spec = {
         "id": pair,
         "title": "Calendar correction and follow-up",
         "task": "Move Radio practice from Thursday to Friday. A fresh SMS review is approved off-mic.",
-        "variants": [],
+        "variants": variants,
     }
     order = list(results)
     secrets.SystemRandom().shuffle(order)
@@ -156,7 +174,7 @@ def listening_bundle(root, results):
         trial_result = results[condition]
         prefix, remainder = reconstruct(trial_result["wire"])
         clip_id = secrets.token_hex(12)
-        pair_spec["variants"].append({"id": clip_id, "label": label})
+        variants.append({"id": clip_id, "label": label})
         row = {
             "id": clip_id,
             "pair": pair,
@@ -185,8 +203,38 @@ def listening_bundle(root, results):
     return output
 
 
+def fixture_signal_end(waveform):
+    last_offset = ((len(waveform) - 1) // 160) * 160
+    for offset in range(last_offset, -1, -160):
+        block = decode_mulaw(waveform[offset : offset + 160])
+        if sum(sample * sample for sample in block) >= len(block) * 300**2:
+            return (offset + len(block)) / 8000
+    raise ValueError("expected-a-voiced-fixture-input")
+
+
+def grade_openings(model, result):
+    wire = result["wire"]
+    starts = result["reply_starts"]
+    observations = {}
+    ranges = zip(starts, starts[1:] + [len(wire)], result["reply_sources"], _OPENINGS, strict=True)
+    for begin, end, source, (label, expected) in ranges:
+        if label == "work-progress":
+            origin = result["verification_started_at"]
+            basis = "fixture-verification-start"
+        else:
+            assert source is not None and source < begin
+            stamp, event, waveform = wire[source]
+            assert event == "inbound"
+            origin = stamp + fixture_signal_end(waveform)
+            basis = "fixture-signal-end-estimate"
+        packets = ((stamp, data) for stamp, event, data in wire[begin:end] if event == "playAudio")
+        observations[label] = {"origin": basis, **grade_phone_packets(model, packets, expected, origin)}
+    return observations
+
+
 def report(result):
-    return {key: value for key, value in result.items() if key != "wire"} | {
+    internal = {"wire", "reply_starts", "reply_sources", "verification_started_at"}
+    return {key: value for key, value in result.items() if key not in internal} | {
         "wire_events": len(result["wire"]),
         "duration_s": result["wire"][-1][0] - result["wire"][0][0],
     }
@@ -197,6 +245,17 @@ def main():
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
     parser.add_argument("--decode-ms", choices=(40, 100), type=int, default=100)
+    parser.add_argument(
+        "--grade-openings",
+        action="store_true",
+        help="Recognize and time synthetic speech on the local client",
+    )
+    parser.add_argument(
+        "--progress-audio-ms",
+        type=int,
+        default=0,
+        help="Wait for this much synthetic progress audio at the client before asking the clock question",
+    )
     parser.add_argument(
         "--acknowledged-correction",
         type=Path,
@@ -214,6 +273,8 @@ def main():
     stability_samples = getattr(bandwidth_speech_host, "_BACKCHANNEL_STABILITY_SAMPLES", args.decode_ms * 16)
     if args.resume_during_reply and not args.acknowledged_correction:
         parser.error("--resume-during-reply requires --acknowledged-correction")
+    if not 0 <= args.progress_audio_ms <= 2400:
+        parser.error("--progress-audio-ms must be between 0 and 2400")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
     from vosk import Model, SetLogLevel
 
@@ -251,18 +312,24 @@ def main():
                     stimulus,
                     acknowledged_correction=bool(args.acknowledged_correction),
                     resume_during_reply=args.resume_during_reply,
+                    progress_audio_ms=args.progress_audio_ms,
                 )
                 for label, stimulus in conditions.items()
                 if output or (args.analysis == "off") == (stimulus is None)
             }
+        reports = {label: report(result) for label, result in results.items()}
+        if args.grade_openings:
+            for label, result in results.items():
+                reports[label]["received_openings"] = grade_openings(model, result)
         payload = {
             "source": args.source,
             "decode_ms": args.decode_ms,
             "backchannel_stability_ms": stability_samples / 16,
             "acknowledged_correction": bool(args.acknowledged_correction),
             "resume_during_reply": args.resume_during_reply,
+            "progress_audio_ms": args.progress_audio_ms,
             "input_sha256": [sha256(data).hexdigest() for data in inputs.values()],
-            "trials": {label: report(result) for label, result in results.items()},
+            "trials": reports,
             "real_provider_requests": 0,
             "spending_usd": 0,
         }

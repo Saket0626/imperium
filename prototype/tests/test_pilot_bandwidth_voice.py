@@ -1119,6 +1119,8 @@ class BandwidthVoiceTests(unittest.TestCase):
         clock_question = "What time is it?"
         status_question = "Any update on Radio practice?"
         speech, rendered, speeds, wire, starts = [], [], [], [], []
+        input_positions = {}
+        latest_input = None
         recorded = time.monotonic()
         progress_render, release_render, busy_read = (threading.Event() for _ in range(3))
         first_rendered, release_first = threading.Event(), threading.Event()
@@ -1174,9 +1176,12 @@ class BandwidthVoiceTests(unittest.TestCase):
         wire_lock = threading.Lock()
 
         def record(kind, data):
+            nonlocal latest_input
             with wire_lock:
                 position = len(wire)
                 wire.append((time.monotonic() - recorded, kind, data))
+                if kind == "inbound":
+                    latest_input = position
                 return position
 
         def read_native(client):
@@ -1204,6 +1209,11 @@ class BandwidthVoiceTests(unittest.TestCase):
                 send(waveform)
             except TimeoutError as error:
                 self.fail(f"{error}: {host.report}")
+            if native:
+                with wire_lock:
+                    for code, _ in segments:
+                        if code != b"\xff":
+                            input_positions[code] = latest_input
 
         wire_position = None
 
@@ -1223,25 +1233,27 @@ class BandwidthVoiceTests(unittest.TestCase):
                     return event
             self.fail(f"Expected a {wanted} event")
 
-        def receive_reply(client, index, code, *, complete=False):
+        def receive_reply(client, index, code, *, complete=False, minimum_samples=0):
             event = receive_until(client, "playAudio", None if native else code)
             if not native:
                 return
             starts.append((wire_position, index))
             size = len(base64.b64decode(event["media"]["payload"], validate=True))
-            while complete and size < len(rendered[index]):
+            target = len(rendered[index]) if complete else min(minimum_samples, len(rendered[index]))
+            while size < target:
                 event = receive_until(client, "playAudio")
                 size += len(base64.b64decode(event["media"]["payload"], validate=True))
 
         checking, release = threading.Event(), threading.Event()
-        verification_ms = None
+        verification_ms = verification_started_at = None
 
         def hold_verification():
-            nonlocal verification_ms
-            began = time.perf_counter()
+            nonlocal verification_ms, verification_started_at
+            began = time.monotonic()
+            verification_started_at = began - recorded
             checking.set()
             self.assertTrue(release.wait(10))
-            verification_ms = (time.perf_counter() - began) * 1000
+            verification_ms = (time.monotonic() - began) * 1000
 
         def before_write():
             http.before = hold_verification
@@ -1332,7 +1344,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                 if finish_during_synthesis:
                     self.assertTrue(progress_render.wait(5))
                 else:
-                    receive_reply(client, 2, b"\x08")
+                    receive_reply(
+                        client, 2, b"\x08", minimum_samples=getattr(native, "progress_audio_samples", 0)
+                    )
                     self.assertTrue(busy_read.is_set())
                     self.assertIn("verified result", speech[2])
                     self.assertEqual(self.store.task(new["id"])["state"], "running")
@@ -1426,6 +1440,11 @@ class BandwidthVoiceTests(unittest.TestCase):
         }
         if native:
             sent = []
+            sources = (
+                (b"\xa0", b"\x90", None, b"\x84")
+                if finish_during_synthesis
+                else (b"\xa0", b"\x90", None, b"\x86", b"\x84")
+            )
             for (begin, index), (end, _) in zip(starts, starts[1:] + [(len(wire), None)], strict=True):
                 chunks = []
                 submitted = []
@@ -1450,7 +1469,15 @@ class BandwidthVoiceTests(unittest.TestCase):
                         "wire_submission_span_ms": (submitted[-1] - submitted[0]) * 1000,
                     }
                 )
-            result.update(wire=wire, replies=sent, follow_up=response, receipt=receipt)
+            result.update(
+                wire=wire,
+                reply_starts=[begin for begin, _ in starts],
+                reply_sources=[input_positions.get(sources[index]) for _, index in starts],
+                verification_started_at=verification_started_at,
+                replies=sent,
+                follow_up=response,
+                receipt=receipt,
+            )
         return result
 
     def test_stream_revoke_during_synthesis_drops_all_late_audio(self):

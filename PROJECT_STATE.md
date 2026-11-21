@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — measure recognized speech at the phone client
+
+The signed Calendar replay can grade the opening words from the actual
+PCMU bytes received by the local client. The report distinguishes the
+first packet from the packet carrying the end of the first independently
+recognized word. Each timing uses its own caller input or verification
+origin. The analysis runs in the test harness after the call.
+
+- Six calls verified the replacement review, progress update, clock
+  reply and status openings. Each recorded one exact Friday fixture
+  write. The warm clock's first packet took 982 ms at the median.
+  Its first recognized word ended at 1,311 ms. Owner disabled, $0.
+  The next endpoint comparison checks incomplete sentences, pauses and overlap.
+  [Received phone timing and Calendar evidence](docs/speech-pipeline-timing.md#recognize-the-opening-words-received-by-the-local-phone-client)
+
 ## Active increment — carry the RCS approval grant into Google dispatch
 
 Native text approvals now preserve the grant that authorized the

@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest phone timing evidence in docs/speech-pipeline-timing.md.
+  The signed Calendar replay grades verified opening words from the
+  packets received by the local client. First packet and complete
+  opening are measured separately. Source and wheel each passed 195
+  checks. Owner disabled, $0.
+
 - Latest native messaging evidence in docs/messaging-channels.md.
   A Google action checks the RCS grant that approved it before
   dispatch. A fresh approval after RCS recovery carries the resulting

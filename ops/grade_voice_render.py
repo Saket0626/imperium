@@ -1,7 +1,9 @@
 """Grade an exact opening phrase in bounded synthetic speech render audio."""
 
 import argparse
+from bisect import bisect_left
 import json
+import math
 from pathlib import Path
 import re
 import wave
@@ -58,6 +60,45 @@ def grade_render(model, pcm, expected):
             words.extend(json.loads(decoder.Result()).get("result", []))
     words.extend(json.loads(decoder.FinalResult()).get("result", []))
     return grade_prefix(words, expected, len(pcm) / (RATE * 2))
+
+
+def grade_phone_packets(model, packets, expected, origin):
+    """Measure source-aligned words at the local receive boundary of a synthetic PCMU reply."""
+    from imperium.pilot.audio import Mulaw16k
+
+    if type(origin) not in (int, float) or not math.isfinite(origin):
+        raise ValueError("invalid-phone-render-origin")
+    decoder = Mulaw16k()
+    pcm, ends, arrived = [], [], []
+    previous = origin
+    for timestamp, chunk in packets:
+        if (
+            type(timestamp) not in (int, float)
+            or not math.isfinite(timestamp)
+            or timestamp < previous
+            or type(chunk) is not bytes
+            or not 1 <= len(chunk) <= 8000
+        ):
+            raise ValueError("invalid-phone-render-packet")
+        remaining = 8000 * MAX_SECONDS - decoder.input_samples
+        pcm.append(decoder.feed(chunk[:remaining], source_start=decoder.input_samples))
+        ends.append(decoder.input_samples)
+        arrived.append(round((timestamp - origin) * 1000, 1))
+        previous = timestamp
+        if decoder.input_samples == 8000 * MAX_SECONDS:
+            break
+    if not ends:
+        return {"verified": False, "reason": "no-audio-received"}
+    pcm.append(decoder.flush())
+    result = grade_render(model, b"".join(pcm), expected)
+    if result["verified"]:
+        for source_key, transport_key in (
+            ("first_word_end_ms", "first_word_packet_ms"),
+            ("opening_end_ms", "opening_packet_ms"),
+        ):
+            end_sample = min(ends[-1], math.ceil(result[source_key] * 8))
+            result[transport_key] = arrived[bisect_left(ends, end_sample)]
+    return {"first_packet_ms": arrived[0], "graded_samples": ends[-1], **result}
 
 
 def main():

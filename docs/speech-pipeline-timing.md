@@ -1,5 +1,81 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Recognize the opening words received by the local phone client
+
+The signed Calendar replay now grades the PCMU packets the loopback client
+actually received. A separate Vosk decoder sees a bounded copy of each
+received reply and checks a fixed opening phrase. The report maps each
+recognized word boundary to the timestamp of the packet that contains it.
+It separates first packet, first verified word end and complete opening.
+Synthesis inputs and unreceived or cleared audio cannot contribute to the
+grade. The grading record keeps timing and a pass or failure reason.
+
+Speech replies use the estimated end of their own paced fixture input.
+The progress notice instead starts at the fixture's verification hook.
+Recording the input association also covers the case where a backchannel
+starts before the previous reply submits any audio. Measurements use the
+local client's receive clock and retrospective ASR alignment. Carrier
+buffering, physical playback and human intelligibility still need evidence.
+
+The normal replay begins the next clock question on receipt of the first
+progress packet. A second setting waits for 1.4 seconds of that exact
+packet stream before asking. This exposes how much of the update reaches
+the client when the conversation allows time for it. Both settings retain
+the correction, fresh exact approval, one verified Calendar write and the
+matching fixture follow-up text.
+
+Three source and three packaged calls used identical synthetic input
+hashes, warm Windows synthesis and the local Vosk model. Each call
+retired Thursday's proposal, approved the replacement by fixture SMS,
+recorded one Friday Calendar event and produced the same follow-up text.
+The progress update was graded while the Calendar verification remained
+on hold.
+
+| Reply | First packet | Packet containing first verified word end | Packet containing complete opening | Verified openings |
+| --- | ---: | ---: | ---: | ---: |
+| Original review, interrupted | 1,244 / 1,533 ms | — | — | 0/6 |
+| Replacement review | 1,124 / 1,155 ms | 1,522 / 1,545 ms | 2,740 / 2,874 ms | 6/6 |
+| Progress update from start of fixture verification | 2,196 / 2,328 ms | 2,602 / 2,734 ms | 3,336 / 3,531 ms | 6/6 |
+| Clock question during verification | 982 / 1,179 ms | 1,311 / 1,491 ms | 1,709 / 1,850 ms | 6/6 |
+| Verified status | 1,238 / 1,363 ms | 1,784 / 1,878 ms | 3,332 / 3,394 ms | 6/6 |
+
+Each cell gives the median and nearest-rank p95. The clock question
+used the local fast path with zero model calls. On the host clock, its
+endpoint took 761 / 790 ms, endpoint to final transcript took 79 /
+250 ms, and synthesis took 26 / 32 ms. The host and client estimate
+the end of the input at different points, so their timings use separate
+origins. The median passed one second by the first verified word end.
+Twelve speech interruptions took 737 / 833 ms from estimated onset to
+host clear submission. The recognized input accounted for 700 / 700 ms
+of source audio. The host then took 15 / 31 ms from result ready to clear.
+
+Both immediate-interruption runs received part of the progress notice
+without verifying its opening phrase. The packaged overlap run began the
+backchannel before the first review packet and retained the exact Friday
+result. It graded the review against the original Thursday input.
+The evidence preserves the unverified openings. The roughly 300 ms
+acoustic stop target and the physical handset call remain open.
+The next endpoint comparison should grade exact transcripts and first
+word timing on matched complete turns, pauses inside a sentence and overlap.
+
+The source and packaged regression suites each passed 195 checks.
+The 156 shipped runtime files match the existing wheel byte for byte.
+Lint, formatting, targeted mypy, compilation and dependency checks
+passed. The owner pilot stayed disabled and spending was $0.
+
+```powershell
+$model = '.vance/vosk-acoustic-window/6'
+$suite = @('test_pilot_render_grade','test_pilot_bandwidth_voice','test_pilot_voice_interruption','test_pilot_voice_endpoint','test_pilot_phone_echo','test_pilot_recognition_worker','test_pilot_windows_phone_synth')
+$env:PYTHONPATH = '.;prototype;prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -m unittest -q @suite
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source source --model $model --analysis off --grade-openings --progress-audio-ms 1400
+$wheel = Get-Item .vance/wheels/rcs-approved-action/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -m unittest -q @suite
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source wheel --model $model --analysis off --grade-openings --progress-audio-ms 1400
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source wheel --model $model --analysis off --grade-openings --acknowledged-correction .vance/interruption-baseline-waveforms.json --resume-during-reply
+```
+
 ## Brief clicks during automatic turn finish
 
 One high-energy block late in a pause used to restart the full silence

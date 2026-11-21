@@ -1,7 +1,8 @@
 import json
 import unittest
+from unittest.mock import patch
 
-from ops.grade_voice_render import grade_prefix
+from ops.grade_voice_render import grade_phone_packets, grade_prefix
 
 
 class RenderGradeTests(unittest.TestCase):
@@ -40,3 +41,40 @@ class RenderGradeTests(unittest.TestCase):
     def test_requires_more_than_a_single_guessable_word(self):
         with self.assertRaisesRegex(ValueError, "two-to-six"):
             grade_prefix([], "time", 1)
+
+    def test_phone_opening_maps_word_ends_to_their_received_packets(self):
+        words = [
+            {"word": "the", "start": 0.010, "end": 0.040},
+            {"word": "time", "start": 0.040, "end": 0.085},
+        ]
+        packets = [(10.040, b"\xff" * 320), (10.141, b"\xff" * 320), (10.149, b"\xff" * 320)]
+        with patch("ops.grade_voice_render.grade_render") as grade:
+            grade.side_effect = lambda _, pcm, expected: grade_prefix(words, expected, len(pcm) / 32000)
+            result = grade_phone_packets(None, packets, "the time", 10.0)
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["first_packet_ms"], 40.0)
+        self.assertEqual(result["first_word_packet_ms"], 40.0)
+        self.assertEqual(result["opening_packet_ms"], 149.0)
+        self.assertEqual(result["graded_samples"], 960)
+
+    def test_phone_packet_arrival_cannot_prove_a_missing_opening(self):
+        packets = [(2.10, b"\xff" * 320), (2.14, b"\xff" * 320)]
+        with patch("ops.grade_voice_render.grade_render", return_value=grade_prefix([], "the time", 0.08)):
+            self.assertEqual(
+                grade_phone_packets(None, packets, "the time", 2.0),
+                {
+                    "verified": False,
+                    "reason": "too-few-recognized-words",
+                    "first_packet_ms": 100.0,
+                    "graded_samples": 640,
+                },
+            )
+        for malformed in (
+            [(float("nan"), b"\xff")],
+            [(2.0, b"")],
+            [(2.14, b"\xff"), (2.10, b"\xff")],
+            [(1.9, b"\xff")],
+        ):
+            with self.subTest(packets=malformed):
+                with self.assertRaisesRegex(ValueError, "invalid-phone-render-packet"):
+                    grade_phone_packets(None, malformed, "the time", 2.0)
