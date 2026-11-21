@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — exercise recovery with a torn offline or receipt commit
+
+The offline fixture now removes bytes from the final SQLite commit frame in a
+detached database copy. If the link-loss commit is lost, the worker restarts
+with an unknown link and retires the previous approval before claim. Reconnect
+sends nothing. Fresh exact review and approval produce one fixture message.
+
+- If the completed receipt commit is lost instead, the durable issuing marker
+  remains. Startup records uncertainty and repeat review preserves the
+  original operation. Explicit reconciliation restores the connector
+  journal's existing receipt with zero mailbox calls and one original send.
+- Both torn cases passed four packaged repetitions. The socket-drop case
+  still performs three read-only GETs when its connector receipt is missing.
+  Three focused source tests and 186 focused wheel tests passed. All 155
+  packaged paths matched source. Owner disabled and $0.
+  [Fixture evidence](docs/home-link-recovery.md#recover-after-a-torn-journal-commit)
+- Actual hardware outage, crew participant trials and live Bandwidth send
+  access remain open.
+
 ## Active increment — retain aligned phone scores through an empty final flush
 
 The local recognizer finalized the misheard code-switched

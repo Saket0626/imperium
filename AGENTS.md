@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/home-link-recovery.md and PROJECT_STATE.
+  Torn SQLite link-loss and receipt commits now have fixture coverage.
+  Worker restart retires the old approval before claim, or keeps the
+  original issued operation for reconciliation. Four packaged repetitions
+  per case and 186 focused checks. Owner disabled, $0.
+
 - Latest increment in docs/recognition-interruption.md and PROJECT_STATE.
   Aligned phone scores persist across finalized segments until intake.
   The code-switch regression now requests a repeat before history and

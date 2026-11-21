@@ -6,6 +6,50 @@ When the worker had claimed the action and authenticated intake set the analog
 link offline, the stale worker still wrote one message to the fixture mailbox.
 The replay used an isolated SQLite store and the existing connector fixture.
 
+## Recover after a torn journal commit
+
+Two Windows fixture tests exercise a damaged copy of the SQLite write-ahead
+log. A reader pins a checkpoint, then production code writes the transition
+to the original journal. The test copies the database and log into a new
+directory and removes the last eight bytes of the last commit frame from
+the copy. SQLite rebuilds its shared-memory index when the copied database
+reopens. Earlier complete commits and the independent mailbox state remain
+available. [SQLite write-ahead log format](https://sqlite.org/fileformat2.html#wal_file_format)
+
+- **Link loss before dispatch.** The intact journal has the offline link
+  and cancelled approval. The torn copy recovers the preceding online link
+  and approved task. The actual worker startup path marks the link unknown
+  and retires the old approval before claiming work. Reconnect after a
+  simulated three-day delay sends nothing. A new exact review and approval
+  produce one fixture message with the original recipient, subject and body.
+- **Receipt after provider acceptance.** A loopback Gmail fixture accepts
+  one message and the connector verifies it. The torn copy recovers the
+  issuing marker with no local completed receipt. Worker startup records
+  uncertainty. Reconnect and repeat review preserve the same action ID
+  and make zero mailbox calls. Explicit reconciliation restores the
+  original verified receipt from the separate connector journal with zero
+  additional mailbox calls. The saved status still distinguishes the
+  Sent-folder result from recipient delivery.
+
+The existing socket-drop comparison still recovers an accepted message
+using three GETs when the connector receipt itself is missing. The new
+faults run on disposable fixture copies. They simulate an incomplete final
+write and preserve the original operator database. Physical power cuts and
+participant trials remain open.
+
+The three focused source cases and 186 focused tests against the retained
+wheel passed. Both torn cases also passed four packaged repetitions each.
+All 155 packaged runtime files matched source. Owner disabled, no live
+requests and $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest test_pilot_presence.PresenceTests.test_restart_retires_approval_after_a_torn_link_loss_commit test_pilot_presence.PresenceTests.test_home_send_recovers_over_loopback_after_a_torn_receipt_commit -v
+$wheel = Get-Item .vance/wheels/phone-segment-confidence/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest test_pilot_presence test_pilot_google test_pilot_google_review test_pilot_privacy test_pilot_company_controls test_pilot_context_handoff test_pilot_revisions -q
+```
+
 ## Corrections stay in their own context
 
 The `5ef7d10` package let an ordinary conversation revise a private

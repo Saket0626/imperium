@@ -1,6 +1,6 @@
 """Company and habitat analog outcomes against actual Store/executor state."""
 
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import StringIO
@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
 import socket
+import sqlite3
 import threading
 import subprocess
 import sys
@@ -192,6 +193,29 @@ assert pilot.run_once()
         self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
         with patch("imperium.pilot.cli.build", return_value=self.pilot):
             self.assertEqual(cli.main(["--config", str(config), "worker", "--once"]), 0)
+
+    def reopen_with_torn_commit(self, commit):
+        wal = self.path.with_name(self.path.name + "-wal")
+        recovered = self.path.parent / "torn-commit" / self.path.name
+        recovered.parent.mkdir()
+        # Pin the base database at a known checkpoint until the copy finishes.
+        with closing(sqlite3.connect(self.path)) as anchor:
+            self.assertEqual(anchor.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone(), (0, 0, 0))
+            anchor.execute("BEGIN")
+            anchor.execute("SELECT count(*) FROM tasks").fetchone()
+            commit()
+            frames = wal.read_bytes()
+            frame_size = 24 + int.from_bytes(frames[8:12], "big")
+            self.assertGreaterEqual(len(frames), 32 + frame_size)
+            self.assertEqual((len(frames) - 32) % frame_size, 0)
+            self.assertNotEqual(int.from_bytes(frames[-frame_size + 4 : -frame_size + 8], "big"), 0)
+            recovered.write_bytes(self.path.read_bytes())
+            # Drop bytes from the final commit frame of the detached image.
+            # SQLite rebuilds the shared-memory index when reopening it.
+            recovered.with_name(recovered.name + "-wal").write_bytes(frames[:-8])
+
+        self.path = recovered
+        self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
 
     def test_private_draft_editor_preserves_literals_and_freezes_reviewed_payload(self):
         from imperium.pilot.company_controls import view
@@ -565,6 +589,47 @@ assert pilot.run_once()
         self.assertEqual(json.loads(accepted.read_bytes()), {original: PAYLOAD})
         self.assertEqual(self.mailbox.send_attempts, [])
 
+    def test_restart_retires_approval_after_a_torn_link_loss_commit(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        original = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+        self.assertTrue(self.store.approve("owner", original))
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms'", (self.now + 600,))
+
+        def link_loss():
+            self.assertEqual(
+                self.store.receive("owner", "link-loss-at-power-cut", "Company offline"), "accepted"
+            )
+            self.assertEqual(presence._state(self.store, "owner")["link"], "offline")
+            self.assertEqual(self.store.task(original)["state"], "cancelled")
+
+        self.reopen_with_torn_commit(link_loss)
+        self.assertEqual(presence._state(self.store, "owner")["link"], "online")
+        self.assertEqual(self.store.task(original)["state"], "waiting")
+        self.now += 30
+        self.restart_worker()
+        self.assertEqual(presence._state(self.store, "owner")["link"], "unknown")
+        self.assertEqual(self.store.task(original)["state"], "cancelled")
+        self.assertFalse(self.store.approve("owner", original))
+        self.assertEqual(self.mailbox.send_attempts, [])
+
+        self.now += 3 * 86400
+        self.sms("Company online")
+        self.assertEqual(len(self.actions()), 1)
+        self.assertEqual(self.mailbox.send_attempts, [])
+        replacement = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+        self.assertNotEqual(replacement, original)
+        self.assertEqual(self.store.task(replacement)["state"], "proposed")
+        self.assertTrue(self.store.approve("owner", replacement))
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms' AND state='waiting'", (self.now + 600,))
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.mailbox.send_attempts, [replacement])
+        self.assertEqual(self.mailbox.messages, {replacement: PAYLOAD})
+        self.assertEqual(self.store.task(replacement)["state"], "verified")
+
     def test_worker_restart_keeps_accepted_local_draft_intake_before_its_save(self):
         self.sms("Company on habitat")
         self.sms("Company online")
@@ -587,9 +652,16 @@ assert pilot.run_once()
         self.assertEqual(self.mailbox.send_attempts, [])
 
     def test_home_send_recovers_over_loopback_after_connection_drops_before_response(self):
+        self.recover_home_send_over_loopback(torn_receipt=False)
+
+    def test_home_send_recovers_over_loopback_after_a_torn_receipt_commit(self):
+        self.recover_home_send_over_loopback(torn_receipt=True)
+
+    def recover_home_send_over_loopback(self, *, torn_receipt):
         mailbox = GoogleHTTP()
         mailbox.rewrite_message_id = True
-        mailbox.fail_send = "after"
+        if not torn_receipt:
+            mailbox.fail_send = "after"
         upstream = google.GMAIL_URL
 
         class Handler(BaseHTTPRequestHandler):
@@ -631,7 +703,8 @@ assert pilot.run_once()
         self.addCleanup(server.shutdown)
 
         key = Fernet.generate_key()
-        tokens = google.EncryptedTokenStore(self.path.parent / "google", key)
+        token_directory = self.path.parent / "google"
+        tokens = google.EncryptedTokenStore(token_directory, key)
         tokens.save(
             "owner",
             {
@@ -654,25 +727,47 @@ assert pilot.run_once()
             self.assertTrue(self.store.approve("owner", original))
             with self.store.db() as db:
                 db.execute("UPDATE tasks SET due=? WHERE kind='sms'", (self.now + 600,))
-            self.assertTrue(self.pilot.run_once())
+            if torn_receipt:
+
+                def finish_send():
+                    self.assertTrue(self.pilot.run_once())
+                    self.assertEqual(self.store.task(original)["state"], "verified")
+
+                self.reopen_with_torn_commit(finish_send)
+                issuing = self.store.task(original)
+                self.assertEqual(
+                    (issuing["stage"], issuing["state"], issuing["result"]), ("issuing", "running", None)
+                )
+                self.now += 30
+                self.restart_worker()
+            else:
+                self.assertTrue(self.pilot.run_once())
             task = self.store.task(original)
-            self.assertEqual((task["state"], task["error"]), ("uncertain", "google-network-error"))
+            error = "worker-interrupted" if torn_receipt else "google-network-error"
+            self.assertEqual((task["state"], task["error"]), ("uncertain", error))
             self.assertEqual(mailbox.send_count, 1)
             message = mailbox.parsed("sent1")
             self.assertEqual(message["To"], PAYLOAD["to"])
             self.assertEqual(message["Subject"], PAYLOAD["subject"])
             self.assertEqual(message.get_content().replace("\r\n", "\n"), PAYLOAD["body"] + "\n")
             digest = str(message["X-Vance-Operation"]).strip()
-            self.assertIsNone(tokens.operation("owner", original, digest)["payload"])
+            saved_receipt = tokens.operation("owner", original, digest)["payload"]
+            if torn_receipt:
+                self.assertEqual(saved_receipt["external_id"], "sent1")
+                self.assertTrue(saved_receipt["verified"])
+            else:
+                self.assertIsNone(saved_receipt)
 
+            calls_after_send = len(mailbox.calls)
             self.sms("Company offline")
             self.now += 3 * 86400
             self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
-            tokens = google.EncryptedTokenStore(self.path.parent / "google", key)
+            tokens = google.EncryptedTokenStore(token_directory, key)
             self.pilot.local_token_store = tokens
             self.sms("Company online")
             self.assertIn(original, self.sms("HOME REVIEW " + draft["id"])["result"]["reply"])
             self.assertEqual(mailbox.send_count, 1)
+            self.assertEqual(len(mailbox.calls), calls_after_send)
             status = "HOME STATUS " + draft["id"]
             self.model.plan = {
                 "reply": "Invented completion",
@@ -706,10 +801,14 @@ assert pilot.run_once()
             receipt = json.loads(output.getvalue())
             self.assertEqual(receipt["external_id"], "sent1")
             self.assertEqual(receipt["data"]["recipient_delivery"], "unknown")
-            self.assertEqual([call[0] for call in mailbox.calls[before:]], ["GET"] * 3)
-            self.assertEqual(
-                mailbox.calls[before + 1][2]["params"]["q"], "header:X-Vance-Id:" + message["X-Vance-Id"]
-            )
+            if torn_receipt:
+                self.assertEqual(mailbox.calls[before:], [])
+                self.assertEqual(receipt, saved_receipt)
+            else:
+                self.assertEqual([call[0] for call in mailbox.calls[before:]], ["GET"] * 3)
+                self.assertEqual(
+                    mailbox.calls[before + 1][2]["params"]["q"], "header:X-Vance-Id:" + message["X-Vance-Id"]
+                )
             self.assertEqual(self.store.task(original)["state"], "verified")
             self.assertEqual(self.store.task(original)["result"], receipt)
             after = len(mailbox.calls)
