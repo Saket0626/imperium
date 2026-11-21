@@ -1,5 +1,56 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Keep delayed readback echo out of a new caller turn
+
+The signed local fixture replayed the prompt it received at 55 percent
+gain. David's synthetic restatement began 800 ms into the returned
+waveform. The previous wheel recorded “actually this Friday after
+lunch” correctly in both tentative cases, then recorded the end of
+its own prompt as another caller turn and cleared playback again.
+
+When the reply to a restatement starts, the filter now keeps the
+preceding readback's submitted audio as an independent reference.
+The current reply gets the first match attempt. The old reference
+uses strong waveform matches and their short continuity check.
+It holds up to eight seconds of samples and expires ten seconds
+after the estimated echo tail. A new readback, echo reset or stopped
+call also drops that reference.
+
+| Signed phone-format replay | Previous exact turns | Updated exact turns | Updated frames removed after the next reply began |
+| --- | ---: | ---: | ---: |
+| Tentative prompt, 800 ms delay | 0/1 | 1/1 | 64 |
+| Tentative prompt, 1,600 ms delay, clipped return and shifted opening | 0/1 | 1/1 | 62 |
+| Generic prompt, 800 ms delay | 1/1 | 1/1 | 0 |
+
+Here an exact result requires one accepted caller restatement after
+the opening, one prompt, and the actual restatement reaching the
+fixture socket. The prior and updated input hashes matched in all
+three pairs. The updated calls each cleared once and made zero
+external writes. The largest filter time observed on a frame in
+these three runs was 6.90 ms. Source and the shipped wheel each
+passed 82 focused tests, including separate Calendar approval and
+RCS routing. All 156 packaged runtime paths matched source.
+
+The voice evidence uses signed synthetic PCMU, local recognition
+and Windows speech synthesis. Carrier audio and owner listening
+remain open. The owner runtime stayed disabled and spending was $0.
+Next, verify carrier audio and listening once a free approved route
+is available. The Batch A send dependency is tracked separately.
+[Bandwidth evidence](bandwidth-provider.md)
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$wheels = @{before='phone-delayed-readback'; after='phone-overlapped-readback'}
+$probe = @('--source','wheel','--vosk-model','.vance/vosk-acoustic-window/6','--whisper-model','.vance/whisper-tiny-en-d026532','--case','friday','--voice','zira','--overlap-readback-ms','800','--restate','Actually, this Friday after lunch.','--restate-voice','david')
+foreach ($build in @('before','after')) {
+    $wheel = Get-Item ".vance/wheels/$($wheels[$build])/vance_pilot-0.1.0-py3-none-any.whl"
+    $env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --conditions caller-only --candidate-readback --return-readback-ms 800 --output ".vance/NEW-$build-candidate.jsonl"
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --conditions shifted --candidate-readback --return-readback-ms 1600 --clip-returned-readback --output ".vance/NEW-$build-clipped.jsonl"
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --conditions caller-only --return-readback-ms 800 --output ".vance/NEW-$build-generic.jsonl"
+}
+```
+
 ## Reject delayed readback echo during phone restatement
 
 The signed fixture returned the readback it actually received

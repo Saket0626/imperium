@@ -1,7 +1,7 @@
 """Subtract near-identical recent phone playback on the local socket thread."""
 
 from collections import deque
-from dataclasses import replace
+from dataclasses import asdict, dataclass, replace
 import struct
 import time
 
@@ -55,20 +55,24 @@ def _initial_mixed_gain(observed, reference):
     return None
 
 
-class PhoneEcho:
-    """One reply's submitted μ-law reference. An uncertain match passes through."""
+@dataclass
+class _EchoMetrics:
+    frames: int = 0
+    samples: int = 0
+    clipped_frames: int = 0
+    continued_frames: int = 0
+    mixed_frames: int = 0
+    delayed_readback_frames: int = 0
+    replaced_readback_frames: int = 0
+    max_processing_ms: float = 0.0
 
-    def __init__(self):
-        try:
-            import numpy as np
-        except ImportError:
-            np = None
-        self._numeric = np
-        self.frames = self.samples = 0
-        self.clipped_frames = self.continued_frames = 0
-        self.mixed_frames = 0
-        self.delayed_readback_frames = 0
-        self.max_processing_ms = 0.0
+
+class _EchoReference:
+    """The submitted waveform and alignments of one reply."""
+
+    def __init__(self, metrics, numeric):
+        self.metrics = metrics
+        self._numeric = numeric
         self.reset()
 
     def reset(self):
@@ -123,11 +127,10 @@ class PhoneEcho:
         self.chunks.append((at, len(decoded)))
         self._trim(at)
 
-    def reduce(self, frame: PcmFrame, now: float) -> PcmFrame:
+    def reduce(self, frame: PcmFrame, now: float, *, replaced_readback: bool = False) -> PcmFrame:
         self._trim(now)
         if not self.reference or frame.start_sample % 2 or not 240 <= frame.samples <= 1280:
             return frame
-        started = time.perf_counter()
         pcm = struct.unpack(f"<{frame.samples}h", frame.pcm)
         observed = pcm[::2]
         energy = sum(value * value for value in observed)
@@ -144,33 +147,33 @@ class PhoneEcho:
         else:
             match = self._continue_alignment(frame, observed)
             if match is not None:
-                self.continued_frames += 1
-            elif not quiet:
+                self.metrics.continued_frames += 1
+            elif not quiet and not replaced_readback:
                 match = self._match_mixed(frame, observed, energy, recent)
                 if match is not None:
                     self._align(frame, match, mixed=True)
         if match is None:
-            self.max_processing_ms = max(self.max_processing_ms, (time.perf_counter() - started) * 1000)
             return frame
         start, gain, limit = match
         if start < recent:
-            self.delayed_readback_frames += 1
+            self.metrics.delayed_readback_frames += 1
+        if replaced_readback:
+            self.metrics.replaced_readback_frames += 1
         reference = self.reference[start : start + len(observed) + 1]
         if limit is not None:
             # The phone clips before we interpolate to 16 kHz.
             reference = [max(-limit, min(limit, round(gain * sample))) for sample in reference]
             gain = 1
-            self.clipped_frames += 1
+            self.metrics.clipped_frames += 1
         residual = []
         for index, (here, after) in enumerate(zip(reference, reference[1:])):
             for sample, echo in ((pcm[index * 2], here), (pcm[index * 2 + 1], (here + after) // 2)):
                 residual.append(max(-32768, min(32767, sample - round(gain * echo))))
-        self.frames += 1
-        self.samples += len(residual)
+        self.metrics.frames += 1
+        self.metrics.samples += len(residual)
         if self._mixed_alignment:
-            self.mixed_frames += 1
+            self.metrics.mixed_frames += 1
             self.last_mixed_sample = frame.start_sample + frame.samples
-        self.max_processing_ms = max(self.max_processing_ms, (time.perf_counter() - started) * 1000)
         return replace(frame, pcm=struct.pack(f"<{len(residual)}h", *residual))
 
     def _align(self, frame, match, *, mixed):
@@ -283,13 +286,66 @@ class PhoneEcho:
                 at = self.signs.find(anchor, at + 1, last_start + offset + _ANCHOR)
         return best
 
+
+class PhoneEcho:
+    """Filter current playback and at most one recently replaced readback."""
+
+    def __init__(self):
+        try:
+            import numpy as np
+        except ImportError:
+            np = None
+        self._metrics = _EchoMetrics()
+        self._current = _EchoReference(self._metrics, np)
+        self._previous_readback: _EchoReference | None = None
+
+    @property
+    def reference(self):
+        return self._current.reference
+
+    @property
+    def last_mixed_sample(self):
+        return self._current.last_mixed_sample
+
+    def reset(self):
+        self._current.reset()
+        self._previous_readback = None
+
+    def replace_reply(self, now):
+        self.expire_readback(now)
+        if self._current.readback_until and self.reference:
+            # A caller can finish their correction while a delayed copy of
+            # the prompt is still returning. Keep its alignment independent
+            # of the new reply so this tail cannot become another caller turn.
+            self._previous_readback = self._current
+            self._current = _EchoReference(self._metrics, self._current._numeric)
+        else:
+            self._current.reset()
+
+    def keep_readback_until(self, expires):
+        self._previous_readback = None
+        self._current.keep_readback_until(expires)
+
+    def expire_readback(self, now):
+        self._current.expire_readback(now)
+        if self._previous_readback is not None and now >= self._previous_readback.readback_until:
+            self._previous_readback = None
+
+    def submitted(self, data, at):
+        self._current.submitted(data, at)
+
+    def reduce(self, frame: PcmFrame, now: float) -> PcmFrame:
+        self.expire_readback(now)
+        if not self.reference and self._previous_readback is None:
+            return frame
+        started = time.perf_counter()
+        cleaned = self._current.reduce(frame, now)
+        if cleaned is frame and self._previous_readback is not None:
+            cleaned = self._previous_readback.reduce(frame, now, replaced_readback=True)
+        self._metrics.max_processing_ms = max(
+            self._metrics.max_processing_ms, (time.perf_counter() - started) * 1000
+        )
+        return cleaned
+
     def snapshot(self):
-        return {
-            "frames": self.frames,
-            "samples": self.samples,
-            "clipped_frames": self.clipped_frames,
-            "continued_frames": self.continued_frames,
-            "mixed_frames": self.mixed_frames,
-            "delayed_readback_frames": self.delayed_readback_frames,
-            "max_processing_ms": self.max_processing_ms,
-        }
+        return asdict(self._metrics)

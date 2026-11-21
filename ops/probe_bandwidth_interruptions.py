@@ -58,6 +58,7 @@ def trial(
     readback_decoder=None,
     restatement=None,
     return_readback_ms=None,
+    overlap_readback_ms=None,
     clip_returned_readback=False,
 ):
     from probe_phone_echo import mixed
@@ -238,16 +239,27 @@ def trial(
                     delivered = next_clip and received_after_clear == next_clip
                     if return_readback_ms is not None and delivered:
                         send(quiet * ((return_readback_ms + 19) // 20))
-                        returned_readback = mixed(
-                            bytes(received_after_clear), b"", 0.55, clipped=clip_returned_readback
-                        )
-                        send(returned_readback)
+                        echo = bytes(received_after_clear)
+                        caller = b""
+                        if overlap_readback_ms is not None:
+                            offset = overlap_readback_ms * 8
+                            assert offset < len(echo) and restatement is not None
+                            caller = b"\xff" * offset + restatement
+                            echo = echo.ljust(len(caller), b"\xff")
+                        returned_readback = mixed(echo, caller, 0.55, clipped=clip_returned_readback)
+                        if overlap_readback_ms is None:
+                            send(returned_readback)
+                        else:
+                            send(returned_readback[:offset])
+                            restatement_sent_at = time.monotonic()
+                            send(returned_readback[offset:])
                         send(quiet * 62)
-                    if restatement is not None and delivered:
+                    if restatement is not None and delivered and overlap_readback_ms is None:
                         # Separate the fresh caller turn from the readback's echo tail.
                         send(quiet * 24)
                         restatement_sent_at = time.monotonic()
                         send(restatement)
+                    if restatement_sent_at is not None:
                         deadline = time.monotonic() + 3
                         while restatement_reply_at is None and time.monotonic() < deadline:
                             send(quiet)
@@ -327,6 +339,7 @@ def trial(
             else None,
             "readback_audio_ms": len(next_clip) / 8 if next_clip else None,
             "returned_readback_sha256": sha256(returned_readback).hexdigest() if returned_readback else None,
+            "overlap_readback_ms": overlap_readback_ms,
             "restatement_sent": restatement_sent_at is not None,
             "readback_end_to_fresh_reply_ms": (restatement_reply_at - readback_complete_at) * 1000
             if restatement_reply_at is not None and readback_complete_at is not None

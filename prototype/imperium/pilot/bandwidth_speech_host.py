@@ -964,7 +964,7 @@ class _Call:
             )
         self.generation, self.carrier_generation = reply.generation, reply.carrier_generation
         self.reference, self.playback = reply.reference, reply.audio
-        self.echo.reset()
+        self.echo.replace_reply(time.monotonic())
         self.last_filtered_sample = 0
         self.play_at = time.monotonic()
         self.playback_started_at = None

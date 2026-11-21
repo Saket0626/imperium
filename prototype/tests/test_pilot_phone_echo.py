@@ -104,15 +104,15 @@ class PhoneEchoTests(unittest.TestCase):
         observed = PcmFrame(self.binding, 1920, 10.42, struct.pack("<320h", *mixed))
         self.assertLess(sum(sample**2 for sample in mixed[::2]), 160 * 300**2)
         self.assertIs(self.echo.reduce(observed, 10.5), observed)
-        self.assertIsNone(self.echo.alignment)
+        self.assertIsNone(self.echo._current.alignment)
 
         loud = struct.unpack("<320h", self.frame(signal[:161]).pcm)
         clean = struct.pack("<320h", *(round(sample * 0.55) for sample in loud))
         self.echo.reduce(PcmFrame(self.binding, 1600, 10.4, clean), 10.5)
-        alignment = self.echo.alignment
+        alignment = self.echo._current.alignment
         residual = self.echo.reduce(observed, 10.52)
         self.assertLessEqual(max(abs(a - b) for a, b in zip(struct.unpack("<320h", residual.pcm), caller)), 1)
-        self.assertEqual(self.echo.alignment, alignment)
+        self.assertEqual(self.echo._current.alignment, alignment)
         unrelated = PcmFrame(self.binding, 1920, 10.42, struct.pack("<320h", *(-sample for sample in mixed)))
         self.assertIs(self.echo.reduce(unrelated, 10.52), unrelated)
 
@@ -127,10 +127,10 @@ class PhoneEchoTests(unittest.TestCase):
         self.echo.reset()
         self.assertIs(self.echo.reduce(future, 11.6), future)
         self.assertEqual(self.echo.reference, [])
-        self.assertEqual(self.echo.signs, b"")
+        self.assertEqual(self.echo._current.signs, b"")
 
     def test_delayed_readback_uses_strong_waveform_matches_and_expires(self):
-        self.echo._numeric = None
+        self.echo._current._numeric = None
         self.echo.keep_readback_until(20.0)
         self.echo.submitted(self.audio, 10.0)
         source = self.frame(self.audio[113:274], at=14.0)
@@ -152,12 +152,12 @@ class PhoneEchoTests(unittest.TestCase):
         for index in range(225):
             self.echo.submitted(self.audio[:320], 10 + index * 0.04)
         self.assertEqual(len(self.echo.reference), 64000)
-        self.assertEqual(len(self.echo.reference), len(self.echo.signs))
+        self.assertEqual(len(self.echo.reference), len(self.echo._current.signs))
         self.echo.expire_readback(30.0)
         self.assertEqual(self.echo.reference, [])
 
     def test_competing_speech_requires_a_second_consistent_echo_fit(self):
-        if self.echo._numeric is None:
+        if self.echo._current._numeric is None:
             self.skipTest("requires the optional voice-lab numerical dependency")
         self.echo.submitted(self.audio, 10.0)
         noise = random.Random(25)
@@ -190,7 +190,7 @@ class PhoneEchoTests(unittest.TestCase):
         self.assertEqual(self.echo.last_mixed_sample, 0)
 
     def test_strong_initial_echo_can_be_confirmed_by_two_parts_of_one_frame(self):
-        if self.echo._numeric is None:
+        if self.echo._current._numeric is None:
             self.skipTest("requires the optional voice-lab numerical dependency")
         self.echo.submitted(self.audio, 10.0)
         raw = struct.unpack("<320h", self.frame(self.audio[111:272]).pcm)
@@ -208,4 +208,32 @@ class PhoneEchoTests(unittest.TestCase):
         for index in range(100):
             self.echo.submitted(self.audio[:320], 10 + index * 0.02)
         self.assertLessEqual(len(self.echo.reference), 8000)
-        self.assertEqual(len(self.echo.reference), len(self.echo.signs))
+        self.assertEqual(len(self.echo.reference), len(self.echo._current.signs))
+
+    def test_replacing_readback_keeps_only_one_old_reference_until_expiry(self):
+        self.echo.keep_readback_until(20.0)
+        self.echo.submitted(self.audio, 10.0)
+        returned = self.frame(self.audio[113:274], at=14.0)
+        self.echo.replace_reply(13.0)
+        replacement = random.Random(36).randbytes(640)
+        self.echo.submitted(replacement, 14.0)
+        recent = self.frame(replacement[221:382], at=14.4)
+        unrelated = self.frame(random.Random(39).randbytes(161), at=14.4)
+
+        self.assertEqual(self.echo.reduce(recent, 14.45).pcm, bytes(640))
+        self.assertEqual(self.echo.reduce(returned, 14.45).pcm, bytes(640))
+        self.assertIs(self.echo.reduce(unrelated, 14.45), unrelated)
+        self.assertEqual(self.echo.snapshot()["replaced_readback_frames"], 1)
+
+        self.echo.expire_readback(20.0)
+        self.assertIs(self.echo.reduce(returned, 20.0), returned)
+        self.echo.replace_reply(21.0)
+        self.echo.keep_readback_until(30.0)
+        self.echo.submitted(self.audio, 21.0)
+        self.echo.replace_reply(24.0)
+        self.echo.keep_readback_until(35.0)
+        self.echo.submitted(replacement, 24.0)
+        self.assertIs(self.echo.reduce(returned, 25.0), returned)
+        self.echo.replace_reply(25.1)
+        self.echo.reset()
+        self.assertIs(self.echo.reduce(recent, 25.2), recent)

@@ -792,7 +792,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         call.session = SimpleNamespace(current=lambda generation: generation == 2)
         call.capture = None
         call.timing = []
-        call.echo = SimpleNamespace(reset=lambda: None, submitted=lambda *_: None)
+        call.echo = PhoneEcho()
         reply = _SpokenReply(2, 3, "fixture", b"x" * 1600, {})
         with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.0):
             call._receive_reply(reply, {"end_of_speech_at": 9.0})
@@ -887,7 +887,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         )
         call.session = SimpleNamespace(current=lambda generation: generation == 2)
         call.timing = []
-        call.echo = SimpleNamespace(reset=lambda: None, submitted=lambda *_: None)
+        call.echo = PhoneEcho()
         reply = _SpokenReply(2, 3, "fixture", b"x" * 640, {})
         for backchannel, deadline in ((False, 1.20), (True, 1.85)):
             with self.subTest(backchannel=backchannel):
@@ -1028,7 +1028,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         call.session = SimpleNamespace(current=lambda generation: generation == 2)
         call.capture = None
         call.timing = []
-        call.echo = SimpleNamespace(reset=lambda: None, submitted=lambda *_: None)
+        call.echo = PhoneEcho()
         with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.0):
             call._receive_reply(
                 _SpokenReply(2, 3, "fixture", b"x" * 320 + b"y" * 320, {}), {"end_of_speech_at": 9.0}

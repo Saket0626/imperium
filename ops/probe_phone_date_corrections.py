@@ -107,6 +107,12 @@ def main():
     )
     parser.add_argument("--controls", type=Path, help="Preserved synthetic waveform manifest for controls")
     parser.add_argument(
+        "--overlap-readback-ms",
+        type=int,
+        choices=(0, 800, 1600),
+        help="Start the restatement this far into the returned waveform",
+    )
+    parser.add_argument(
         "--clip-returned-readback", action="store_true", help="Clip the returned readback waveform"
     )
     args = parser.parse_args()
@@ -118,6 +124,8 @@ def main():
         args.clip_returned_readback and not args.return_readback_ms
     ):
         parser.error("the follow-up voice requires a restatement and clipping requires a returned readback")
+    if args.overlap_readback_ms is not None and not (args.restate and args.return_readback_ms):
+        parser.error("overlap requires a returned readback and a restatement")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
 
     from vosk import Model, SetLogLevel
@@ -190,6 +198,7 @@ def main():
                             readback_decoder=alternate if args.candidate_readback else None,
                             restatement=restatement,
                             return_readback_ms=args.return_readback_ms if phrase else None,
+                            overlap_readback_ms=args.overlap_readback_ms if phrase else None,
                             clip_returned_readback=args.clip_returned_readback,
                         )
                     except (AssertionError, TimeoutError, ConnectionClosed) as error:

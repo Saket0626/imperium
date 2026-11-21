@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — filter readback overlap across consecutive replies
+
+- A synthetic caller spoke over the delayed tentative readback.
+  Two prior-wheel calls captured the correct words, then treated
+  the end of the prompt as a second caller turn. The packaged fix
+  kept the preceding readback eligible for strong waveform matching
+  after the new reply began. Both matched replays and the generic
+  control admitted exactly one caller restatement, with one clear.
+- Source and wheel each passed 82 focused tests. The owner task
+  remained disabled and the original SMS receipt was preserved.
+  Next, use an approved free carrier route to test a real conversation
+  and separately verify the outstanding handset text path. $0.
+  [Overlap evidence](docs/speech-pipeline-timing.md#keep-delayed-readback-echo-out-of-a-new-caller-turn)
+
 ## Active increment — filter returned readbacks before admitting fresh caller speech
 
 - Returning the previous wheel's readbacks 800 ms late caused both
