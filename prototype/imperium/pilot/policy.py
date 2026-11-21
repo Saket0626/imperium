@@ -51,7 +51,7 @@ _DRAFT_MAIL_PREFIX = (
 )
 _MAIL_QUOTED_VALUE = r'"(?:[^"\\]|\\.)*"|“[^”]*”'
 _MAIL_LITERAL = re.compile(
-    rf"(?:{_DIRECT_MAIL_PREFIX}|{_DRAFT_MAIL_PREFIX})(?:{_MAIL_ADDRESS}|{MAIL_ALIAS})\s+with\s+"
+    rf"(?:{_DIRECT_MAIL_PREFIX}|{_DRAFT_MAIL_PREFIX})(?:(?P<address>{_MAIL_ADDRESS})|{MAIL_ALIAS})\s+with\s+"
     rf"(?:(?:exact\s+)?subject\s+(?P<subject>{_MAIL_QUOTED_VALUE})"
     rf"(?:\s+and\s+(?:exact\s+)?body\s+(?P<body>{_MAIL_QUOTED_VALUE}))?"
     rf"|(?:exact\s+)?body\s+(?P<body_only>{_MAIL_QUOTED_VALUE}))"
@@ -82,11 +82,11 @@ def owner_names_mail_destination(text, recipient):
 
 
 def owner_mail_literals(text: str) -> dict[str, str]:
-    """Read quoted fields of a direct mail request as recipient-facing data."""
+    """Preserve a literal address and quoted payload in a bounded owner mail request."""
     match = _MAIL_LITERAL.fullmatch(text.strip())
     if not match:
         return {}
-    fields = {}
+    fields = {"to": match["address"]} if match["address"] is not None else {}
     for name, quoted in (("subject", match["subject"]), ("body", match["body"] or match["body_only"])):
         if quoted is not None:
             value = quoted[1:-1]

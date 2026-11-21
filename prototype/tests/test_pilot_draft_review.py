@@ -308,6 +308,47 @@ class RecipientReviewTests(unittest.TestCase):
         self.assertEqual(self.store.task(task["id"])["args"]["arguments"], self.arguments)
         self.assertEqual(self.store.task(task["id"])["state"], "verified")
 
+    def test_literal_recipient_controls_review_and_grant_when_model_picks_another_address(self):
+        model_args = self.arguments
+        self.arguments = dict(
+            model_args, to="riley@example.test", body="The front desk is alex@example.test."
+        )
+        text = (
+            'Please send an email to riley@example.test with exact subject "Workshop" '
+            'and exact body "The front desk is alex@example.test." now.'
+        )
+        task = self.propose(text, 2, arguments=model_args)
+        self.assertEqual(task["args"]["arguments"], self.arguments)
+        self.assertEqual(task["state"], "proposed")
+        review = self.store.task(task["parent"])["result"]["reply"]
+        self.assertIn('To: "riley@example.test"', review)
+        self.assertIn('Message: "The front desk is alex@example.test."', review)
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        for _ in range(2):
+            self.assertEqual(self.post("APPROVE " + task["id"], 3), "200 OK")
+            self.drain()
+        self.assert_one_exact_send()
+
+    def test_old_queued_literal_recipient_is_rechecked_after_store_reopen(self):
+        text = 'Send an email to alex@example.test with body "The slides are ready."'
+        task = self.propose(text, 2)
+        legacy = dict(task["args"], arguments=dict(self.arguments, to="riley@example.test"))
+        legacy.pop("mail_literal", None)
+        self.store.grant("owner", "gmail.send", {"to": ["riley@example.test"]}, self.now + 1000)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET args=?,approved_until=?,action_digest=NULL WHERE id=?",
+                (json.dumps(legacy), self.now + 200, task["id"]),
+            )
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.connector = self.google
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.store.task(task["id"])["state"], "failed")
+
     def test_legacy_pending_mail_with_rewritten_literal_is_blocked_after_reopen(self):
         text = 'Send an email to alex@example.test with body "The slides are ready."'
         for event, linked in ((2, True), (3, False)):
@@ -349,7 +390,10 @@ class RecipientReviewTests(unittest.TestCase):
         session = LocalVoiceSession(self.pilot, "owner")
         self.addCleanup(session.close)
         self.model.plan = {
-            "action": {"name": "gmail.send", "arguments": dict(self.arguments, body="Unrelated text")},
+            "action": {
+                "name": "gmail.send",
+                "arguments": dict(self.arguments, to="riley@example.test", body="Unrelated text"),
+            },
             "reply": "",
         }
         text = f"Compose an email to {self.arguments['to']} with body {json.dumps(self.arguments['body'])}."

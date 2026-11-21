@@ -159,6 +159,43 @@ new fixture cases passed schema and expected-payload validation.
 The owner runtime stayed disabled, the protected Bandwidth evidence
 matched and spending was $0. Live handset and voice acceptance remain open.
 
+### Test declarative examples in the Butler prompt
+
+This paired fixture changed just the illustrative wording sentence,
+from a question to a short statement. Both arms used v19 instructions,
+the same Qwen3-4B process, identical inputs and separate authenticated
+fixture accounts. The shipped Butler example ran first. The candidate
+ran second with an already-used model slot. Each ran five model turns
+and two inference-free controls through the packaged shared worker.
+
+Both arms asked for scheduling details after the owner mentioned an
+unrelated workshop, then recalled its name correctly. Both asked for
+missing details on the actual rehearsal request. Both proposed Calendar
+work internally when the user mentioned a separate club's time. The
+host held both proposals and replied “I left your calendar alone.”
+That reply correctly reports the lack of an effect and misses the
+conversational update. The explicit calendar request in each arm
+received an exact review and made one fixture read after approval.
+There were zero Calendar writes or live provider calls.
+
+First ordinary model turns after warm-up took 22.05 and 17.67 seconds
+in arm order. Per-arm medians were 22.05 and 20.11 seconds. The
+nearest-rank p95s were 29.47 and 29.59 seconds (five turns per arm).
+These are sample summaries from one fixed order with concurrent local
+checks. Keep the current wording examples. Next, measure whether the
+planner can answer the off-topic update naturally while still holding
+the unsupported action and preserving the exact requested review.
+
+```powershell
+$wheel = Get-Item .vance/wheels/mac-delivery-wal/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -u .vance/compare-statement-profile-example.py profile-statement-repeat --prefill --managed-catalog
+```
+
+Both arms used the 2a62caa wheel. The ignored report is
+`.vance/handset-native-profile-statement-1/report.json`. The local
+wrapper exited 0 and its listener closed. Owner task disabled, $0 spend.
+
 ## Give the owner space on text
 
 The earlier text worker sent “hold on” to model planning and asked

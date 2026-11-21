@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Active increment — keep the owner-addressed recipient in an exact mail draft
+
+- Signed text and local voice now preserve the explicitly typed
+  recipient inside the bounded exact-draft contract. The review shows
+  that address, and the named address in the quoted body stays text.
+  Standing permission for the model's substituted address cannot
+  send the owner-addressed draft.
+- The prior wheel failed three cases. A previously approved fixture
+  with a different recipient reached the fixture provider. The updated
+  parser blocked that stale action after restart and a fresh exact
+  approval produced one write to the intended recipient.
+- Source passed 52 focused checks and the exact package passed 244.
+  Owner disabled, $0.
+  [Recipient evidence](docs/mail-recipient-review.md#preserve-the-address-in-an-exact-mail-request)
+- A matched Qwen test changed only the Butler wording example. Both
+  arms asked for logistics after a casual update and each proposed
+  unrelated Calendar work internally. The host held both proposals
+  and both explicit requests produced one exact fixture read each.
+  Keep the current prompt and improve the reply to the unrelated
+  update while preserving the hold.
+  [Matched wording evidence](docs/batch-a-evidence.md#test-declarative-examples-in-the-butler-prompt)
+
 ## Active increment — reconcile a bound iMessage reply from the Mac
 
 - The relay can read the matching native delivery mark from the exact

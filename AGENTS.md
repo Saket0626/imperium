@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest literal recipient evidence in docs/mail-recipient-review.md.
+  The shared exact-mail parser preserves the literal address from the
+  owner input before permission and review. A legacy fixture with a
+  differing address stayed out of dispatch. Owner disabled, $0.
+
 - Latest Mac iMessage reconciliation evidence in docs/messaging-channels.md.
   The private relay checks a matching WAL delivery mark after trusted
   acceptance pins the GUID. The approved Mac's causal send and actual

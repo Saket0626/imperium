@@ -119,3 +119,35 @@ processes closed their listener.
 
 Live handset verification remains gated by Bandwidth's outbound 403. No
 real message, owner account change or spending was needed for this increment.
+
+## Preserve the address in an exact mail request
+
+A direct request with a full literal recipient and quoted subject or
+body now preserves that address alongside the quoted fields. Text and
+voice still use the model for intent and drafting. The shared literal
+parser supplies the explicit values before permission and review checks.
+An address inside the quoted body stays part of the message. Requests
+with named contacts, multiple possible destinations or other wording
+continue through their existing contact and exact review policy.
+
+Three checks failed against the previous package. A text review and a
+voice review both carried the model's substituted recipient. A fixture
+for an older approved action with a different recipient made a write
+after restart. With the updated parser, the text fixture showed and
+sent the owner-addressed payload once after fresh approval. A standing
+grant for the model's proposed address yielded zero writes. The voice
+review preserved the literal recipient. The restarted action with the
+different address made zero provider calls. These runs use authenticated
+text fixtures, a local voice transcript and a fixture Gmail mailbox.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/explicit-mail-recipient
+$wheel = Get-Item .vance/wheels/explicit-mail-recipient/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.policy as policy; assert '.whl' in policy.__file__; unittest.main(module=None)" -q test_pilot_draft_review test_pilot_policy test_pilot_google_review test_pilot_google test_pilot_messages test_pilot_service test_pilot_revisions test_pilot_bandwidth_integration test_pilot_local_voice
+```
+
+Source passed 52 focused tests and the exact package passed 244.
+All 158 packaged runtime paths matched source. Owner runtime disabled,
+zero real provider writes and $0 spent. The next live milestone remains
+the verified handset conversation through an authorized messaging route.
