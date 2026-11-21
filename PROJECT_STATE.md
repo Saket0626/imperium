@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — shorten tentative readbacks and verify fresh restatements
+
+- The same clean and shifted input produced an exact fresh turn
+  after all three prompt variants. Audio duration was 3.98 seconds
+  for the generic prompt, 7.40 for the earlier tentative prompt and
+  6.47 for the shorter tentative prompt. Both open-ended paraphrase
+  trials were also exact. The generic prompt remains the default.
+- Short affirmative and negative replies keep the bounded restatement
+  window active. The signed Calendar fixture kept “yeah” and “no”
+  out of history, and an exact restatement plus separate SMS approval
+  produced one fixture event. Low-confidence restatements ask again
+  even after playback ends. Source and wheel each passed 79 tests.
+- Next, stress the boundary with delayed readback echo and compare
+  caller recovery across additional voices and actual handset
+  conditions. Human and carrier evidence remain open. Owner disabled, $0.
+  [Restatement comparison](docs/speech-pipeline-timing.md#shorten-tentative-readbacks-and-test-open-ended-restatement)
+
 ## Active increment — ask for fresh caller words after tentative readback
 
 - The optional local decoder is limited to six seconds of PCM

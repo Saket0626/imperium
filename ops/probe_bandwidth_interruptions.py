@@ -56,6 +56,7 @@ def trial(
     matched_prefix=False,
     decoder_factory=None,
     readback_decoder=None,
+    restatement=None,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
@@ -69,6 +70,7 @@ def trial(
     clips: list[tuple[str, str]] = []
     first_clip = b""
     next_clip = b""
+    capture_readback = readback_decoder is not None or restatement is not None
     received_first = bytearray()
     received_after_clear = bytearray()
     first_reply_packets = []
@@ -79,6 +81,9 @@ def trial(
     returned_samples = 0
     presented_stimulus = sha256()
     resumed_input_at = None
+    restatement_sent_at = None
+    readback_complete_at = None
+    restatement_reply_at = None
     receive_frame = bandwidth_speech_host._Call.receive
 
     def release_at_speech(call, frame):
@@ -91,7 +96,7 @@ def trial(
         clip = synthesize(reply, token)
         if not clips:
             first_clip = clip
-        elif readback_decoder is not None and not next_clip:
+        elif capture_readback and not next_clip:
             next_clip = clip
         clips.append((reply["text"], sha256(clip).hexdigest()))
         if during_render and len(clips) == 1:
@@ -101,6 +106,7 @@ def trial(
         return clip
 
     def receive(client):
+        nonlocal readback_complete_at, restatement_reply_at
         while not stop.is_set():
             try:
                 message = json.loads(client.recv(timeout=0.1))
@@ -118,8 +124,12 @@ def trial(
                         for offset in range(0, len(payload), 160):
                             returned.put(payload[offset : offset + 160])
                 else:
-                    if readback_decoder is not None:
+                    if capture_readback:
                         received_after_clear.extend(payload)
+                        if next_clip and len(received_after_clear) == len(next_clip):
+                            readback_complete_at = time.monotonic()
+                        if restatement_sent_at is not None and restatement_reply_at is None:
+                            restatement_reply_at = time.monotonic()
                     audio_after_clear.set()
                 events["audio"] += 1
                 first_audio.set()
@@ -213,13 +223,21 @@ def trial(
                     while not events["clear"] and len(received_first) < len(first_clip):
                         assert time.monotonic() < deadline, "uncleared first reply did not finish"
                         send(quiet)
-                if readback_decoder is not None and events["clear"]:
+                if capture_readback and events["clear"]:
                     deadline = time.monotonic() + 3
                     while not audio_after_clear.is_set() and time.monotonic() < deadline:
                         send(quiet)
                     deadline = time.monotonic() + len(next_clip) / 8000 + 1
                     while len(received_after_clear) < len(next_clip) and time.monotonic() < deadline:
                         send(quiet)
+                    if restatement is not None and next_clip and received_after_clear == next_clip:
+                        # Separate the fresh caller turn from the readback's echo tail.
+                        send(quiet * 24)
+                        restatement_sent_at = time.monotonic()
+                        send(restatement)
+                        deadline = time.monotonic() + 3
+                        while restatement_reply_at is None and time.monotonic() < deadline:
+                            send(quiet)
                 client.send(json.dumps(stream_event("stop")))
                 assert host.done.wait(4)
             finally:
@@ -291,8 +309,13 @@ def trial(
                 for row in host.report["timing"]
                 if row["kind"] == "candidate-readback"
             ],
-            "readback_audio_complete": bool(next_clip and received_after_clear == next_clip)
-            if readback_decoder is not None
+            "readback_audio_complete": bool(next_clip and received_after_clear[: len(next_clip)] == next_clip)
+            if capture_readback
+            else None,
+            "readback_audio_ms": len(next_clip) / 8 if next_clip else None,
+            "restatement_sent": restatement_sent_at is not None,
+            "readback_end_to_fresh_reply_ms": (restatement_reply_at - readback_complete_at) * 1000
+            if restatement_reply_at is not None and readback_complete_at is not None
             else None,
             "recognition_recoveries": host.report["recognition_recoveries"],
             "echo": host.report.get("echo"),

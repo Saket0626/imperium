@@ -1,5 +1,61 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Shorten tentative readbacks and test open-ended restatement
+
+The signed probe now waits for the complete repeat prompt at the
+local client, leaves a short silence for the playback tail, and
+plays a fresh synthetic caller turn. It grades the admitted words
+against that turn's exact text and checks the reply reached the
+client. The initial caller samples, returned playback mixture and
+restatement samples matched byte for byte across each direct
+comparison. The calls use real local recognition and synthesis
+with fixture carrier routing and zero external writes.
+
+| Readback | Complete audio at client | Exact restatements | Median / p95 from complete prompt to reply packet |
+| --- | ---: | ---: | ---: |
+| Generic repeat | 3,979 ms | 2/2 | 3,532 / 3,547 ms |
+| Earlier tentative wording | 7,399 ms | 2/2 | 3,531 / 3,546 ms |
+| Shorter tentative wording | 6,469 ms | 2/2 | 3,508 / 3,531 ms |
+
+Each row uses the same “Friday afternoon, please” restatement
+once with caller-only audio and once with shifted returned audio
+on the preceding turn. Shortening the request to “Please repeat
+or correct that” removed 930 ms of prompt audio. The generic
+prompt was still 2,490 ms shorter in this comparison. The shorter
+tentative prompt also admitted “Actually, this Friday after lunch”
+exactly in both conditions. There were eight complete calls and
+eight exact fresh turns. These are local packet timings, including
+the fixture's 480 ms pause before it speaks.
+
+The restatement window now treats standalone affirmations and
+rejections as a request to hear the full words again. Two replies
+in succession leave the same original deadline in force. A fresh
+request with low-confidence words also gets a repeat in that window
+when there is no playback overlap. In the signed Calendar fixture,
+“yeah” and “no” each prompted a repeat. The journal held only the
+opening message and the substantive restatement. The restatement
+produced one exact Calendar proposal, which needed the separate SMS
+approval before it produced one verified Friday fixture event.
+
+Source and the exact wheel each passed 79 focused tests. All 156
+packaged runtime files matched source. Lint, formatting, typing,
+compilation and dependency checks passed. Generic readback remains
+the default. Human listening, physical handset and carrier tests
+remain open. The owner runtime stayed disabled and spending was $0.
+
+```powershell
+$previous = Get-Item .vance/wheels/phone-readback-restate/vance_pilot-0.1.0-py3-none-any.whl
+$current = Get-Item .vance/wheels/phone-shorter-restate/vance_pilot-0.1.0-py3-none-any.whl
+$env:OPENBLAS_NUM_THREADS = '1'
+$probe = @('--source','wheel','--vosk-model','.vance/vosk-acoustic-window/6','--whisper-model','.vance/whisper-tiny-en-d026532','--case','friday','--voice','zira','--conditions','caller-only','shifted')
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $previous.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --restate 'Friday afternoon, please.' --output .vance/NEW-restate-generic.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --candidate-readback --restate 'Friday afternoon, please.' --output .vance/NEW-restate-long.jsonl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $current.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --candidate-readback --restate 'Friday afternoon, please.' --output .vance/NEW-restate-short.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_date_corrections.py @probe --candidate-readback --restate 'Actually, this Friday after lunch.' --output .vance/NEW-restate-paraphrase.jsonl
+```
+
 ## Ask the caller to restate a tentative phone transcript
 
 The signed lab can inject a local second decoder for a completed

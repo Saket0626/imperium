@@ -994,6 +994,27 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertEqual(call.pending[0], expected)
                 self.assertIsNone(call.capture)
 
+    def test_clean_restatement_still_requires_reliable_words(self):
+        text = "Actually this Friday after lunch"
+        for scores, expected in (
+            ((1.0, 1.0, 0.4, 1.0, 1.0), None),
+            ((0.99,) * 5, text),
+        ):
+            with self.subTest(expected=expected):
+                call = object.__new__(_Call)
+                capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, False, "")
+                capture.voiced = 6400
+                capture.awaiting_restatement = True
+                capture.finishing_at = 1.0
+                call.capture = capture
+                call.restatement_until = 10.0
+                call.recognition = SimpleNamespace(current=lambda _: True, cancel=lambda: None)
+                call._decode(
+                    RecognitionResult(1, capture.id, "flush", 6400, True, text, word_confidences=scores)
+                )
+                self.assertEqual(call.pending[0], expected)
+                self.assertEqual(call.restatement_until, 10.0 if expected is None else 0.0)
+
     def test_post_backchannel_yield_preserves_packet_order_and_resumes_after_quiet(self):
         from imperium.pilot.bandwidth_speech_host import _PlaybackYield
 
@@ -1732,7 +1753,15 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.pilot.local_token_store = tokens
         with (
             self.stream_speech(
-                lambda: Decoder({b"\xa0": opening, b"\x90": ambiguous, b"\x85": "yes", b"\x86": restatement}),
+                lambda: Decoder(
+                    {
+                        b"\xa0": opening,
+                        b"\x90": ambiguous,
+                        b"\x85": "yeah",
+                        b"\x87": "no",
+                        b"\x86": restatement,
+                    }
+                ),
                 synthesize,
                 simulated_source=True,
                 readback_decoder=alternate,
@@ -1744,12 +1773,15 @@ class BandwidthVoiceTests(unittest.TestCase):
             send(b"\x90" * (160 * 24))
             receive_audio(client, b"\x22")
             self.assertIn(tentative, spoken[1])
-            self.assertIn("Please repeat", spoken[1])
+            self.assertIn("Please repeat or correct that.", spoken[1])
             self.assertEqual(len(decoded), 1)
             self.assertEqual(self.actions(), [])
             send(b"\xff" * (160 * 23) + b"\x85" * (160 * 14))
             receive_audio(client, b"\x23")
             self.assertEqual(spoken[2], render_event("transcript_readback", channel="voice"))
+            send(b"\xff" * (160 * 23) + b"\x87" * (160 * 14))
+            receive_audio(client, b"\x24")
+            self.assertEqual(spoken[3], render_event("transcript_readback", channel="voice"))
             self.assertEqual(len(self.model.contexts), 1)
             self.assertEqual(self.actions(), [])
             self.assertEqual(http.create_count, 0)
@@ -1771,7 +1803,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 },
             }
             send(b"\xff" * (160 * 23) + b"\x86" * (160 * 16))
-            receive_audio(client, b"\x24")
+            receive_audio(client, b"\x25")
             (proposal,) = self.actions()
             self.assertEqual(proposal["state"], "proposed")
             self.assertEqual(http.create_count, 0)
@@ -1786,9 +1818,10 @@ class BandwidthVoiceTests(unittest.TestCase):
 
         self.assertEqual(host.report["outcome"], "carrier-stop")
         self.assertEqual(
-            [row["kind"] for row in host.report["timing"]][1:3],
+            [row["kind"] for row in host.report["timing"]][1:4],
             [
                 "candidate-readback",
+                "transcript-readback",
                 "transcript-readback",
             ],
         )

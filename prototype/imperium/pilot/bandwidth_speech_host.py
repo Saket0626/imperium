@@ -76,12 +76,22 @@ _RECOVERY_FRESH_SECONDS = 0.8
 _READBACK_PCM_BYTES = 6 * 32000
 _READBACK_WAIT = 1.25
 _RESTATEMENT_WINDOW = 10.0
-_READBACK_ACKNOWLEDGMENTS = {
+_READBACK_SHORT_REPLIES = {
     ("yes",),
+    ("yeah",),
+    ("yep",),
+    ("yup",),
     ("right",),
     ("correct",),
+    ("exactly",),
     ("that's", "right"),
+    ("that's", "correct"),
     ("yes", "that's", "right"),
+    ("yes", "exactly"),
+    ("no",),
+    ("nope",),
+    ("not", "quite"),
+    ("that's", "wrong"),
 }
 
 
@@ -654,10 +664,12 @@ class _Call:
                     or echo_prefix(tokens, words(capture.reference))
                     or (capture.playback_mixed and capture.opening.unstable)
                 )
-                readback = (
-                    capture.watch and (echo_uncertain or uncertain_transcript(tokens, word_confidences))
-                ) or (capture.awaiting_restatement and tuple(tokens) in _READBACK_ACKNOWLEDGMENTS)
-                if capture.awaiting_restatement:
+                short_reply = capture.awaiting_restatement and tuple(tokens) in _READBACK_SHORT_REPLIES
+                low_confidence = (capture.watch or capture.awaiting_restatement) and uncertain_transcript(
+                    tokens, word_confidences
+                )
+                readback = short_reply or low_confidence or (capture.watch and echo_uncertain)
+                if capture.awaiting_restatement and not readback:
                     self.restatement_until = 0.0
                 if not readback or echo_uncertain:
                     capture.readback_pcm = None
@@ -718,7 +730,7 @@ class _Call:
             preferences = self.session.store.account(self.session.account_id)["preferences"]
             reply["text"] = render_event(
                 "transcript_candidate",
-                f"“{candidate}”. Please repeat your request or correct what I heard.",
+                f"“{candidate}”. Please repeat or correct that.",
                 preferences=preferences,
                 channel="voice",
             )

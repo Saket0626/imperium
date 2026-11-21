@@ -95,10 +95,11 @@ def main():
     parser.add_argument(
         "--candidate-readback", action="store_true", help="Enable tentative readback in signed fixtures"
     )
+    parser.add_argument("--restate", help="Synthetic caller wording to play after a complete readback")
     parser.add_argument("--controls", type=Path, help="Preserved synthetic waveform manifest for controls")
     args = parser.parse_args()
-    if args.output.exists() or (args.candidate_readback and args.clean_only):
-        parser.error("use a fresh output and a signed fixture for candidate readback")
+    if args.output.exists() or ((args.candidate_readback or args.restate) and args.clean_only):
+        parser.error("use a fresh output and a signed fixture for readback and restatement")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
 
     from vosk import Model, SetLogLevel
@@ -127,6 +128,11 @@ def main():
         clips = (*generated_clips(synthesize, cases, voices), *controls)
         for case, phrase, voice, pcmu in clips:
             expected = words(phrase) if phrase else None
+            restatement = None
+            if args.restate and phrase:
+                restatement = synthesize(
+                    {"text": args.restate, "voice": {"voice_id": "sapi:" + voice}}, Cancellation()
+                )
             conditions = ("offline",) if args.clean_only else args.conditions
             if phrase is None:
                 conditions = (conditions[-1],)
@@ -161,15 +167,25 @@ def main():
                             fixed_echo=_ECHO[condition],
                             final_decoders=(("whisper", alternate),),
                             readback_decoder=alternate if args.candidate_readback else None,
+                            restatement=restatement,
                         )
                     except (AssertionError, TimeoutError, ConnectionClosed) as error:
                         failures += 1
                         result = {"fixture_failure": str(error)}
+                    if restatement is not None:
+                        result["restatement_expected"] = args.restate
+                        result["restatement_pcmu_sha256"] = sha256(restatement).hexdigest()
+                        result["restatement_exact"] = (
+                            result.get("transcript_readbacks") == 1
+                            and result.get("restatement_sent") is True
+                            and [words(text) for text in result["fixture_transcripts"][1:]]
+                            == [words(args.restate)]
+                        )
                 report.write(json.dumps(info | result) + "\n")
                 report.flush()
-                score = (
-                    result["whisper"]["exact_utterance"] if args.clean_only else result.get("exact_one_turn")
-                )
+                score = result.get("restatement_exact", result.get("exact_one_turn"))
+                if args.clean_only:
+                    score = result["whisper"]["exact_utterance"]
                 print(case, voice, condition, score, result.get("fixture_failure"), flush=True)
     if failures:
         raise SystemExit(1)

@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest restatement comparison in docs/speech-pipeline-timing.md.
+  Shorter tentative wording removed 930 ms of prompt audio and all
+  eight signed fresh turns were exact. Bare “yeah” and “no” both
+  requested a restatement before separate SMS approval. Generic is
+  default, carrier and human evidence open, owner disabled, $0.
+
 - Latest tentative readback in docs/speech-pipeline-timing.md.
   The opt-in local decoder can quote uncertain words and asks the
   caller to restate. “Yes” requested a repeat. The fresh words made
