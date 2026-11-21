@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 from queue import Queue
+import re
 from tempfile import TemporaryDirectory
 from threading import Event
 from types import SimpleNamespace
@@ -17,16 +18,17 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
-from imperium.pilot.bandwidth import BandwidthAdapter, BandwidthClient, TRIAL_PREFIX
+from imperium.pilot.bandwidth import BUILD_URL, TOKEN_URL, BandwidthAdapter, BandwidthClient, TRIAL_PREFIX
 from imperium.pilot.cli import main
 from imperium.pilot.engine import Pilot
 from imperium.pilot.config import Adapters, build
 from imperium.pilot.contracts import Evidence, ProviderError
-from imperium.pilot.google import CAPABILITIES, EncryptedTokenStore
+from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.revisions import link_action
 from imperium.pilot.service import Application
 from imperium.pilot.store import Store, encode, identity, utc
 from test_pilot_bandwidth import Response, Session, token
+from test_pilot_google import CALENDAR_URL, GoogleHTTP
 
 
 class BandwidthIntegrationTests(unittest.TestCase):
@@ -145,6 +147,230 @@ class BandwidthIntegrationTests(unittest.TestCase):
         with self.store.db() as db:
             providers = {r[0] for r in db.execute("SELECT DISTINCT provider FROM usage")}
         self.assertEqual(providers, {"bandwidth-attempt", "bandwidth"})
+
+    def test_signed_handset_thread_matches_exact_work_and_honest_uncertainty(self):
+        self.now = datetime.fromisoformat("2026-11-19T17:00:00+00:00").timestamp()
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        provider = GoogleHTTP()
+        plan = {"action": None, "reply": "Of course."}
+        model_turns = []
+
+        def respond(**request):
+            model_turns.append(request)
+            return plan.copy(), {}
+
+        fixture = self
+        native_ids = {}
+
+        class HandsetTransport(Session):
+            def post(self, url, **kwargs):
+                self.calls.append((url, kwargs))
+                if url == TOKEN_URL:
+                    return token()
+                fixture.assertEqual(url, BUILD_URL.format(account="1234567"))
+                fixture.assertEqual(kwargs["headers"]["Authorization"], "Bearer synthetic.token")
+                payload = kwargs["json"]
+                fixture.assertEqual(payload["to"], ["+13125550101"])
+                fixture.assertEqual(payload["from"], "+13125550102")
+                fixture.assertNotIn(payload["tag"], native_ids)
+                fixture.payloads.append(payload)
+                native_id = f"fixture-handset-{len(native_ids) + 1}"
+                native_ids[payload["tag"]] = native_id
+                response = Response(
+                    202,
+                    dict(
+                        payload,
+                        id=native_id,
+                        owner=payload["from"],
+                        direction="out",
+                        segmentCount=1,
+                        text=TRIAL_PREFIX + payload["text"],
+                    ),
+                )
+                response.headers = {"X-Request-Id": "fixture-request-" + native_id}
+                return response
+
+        session = HandsetTransport([])
+        self.adapter.client = BandwidthClient(
+            "1234567",
+            "fixture-id",
+            "fixture-secret",
+            session=session,
+            clock=lambda: self.now,
+            submission_observer=lambda operation, record: self.store.record_sms_boundary(
+                "owner", operation, record
+            ),
+        )
+        self.addCleanup(self.adapter.client.close)
+        self.pilot.reasoner = SimpleNamespace(respond=respond)
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.daily_model_calls = 20
+        self.pilot.local_token_store = tokens
+        self.pilot.connector = lambda _: GoogleConnector(
+            "owner", tokens, session=provider, clock=lambda: self.now
+        )
+
+        def drain(*, deliver=True):
+            for _ in range(48):
+                before = len(self.payloads)
+                if not self.pilot.run_once():
+                    return
+                for payload in self.payloads[before:]:
+                    if deliver:
+                        callback = self.terminal(payload["tag"], native_ids[payload["tag"]])
+                        self.assertEqual(self.post([callback, callback]), "200 OK")
+                        self.assertEqual(self.store.task(payload["tag"])["state"], "delivered")
+                self.now += 11
+            self.fail("The handset fixture did not drain")
+
+        def intake(key, text, *, deliver=True):
+            self.now += 1
+            callback = self.event(text, key)
+            self.assertEqual(self.post([callback, callback]), "200 OK")
+            drain(deliver=deliver)
+            return self.store.task(identity("owner", "conversation", key))
+
+        def handset_text(parent, *, since=0):
+            chunks = [
+                re.sub(r"^\(\d+/\d+\) ", "", payload["text"])
+                for payload in self.payloads[since:]
+                if self.store.task(payload["tag"])["parent"] == parent
+            ]
+            self.assertTrue(chunks, f"No text submitted for {parent}")
+            return json.loads('"' + "".join(chunks) + '"')
+
+        self.store.set_provisioned("owner", verified=False)
+        link = self.event(self.store.begin_number_verification("owner"), "handset-link")
+        self.assertEqual(self.post([link], auth=False), "403 Forbidden")
+        self.assertFalse(self.store.account("owner")["provisioned"])
+        self.assertEqual(self.post([link, link]), "200 OK")
+        drain()
+        self.assertTrue(self.store.account("owner")["provisioned"])
+        self.assertTrue(self.store.account("owner")["enabled"])
+        intake("handset-style", "style butler")
+        plan["reply"] = "I will remember that the workshop is called Lantern."
+        intake("handset-chat", "I am planning a workshop named Lantern.")
+        plan["reply"] = "You called the workshop Lantern."
+        chat = intake("handset-context", "What did I call it?")
+        self.assertIn("workshop named Lantern", json.dumps(model_turns[-1]["history"]))
+        self.assertEqual(model_turns[-1]["wording_profile"], "butler")
+        self.assertEqual(handset_text(chat["id"]), plan["reply"])
+
+        plan["action"] = {
+            "name": "calendar.plan",
+            "arguments": {
+                "operation": "calendar.availability",
+                "day": {"kind": "date", "value": "2026-11-20"},
+                "start_time": "09:00",
+                "end_time": "10:00",
+            },
+        }
+        lookup = intake("handset-lookup", "Check my calendar November 20, 2026 from 9 AM to 10 AM.")
+        lookup_id = lookup["result"]["action"]
+        self.assertEqual(provider.calls, [])
+        first_lookup_result = len(self.payloads)
+        intake("handset-lookup-approve", f"APPROVE {lookup_id}")
+        self.assertEqual(self.store.task(lookup_id)["state"], "verified")
+        self.assertIn(
+            "No busy time was returned for that window", handset_text(lookup_id, since=first_lookup_result)
+        )
+        self.assertEqual(
+            [(method, url, fields["json"]) for method, url, fields in provider.calls],
+            [
+                (
+                    "POST",
+                    CALENDAR_URL + "/freeBusy",
+                    {
+                        "timeMin": "2026-11-20T09:00:00-06:00",
+                        "timeMax": "2026-11-20T10:00:00-06:00",
+                        "items": [{"id": "primary"}],
+                        "calendarExpansionMax": 10,
+                    },
+                )
+            ],
+        )
+
+        payload = {"to": "sam@example.test", "subject": "Lantern workshop", "body": "Can you come Thursday?"}
+        plan["action"] = {"name": "gmail.send", "arguments": payload}
+        reviewed = intake("handset-draft", "Draft the workshop email to sam@example.test.")
+        original = reviewed["result"]["action"]
+        self.assertIn(payload["body"], handset_text(original))
+        literal = "Can you come Friday at 2 PM Central instead?"
+        plan["action"] = {"name": "gmail.send", "arguments": {"body": "Friday"}}
+        corrected = intake(
+            "handset-correct",
+            f'Actually change body to the exact JSON string "{literal}". Keep the recipient and subject.',
+            deliver=False,
+        )
+        corrected_id = corrected["result"]["action"]
+        self.assertNotEqual(original, corrected_id)
+        self.assertEqual(self.store.task(original)["state"], "cancelled")
+        self.assertIn(literal, handset_text(corrected_id))
+        self.assertEqual(provider.send_count, 0)
+        intake("handset-old-approve", f"APPROVE {original}")
+        intake("handset-early-approve", f"APPROVE {corrected_id}")
+        self.assertEqual(self.store.task(corrected_id)["state"], "proposed")
+        self.assertEqual(provider.send_count, 0)
+        for outgoing in self.payloads:
+            tag = outgoing["tag"]
+            if self.store.task(tag)["parent"] == corrected_id:
+                self.assertEqual(self.post([self.terminal(tag, native_ids[tag])]), "200 OK")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        first_mail_result = len(self.payloads)
+        intake("handset-current-approve", f"APPROVE {corrected_id}")
+        self.assertEqual(self.store.task(corrected_id)["state"], "verified")
+        receipt = handset_text(corrected_id, since=first_mail_result)
+        self.assertIn("Confirmed in Gmail's Sent folder", receipt)
+        self.assertIn("recipient delivery is unconfirmed", receipt)
+        self.assertEqual(str(provider.parsed("sent1")["To"]), payload["to"])
+        self.assertEqual(str(provider.parsed("sent1")["Subject"]), payload["subject"])
+        self.assertEqual(provider.parsed("sent1").get_body().get_content().rstrip(), literal)
+        self.assertEqual(provider.send_count, 1)
+
+        followup = payload | {"subject": "Lantern follow-up", "body": "Thank you for considering it."}
+        plan["action"] = {"name": "gmail.send", "arguments": followup}
+        uncertain = intake("handset-followup", "Draft a separate follow-up for Sam.")
+        uncertain_id = uncertain["result"]["action"]
+        self.assertEqual(provider.send_count, 1)
+        provider.fail_verify = True
+        first_followup_result = len(self.payloads)
+        intake("handset-followup-approve", f"APPROVE {uncertain_id}")
+        self.assertEqual(self.store.task(uncertain_id)["state"], "uncertain")
+        outcome = handset_text(uncertain_id, since=first_followup_result)
+        self.assertIn("I could not verify the outcome.", outcome)
+        self.assertNotIn("was sent", outcome)
+        self.assertEqual(str(provider.parsed("sent2")["To"]), followup["to"])
+        self.assertEqual(str(provider.parsed("sent2")["Subject"]), followup["subject"])
+        self.assertEqual(provider.parsed("sent2").get_body().get_content().rstrip(), followup["body"])
+        intake("handset-repeat-approval", f"APPROVE {uncertain_id}")
+        self.assertEqual(provider.send_count, 2)
+        with self.store.db() as db:
+            boundaries = db.execute(
+                "SELECT task_id,detail FROM activity WHERE event='provider-boundary' "
+                "AND json_extract(detail,'$.phase')='http-response'"
+            ).fetchall()
+        self.assertEqual(len(boundaries), len(native_ids))
+        self.assertEqual({boundary["task_id"] for boundary in boundaries}, native_ids.keys())
+        for boundary in boundaries:
+            operation = boundary["task_id"]
+            task = self.store.task(operation)
+            self.assertEqual(task["state"], "delivered")
+            self.assertEqual(task["result"]["external_id"], native_ids[operation])
+            self.assertEqual(
+                json.loads(boundary["detail"])["correlations"],
+                {"x-request-id": "fixture-request-" + native_ids[operation]},
+            )
 
     def test_bad_auth_or_late_bad_event_has_no_partial_effect(self):
         challenge = self.store.begin_link("owner")

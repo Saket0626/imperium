@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest increment in docs/batch-a-evidence.md and PROJECT_STATE.
+  One Bandwidth fixture thread covers provisioning through Calendar
+  and corrected Gmail approval. The separate verification failure
+  stays uncertain with one effect. All 28 counted parts reconciled.
+  Owner disabled, $0.
+
 - Latest increment in docs/privacy-lifecycle.md and PROJECT_STATE.
   Startup repairs legacy retired replies after Google reconnect
   and during an interrupted publication. Current text survives.

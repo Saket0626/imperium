@@ -5,6 +5,43 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Rehearse the complete Bandwidth text thread
+
+The same synthetic owner thread now exercises route verification,
+style selection, conversational context, Calendar, exact Gmail
+approval, a correction and an uncertain outcome. The test drives
+the production Bandwidth callback and HTTP request code with
+fixture carrier responses. The Google connector uses a fixture
+mailbox and calendar. Model outputs are scripted to exercise the
+transport, conversation state and execution behavior.
+
+| Step | Observed fixture state |
+| --- | --- |
+| Authenticate and continue the conversation | An unauthenticated request received 403. The authenticated challenge provisioned once. The later turn received the earlier workshop name in its history and carried the Butler profile. |
+| Read Calendar | The approved action checked the primary calendar from 9 to 10 a.m. Central on November 20, 2026. The text reported the returned coverage. |
+| Correct Thursday to Friday | The first Gmail draft was cancelled. Approval of the old draft and approval before delivery of the replacement produced zero Gmail sends. The reopened journal accepted fresh approval after the replacement review arrived. |
+| Verify one exact Gmail send | The fixture Sent folder held one message with the exact reviewed recipient, subject and Friday body. The text reported Sent-folder confirmation and unconfirmed recipient delivery. |
+| Report uncertainty | A separate follow-up was accepted by the fixture mailbox, then its verification read failed. The handset reply reported uncertainty. A repeated approval caused zero additional sends. |
+
+One counted replay recorded 14 distinct accepted inbound events and
+28 outbound parts. All 28 matched their callback and request correlation
+records. The four Google action states were two verified, one cancelled
+and one uncertain. Source and the exact wheel each passed 244 focused
+tests. The packaged rehearsal passed four repetitions. All 155
+packaged runtime paths matched source. Lint, format and compilation passed.
+
+```powershell
+$wheel = Get-Item .vance/wheels/google-reconnect-cache/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -q test_pilot_bandwidth_integration test_pilot_bandwidth test_pilot_number_verification test_pilot_sms_parts test_pilot_google test_pilot_google_review test_pilot_calendar_plan test_pilot_revisions test_pilot_profile_threads test_pilot_messages test_pilot_rbm_runtime
+```
+
+The fixture verifies the code from callback to simulated delivery.
+The real handset run still needs the existing Bandwidth Build send
+authorization confirmed using its saved rejection correlation. The
+owner runtime stayed disabled, the original SMS records matched their
+hashes, and spending was $0.
+
 ## Implemented paths
 
 - Versioned Butler, Robotic and Friend wording with the owner's exact reference

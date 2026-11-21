@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — rehearse the complete Bandwidth text thread
+
+One authenticated fixture thread now covers dedicated number
+verification, Butler style, remembered conversation, an exact
+Calendar window, a corrected Gmail draft, fresh approval and a
+separate uncertain result.
+
+- A saved Thursday draft and an early approval of its Friday
+  replacement produced zero sends. The fresh approved Friday body
+  verified once. The distinct follow-up reached the fixture mailbox
+  once and produced an uncertainty reply after verification failed.
+- Four complete packaged rehearsals passed. One counted run
+  reconciled all 28 text parts and their request IDs across 14
+  accepted inbound events. [Batch A evidence](docs/batch-a-evidence.md#rehearse-the-complete-bandwidth-text-thread).
+- Source and the exact wheel each passed 244 focused tests.
+  All 155 package paths matched source.
+- Owner disabled, $0. Native handset delivery still depends on live
+  provider authorization and handset evidence.
+
 ## Active increment — repair retired replies when a journal opens
 
 An older reply could survive upgrade after the account reconnected
