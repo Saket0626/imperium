@@ -788,14 +788,25 @@ class Pilot:
             return self._local_action(task, name, args)
         if self.connector is None:
             raise ProviderError("connection-not-configured")
-        # All writes cross the durable dispatch boundary. Deterministic calendar
-        # IDs support reconciliation, not treating an in-flight create as unsent.
-        if self.capabilities[name]["mutation"]:
+
+        from .google import GoogleConnector
+
+        def mark_issuing():
             if not self.store.mark_issuing(task):
                 raise ProviderError("permission-expired")
+
         started = time.monotonic()
         with self.connected(task["account_id"]) as connector:
-            evidence = connector.execute(name, args, task["id"], lambda: self._action_authorized(task))
+            dispatch = {}
+            if self.capabilities[name]["mutation"]:
+                if isinstance(connector, GoogleConnector):
+                    # Keep credential and read-only preparation cancellable.
+                    dispatch["before_write"] = mark_issuing
+                else:
+                    mark_issuing()
+            evidence = connector.execute(
+                name, args, task["id"], lambda: self._action_authorized(task), **dispatch
+            )
         if not isinstance(evidence, Evidence) or not evidence.verified or evidence.operation != name:
             raise ProviderError("provider-result-unverified", uncertain=self.capabilities[name]["mutation"])
         self.store.record_usage(

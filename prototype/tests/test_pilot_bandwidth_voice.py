@@ -1037,7 +1037,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                     self.assertTrue(recovered_requests)
                     self.assertTrue(all(method == "GET" for method, _, _ in recovered_requests))
                 else:
-                    self.assertEqual(http.calls, [])
+                    expected_reads = ["GET"] if race in {"before-issue", "after-issue"} else []
+                    self.assertEqual([method for method, _, _ in http.calls], expected_reads)
                     if reconcile:
                         self.assertEqual(
                             self.store.task(old["id"])["error"], "no-connector-write-reservation"

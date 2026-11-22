@@ -1,5 +1,14 @@
 # VANCE project state
 
+## Active increment — keep Google preparation cancellable through reconnect
+
+- Gmail and Calendar write preparation stays outside the issuing stage.
+  The connector rechecks authority after committing the write marker.
+- Local fixtures cancel an approved home draft during OAuth refresh and
+  a Calendar action during its initial GET. Reconnect leaves the old
+  approval retired. One fresh home review writes the exact fixture message.
+  Owner disabled, $0. Live outbound Bandwidth access remains open.
+
 ## Active increment — measure a brief volume reduction during phone overlap
 
 - The signed local harness verifies outgoing volume and sample order with

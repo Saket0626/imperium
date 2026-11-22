@@ -1250,8 +1250,10 @@ class CalendarPlanTests(unittest.TestCase):
         self.pilot.connector = cancelled
         with self.assertRaises(ProviderError):
             self.pilot._action(task)
-        self.assertTrue(self.store.cancellation_requested("owner", task["id"]))
-        self.assertEqual(self.store.task(task["id"])["stage"], "issuing")
+        saved = self.store.task(task["id"])
+        self.assertEqual(
+            (saved["state"], saved["stage"], saved["error"]), ("cancelled", "ready", "owner-cancelled")
+        )
         self.assertEqual(self.http.calls, [])
 
     def test_persisted_model_only_plan_cannot_dispatch_even_with_a_grant(self):

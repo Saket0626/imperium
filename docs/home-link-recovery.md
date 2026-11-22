@@ -1,5 +1,65 @@
 # Messages home across link loss
 
+## Keep Google request preparation cancellable
+
+The Google action worker records `issuing` when the prepared Gmail or
+Calendar write reaches the connector's final request boundary. Credential
+refresh, request construction and read-only preflight run with the task
+still eligible for cancellation. The marker rechecks the lease, and the
+connector rechecks current authority before handing the request to the
+transport. The existing conservative recovery applies once the marker
+commits. A dispatched operation uses its original receipt or
+reconciliation path.
+
+The prior package recorded `failed` at the `issuing` stage when link loss
+interrupted Gmail credential refresh, which kept the saved home draft tied
+to an unusable review. In the updated fixture, the only request before
+reconnect is the token refresh. The old approval is cancelled and its
+ID stays retired after the journal reopens. Reconnect starts no work.
+A fresh exact review and approval issue one Gmail fixture write with the
+same recipient, subject and body. The fixture checks that `issuing` was
+durable when the outgoing write reached its transport.
+
+The Calendar fixture also cancels during the initial event GET. It makes
+no event write and records the action as cancelled before issuing. The
+phone correction fixtures then pause the worker just before and just
+after the marker. Both permit the existing preflight GET and block the
+original POST. In the second case, the connector's missing write
+reservation lets reconciliation retire the old action and open a fresh
+review. The test after provider acceptance instead reconciles the exact
+accepted event before reviewing an update.
+
+The final wheel passed 583 distinct tests, including 20 phone cases.
+The two new regressions passed three additional packaged runs. All 158
+runtime files matched source. Lint, format, Google connector typing,
+compilation and dependency checks passed. The worker's existing
+`isinstance` type diagnostic also appears on the baseline wheel.
+The wheel and results are indexed in
+`.vance/google-final-write-boundary-evidence-index.json`.
+
+A packaged loopback with local Vosk and Windows synthesis completed the
+spoken Calendar correction, tool wait, fresh approval and matching text.
+The Calendar fixture verified one Friday event from 3 to 4 p.m. Central.
+The client checked four reply openings and recorded two clear commands.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+$baseline = (Get-Item .vance/wheels/retired-carrier-sessions/*.whl).FullName
+$env:PYTHONPATH = "$baseline;prototype/tests;ops"
+& $python -m unittest -v -k dispatch_boundary test_pilot_privacy
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-final-write-boundary-fixed
+$wheel = (Get-Item .vance/wheels/google-final-write-boundary-fixed/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_privacy test_pilot_presence test_pilot_company_controls test_pilot_management
+& $python -m unittest -q test_pilot_calendar_plan test_pilot_receipts test_pilot_revisions test_pilot_service test_pilot_adversarial test_pilot_draft_review test_pilot_context_handoff
+& $python -m unittest -q -k correction -k clock -k streamed_calendar -k pending_google_disconnect test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_voice_service test_pilot_rbm_runtime test_pilot_bandwidth_integration
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720
+```
+
+These are local connector and journal fixtures. Live handset access
+and participant acceptance remain open. Spending was $0.
+
 The habitat and dry-crew analogs persist messages home locally until an exact
 review and approval. A baseline replay of `3f8e66c` showed a gap after approval.
 When the worker had claimed the action and authenticated intake set the analog

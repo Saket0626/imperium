@@ -18,7 +18,9 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.google import (
     CAPABILITIES,
     GMAIL_SEND,
+    GMAIL_URL,
     SCOPES,
+    TOKEN_URL,
     EncryptedTokenStore,
     GoogleConnector,
     publish_google_connection,
@@ -186,6 +188,86 @@ class PrivacyTests(unittest.TestCase):
         self.assertIn("permission to send", reply["reply"])
         self.assertIsNone(reply["action"])
         self.assertEqual(self.http.calls, [])
+
+    def test_dispatch_boundary_link_loss_during_gmail_refresh_allows_fresh_home_review(self):
+        record = self.tokens.load("owner")
+        self.tokens.save("owner", record | {"client_id": "synthetic-client", "expires_at": self.now})
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        original = self.review()
+        self.assertTrue(self.store.approve("owner", original))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='refresh',lease_until=? WHERE id=?",
+                (self.now + 60, original),
+            )
+
+        def lose_link():
+            self.assertEqual(self.store.receive("owner", "link-loss", "Company offline"), "accepted")
+
+        self.http.refresh_callback = lose_link
+        self.pilot._run_task(self.store.task(original))
+        self.http.refresh_callback = None
+        self.assertEqual([(method, url) for method, url, _ in self.http.calls], [("POST", TOKEN_URL)])
+        saved = self.store.task(original)
+        self.assertEqual(
+            (saved["state"], saved["stage"], saved["error"]), ("cancelled", "ready", "home-link-interrupted")
+        )
+        self.assertIsNone(saved["approved_until"])
+        self.assertEqual(self.http.send_count, 0)
+
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        self.sms("Company online")
+        [draft] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        self.assertEqual((draft["review_id"], draft["payload"]), (original, MAIL))
+        self.assertFalse(self.store.approve("owner", original))
+        replacement = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+        self.assertIsNotNone(replacement)
+        self.assertNotEqual(replacement, original)
+        self.assertEqual(self.store.task(replacement)["state"], "proposed")
+        self.assertEqual(self.http.send_count, 0)
+        self.assertTrue(self.store.approve("owner", replacement))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='new-send',lease_until=? WHERE id=?",
+                (self.now + 60, replacement),
+            )
+
+        request = self.http.request
+
+        def observe_request(method, url, **kwargs):
+            if url == GMAIL_URL + "/messages/send":
+                self.assertEqual(self.store.task(replacement)["stage"], "issuing")
+            return request(method, url, **kwargs)
+
+        with patch.object(self.http, "request", side_effect=observe_request):
+            self.pilot._action(self.store.task(replacement))
+        self.assertEqual(self.store.task(replacement)["state"], "verified")
+        self.assertEqual(self.http.send_count, 1)
+        sent = self.http.parsed("sent1")
+        self.assertEqual(str(sent["To"]), MAIL["to"])
+        self.assertEqual(str(sent["Subject"]), MAIL["subject"])
+        self.assertEqual(sent.get_body().get_content().rstrip(), MAIL["body"])
+
+    def test_dispatch_boundary_calendar_preflight_can_be_cancelled_before_write(self):
+        args = {
+            "start": utc(self.now + 3600),
+            "end": utc(self.now + 5400),
+            "summary": "Fixture Calendar entry",
+        }
+        action = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "calendar.create", "arguments": args},
+            "preflight-cancel",
+            approved_until=self.now + 600,
+        )
+        self.http.before = lambda: self.store.cancel("owner", action)
+        self.pilot.run_once()
+        saved = self.store.task(action)
+        self.assertEqual((saved["state"], saved["stage"]), ("cancelled", "ready"))
+        self.assertEqual([method for method, _, _ in self.http.calls], ["GET"])
+        self.assertEqual(self.http.create_count, 0)
 
     def test_copy_waits_for_unconfirmed_send_across_google_reconnect(self):
         self.sms("Company on habitat")

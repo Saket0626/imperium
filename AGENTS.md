@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Google write boundary evidence in docs/home-link-recovery.md.
+  Credential refresh and Calendar preflight stay cancellable. The local
+  link-loss fixture preserves the draft and requires fresh approval again.
+  Authority is rechecked after the final marker. Owner disabled, $0.
+
 - Latest phone overlap evidence in docs/speech-pipeline-timing.md.
   The 24-call local volume probe changed five of six controls and left
   the continuous-echo median clear time at 740 ms. Keep it in the lab.

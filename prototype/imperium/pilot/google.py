@@ -176,6 +176,7 @@ def _require_authorized(authorized):
 class _GoogleAuthority:
     permitted: Callable[[], bool]
     revision: int
+    before_write: Callable[[], None] | None = None
 
     def __call__(self):
         return self.permitted()
@@ -756,13 +757,26 @@ class GoogleConnector:
         authorized.revision = self.tokens.save(self.account_id, record, expected_revision=record["_revision"])
         return self._connection(authorized)
 
-    def _call(self, scopes, authorized, method, url, *, mutation=False, **kwargs):
-        record = self._credentials(scopes, authorized)
+    def _reserve_write(self, scopes, authorized, operation_id, digest):
+        credentials = None
+        if authorized.before_write is not None:
+            saved = self.tokens.operation(self.account_id, operation_id, digest)
+            if saved is not None and saved["state"] != "retryable":
+                return saved, None
+            credentials = self._credentials(scopes, authorized)
+            authorized.before_write()
+            # Recheck the lease after committing the marker. If a correction
+            # fenced it, leave the connector journal without a reservation.
+            _require_authorized(authorized)
+        return self.tokens.operation(self.account_id, operation_id, digest, reserve=True), credentials
+
+    def _call(self, scopes, authorized, method, url, *, mutation=False, credentials=None, **kwargs):
+        record = self._credentials(scopes, authorized) if credentials is None else credentials
+        headers = {"Authorization": "Bearer " + record["access_token"], "Accept": "application/json"}
+        headers.update(kwargs.pop("headers", {}))
         self._require_connection_ready()
         if self.tokens.revision(self.account_id) != record["_revision"]:
             raise ProviderError("connection-changed")
-        headers = {"Authorization": "Bearer " + record["access_token"], "Accept": "application/json"}
-        headers.update(kwargs.pop("headers", {}))
         _require_authorized(authorized)
         try:
             result = _request(self.session, method, url, mutation=mutation, headers=headers, **kwargs)
@@ -783,14 +797,22 @@ class GoogleConnector:
     def _evidence(self, operation, external_id, data):
         return Evidence("google", operation, external_id, _utc(self.clock()), data)
 
-    def execute(self, operation, args, operation_id, authorized: Callable[[], bool]):
+    def execute(
+        self,
+        operation,
+        args,
+        operation_id,
+        authorized: Callable[[], bool],
+        *,
+        before_write: Callable[[], None] | None = None,
+    ):
         if operation not in CAPABILITIES:
             raise ProviderError("unsupported-capability")
         _validate(args, CAPABILITIES[operation]["parameters"])
         if CAPABILITIES[operation]["mutation"] and self.tokens.erased(self.account_id, operation_id):
             raise ProviderError("operation-content-erased")
         _require_authorized(authorized)
-        authorized = _GoogleAuthority(authorized, self.tokens.revision(self.account_id))
+        authorized = _GoogleAuthority(authorized, self.tokens.revision(self.account_id), before_write)
         identity = self._credentials(CAPABILITIES[operation]["scopes"], authorized)
         digest = _digest({"operation": operation, "args": args, "subject": identity["subject"]})
         if CAPABILITIES[operation]["mutation"]:
@@ -1074,7 +1096,8 @@ class GoogleConnector:
             thread_id = source["threadId"]
         message.set_content(args["body"])
         raw = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
-        saved = self.tokens.operation(self.account_id, operation_id, digest, reserve=True)
+        scopes = [GMAIL_READ, GMAIL_SEND]
+        saved, credentials = self._reserve_write(scopes, authorized, operation_id, digest)
         if saved["state"] not in {"new", "retryable"}:
             return self._reconcile_mail(
                 operation, operation_id, digest, message_id, args, thread_id, authorized
@@ -1084,11 +1107,12 @@ class GoogleConnector:
             payload["threadId"] = thread_id
         try:
             result = self._call(
-                [GMAIL_READ, GMAIL_SEND],
+                scopes,
                 authorized,
                 "POST",
                 GMAIL_URL + "/messages/send",
                 mutation=True,
+                credentials=credentials,
                 json=payload,
             )
         except ProviderError as error:
@@ -1538,7 +1562,9 @@ class GoogleConnector:
                     **private,
                     **payload["extendedProperties"]["private"],
                 }
-            reservation = self.tokens.operation(self.account_id, operation_id, digest, reserve=True)
+            reservation, credentials = self._reserve_write(
+                [CALENDAR_EVENTS], authorized, operation_id, digest
+            )
             if reservation["state"] == "verified":
                 return self._saved_evidence(reservation["payload"], authorized)
             if reservation["state"] != "new":
@@ -1553,6 +1579,7 @@ class GoogleConnector:
                     "POST" if operation == "calendar.create" else "PATCH",
                     base if operation == "calendar.create" else url,
                     mutation=True,
+                    credentials=credentials,
                     json=payload,
                     params={"sendUpdates": args.get("send_updates", "none")},
                     headers={} if operation == "calendar.create" else {"If-Match": args["etag"]},
