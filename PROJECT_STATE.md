@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — retain Bandwidth submission rejection types
+
+- A new SMS attempt journals its HTTP status and correlation immediately.
+  A subsequent bounded, documented error type can appear in the
+  read-only trace. Provider descriptions stay outside the journal. The
+  type has no effect on delivery, retry or Google approval.
+- The exact-review fixture kept a 403 failed despite a later callback
+  and preserved the correlation and `forbidden` type. The saved owner
+  403 predates this field. Its trace and original probe stayed unchanged.
+- All 644 distinct packaged tests passed, including 175 phone fixtures.
+  The four focused checks passed four additional packaged runs.
+- Fresh read-only provider checks verified the application and number
+  assignment. The SMS settings still returned 403 and the Chrome window
+  title showed sign-in. The new correlations are in the private support draft.
+  SMS send eligibility still needs a Bandwidth determination. Owner
+  disabled, $0. See docs/bandwidth-provider.md.
+
 ## Active increment — verify crew recovery from a torn SQLite write
 
 - An actual local voice process saves a draft edit. The fixture kills

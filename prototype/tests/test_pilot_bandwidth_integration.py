@@ -1641,6 +1641,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(self.store.task(original[0])["state"], "delivered")
 
     def test_403_during_an_exact_review_cannot_reconcile_as_delivered(self):
+        config = self.bandwidth_check_config()
         self.store.receive("owner", "link", self.store.begin_link("owner"))
         while self.pilot.run_once():
             pass
@@ -1649,6 +1650,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
             "owner", "voice-review", "gmail.send", arguments, current=lambda: True
         )
         session = self.transport(403)
+        response = session.responses[-1]
+        response.headers["Content-Type"] = "application/json"
+        response.raw = b'{"type":"forbidden","description":"Private rejection description"}'
         self.assertTrue(self.pilot.run_once())
         operation = session.calls[1][1]["json"]["tag"]
         rejected = self.store.task(operation)
@@ -1662,18 +1666,77 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(self.pilot.run_once())
         self.assertEqual(len(session.calls), 2)  # One token request and one send attempt.
         with self.store.db() as db:
-            detail = db.execute(
-                "SELECT detail FROM activity WHERE task_id=? AND event='provider-boundary'", (operation,)
-            ).fetchone()[0]
+            details = db.execute(
+                "SELECT detail FROM activity WHERE task_id=? AND event='provider-boundary' ORDER BY id",
+                (operation,),
+            ).fetchall()
         self.assertEqual(
-            json.loads(detail),
-            {
-                "provider": "bandwidth",
-                "phase": "http-response",
-                "attempt": 1,
-                "status": 403,
-                "correlations": {"x-request-id": "fixture-request-1"},
-            },
+            [json.loads(row[0]) for row in details],
+            [
+                {
+                    "provider": "bandwidth",
+                    "phase": "http-response",
+                    "attempt": 1,
+                    "status": 403,
+                    "correlations": {"x-request-id": "fixture-request-1"},
+                },
+                {
+                    "provider": "bandwidth",
+                    "phase": "submission-error-type",
+                    "attempt": 1,
+                    "status": 403,
+                    "error_type": "forbidden",
+                },
+            ],
+        )
+        command = [
+            "--config",
+            str(config),
+            "bandwidth-sms-check",
+            "owner",
+            "--outbound-task",
+            operation,
+            "--journal-only",
+        ]
+
+        def journal():
+            before = self.path.read_bytes()
+            with (
+                patch("imperium.pilot.bandwidth.BandwidthClient") as client,
+                redirect_stdout(StringIO()) as out,
+            ):
+                self.assertEqual(main(command), 0)
+                client.assert_not_called()
+            self.assertNotIn("Private rejection description", out.getvalue())
+            self.assertEqual(self.path.read_bytes(), before)
+            return json.loads(out.getvalue())
+
+        report = journal()
+        self.assertEqual(report["submission"]["provider_error_type"], "forbidden")
+        self.assertEqual(report["submission"]["correlations"], {"x-request-id": "fixture-request-1"})
+        self.assertIsNone(report["provider_message_id"])
+        self.assertIsNone(report["callback"])
+        self.assertFalse(report["handset_verified"])
+
+        recorded_type = json.loads(details[1][0])
+        with self.store.db() as db:
+            db.executemany(
+                "INSERT INTO activity(account_id,task_id,event,detail,created) "
+                "VALUES('owner',?,'provider-boundary',?,?)",
+                [
+                    (operation, encode(recorded_type | {"attempt": 2}), self.now),
+                    (
+                        operation,
+                        encode(recorded_type | {"status": 401, "error_type": "unauthorized"}),
+                        self.now,
+                    ),
+                ],
+            )
+        self.assertEqual(journal(), report)
+        self.store.record_sms_boundary("owner", operation, recorded_type | {"error_type": "unknown"})
+        self.assertEqual(
+            journal()["submission"],
+            {key: value for key, value in report["submission"].items() if key != "provider_error_type"},
         )
 
     def test_early_terminal_callback_cannot_override_403_or_unlock_review(self):
@@ -2652,6 +2715,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
             client.assert_not_called()
         report = json.loads(stdout.getvalue())
         self.assertEqual(report["submission"]["http_status"], 403)
+        self.assertNotIn("provider_error_type", report["submission"])
         self.assertEqual(report["submission"]["correlations"], {"x-request-id": "fixture-request-1"})
         self.assertIsNone(report["provider_message_id"])
         self.assertIsNone(report["callback"])

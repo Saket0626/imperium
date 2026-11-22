@@ -161,12 +161,12 @@ def _lead_command(args, config, store):
 
 
 def _bandwidth_sms_journal(db, account_id, task_id, row):
-    from .bandwidth import delivery_error_code, request_correlations, valid_message_id
+    from .bandwidth import delivery_error_code, request_correlations, submission_error_type, valid_message_id
     from .provider_time import parse_provider_time
     from .store import utc
 
     scoped = (
-        "SELECT detail,created FROM activity WHERE account_id=:account AND task_id=:task "
+        "SELECT id,detail,created FROM activity WHERE account_id=:account AND task_id=:task "
         "AND event='provider-boundary' AND json_valid(detail) "
         "AND json_extract(detail,'$.provider')='bandwidth' "
     )
@@ -203,6 +203,18 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
                 "correlations": request_correlations(detail.get("correlations")),
                 "recorded_at": utc(http[0]["created"]),
             }
+            if 400 <= status < 500:
+                types = db.execute(
+                    scoped
+                    + scoped_attempt
+                    + "AND id>:response AND json_extract(detail,'$.phase')='submission-error-type' "
+                    "AND json_extract(detail,'$.status')=:status LIMIT 2",
+                    keys | {"attempt": submission_attempt, "response": http[0]["id"], "status": status},
+                ).fetchall()
+                if len(types) == 1:
+                    reason = submission_error_type(status, json.loads(types[0]["detail"]).get("error_type"))
+                    if reason is not None:
+                        submission["provider_error_type"] = reason
     terminal = db.execute(
         scoped
         + "AND json_extract(detail,'$.phase') IN ('terminal-held','terminal-applied','terminal-conflict') "

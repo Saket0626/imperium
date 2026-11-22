@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest outbound Bandwidth evidence in docs/bandwidth-provider.md.
+  New attempts retain a documented rejection type when it matches the
+  saved HTTP status. The owner 403 stayed unchanged. Fresh settings
+  reads were denied. Owner disabled, $0.
+
 - Latest crew storage fault evidence in docs/home-link-recovery.md.
   The torn SQLite log fixture keeps the prior draft and pending mute.
   A complete log keeps the latest edit. Both retry safely. Owner

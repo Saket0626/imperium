@@ -969,6 +969,88 @@ class BandwidthTransportTests(unittest.TestCase):
         self.assertFalse(caught.exception.retryable)
         self.assertEqual(len(session.calls), 2)
 
+    def test_documented_submission_error_type_is_sanitized_and_keeps_rejection(self):
+        for status, reason in (
+            (400, "request-validation"),
+            (401, "unauthorized"),
+            (403, "forbidden"),
+            (415, "unsupported-content-type"),
+        ):
+            with self.subTest(status=status):
+                response = Response(status, {"type": reason, "description": "private response text"})
+                response.headers = {
+                    "Content-Type": "application/json; charset=utf-8",
+                    "X-Request-Id": "request",
+                }
+                observations = []
+                session = Session([token(), response])
+                client = BandwidthClient(
+                    ACCOUNT,
+                    "fixture",
+                    "secret",
+                    session=session,
+                    submission_observer=lambda _, record: observations.append(record),
+                )
+                with self.assertRaises(ProviderError) as caught:
+                    client.send({"tag": OPERATION})
+                self.assertEqual(caught.exception.code, "bandwidth-rejected")
+                self.assertFalse(caught.exception.uncertain or caught.exception.retryable)
+                self.assertEqual(
+                    observations,
+                    [
+                        {
+                            "phase": "http-response",
+                            "status": status,
+                            "correlations": {"x-request-id": "request"},
+                        },
+                        {"phase": "submission-error-type", "status": status, "error_type": reason},
+                    ],
+                )
+                self.assertEqual(len(session.calls), 2)
+                self.assertTrue(response.closed)
+
+    def test_missing_invalid_or_unavailable_submission_error_type_does_not_demote_http(self):
+        for scenario, value in (
+            ("wrong-status", {"type": "unauthorized"}),
+            ("unknown-type", {"type": "private-identifier"}),
+            ("wrong-type", {"type": ["forbidden"]}),
+            ("duplicate-field", b'{"type":"forbidden","type":"forbidden"}'),
+            ("oversize", {"type": "forbidden", "description": "x" * 4096}),
+            ("content-type", {"type": "forbidden"}),
+            ("timeout", None),
+            ("journal-failed", {"type": "forbidden"}),
+        ):
+            with self.subTest(scenario=scenario):
+                response = Response(403, value)
+                response.headers = {
+                    "Content-Type": "text/plain" if scenario == "content-type" else "application/json"
+                }
+                if scenario == "timeout":
+
+                    def timed_out(chunk_size):
+                        raise requests.Timeout("private response details")
+
+                    response.iter_content = timed_out
+                observations = []
+
+                def observe(_, record):
+                    if scenario == "journal-failed" and record["phase"] == "submission-error-type":
+                        raise OSError("private journal path")
+                    observations.append(record)
+
+                session = Session([token(), response])
+                client = BandwidthClient(
+                    ACCOUNT, "fixture", "secret", session=session, submission_observer=observe
+                )
+                with self.assertRaises(ProviderError) as caught:
+                    client.send({"tag": OPERATION})
+                self.assertEqual(caught.exception.code, "bandwidth-rejected")
+                self.assertFalse(caught.exception.uncertain or caught.exception.retryable)
+                self.assertEqual(
+                    observations, [{"phase": "http-response", "status": 403, "correlations": {}}]
+                )
+                self.assertEqual(len(session.calls), 2)
+
     def test_invalid_oauth_response_never_reaches_message_endpoint(self):
         for changes in (
             {"token_type": None},

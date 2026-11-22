@@ -1,5 +1,62 @@
 # Bandwidth Build pilot
 
+## Preserve the documented submission rejection type
+
+The outbound attempt journals the HTTP status and correlation before
+reading its body. For the documented JSON error types paired with
+400, 401, 403 and 415, the read-only trace can also show
+`submission.provider_error_type`. The bounded parser drops mismatched
+and invalid values, duplicate fields and oversized responses. The
+journal omits descriptions and raw response data. An optional body or
+diagnostic write failure leaves the saved HTTP rejection intact.
+[Bandwidth Messaging HTTP errors](https://dev.bandwidth.com/docs/messaging/errors/#http-status-codes).
+
+The trace binds the type to the same saved attempt, after its unique
+HTTP response, with the exact status. An extra record from another
+attempt or status is ignored. Conflicting records for the same response
+leave the optional type unknown. The 403 review fixture retained
+`forbidden` and its request correlation, made one outbound POST and
+refused a later delivery callback. Google approval stayed proposed.
+The local journal command made no provider call and left the database
+unchanged. The prior wheel omitted the types. Older journal entries
+continue to report their saved status and correlation.
+
+The fresh owner preflight matched the Messaging application, account
+location, assigned number and account products. Account Messaging
+settings, general number details and location SMS feature reads still
+returned 403. The existing Chrome window title showed Bandwidth sign-in. The
+original uncertain SMS journal and later outbound 403 were unchanged.
+The diagnostic performed one OAuth exchange and seven GETs. Owner
+runtime disabled, no outbound submit or provider setting change, $0.
+The next step is an account-specific Bandwidth answer on outbound SMS
+enablement and minimum API access under the existing trial. The private
+support draft has the saved denial and new read correlations.
+[Bandwidth Build trial](https://dev.bandwidth.com/docs/messaging/build-free-trial/).
+
+All 644 distinct packaged tests passed. The four focused checks passed
+four additional runs. All 158 runtime paths matched source. Ruff,
+formatting, compilation and dependency checks passed. The two-module
+mypy comparison reproduced the same five existing CLI diagnostics.
+Evidence is indexed in `.vance/bandwidth-rejection-type-evidence-index.json`.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/crew-link-restart/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v -k submission_error_type -k 403_during_an_exact_review test_pilot_bandwidth test_pilot_bandwidth_integration
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-rejection-type
+$wheel = (Get-Item .vance/wheels/bandwidth-rejection-type/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k submission_error_type -k 403_during_an_exact_review -k keeps_local_403 test_pilot_bandwidth test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_number_verification test_pilot_service
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q test_pilot_privacy test_pilot_revisions test_pilot_presence test_pilot_company_controls test_pilot_context_handoff
+& $python -m unittest -q test_pilot_bandwidth_voice
+& ./ops/vance-local.ps1 -PilotArguments @('bandwidth-sms-access-check','aarav','--read-products')
+```
+
 ## Stop a retry on conflicting delivery evidence
 
 Bandwidth reports delivery and failure through separate outbound

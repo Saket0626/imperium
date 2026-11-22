@@ -54,6 +54,13 @@ _CORRELATION_HEADERS = (
     "X-Amzn-Requestid",
     "X-Correlation-Id",
 )
+_SUBMISSION_ERROR_TYPES = {
+    400: "request-validation",
+    401: "unauthorized",
+    403: "forbidden",
+    415: "unsupported-content-type",
+}
+_SUBMISSION_ERROR_MAX_BYTES = 4096
 
 
 def request_correlations(headers):
@@ -88,6 +95,11 @@ def submission_rejection_code(status):
     if not final_submission_rejection(status):
         return None
     return "bandwidth-credit-exhausted" if status == 402 else "bandwidth-rejected"
+
+
+def submission_error_type(status: int, value: object) -> str | None:
+    expected = _SUBMISSION_ERROR_TYPES.get(status)
+    return expected if type(value) is str and value == expected else None
 
 
 def _gsm_units(text):
@@ -354,6 +366,30 @@ class BandwidthClient:
         if self._submission_observer is not None and _matches(_OPERATION, operation):
             self._submission_observer(operation, record)
 
+    def _observe_submission_error(self, response, operation, started):
+        status = response.status_code
+        if self._submission_observer is None or status not in _SUBMISSION_ERROR_TYPES:
+            return
+        media_type = response.headers.get("Content-Type", response.headers.get("content-type"))
+        if not _matches(_CONTENT_TYPE, media_type):
+            return
+        try:
+            raw = bytearray()
+            for chunk in response.iter_content(chunk_size=_SUBMISSION_ERROR_MAX_BYTES):
+                raw.extend(chunk)
+                if len(raw) > _SUBMISSION_ERROR_MAX_BYTES or self._clock() - started > 25:
+                    return
+            result = _json(bytes(raw))
+            reason = submission_error_type(status, result.get("type")) if type(result) is dict else None
+            if reason is not None:
+                self._observe(
+                    operation, {"phase": "submission-error-type", "status": status, "error_type": reason}
+                )
+        except Exception:
+            # The status is already journaled. Failure of optional body evidence
+            # must never change the rejection or create a new send attempt.
+            return
+
     def _post(self, url, *, writing=False, operation=None, **kwargs):
         response = None
         started = self._clock()
@@ -375,6 +411,7 @@ class BandwidthClient:
                 if writing and status == 429:
                     raise ProviderError("bandwidth-rate-limited", retryable=True)
                 if writing and (rejection := submission_rejection_code(status)):
+                    self._observe_submission_error(response, operation, started)
                     raise ProviderError(rejection)
                 raise ProviderError(
                     "bandwidth-submission-uncertain" if writing else "bandwidth-token-unavailable",
