@@ -351,7 +351,7 @@ class VoiceAnalysisTests(unittest.TestCase):
             with self.subTest(text=text), self.lab() as (lab, ws):
                 self.capture(lab, ws, auto=False)
                 self.until(ws, "transcript")
-                self.send(ws, {"type": "text", "text": text})
+                self.send(ws, {"type": "text", "text": text, "request": "a" * 24, "review": self.capture_id})
                 reply = self.until(ws, "reply")
                 self.assertEqual("delivery" in reply, expected)
 

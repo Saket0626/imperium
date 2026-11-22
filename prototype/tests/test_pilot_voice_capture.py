@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from imperium.pilot.audio import TurnBinding
+from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.voice_capture import CaptureError, CaptureStream, packet
 import test_pilot_voice_analysis as fixtures
 
@@ -146,8 +147,79 @@ class StreamingCaptureTests(unittest.TestCase):
             with self.store.db() as db:
                 self.assertEqual(db.execute("SELECT link FROM company_state").fetchone()[0], "online")
                 self.assertEqual(db.execute("SELECT count(*) FROM local_voice_turns").fetchone()[0], 0)
-            self.send(ws, {"type": "text", "text": reviewed["text"]})
+            approval = {"type": "text", "text": reviewed["text"], "review": reviewed["capture"]}
+            self.send(ws, {**approval, "request": "a" * 24})
             self.assertIn("offline", self.until(ws, "reply")["text"])
+            self.send(ws, {**approval, "request": "a" * 24})
+            self.send(ws, {**approval, "request": "b" * 24})
+            error = self.until(ws, "error")
+            self.assertEqual((error["request"], error["code"]), ("b" * 24, "voice-transcript-stale"))
+            with self.store.db() as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM local_voice_turns").fetchone()[0], 1)
+
+    def test_finished_room_transcript_cannot_change_the_new_context(self):
+        for text in ("Company offline", "Company offline."):
+            with self.subTest(text=text), patch.object(fixtures.Recognizer, "text", "Company offline"):
+                prefix = secrets.token_hex(8)
+                self.assertEqual(
+                    self.store.receive("owner", prefix + "dry", "Company on drycrew"), "accepted"
+                )
+                with self.lab(None) as (_, ws):
+                    self.send(ws, {"type": "mic-start", "auto": True})
+                    self.audio(ws, bytes(3200))
+                    self.until(ws, "transcript")
+                    self.send(ws, {"type": "mic-finish"})
+                    review = self.final_transcript(ws)
+                    self.assertTrue(review["review_required"])
+                    for tag, command in (("habitat", "Company on habitat"), ("online", "Company online")):
+                        self.assertEqual(self.store.receive("owner", prefix + tag, command), "accepted")
+                    self.send(
+                        ws, {"type": "text", "text": text, "request": "a" * 24, "review": review["capture"]}
+                    )
+                    error = self.until(ws, "error")
+                    self.assertEqual((error["request"], error["code"]), ("a" * 24, "voice-transcript-stale"))
+                    with self.store.db() as db:
+                        self.assertEqual(
+                            tuple(db.execute("SELECT context,link FROM company_state").fetchone()),
+                            ("habitat", "online"),
+                        )
+                        self.assertEqual(
+                            db.execute(
+                                "SELECT count(*) FROM messages WHERE event_id LIKE 'local-voice:%' AND role='user' AND content=?",
+                                (text,),
+                            ).fetchone()[0],
+                            0,
+                        )
+                    self.send(ws, {"type": "text", "text": "Company status"})
+                    self.assertIn("online", self.until(ws, "reply")["text"])
+
+    def test_review_keeps_its_capture_context_until_the_journal_write(self):
+        self.assertEqual(self.store.receive("owner", "room", "Company on drycrew"), "accepted")
+        begin = LocalVoiceSession.begin
+
+        def switch_context(session, text, **intake):
+            self.assertEqual(self.store.receive("owner", "next", "Company on habitat"), "accepted")
+            return begin(session, text, **intake)
+
+        with patch.object(fixtures.Recognizer, "text", "Company offline"), self.lab(None) as (_, ws):
+            self.send(ws, {"type": "mic-start", "auto": False})
+            self.audio(ws, bytes(3200))
+            self.until(ws, "transcript")
+            self.send(ws, {"type": "mic-finish"})
+            review = self.final_transcript(ws)
+            with patch.object(LocalVoiceSession, "begin", switch_context):
+                self.send(
+                    ws,
+                    {
+                        "type": "text",
+                        "text": "Company offline.",
+                        "request": "a" * 24,
+                        "review": review["capture"],
+                    },
+                )
+                self.assertEqual(self.until(ws, "error")["code"], "voice-context-changed")
+            with self.store.db() as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM local_voice_turns").fetchone()[0], 0)
 
     def test_priority_muted_session_refuses_direct_capture_but_keeps_text(self):
         self.assertEqual(self.store.receive("owner", "crew", "Company on drycrew"), "accepted")

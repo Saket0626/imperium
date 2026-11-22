@@ -1,5 +1,44 @@
 # Shared-room speech review in the dry-crew analog
 
+## Keep reviewed speech on its original context
+
+The browser includes the capture ID when someone sends a transcript from
+the review field. Edits retain that ID. The lab accepts the capture once
+and checks its saved context again inside the journal transaction. A
+retired review produces a short error without echoing the words. The page
+clears the old text when it receives the context notice, and fresh typed
+messages can still proceed. An edit uses no analysis from the original
+recording. The Human channel button independently mutes local media.
+
+On the prior wheel, a delayed browser context notice left an old
+Drycrew transcript visible. Sending either its original or edited text
+made a voice turn in Habitat and changed that context's link to offline.
+Two paired native Chrome runs held the notice at the same point on the
+new wheel. The browser sent both capture IDs, the host rejected both
+reviews, and Habitat stayed online with zero voice turns and zero action
+tasks. After releasing the notice, a fresh typed status worked in each
+run. Chrome used fake microphone input and a local recognizer fixture.
+Separate authenticated socket tests covered replay, context change just
+before the journal write and analysis behavior after an edit.
+
+The source passed 45 focused tests. The exact wheel passed 305 tests
+and all eight JavaScript contract suites passed. All 158 packaged
+runtime files matched source. [The private evidence index](../.vance/drycrew-transcript-evidence-index.json)
+records the replays, commands and package hash. The owner task stayed
+disabled and spending was $0. Actual participants, device acoustics
+and the independent human communications channel remain open. An
+earlier Chrome driver exited after the typed status turn started and
+observed a worker trace from sending to the closed socket. The final
+replays waited for the reply. Exercise the early-close race separately.
+
+```powershell
+$wheel = Get-Item .vance/wheels/drycrew-transcript-review/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -q test_pilot_voice_capture test_pilot_voice_analysis test_pilot_local_voice test_pilot_context_handoff
+./.venv/Scripts/python.exe .vance/probe-drycrew-stale-transcript.py after
+./.venv/Scripts/python.exe .vance/probe-drycrew-transcript-chrome.py after .vance/NEW-drycrew-review-native.jsonl
+```
+
 ## Keep expression analysis off in the shared room
 
 An account's expression preference covers its private voice session.

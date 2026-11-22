@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest shared-room review evidence in docs/drycrew-speech-review.md.
+  A reviewed transcript carries its capture through edits and checks its
+  original context in the journal. Stale reviews cannot change the analog
+  link. Owner disabled, $0.
+
 - Latest phone playback evidence in docs/speech-pipeline-timing.md.
   Cancellation retires the generation while carrier clear requires audio
   since the last clear. The report attributes each sent packet's reason.

@@ -24,6 +24,7 @@ import time
 from urllib.parse import urlsplit
 from typing import Any
 
+from .audio import TurnBinding
 from .contracts import ProviderError
 from .engine import Pilot
 from .model_readiness import available, guard as model_readiness_guard
@@ -88,6 +89,14 @@ class _WorkProgress:
     announced: bool = False
     visible: bool = False
     speech_checked: bool = False
+
+
+@dataclass(frozen=True)
+class _TranscriptReview:
+    capture: str
+    text: str
+    binding: TurnBinding
+    context: int
 
 
 class LocalVoiceSession:
@@ -729,7 +738,7 @@ class BrowserVoiceLab:
         handler_done = False
         recognizer: Any = None
         analysis: Any = None
-        reviewed_capture = None
+        reviewed_capture: _TranscriptReview | None = None
         media: Any = None
         captures: set[str] = set()
         listening, auto = False, False
@@ -1054,7 +1063,10 @@ class BrowserVoiceLab:
                             if len(text) > 2000 or "\x00" in text:
                                 audio_error(CaptureError("capture-transcript-bounds"))
                                 continue
-                            reviewed_capture = (text, analysis.binding) if text else None
+                            if text and not auto:
+                                reviewed_capture = _TranscriptReview(
+                                    media.capture, text, media.binding, capture_context
+                                )
                             send(
                                 {
                                     "type": "transcript",
@@ -1116,7 +1128,7 @@ class BrowserVoiceLab:
                 }
             )
 
-        def turn(text, capture=None, request_id=None, *, intake=None):
+        def turn(text, capture=None, request_id=None, *, intake=None, expected_context=None):
             nonlocal pending_text, worker_busy
             if not session:
                 return
@@ -1127,7 +1139,7 @@ class BrowserVoiceLab:
                 if intake is not None
                 else (
                     self.pilot.store.clock(),
-                    session.context_generation(),
+                    session.context_generation() if expected_context is None else expected_context,
                     self.pilot.store.intake_context(session.account_id),
                 )
             )
@@ -1543,7 +1555,11 @@ class BrowserVoiceLab:
                             {"type": "home-drafts", "request": request, "scope": draft_scope, **data},
                             draft_reply=True,
                         )
-                elif kind == "text" and set(value) in ({"type", "text"}, {"type", "text", "request"}):
+                elif kind == "text" and set(value) in (
+                    {"type", "text"},
+                    {"type", "text", "request"},
+                    {"type", "text", "request", "review"},
+                ):
                     request_id = value.get("request")
                     if request_id is not None:
                         if type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id):
@@ -1553,9 +1569,23 @@ class BrowserVoiceLab:
                         if len(captures) >= 256:
                             raise ValueError("local-voice-request-limit")
                         captures.add(request_id)
-                    capture = (
-                        reviewed_capture[1]
-                        if reviewed_capture and value["text"] == reviewed_capture[0]
+                    if "review" in value and (
+                        not reviewed_capture or value["review"] != reviewed_capture.capture
+                    ):
+                        send(
+                            {
+                                "type": "error",
+                                "request": request_id,
+                                "code": "voice-transcript-stale",
+                                "message": "That transcript is no longer current. Please record it again or type a new message.",
+                            }
+                        )
+                        continue
+                    exact_review = reviewed_capture is not None and value["text"] == reviewed_capture.text
+                    capture = reviewed_capture.binding if exact_review and reviewed_capture else None
+                    expected_context = (
+                        reviewed_capture.context
+                        if reviewed_capture and ("review" in value or exact_review)
                         else None
                     )
                     reviewed_capture = None
@@ -1567,7 +1597,7 @@ class BrowserVoiceLab:
                         media = None
                     finishing_capture = capture_finish_intake = None
                     listening = False
-                    turn(value["text"], capture, request_id)
+                    turn(value["text"], capture, request_id, expected_context=expected_context)
                 elif kind == "interrupt" and set(value) in (
                     {"type", "generation", "heard"},
                     {"type", "generation", "heard", "capture"},

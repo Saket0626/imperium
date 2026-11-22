@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — bind shared-room transcript review to its context
+
+- The browser keeps the original capture ID through an edit. The host
+  rejects a retired or reused ID and rechecks the capture's context at
+  the journal write. A fresh typed message remains independent.
+- Two matched Chrome cases showed the prior wheel changing Habitat to
+  offline from a stale Drycrew transcript. The new wheel kept Habitat
+  online with zero voice turns from the stale submit. The packaged
+  suite passed 305 tests and eight browser suites passed.
+- Owner disabled, $0. Next test closing a private session while its
+  reply is in flight. Participant and physical audio evidence remain open.
+
 ## Active increment — separate voice cancellation from carrier clear
 
 - A phone interrupt still retires late playback. A carrier clear is sent

@@ -7,7 +7,15 @@ const sine=(n,amplitude=.2)=>Float32Array.from({length:n},(_,i)=>amplitude*Math.
 async function watching(auto=false){
   const h=harness();h.receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',interruption_protocol:'vance-recognition-interruption-v1',expires_in:60});
   h.element('barge').checked=true;h.element('auto').checked=auto;await h.element('mic').onclick();h.element('finish').onclick();
-  h.receive({type:'turn',generation:1,text:'Fixture reply'});
+  const first=h.events.findLast(e=>e.type==='mic-finish').capture;
+  h.receive({type:'transcript',capture:first,text:'Fixture reply',final:true,review_required:!auto});
+  if(!auto){
+    h.element('barge').onchange();
+    assert.equal(h.events.filter(e=>e.type==='mic-start').length,1);
+    h.element('form').onsubmit({preventDefault(){}});
+  }
+  const request=auto?first:h.events.findLast(e=>e.type==='text').request;
+  h.receive({type:'turn',generation:1,text:'Fixture reply',request});
   const capture=h.events.findLast(e=>e.type==='mic-start');assert.equal(capture.watch,true);assert.equal(capture.generation,1);
   return {h,capture};
 }

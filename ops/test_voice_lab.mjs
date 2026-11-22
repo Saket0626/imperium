@@ -345,8 +345,31 @@ assert.equal(events.at(-1).text,'Wait');
 const afterWait=events.length;
 queuedSpeech.onstart();queuedSpeech.onboundary({name:'word',charIndex:7});queuedSpeech.onend();
 assert.equal(events.length,afterWait);
+function reviewTranscript(capture,text){
+  vm.runInContext(`awaitingTranscript='${capture}'`,context);
+  receive({type:'transcript',capture,text,final:true,review_required:true});
+}
+const roomCapture='c'.repeat(24);
+reviewTranscript(roomCapture,'Company offline');
+element('text').value='Company offline.';
+element('form').onsubmit({preventDefault(){}});
+assert.equal(events.at(-1).text,'Company offline.');
+assert.equal(events.at(-1).review,roomCapture);
+assert.equal(element('partial').textContent,'');
+reviewTranscript('d'.repeat(24),'Old room transcript');
+receive({type:'context-changed',generation:45,company:{active:false}});
+assert.equal(element('text').value,'');
+element('text').value='Company status';
+element('form').onsubmit({preventDefault(){}});
+assert.equal(events.at(-1).text,'Company status');
+assert.equal('review' in events.at(-1),false);
+reviewTranscript('e'.repeat(24),'Priority mute');
+element('form').onsubmit({preventDefault(){}});
+assert.equal(events.at(-1).text,'Priority mute');
+assert.equal(events.at(-1).review,'e'.repeat(24));
+assert.equal(element('mic').disabled,true);
 export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','pronunciation-original-prefix-map','pronunciation-longest-name-and-chunk-boundary','exact-status-excludes-pronunciation','voice-save-failure-restores-confirmed-selection','history-save-warning-fences',
- 'queued-context-error-is-request-scoped','type-wait-retires-queued-speech',
+ 'queued-context-error-is-request-scoped','type-wait-retires-queued-speech','reviewed-transcript-keeps-capture-through-edit-and-mute',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
  'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',
  'same-local-voice-bounded-delivery-rate','scoped-work-update-with-no-playback','fresh-interruptible-work-playback',
