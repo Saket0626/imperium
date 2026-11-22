@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — verify crew recovery from a torn SQLite write
+
+- An actual local voice process saves a draft edit. The fixture kills
+  it with a pending operator mute and reopens disposable database copies
+  with complete and partly written SQLite logs. The torn copy keeps the
+  prior revision. The complete copy keeps the exact edited draft.
+- Both copies start with an unknown link, discard early Resume, and
+  reconcile the mute. A fresh Resume allows an exact retry. Reconnect
+  leaves one draft and no dispatch task.
+- Eight packaged fault runs passed both images each. All 188 distinct
+  packaged regressions passed on the unchanged runtime wheel.
+  Hardware power loss, separate Windows sign-ins and staffed crew
+  testing stay open. Owner disabled, $0. Saved owner SMS is HTTP 403.
+  See docs/home-link-recovery.md for the commands and evidence.
+
 ## Active increment — revalidate the link when a private crew session restarts
 
 - An authenticated browser session holds its local profile exclusively.

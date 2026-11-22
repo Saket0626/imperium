@@ -1,5 +1,54 @@
 # Messages home across link loss
 
+## Simulate a torn database write during a crew restart
+
+The storage fault fixture uses the private crew browser protocol and
+the real SQLite write-ahead log. It saves a multiline draft edit with
+`synchronous=FULL`, then holds the writer lock while the separate
+operator control publishes priority mute. The browser sees the stop
+signal and is killed before it can save the mute in SQLite.
+
+Two disposable images share the same database and pending mute file.
+One has the complete write-ahead log. The other ends halfway through
+the final commit frame of the edit and models a storage interruption
+before that transaction reached durable media. The test applies the
+fault to the copy after obtaining the original bytes through the real
+editor. The connected owner database is outside the experiment.
+
+Both copies open with link status `unknown` and the same pending mute.
+An early Resume is discarded while the mute settles. A fresh Resume
+then opens the exact draft. The complete image keeps the edited body
+and revision. The torn image keeps the previous body and revision.
+Retrying the same edit after Resume converges to the same new revision
+in both images. After explicitly restoring the link, each database
+passes `integrity_check`, has one draft and has no task to dispatch.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "prototype;$parser;prototype/tests;ops"
+& $python -m unittest -v -k torn_wal test_pilot_local_voice
+
+$wheel = (Get-Item .vance/wheels/crew-link-restart/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..8 | ForEach-Object {
+    & $python -m unittest -q -k torn_wal test_pilot_local_voice
+    if ($LASTEXITCODE -ne 0) { throw 'Crew storage fault test failed' }
+}
+& $python -m unittest -q test_pilot_local_voice test_pilot_voice_contention test_pilot_voice_worker_storage
+& $python -m unittest -q test_pilot_company_controls test_pilot_presence test_pilot_privacy test_pilot_context_handoff
+```
+
+The fixture exercises a process stop and the recovery of a partially
+written final WAL frame. All eight packaged repetitions passed both
+images. The 188 distinct packaged regression tests passed using the
+unchanged runtime wheel from `0ff511a`. Lint and formatting passed.
+Evidence is indexed in `.vance/crew-torn-wal-evidence-index.json`.
+Hardware power loss, write-cache and rename durability, and access under
+separate Windows sign-ins still need an approved device and crew
+participants. This Windows host had one enabled local account. Owner
+runtime disabled, $0, no live provider requests.
+
 ## Revalidate a restarted private crew profile
 
 An authenticated local browser session takes an exclusive lock in the

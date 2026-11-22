@@ -882,8 +882,8 @@ class LocalCrewTests(unittest.TestCase):
                 process.wait(timeout=5)
 
     @staticmethod
-    def crew_message(ws, **command):
-        request = secrets.token_hex(12)
+    def crew_message(ws, *, request=None, **command):
+        request = request or secrets.token_hex(12)
         ws.send(json.dumps(command | {"request": request}))
         for _ in range(12):
             message = json.loads(ws.recv(timeout=4))
@@ -1003,6 +1003,113 @@ class LocalCrewTests(unittest.TestCase):
                 status = self.crew_message(ws, type="text", text="Company status")
                 self.assertEqual(status["company"]["link"], "online")
                 self.assertEqual(status["company"]["scope"], online["company"]["scope"])
+
+    def test_crew_torn_wal_recovers_last_committed_draft_and_pending_mute(self):
+        from imperium.pilot.crew_mute import publish_request, read_request, request_path
+        from websockets.sync.client import connect
+
+        wal_path = self.path.with_name(self.path.name + "-wal")
+        original = {"to": "home@example.test", "subject": "Habitat", "body": "We can write again soon."}
+        edited = {**original, "body": "We can write again tomorrow.\nTalk then."}
+        edit_request = secrets.token_hex(12)
+        with self.crew_voice_process() as (process, origin, token):
+            with connect(origin.replace("http:", "ws:") + "/session", origin=origin, proxy=None) as ws:
+                ws.send(json.dumps({"token": token}))
+                self.assertEqual(json.loads(ws.recv(timeout=3))["type"], "ready")
+                self.crew_message(ws, type="text", text="Company on habitat")
+                online = self.crew_message(ws, type="text", text="Company online")
+                scope = online["company"]["scope"]
+                with self.store.read_db() as reader:
+                    # Pin the WAL lineage before either edit. SQLite can otherwise
+                    # checkpoint and reset the file between browser requests.
+                    reader.execute("SELECT COUNT(*) FROM home_drafts").fetchone()
+                    saved = self.crew_message(
+                        ws, type="home-drafts", operation="save", scope=scope, payload=original
+                    )["draft"]
+                    original_wal = wal_path.read_bytes()
+                    update = {
+                        "request": edit_request,
+                        "type": "home-drafts",
+                        "operation": "update",
+                        "id": saved["id"],
+                        "version": saved["version"],
+                        "payload": edited,
+                    }
+                    changed = self.crew_message(
+                        ws,
+                        scope=scope,
+                        **update,
+                    )["draft"]
+                    self.assertNotEqual(saved["version"], changed["version"])
+                    with self.store.db() as writer:
+                        writer.execute("BEGIN IMMEDIATE")
+                        self.assertEqual(writer.execute("PRAGMA synchronous").fetchone()[0], 2)
+                        database = self.path.read_bytes()
+                        wal = wal_path.read_bytes()
+                        self.assertGreater(len(wal), len(original_wal))
+                        self.assertTrue(wal.startswith(original_wal))
+                        page_size = int.from_bytes(wal[8:12], "big")
+                        frame_size = page_size + 24
+                        self.assertEqual((len(wal) - 32) % frame_size, 0)
+                        commit_frame = len(wal) - frame_size
+                        self.assertGreaterEqual(commit_frame, len(original_wal))
+                        self.assertGreater(int.from_bytes(wal[commit_frame + 4 : commit_frame + 8], "big"), 0)
+                        publish_request(request_path(self.path))
+                        control = read_request(request_path(self.path))
+                        self.assertIsNotNone(control)
+                        stopped = json.loads(ws.recv(timeout=3))
+                        self.assertEqual(stopped, {"type": "priority-stop", "control": control})
+                        # Preserve the pending signal without letting the live
+                        # browser journal it or finish its normal shutdown.
+                        process.kill()
+                        process.wait(timeout=5)
+
+        for image, frames, expected in (
+            ("full", wal, changed),
+            ("torn", wal[: commit_frame + 24 + page_size // 2], saved),
+        ):
+            with self.subTest(image=image):
+                profile = self.path.parent / image
+                profile.mkdir()
+                restored_db = profile / self.path.name
+                restored_db.write_bytes(database)
+                (profile / wal_path.name).write_bytes(frames)
+                request_path(restored_db).write_bytes(control.encode("ascii"))
+                with self.crew_voice_process(profile) as (_, origin, token):
+                    with connect(
+                        origin.replace("http:", "ws:") + "/session", origin=origin, proxy=None
+                    ) as ws:
+                        ws.send(json.dumps({"token": token}))
+                        ready = json.loads(ws.recv(timeout=3))
+                        self.assertEqual(ready["type"], "ready")
+                        self.assertEqual(ready["company"]["link"], "unknown")
+                        self.assertEqual(ready["priority_pending"], control)
+                        ws.send(json.dumps({"type": "text", "text": "Resume company"}))
+                        muted = json.loads(ws.recv(timeout=3))
+                        self.assertEqual(muted["type"], "context-changed")
+                        self.assertEqual(muted["control"], control)
+                        self.assertTrue(muted["company"]["muted"])
+                        ws.send(json.dumps({"type": "priority-received", "control": control}))
+                        status = self.crew_message(ws, type="text", text="Company status")
+                        self.assertTrue(status["company"]["muted"])
+                        resumed = self.crew_message(ws, type="text", text="Resume company")
+                        self.assertFalse(resumed["company"]["muted"])
+                        draft = self.crew_message(
+                            ws,
+                            type="home-drafts",
+                            operation="read",
+                            scope=resumed["company"]["scope"],
+                            id=saved["id"],
+                        )
+                        self.assertEqual(draft["draft"], expected)
+                        retried = self.crew_message(ws, scope=resumed["company"]["scope"], **update)
+                        self.assertEqual(retried["draft"], changed)
+                        reconnected = self.crew_message(ws, type="text", text="Company online")
+                        self.assertEqual(reconnected["company"]["link"], "online")
+                with Store(restored_db).db() as db:
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                    self.assertEqual(db.execute("SELECT COUNT(*) FROM home_drafts").fetchone()[0], 1)
+                    self.assertIsNone(db.execute("SELECT 1 FROM tasks").fetchone())
 
     def test_local_identity_has_no_carrier_routes_or_dispatch_permission(self):
         account_id = "crew-habitat"

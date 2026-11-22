@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest crew storage fault evidence in docs/home-link-recovery.md.
+  The torn SQLite log fixture keeps the prior draft and pending mute.
+  A complete log keeps the latest edit. Both retry safely. Owner
+  disabled, $0.
+
 - Latest private crew restart evidence in docs/home-link-recovery.md.
   Authenticated local sessions hold a per-profile lock and revalidate
   the saved link. Drafts and priority mute survive abrupt process exit.
