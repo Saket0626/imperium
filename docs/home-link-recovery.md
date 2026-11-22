@@ -6,6 +6,45 @@ When the worker had claimed the action and authenticated intake set the analog
 link offline, the stale worker still wrote one message to the fixture mailbox.
 The replay used an isolated SQLite store and the existing connector fixture.
 
+## Reject delayed link confirmations and review requests
+
+A signed phone message can reach the journal after a newer voice command
+or a worker restart. The analog now saves the time of link transitions
+and the worker-start boundary. A timed `Company online` confirmation
+must come after the latest boundary to restore the link. A timed
+`HOME REVIEW` request must come after restoration to open a review.
+Equal timestamps require a fresh command. The ordering uses the
+authenticated timestamp already captured by Bandwidth, RCS or iMessage.
+Local controls and routes without a signed timestamp use intake order.
+
+The prior wheel restored the link when an older Bandwidth-timed fixture
+arrived after voice set it offline. The corrected rehearsal approved
+an exact draft, recorded loss and priority mute by local voice intake,
+then advanced the clock three days and reopened the database through the
+worker command. Mute persisted until explicit resume. Delayed and
+same-timestamp confirmations left the link offline. After a new
+restoration, delayed and same-timestamp requests created zero new
+reviews. The old approval stayed cancelled and the same draft ID and
+payload survived. Fresh review, simulated delivery and a new signed-time
+approval produced exactly one verified fixture mailbox write. A separate
+check reopened a journal without the new column and verified that only a
+fresh timed confirmation could restore its saved offline state.
+
+These were isolated journal and connector fixtures. They exercised
+local voice intake with text, the Bandwidth timestamp admission path,
+the delivery transition and the actual worker startup command. Physical
+power loss, participants, device audio and live carrier delivery remain
+open. The owner worker stayed disabled and the rehearsal cost $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v test_pilot_presence.PresenceTests.test_delayed_phone_link_controls_cannot_reopen_a_review_after_voice_loss_and_restart test_pilot_presence.PresenceTests.test_legacy_offline_journal_requires_a_new_timed_link_confirmation
+```
+
+The exact wheel passed 365 tests and matched 158 source paths. Both
+targeted cases passed four packaged repetitions each. The wheel hash,
+commands and results are recorded in `.vance/home-link-timing-evidence-index.json`.
+
 ## Recover after a torn journal commit
 
 Two Windows fixture tests exercise a damaged copy of the SQLite write-ahead

@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest delayed link-control evidence in docs/home-link-recovery.md.
+  Voice loss and worker startup persist a link boundary. A delayed or
+  tied timed confirmation cannot restore the link or open a fresh
+  review. A three-day fixture rehearsal preserved the draft and mute.
+  Owner task disabled, $0.
+
 - Latest browser availability evidence in docs/company-offline-analogs.md.
   Company shows the simulated link separately from model and microphone
   readiness. The isolated lab runs local fallback while its model starts

@@ -106,10 +106,11 @@ class PresenceTests(unittest.TestCase):
         )
         self.sequence = 0
 
-    def sms(self, text, *, account="owner"):
+    def sms(self, text, *, account="owner", bandwidth_created_at=None):
         self.sequence += 1
         event = f"sms-{self.sequence}"
-        self.assertEqual(self.store.receive(account, event, text), "accepted")
+        timestamp = {} if bandwidth_created_at is None else {"bandwidth_created_at": bandwidth_created_at}
+        self.assertEqual(self.store.receive(account, event, text, **timestamp), "accepted")
         task_id = identity(account, "conversation", event)
         task = self.store.task(task_id)
         # Exercise the same conversation and action paths without dispatching carrier SMS.
@@ -632,6 +633,119 @@ os._exit(23)
         self.sms("Company online")
         self.assertEqual(self.actions(), [])
         self.assertEqual(self.mailbox.messages, {})
+
+    def test_delayed_phone_link_controls_cannot_reopen_a_review_after_voice_loss_and_restart(self):
+        def deliver_review(action):
+            with self.store.db() as db:
+                # Seed provider acceptance for the exact review parts. Use the real
+                # journal delivery transition before accepting an owner approval.
+                parts = db.execute(
+                    "UPDATE tasks SET state='submitted',stage='issuing' "
+                    "WHERE sms_review_action=? AND state='waiting' RETURNING id",
+                    (action,),
+                ).fetchall()
+            self.assertTrue(parts)
+            for part in parts:
+                self.store.delivery("owner", part[0], "fixture-" + part[0], "delivered", bandwidth=True)
+                self.assertEqual(self.store.task(part[0])["state"], "delivered")
+
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE accounts SET sms_provider='bandwidth',provider_account='1234567' WHERE id='owner'"
+            )
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        review_text = "HOME REVIEW " + draft["id"]
+        original = self.sms(review_text)["result"]["action"]
+        deliver_review(original)
+        self.now += 1
+        self.sms("APPROVE " + original, bandwidth_created_at=self.now)
+        self.assertEqual(self.store.task(original)["state"], "waiting")
+        self.now += 20
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        text = "Company offline"
+        self.assertIn("offline", voice.generate(text, *voice.begin(text))["text"])
+        self.assertEqual(self.store.task(original)["state"], "cancelled")
+        text = "Priority mute"
+        self.assertIn("human communication", voice.generate(text, *voice.begin(text))["text"])
+        self.assertTrue(presence._state(self.store, "owner")["muted"])
+
+        stale = self.sms("Company online", bandwidth_created_at=self.now - 5)["result"]
+        self.assertIn("fresh link confirmation", stale["reply"])
+        self.assertEqual(presence._state(self.store, "owner")["link"], "offline")
+        voice.close()
+
+        self.now += 3 * 86400
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms' AND state='waiting'", (self.now + 600,))
+        self.restart_worker()
+        self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"][0]["payload"], PAYLOAD)
+        self.assertTrue(presence._state(self.store, "owner")["muted"])
+        for timestamp in (self.now - 5, self.now):
+            with self.subTest(timestamp=timestamp):
+                stale = self.sms("Company online", bandwidth_created_at=timestamp)["result"]
+                self.assertIn("fresh link confirmation", stale["reply"])
+                self.assertEqual(presence._state(self.store, "owner")["link"], "offline")
+        self.assertFalse(self.store.approve("owner", original))
+        self.assertEqual(len(self.actions()), 1)
+        self.assertEqual(self.mailbox.messages, {})
+
+        self.now += 10
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        text = "Resume company"
+        self.assertIn("Company resumed", voice.generate(text, *voice.begin(text))["text"])
+        text = "Company online"
+        self.assertIn("online", voice.generate(text, *voice.begin(text))["text"])
+        for timestamp in (self.now - 5, self.now):
+            stale_review = self.sms(review_text, bandwidth_created_at=timestamp)["result"]
+            self.assertIn("fresh review", stale_review["reply"])
+            self.assertIsNone(stale_review["action"])
+        self.assertEqual(len(self.actions()), 1)
+
+        self.now += 1
+        replacement = self.sms(review_text, bandwidth_created_at=self.now)["result"]["action"]
+        self.assertNotEqual(replacement, original)
+        self.assertEqual(self.store.task(replacement)["state"], "proposed")
+        self.assertEqual(self.store.task(replacement)["args"]["arguments"], PAYLOAD)
+        self.assertEqual(self.mailbox.messages, {})
+        deliver_review(replacement)
+        self.now += 1
+        self.sms("APPROVE " + replacement, bandwidth_created_at=self.now)
+        self.assertEqual(self.store.task(replacement)["state"], "waiting")
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms' AND state='waiting'", (self.now + 600,))
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(replacement)["state"], "verified")
+        self.assertEqual(self.mailbox.send_attempts, [replacement])
+        self.assertEqual(self.mailbox.messages, {replacement: PAYLOAD})
+
+    def test_legacy_offline_journal_requires_a_new_timed_link_confirmation(self):
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE accounts SET sms_provider='bandwidth',provider_account='1234567' WHERE id='owner'"
+            )
+        self.sms("Company on habitat")
+        draft = self.queued()
+        self.now += 20
+        self.sms("Company offline")
+        with self.store.db() as db:
+            db.execute("ALTER TABLE company_state DROP COLUMN link_changed_at")
+        self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
+
+        for timestamp in (self.now - 5, self.now):
+            self.sms("Company online", bandwidth_created_at=timestamp)
+            self.assertEqual(presence._state(self.store, "owner")["link"], "offline")
+        self.now += 1
+        reply = self.sms("Company online", bandwidth_created_at=self.now)["result"]
+        self.assertIn("Analog link is online", reply["reply"])
+        self.assertEqual(presence._state(self.store, "owner")["link"], "online")
+        [saved] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        self.assertEqual((saved["id"], saved["payload"]), (draft["id"], PAYLOAD))
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.mailbox.send_attempts, [])
 
     def test_exact_payload_fresh_approval_dispatch_and_duplicate_review(self):
         self.sms("Company on habitat")

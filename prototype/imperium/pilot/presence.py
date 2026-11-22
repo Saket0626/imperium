@@ -16,6 +16,7 @@ from .store import encode, identity, utc
 
 VERSION = "vance-presence-2026-11-20-v4"
 _HOME_QUEUE = "HOME QUEUE "
+_HOME_REVIEW = re.compile(r"home review ([a-f0-9]{32})", re.IGNORECASE)
 _LOCAL_FALLBACK = (
     "I can't continue the conversation right now. "
     "A short routine, a word game, and home drafts are still available here. "
@@ -38,7 +39,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS company_state (
  account_id TEXT PRIMARY KEY REFERENCES accounts(id), context TEXT NOT NULL,
  enabled INTEGER NOT NULL, generation INTEGER NOT NULL, muted INTEGER NOT NULL DEFAULT 0,
- link TEXT NOT NULL DEFAULT 'unknown', updated REAL NOT NULL, selected_at REAL
+ link TEXT NOT NULL DEFAULT 'unknown', updated REAL NOT NULL, selected_at REAL, link_changed_at REAL
 );
 CREATE TABLE IF NOT EXISTS company_turns (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
@@ -112,6 +113,14 @@ def recover_home_link(store):
     """The newly owned worker must revalidate saved analog links before dispatch."""
     with store.db() as db:
         db.execute("BEGIN IMMEDIATE")
+        now = store.clock()
+        # A buffered confirmation from before this worker boot cannot
+        # restore a saved offline or unknown link either.
+        db.execute(
+            "UPDATE company_state SET link_changed_at=MAX(COALESCE(link_changed_at,updated),?) "
+            "WHERE account_id IN (SELECT id FROM accounts WHERE sms_provider!='local')",
+            (now,),
+        )
         db.execute(
             "UPDATE tasks AS t SET state='uncertain',error='worker-interrupted',"
             "approved_until=NULL,lease=NULL,lease_until=NULL "
@@ -137,7 +146,6 @@ def recover_home_link(store):
                     "AND event_id IN (SELECT id FROM pending UNION SELECT source FROM pending)",
                     (account_id, link["generation"], _HOME_QUEUE, account_id, link["generation"]),
                 )
-            now = store.clock()
             db.execute(
                 "UPDATE company_state SET link='unknown',generation=generation+enabled,updated=? "
                 "WHERE account_id=?",
@@ -361,16 +369,40 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
             )
     elif state and state["enabled"]:
         context, generation, command = state["context"], state["generation"], None
+        link_boundary = state["link_changed_at"]
+        if link_boundary is None and state["link"] != "unknown":
+            link_boundary = state["updated"]  # Journals written before link ordering was stored separately.
         if normalized in {"company offline", "company online"}:
             link = normalized.split()[1]
-            if link == "offline" or state["link"] != "online":
+            checked_at = (
+                signed_text_time(db, account_id, event_id) if link == "online" and channel == "sms" else None
+            )
+            changed = link != state["link"]
+            if (
+                changed
+                and checked_at is not None
+                and link_boundary is not None
+                and checked_at <= link_boundary
+            ):
+                command = "link-confirmation-superseded"
+            elif link == "offline" or changed:
                 _fence_home_reviews(store, db, account_id)
-            if link != state["link"]:
-                generation += 1
+                generation += int(changed)
+                now = store.clock()
                 db.execute(
-                    "UPDATE company_state SET generation=?,link=?,updated=? WHERE account_id=?",
-                    (generation, link, store.clock(), account_id),
+                    "UPDATE company_state SET generation=?,link=?,updated=?,link_changed_at=? WHERE account_id=?",
+                    (
+                        generation,
+                        link,
+                        now if changed else state["updated"],
+                        now if link_boundary is None else max(now, link_boundary),
+                        account_id,
+                    ),
                 )
+        elif channel == "sms" and state["link"] == "online" and _HOME_REVIEW.fullmatch(text.strip()):
+            requested_at = signed_text_time(db, account_id, event_id)
+            if requested_at is not None and link_boundary is not None and requested_at <= link_boundary:
+                command = "home-review-superseded"
     else:
         db.execute(
             "INSERT OR IGNORE INTO normal_turns VALUES(?,?,?)",
@@ -386,7 +418,14 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
         request_in_db(store, db, account_id, context, event_id)
     from .company_controls import bind_recall
 
-    bind_recall(db, account_id, event_id, context, exclude=command == "context-selection-superseded")
+    bind_recall(
+        db,
+        account_id,
+        event_id,
+        context,
+        exclude=command
+        in {"context-selection-superseded", "link-confirmation-superseded", "home-review-superseded"},
+    )
     return dict(
         account_id=account_id, event_id=event_id, context=context, generation=generation, command=command
     )
@@ -754,6 +793,16 @@ def respond(
     state = _state(store, account_id)
     if binding["command"] == "resume-superseded":
         return "Human communication still has priority. Send a new Resume company when you're ready.", None
+    if binding["command"] == "link-confirmation-superseded":
+        return (
+            "Check the simulated link, then send Company online again as a fresh link confirmation.",
+            None,
+        )
+    if binding["command"] == "home-review-superseded":
+        return (
+            "The simulated link needs a fresh review request. Send HOME REVIEW again to review the saved draft.",
+            None,
+        )
     if binding["command"] in {"mute", "resume"}:
         muted = binding["command"] == "mute"
         if not state["enabled"]:
@@ -934,7 +983,7 @@ def respond(
             f"Saved home draft {draft_id} locally. It has not been sent. HOME REVIEW {draft_id} requests a fresh exact approval.",
             None,
         )
-    review = re.fullmatch(r"(?i)home review ([a-f0-9]{32})", text.strip())
+    review = _HOME_REVIEW.fullmatch(text.strip())
     if review:
         if local_profile or "gmail.send" not in pilot.capabilities:
             return "Email sending isn't configured here. The home draft remains local.", None

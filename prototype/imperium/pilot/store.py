@@ -225,6 +225,7 @@ class Store:
                 ("receipts", "rcs_sent_at", "REAL"),
                 ("receipts", "imessage_sent_at", "REAL"),
                 ("company_state", "selected_at", "REAL"),
+                ("company_state", "link_changed_at", "REAL"),
                 ("home_drafts", "edit_revision", "INTEGER NOT NULL DEFAULT 0"),
                 ("home_drafts", "last_edit_request", "TEXT"),
                 ("crew_priority_signals", "request_id", "TEXT"),

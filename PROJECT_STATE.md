@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — require fresh confirmations after simulated link loss
+
+- Timestamped phone confirmations must follow the latest link boundary
+  to restore the simulated link. A home review request with a trusted
+  timestamp must follow restoration.
+- A three-day fixture gap and the worker startup path preserved the
+  offline draft and human-channel mute. The cancelled approval stayed
+  retired. Fresh review delivery and approval produced one exact fixture
+  mailbox write. No live provider access or spend.
+- Participant/device audio and live handset acceptance stay open. Broader
+  companion evaluation still needs a repeatable offline session with a
+  distinct human channel and participant ratings. Owner task disabled.
+
 ## Active increment — show analog availability during model loss
 
 - The lab opens after the isolated model supervisor publishes its identity.
