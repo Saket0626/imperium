@@ -309,6 +309,37 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_correction_before_review_carries_the_exact_text_window(self):
         self.stream_calendar_work(rcs_review=True, before_review=True)
 
+    def test_owner_can_answer_a_delivered_bandwidth_clock_question_on_rcs(self):
+        self.now = datetime.fromisoformat("2026-12-03T18:00:00+00:00").timestamp()
+        texts = self.rcs_review_route()
+        http = self.calendar_fixture()
+        self.pilot.daily_model_calls = 0
+        original = "Check my primary calendar this Thursday from 10 AM to 11 AM, actually Friday at four."
+        self.sms(original, "bandwidth-clock-question")
+        self.drain()
+        [question] = self.payloads
+        self.assertEqual(question["text"], CLOCK_QUESTION_REPLY)
+        self.assertEqual(self.store.task(question["tag"])["state"], "submitted")
+        self.now += 1
+        self.deliver(0)
+        self.now += 1
+        self.rcs_text("clock-answer-rcs", "From 2 PM to 2:30 PM.")
+        self.drain()
+        [review] = texts
+        [proposal] = self.actions()
+        self.assertEqual(proposal["state"], "proposed")
+        self.assertIn("APPROVE " + proposal["id"], review["text"])
+        self.assertEqual(http.calls, [])
+        self.rcs_review_delivery(texts, 0)
+        self.now += 1
+        self.rcs_approve("clock-approval-rcs", proposal["id"])
+        self.drain()
+        self.assertEqual(self.store.task(proposal["id"])["state"], "verified")
+        [submitted] = [item[2]["json"] for item in http.calls if item[1].endswith("/freeBusy")]
+        self.assertEqual(submitted["timeMin"], "2026-12-04T14:00:00-06:00")
+        self.assertEqual(submitted["timeMax"], "2026-12-04T14:30:00-06:00")
+        self.assertEqual(self.model.contexts, [])
+
     def test_cross_channel_correction_uses_authored_sms_time_and_fresh_approval(self):
         self.rcs_review_route()
         http = self.calendar_fixture()

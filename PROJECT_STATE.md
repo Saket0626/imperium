@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — require delivery before binding Calendar answers
+
+- Timed text answers for a conflicting date, AM/PM or a complete
+  time range use the saved question and its delivery timestamp.
+  A receipt that arrives after the answer cannot validate it later.
+- The prior package opened reviews from three early answers. The
+  updated fixture did so only after a fresh answer. A delivered
+  Bandwidth SMS question also accepted a fresh RCS answer and led to
+  one verified Calendar read after exact approval. Owner runtime
+  disabled, $0. Live handset proof remains open.
+
 ## Active increment — keep delayed corrections from newer work
 
 - Timed SMS and native corrections check newer owner turns across

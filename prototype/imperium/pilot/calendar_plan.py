@@ -843,6 +843,7 @@ def _booking_date_answer(store, account, source, plan):
     from .store import identity
 
     owner = account["id"]
+    prompt = clarification(ProviderError("calendar-text-date-conflict"))
     with store.db() as db:
         previous = db.execute(
             _TURN_SOURCE + " AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT 1",
@@ -856,18 +857,16 @@ def _booking_date_answer(store, account, source, plan):
         ):
             return False
         earlier = previous["event_id"]
+        conversation = identity(owner, "conversation", earlier)
         shown = db.execute(
-            "SELECT 1 FROM messages WHERE account_id=? AND role='assistant' AND event_id IN (?,?) "
-            "AND id<=? AND content=? LIMIT 1",
-            (
-                owner,
-                earlier,
-                identity(owner, "conversation", earlier),
-                source["prior_message_id"],
-                clarification(ProviderError("calendar-text-date-conflict")),
-            ),
+            "SELECT event_id,created FROM messages WHERE account_id=? AND role='assistant' "
+            "AND event_id IN (?,?) AND id<=? AND created>=? AND content=? LIMIT 1",
+            (owner, earlier, conversation, source["prior_message_id"], previous["created"], prompt),
         ).fetchone()
-    first = _DIRECT_BOOKING.fullmatch(previous["content"].strip()) if shown else None
+        visible = _question_available_before_answer(
+            db, owner, source, shown, conversation, account["epoch"], prompt
+        )
+    first = _DIRECT_BOOKING.fullmatch(previous["content"].strip()) if visible else None
     title = plan.get("summary")
     if not first or type(title) is not str or title.casefold() != first["title"].casefold():
         return False
@@ -1162,9 +1161,34 @@ def _clock_sources(db, account_id, source, question):
     return previous, recent
 
 
-def _question_proof(db, account_id, source, previous, recent, reply):
+def _question_available_before_answer(db, account_id, source, shown, conversation, epoch, reply):
+    """A later delivery receipt cannot turn an earlier reply into an answer."""
     from .presence import current_db
     from .provider_time import parse_provider_time
+
+    provider_time = source["provider_time"]
+    answer_at = min(source["created"], provider_time) if provider_time is not None else source["created"]
+    if shown is None or shown["created"] > answer_at:
+        return False
+    if shown["event_id"] != conversation or (
+        provider_time is None and not source["event_id"].startswith(("local-voice:", "voice:"))
+    ):
+        return True
+    # Timed text and speech answering a text question need the exact outbound receipt.
+    deliveries = db.execute(
+        "SELECT id,json_extract(result,'$.retrieved_at') AS retrieved FROM tasks "
+        "WHERE account_id=? AND parent=? AND kind='sms' AND epoch=? AND state='delivered' "
+        "AND json_extract(args,'$.body')=? AND json_extract(result,'$.delivery')='delivered' LIMIT 2",
+        (account_id, conversation, epoch, reply),
+    ).fetchall()
+    if len(deliveries) != 1 or not current_db(db, account_id, deliveries[0]["id"]):
+        return False
+    delivered_at = parse_provider_time(deliveries[0]["retrieved"])
+    return delivered_at is not None and shown["created"] <= delivered_at <= answer_at
+
+
+def _question_proof(db, account_id, source, previous, recent, reply):
+    from .presence import current_db
     from .store import identity
 
     if not previous or not recent or recent["task_id"] != previous["event_id"]:
@@ -1174,41 +1198,28 @@ def _question_proof(db, account_id, source, previous, recent, reply):
     conversation = identity(account_id, "conversation", question_event)
     epoch = db.execute("SELECT epoch FROM accounts WHERE id=?", (account_id,)).fetchone()
     shown = db.execute(
-        "SELECT event_id FROM messages WHERE account_id=? AND role='assistant' AND event_id IN (?,?) "
+        "SELECT event_id,created FROM messages WHERE account_id=? AND role='assistant' AND event_id IN (?,?) "
         "AND id<=? AND created>=? AND content=? LIMIT 1",
         (
             account_id,
             question_event,
             conversation,
             source["prior_message_id"],
-            previous["created"],
+            max(previous["created"], recent["created"]),
             reply,
         ),
     ).fetchone()
     if (
         not epoch
         or json.loads(recent["detail"]) != {"epoch": epoch["epoch"], "digest": source_digest}
-        or not shown
         or not 0 <= source["created"] - previous["created"] < 900
         or not current_db(db, account_id, question_event)
         or not current_db(db, account_id, source["event_id"])
+        or not _question_available_before_answer(
+            db, account_id, source, shown, conversation, epoch["epoch"], reply
+        )
     ):
         return None
-    if source["event_id"].startswith(("local-voice:", "voice:")) and shown["event_id"] == conversation:
-        # For a caller answering a text prompt, queued assistant history is
-        # insufficient. The exact outbound question must have been delivered
-        # before speech intake. Browser playback evidence follows its own path.
-        delivery = db.execute(
-            "SELECT id,json_extract(result,'$.retrieved_at') AS retrieved FROM tasks "
-            "WHERE account_id=? AND parent=? AND kind='sms' AND epoch=? AND state='delivered' "
-            "AND json_extract(args,'$.body')=? AND json_extract(result,'$.delivery')='delivered' LIMIT 2",
-            (account_id, conversation, epoch["epoch"], reply),
-        ).fetchall()
-        if len(delivery) != 1 or not current_db(db, account_id, delivery[0]["id"]):
-            return None
-        delivered_at = parse_provider_time(delivery[0]["retrieved"])
-        if delivered_at is None or not recent["created"] <= delivered_at <= source["created"]:
-            return None
     return {"event_id": question_event, "source_digest": source_digest}
 
 
@@ -1217,7 +1228,7 @@ def _period_followup(db, account_id, source, owner_timezone, pm, *, daypart=Fals
     if daypart and (previous is None or recent is None or recent["task_id"] != previous["event_id"]):
         return None  # A standalone phrase can still be ordinary conversation.
     proof = _question_proof(db, account_id, source, previous, recent, PERIOD_QUESTION_REPLY)
-    if not proof or (source["provider_time"] is not None and source["provider_time"] < recent["created"]):
+    if not proof:
         raise ProviderError("calendar-period-question-unavailable")
     try:
         fields = _period_plan(previous, owner_timezone, pm)

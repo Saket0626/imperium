@@ -677,7 +677,9 @@ class RbmTests(unittest.TestCase):
         self.plan["action"]["arguments"]["day"] = {"kind": "date", "value": "2026-11-19"}
         self.pilot.reasoner.ready = lambda: True
         exact = "Use November 19, 2026."
-        self.assertEqual(self.incoming("absolute", exact, **delayed), "accepted")
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("absolute", exact), "accepted")
         self.drain()
         self.assertIn(text, [message["content"] for message in self.model_inputs[-1]["history"]])
         review = self.requests[-1][0]
@@ -749,6 +751,93 @@ class RbmTests(unittest.TestCase):
             self.assertIsNone(db.execute("SELECT id FROM tasks WHERE kind='action'").fetchone())
         self.assertEqual(self.model_inputs, [])
         self.assertEqual(self.http.calls, [])
+
+    def test_signed_clock_range_sent_before_question_is_not_reused(self):
+        original = "Check my primary calendar this Thursday from 10 AM to 11 AM, actually Friday at four."
+        self.assertEqual(self.incoming("range-question-source", original), "accepted")
+        early_stamp = utc(self.now + 2)
+        self.now += 4
+        self.drain()
+        self.assertIn("final start and end times", self.requests[-1][1])
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.now += 4
+        self.assertEqual(
+            self.incoming("late-range", "Between 2 PM and 2:30 PM.", sendTime=early_stamp), "accepted"
+        )
+        self.drain()
+        self.assertIn("day and full time", self.requests[-1][1])
+        self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
+        self.assertEqual(self.model_inputs, [])
+        self.assertEqual(self.http.calls, [])
+
+    def test_signed_period_answer_sent_before_delivery_needs_a_fresh_question(self):
+        request = "Check my primary calendar tomorrow from 9 to 10."
+        self.assertEqual(self.incoming("period-before-delivery-source", request), "accepted")
+        self.drain()
+        question, message = self.requests[-1]
+        self.assertIn("Did you mean AM or PM", message)
+        self.assertEqual(self.store.task(question)["state"], "submitted")
+        self.now += 2
+        self.assertEqual(self.incoming("sent-before-delivery", "PM"), "accepted")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.now += 1
+        self.assertEqual(self.delivery(question), "reconciled")
+        self.drain()
+        self.assertIn("day and full time", self.requests[-1][1])
+        self.assertEqual(self.incoming("sent-before-delivery", "PM"), "duplicate")
+        self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
+        self.assertEqual(self.http.calls, [])
+
+        self.now += 1
+        self.assertEqual(self.incoming("new-period-question-source", request), "accepted")
+        self.drain()
+        self.assertIn("Did you mean AM or PM", self.requests[-1][1])
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("new-period-answer", "In the afternoon."), "accepted")
+        self.drain()
+        review = self.requests[-1][0]
+        action = self.store.task(review)["sms_review_action"]
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("new-period-approval", "APPROVE " + action), "accepted")
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        [result] = [body for _, url, body in self.http.calls if url.endswith("/freeBusy")]
+        self.assertEqual(result["json"]["timeMin"], "2026-11-20T21:00:00-06:00")
+        self.assertEqual(result["json"]["timeMax"], "2026-11-20T22:00:00-06:00")
+        self.assertEqual(self.model_inputs, [])
+        self.assertFalse(self.sms_attempts)
+
+    def test_signed_date_answer_before_delivery_cannot_start_a_booking_review(self):
+        self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()
+        text = "Schedule Workshop prep tomorrow from 9 AM to 10 AM."
+        self.assertEqual(self.incoming("date-question-source", text, sendTime=utc(self.now - 24)), "accepted")
+        self.drain()
+        question, message = self.requests[-1]
+        self.assertIn("Which exact calendar date should I use?", message)
+        self.plan = {
+            "action": {
+                "name": "calendar.plan",
+                "arguments": {
+                    "operation": "calendar.create",
+                    "day": {"kind": "date", "value": "2026-11-19"},
+                    "start_time": "09:00",
+                    "end_time": "10:00",
+                    "summary": "Workshop prep",
+                },
+            },
+            "reply": "",
+        }
+        self.now += 1
+        self.assertEqual(self.incoming("date-before-delivery", "Use November 19, 2026."), "accepted")
+        self.now += 1
+        self.assertEqual(self.delivery(question), "reconciled")
+        self.drain()
+        self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
+        self.assertEqual(self.http.create_count, 0)
 
     def test_calendar_date_question_bypasses_cold_model_only_for_a_clear_request(self):
         self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()

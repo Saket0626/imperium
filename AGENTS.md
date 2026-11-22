@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Calendar clarification evidence in docs/calendar-intent-contract.md.
+  A timed answer needs the recorded question and its matching delivery
+  evidence from before the answer. Fresh answers can cross channels.
+  Owner disabled, $0.
+
 - Latest correction evidence in docs/action-corrections.md.
   Timed corrections respect newer authenticated owner turns across
   channels. A fresh correction can still request a new exact review.

@@ -7,6 +7,43 @@ remain unchanged; no new provider writes or spending are authorized here.
 Research baseline `d36b563` and its live Google connector evidence remain the
 baseline; this increment does not repeat consent or diagnostic sends.
 
+## Bind Calendar answers to a question already delivered
+
+A short answer about an exact date, AM/PM or a time range needs the
+matching saved Calendar question. For a timed text answering a text
+question, the host checks the exact outbound delivery receipt against
+the earlier of the answer's trusted send time and local intake. The
+same receipt check still covers a caller answering a text question.
+An already accepted prompt submission and a later receipt cannot make
+an earlier answer usable. An eligible answer still opens an exact
+review and follows the normal approval rules.
+
+The prior package opened reviews from three early signed RCS answers.
+One range preceded the saved question. An AM/PM reply and an exact
+date arrived before delivery. Their matching receipts were saved
+before the worker processed each reply. The updated package opened no
+review from those answers. A fresh answer to a later delivered question
+verified one Calendar read after approval. In a separate signed fixture,
+a question delivered by Bandwidth SMS received a fresh RCS answer and
+generated its review on RCS. Only the new approval triggered the exact
+Friday 2–2:30 p.m. America/Chicago Calendar read. The date fixture with
+prior delivery still created exactly one verified booking after approval.
+
+```powershell
+$wheel = Get-Item .vance/wheels/calendar-question-order/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v test_pilot_rbm test_pilot_calendar_plan
+```
+
+The source suite passed 115 tests. The exact wheel passed 523 distinct
+tests, including all Bandwidth voice and imported RCS checks collected by
+that module. All four focused cases passed three repeat runs. Lint,
+typing, compilation, dependencies and the comparison of all 158 runtime
+files passed. This is signed local fixture evidence. The owner task
+stayed disabled and spending was $0. The original uncertain text and
+the outbound Bandwidth `403` remain preserved. Package and test evidence
+is indexed in the private `.vance/calendar-question-order-evidence-index.json`.
+
 ## Handle a complete Calendar check without inference
 
 A standalone request to check the primary calendar on a full date can
