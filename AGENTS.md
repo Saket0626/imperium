@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest exact mail repair evidence in docs/action-corrections.md.
+  A complete pending draft can carry its address and unchanged field
+  into one quoted correction. A fresh review and both owner sources
+  remain required. Owner disabled, $0.
+
 - Latest before-review correction evidence in docs/action-corrections.md.
   A material repair can retire the immediately preceding pending work
   request and its unsent notice. The corrected work follows fresh review.

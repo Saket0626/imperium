@@ -463,6 +463,32 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(message.get_content().rstrip("\r\n"), PAYLOAD["body"])
         self.assertFalse(self.sms_attempts)
 
+    def test_native_corrected_review_rechecks_the_original_at_the_send_boundary(self):
+        self.pilot.reasoner = SimpleNamespace(respond=lambda **_: self.fail("unexpected model request"))
+        original = 'Email sam@example.test with subject "Practice" and body "Are you free on Thursday?".'
+        self.intake("original-mail", original)
+        self.intake("literal-repair", 'Actually, body exactly: "Are you free on Friday?".')
+        self.assertTrue(self.pilot.run_once())
+        with self.store.db() as db:
+            (action,) = db.execute("SELECT id FROM tasks WHERE kind='action'").fetchone()
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        erased = []
+
+        def erase_original():
+            with self.store.db() as db:
+                removed = db.execute(
+                    "DELETE FROM messages WHERE account_id='owner' AND role='user' AND content=?", (original,)
+                )
+                erased.append(removed.rowcount)
+
+        self.prepare_hook = erase_original
+        self.drain()
+        self.assertEqual(erased, [1])
+        self.assertFalse(self.outbox)
+        self.assertFalse(self.sms_attempts)
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.http.calls, [])
+
     def test_calendar_lookup_preserves_exact_window_and_native_receipt(self):
         self.plan = {
             "action": {

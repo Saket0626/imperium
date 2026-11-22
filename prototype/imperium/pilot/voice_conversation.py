@@ -174,6 +174,23 @@ def respond(
     if reply is not None:
         return reply, None
     revision = revisions.for_turn(pilot.store, account_id, event_id)
+    mail_repair = revisions.preproposal_mail_action(pilot, account_id, event_id, revision, text)
+    if mail_repair is not None:
+        began = time.monotonic()
+        action_id, transport = _propose_review(
+            pilot, account, event_id, "gmail.send", mail_repair, current=current, mail_repair=True
+        )
+        if transport is None:
+            return _REVIEW_ROUTE_UNAVAILABLE, None
+        if not action_id:
+            raise ProviderError("voice-turn-interrupted")
+        if timings is not None:
+            timings["proposal_ms"] = (time.monotonic() - began) * 1000
+            timings["planning_path"] = "literal-mail-correction"
+        review_route = "by SMS" if transport == "SMS" else f"in your {transport} thread"
+        return render_event(
+            "proposed", f"The corrected draft is ready for review {review_route}.", preferences, "voice"
+        ), action_id
     preflight = revisions.reply_before_model(revision, preferences=preferences, channel="voice")
     if preflight is not None:
         return preflight, None

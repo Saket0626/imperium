@@ -101,6 +101,7 @@ CONTROLS = {
 MATERIAL = re.compile(
     r"(?i)\d|@|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|date|time|subject|body|recipient|attendees?|amount|price|rename)\b|call it"
 )
+_EXACT_MAIL_CHANGE = re.compile(r'(?is)(subject|body)\s+exactly\s*:\s*"(?:[^"\\]|\\.)*"[.!]?')
 _DATE_ONLY_REMAINDER = re.compile(
     r"(?:make that\s+|(?:move|change) (?:it|that) to\s+|on\s+)?"
     r"(?:(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+)?"
@@ -177,7 +178,19 @@ def _prepare_unproposed_correction(store, db, account_id, epoch, previous_event,
     )
     db.execute(
         "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'cancelled',?,?)",
-        (account_id, task_id, encode({"error": error, "correction": event_id}), now),
+        (
+            account_id,
+            task_id,
+            encode(
+                {
+                    "error": error,
+                    "correction": event_id,
+                    "source_event": previous_event,
+                    "source_digest": hashlib.sha256(source["content"].encode()).hexdigest(),
+                }
+            ),
+            now,
+        ),
     )
     revision_id = identity(account_id, "owner-revision", event_id)
     db.execute(
@@ -186,6 +199,66 @@ def _prepare_unproposed_correction(store, db, account_id, epoch, previous_event,
     )
     db.execute("INSERT INTO revision_turns VALUES(?,?,?)", (account_id, event_id, revision_id))
     return revision_id
+
+
+def preproposal_mail_fields(db, account_id, event_id, text):
+    """Rebuild a single literal mail edit from its two authenticated sources."""
+    from .policy import owner_mail_literals
+    from .presence import current_db
+
+    repair = REPAIR.fullmatch(text.strip())
+    change = _EXACT_MAIL_CHANGE.fullmatch(repair[1].strip()) if repair else None
+    if change is None:
+        return None
+    edits = literal_fields(change[0])
+    if set(edits) != {change[1].casefold()}:
+        return None
+    rows = db.execute(
+        "SELECT h.task_id,m.event_id,m.content,json_extract(h.detail,'$.source_digest') AS source_digest "
+        "FROM action_revisions r JOIN accounts a ON a.id=r.account_id "
+        "JOIN activity h ON h.account_id=r.account_id AND h.event='cancelled' "
+        "AND json_extract(h.detail,'$.correction')=r.event_id "
+        "JOIN tasks t ON t.id=h.task_id AND t.account_id=r.account_id AND t.epoch=r.epoch "
+        "JOIN messages m ON m.account_id=r.account_id AND m.event_id=json_extract(h.detail,'$.source_event') "
+        "WHERE r.account_id=? AND r.event_id=? AND r.state='before-proposal' AND r.fingerprint=? "
+        "AND a.enabled=1 AND a.epoch=r.epoch AND t.kind='conversation' AND t.state='cancelled' "
+        "AND t.error='request-superseded-by-correction' AND m.role='user' LIMIT 2",
+        (account_id, event_id, hashlib.sha256(text.encode()).hexdigest()),
+    ).fetchall()
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    if (
+        row["task_id"] != identity(account_id, "conversation", row["event_id"])
+        or row["source_digest"] != hashlib.sha256(row["content"].encode()).hexdigest()
+        or not current_db(db, account_id, row["task_id"])
+        or not current_db(db, account_id, row["event_id"])
+        or not current_db(db, account_id, event_id)
+    ):
+        return None
+    original = owner_mail_literals(row["content"])
+    if set(original) != {"to", "subject", "body"}:
+        return None
+    return original | edits, row["source_digest"]
+
+
+def preproposal_mail_action(pilot, account_id, event_id, revision, text):
+    if not revision or revision["state"] != "before-proposal":
+        return None
+    capability = pilot.model_capabilities(account_id).get("gmail.send")
+    if capability is None:
+        return None
+    with pilot.store.read_db() as db:
+        fields = preproposal_mail_fields(db, account_id, event_id, text)
+    if fields is None or len("gmail.send" + encode(fields[0])) > 1000:
+        return None
+    from .engine import validate_arguments
+
+    try:
+        validate_arguments(capability["parameters"], fields[0])
+    except ProviderError:
+        return None
+    return fields[0]
 
 
 def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_binding=None):

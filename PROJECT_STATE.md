@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — correct one exact mail field before the first review
+
+- A quoted subject or body edit can complete a pending, fully specified
+  email draft in one turn with no model request. The original address
+  and unchanged field stay exact. Fresh approval follows the review.
+- Signed text and voice transcript fixtures verified exact payloads.
+  Erasing the original blocks a queued review and a later approved
+  send. The native boundary also rechecks the source after endpoint
+  resolution. Owner disabled, $0.
+- Source passed 133 tests and the exact package passed 340.
+- Next, validate a one-turn Calendar date repair with the same review
+  and source checks. Live handset and phone proof remain open.
+  [Exact mail repair](docs/action-corrections.md#correct-one-exact-mail-field-before-the-first-review)
+
 ## Active increment — retire an earlier request before review when it changes
 
 - An authenticated material correction can stop an immediately preceding

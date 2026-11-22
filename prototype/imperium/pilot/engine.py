@@ -450,6 +450,13 @@ class Pilot:
                 "Removed that memory and cleared the conversation context. Retained audit records and backups follow their retention policy.",
             )
         revision = revisions.for_turn(self.store, account_id, task["args"]["event_id"])
+        mail_repair = revisions.preproposal_mail_action(
+            self, account_id, task["args"]["event_id"], revision, text
+        )
+        if mail_repair is not None:
+            return self.store.propose(
+                task, "gmail.send", mail_repair, False, source_current=messages_current, mail_repair=True
+            )
         preflight = revisions.reply_before_model(revision, preferences=account["preferences"])
         if preflight is not None:
             return self._reply(task, preflight)

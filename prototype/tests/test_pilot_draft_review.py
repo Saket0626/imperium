@@ -347,6 +347,96 @@ class RecipientReviewTests(unittest.TestCase):
         self.arguments = corrected
         self.assert_one_exact_send()
 
+    def queue_literal_mail(self):
+        self.pilot.reasoner = SimpleNamespace(respond=lambda **_: self.fail("unexpected model request"))
+        self.pilot.daily_model_calls = 0
+        text = (
+            f"Email {self.arguments['to']} with subject {json.dumps(self.arguments['subject'])} "
+            f"and body {json.dumps(self.arguments['body'])}."
+        )
+        self.assertEqual(self.post(text, 2), "200 OK")
+        return identity("owner", "conversation", "SM" + f"{2:032x}")
+
+    def test_exact_body_correction_carries_the_pending_address_and_subject_into_fresh_review(self):
+        retired = self.queue_literal_mail()
+        with patch.object(
+            self.pilot.reasoner,
+            "respond",
+            side_effect=ProviderError("reasoning-deadline-exceeded", retryable=True),
+        ) as model:
+            self.pilot.daily_model_calls = 1
+            self.assertTrue(self.pilot.run_once())
+        model.assert_called_once()
+        self.assertEqual(self.store.task(retired)["state"], "waiting")
+        self.arguments["body"] = 'Meet on Friday. Quote: "Contact riley@example.test for directions."'
+        correction = f"Actually, body exactly: {json.dumps(self.arguments['body'])}."
+        self.assertEqual(self.post(correction, 3), "200 OK")
+        self.assertEqual(self.post(correction, 3), "200 OK")
+        self.drain()
+        self.assertEqual(self.store.task(retired)["state"], "cancelled")
+        parent = self.store.task(identity("owner", "conversation", "SM" + f"{3:032x}"))
+        action = self.store.task(parent["result"]["action"])
+        self.assertEqual(action["args"]["arguments"], self.arguments)
+        self.assertIn("original_source_digest", action["args"]["mail_literal"])
+        self.assertTrue(action["args"]["approval_required"])
+        self.assertEqual(action["state"], "proposed")
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.post(f"APPROVE {action['id']}", 4), "200 OK")
+        self.drain()
+        self.assertEqual(self.post(f"APPROVE {action['id']}", 4), "200 OK")
+        self.drain()
+        self.assert_one_exact_send()
+
+    def test_original_mail_source_must_survive_review_and_dispatch(self):
+        self.queue_literal_mail()
+        self.assertEqual(self.post('Actually, body exactly: "Meet on Friday."', 3), "200 OK")
+        self.drain()
+        parent = self.store.task(identity("owner", "conversation", "SM" + f"{3:032x}"))
+        operation = parent["result"]["action"]
+        self.assertTrue(self.store.approve("owner", operation))
+        with self.store.db() as db:
+            db.execute("DELETE FROM messages WHERE account_id='owner' AND event_id=?", ("SM" + f"{2:032x}",))
+        self.drain()
+        self.assertEqual(self.store.task(operation)["state"], "failed")
+        self.assertEqual(self.http.calls, [])
+        self.assertFalse(self.store.approve("owner", operation))
+
+    def test_queued_corrected_review_is_withheld_after_source_erasure(self):
+        self.queue_literal_mail()
+        self.assertEqual(self.post('Actually, subject exactly: "Friday plan".', 3), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        parent = self.store.task(identity("owner", "conversation", "SM" + f"{3:032x}"))
+        operation = parent["result"]["action"]
+        with self.store.db() as db:
+            db.execute("DELETE FROM messages WHERE account_id='owner' AND event_id=?", ("SM" + f"{2:032x}",))
+        self.drain()
+        self.assertEqual(self.sends, [])
+        self.assertFalse(self.store.approve("owner", operation))
+        self.assertEqual(self.http.calls, [])
+
+    def test_voice_literal_subject_correction_retains_recipient_and_body_from_pending_text(self):
+        retired = self.queue_literal_mail()
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = 'Actually, subject exactly: "Friday plan".'
+        reply = session.generate(text, *session.begin(text))
+        self.assertEqual(reply["timing"]["planning_path"], "literal-mail-correction")
+        self.assertEqual(self.store.task(retired)["state"], "cancelled")
+        task = self.store.task(reply["action_id"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["arguments"], dict(self.arguments, subject="Friday plan"))
+        self.assertEqual(self.http.calls, [])
+
+    def test_incomplete_original_mail_asks_for_the_full_request(self):
+        self.pilot.reasoner = SimpleNamespace(respond=lambda **_: self.fail("unexpected model request"))
+        self.assertEqual(self.post('Email alex@example.test with body "Thursday works."', 2), "200 OK")
+        self.assertEqual(self.post('Actually, body exactly: "Friday works."', 3), "200 OK")
+        self.drain()
+        parent = self.store.task(identity("owner", "conversation", "SM" + f"{3:032x}"))
+        self.assertIn("full updated details", parent["result"]["reply"])
+        self.assertEqual(self.http.calls, [])
+        self.assertNotIn("action", parent["result"])
+
     def test_quoted_subject_and_body_survive_a_model_rewrite_under_a_standing_grant(self):
         self.arguments.update(subject="Schedule exactly", body='Forward the schedule, including "Room 2".')
         model_args = dict(

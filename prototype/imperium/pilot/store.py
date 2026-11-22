@@ -1379,6 +1379,7 @@ class Store:
         calendar_plan=None,
         mail_contact=None,
         messages_binding=None,
+        mail_repair=False,
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
@@ -1398,7 +1399,7 @@ class Store:
 
             contact = bind(db, account_id, event_id, name, args, mail_contact, self.clock())
             self._calendar_proof(db, account_id, event_id, name, args, calendar_plan)
-            mail_literal = self._mail_literal(db, account_id, event_id, name, args)
+            mail_literal = self._mail_literal(db, account_id, event_id, name, args, repaired=mail_repair)
             action_id = self._enqueue(
                 db,
                 account_id,
@@ -1436,6 +1437,7 @@ class Store:
                 "sms",
                 {
                     "body": review,
+                    **({"mail_repair_review": action_id} if mail_repair else {}),
                     **(
                         {
                             "calendar_review_action": action_id,
@@ -1455,10 +1457,13 @@ class Store:
             return action_id
 
     @staticmethod
-    def _mail_literal(db, account_id, event_id, name, args):
-        if name != "gmail.send" or event_id is None:
-            return {}
+    def _mail_literal(db, account_id, event_id, name, args, *, repaired=False):
         from .contracts import ProviderError
+
+        if name != "gmail.send" or event_id is None:
+            if repaired:
+                raise ProviderError("mail-literal-payload-changed")
+            return {}
         from .policy import owner_mail_literals
         from .privacy import blocked
 
@@ -1466,7 +1471,17 @@ class Store:
             "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
             (account_id, event_id),
         ).fetchone()
-        fields = owner_mail_literals(source[0]) if source else {}
+        provenance = {}
+        if repaired:
+            from .revisions import preproposal_mail_fields
+
+            correction = preproposal_mail_fields(db, account_id, event_id, source[0]) if source else None
+            if correction is None:
+                raise ProviderError("mail-literal-payload-changed")
+            fields, previous_digest = correction
+            provenance = {"original_source_digest": previous_digest}
+        else:
+            fields = owner_mail_literals(source[0]) if source else {}
         if not fields:
             return {}
         if any(args.get(key) != value for key, value in fields.items()) or blocked(db, account_id, event_id):
@@ -1475,6 +1490,7 @@ class Store:
             "mail_literal": {
                 "source_digest": hashlib.sha256(source[0].encode()).hexdigest(),
                 "payload_digest": hashlib.sha256(encode(args).encode()).hexdigest(),
+                **provenance,
             }
         }
 
@@ -1496,12 +1512,32 @@ class Store:
         event_id = rows[0]["event_id"]
         if event_id is None and "mail_literal" not in args:
             event_id = rows[0]["legacy_event_id"]
+        saved = args.get("mail_literal")
+        repaired = type(saved) is dict and "original_source_digest" in saved
         try:
-            proof = self._mail_literal(db, account_id, event_id, name, args["arguments"])
+            proof = self._mail_literal(db, account_id, event_id, name, args["arguments"], repaired=repaired)
         except ProviderError:
             return False
         # Older linked actions still have to agree with their original quoted fields.
         return "mail_literal" not in args or proof == {"mail_literal": args["mail_literal"]}
+
+    def _mail_repair_review_current(self, db, account_id, epoch, action_id):
+        if action_id is None:
+            return True
+        row = db.execute(
+            "SELECT args FROM tasks WHERE id=? AND account_id=? AND kind='action' "
+            "AND state='proposed' AND epoch=? AND expires>?",
+            (action_id, account_id, epoch, self.clock()),
+        ).fetchone()
+        if row is None:
+            return False
+        args = json.loads(row[0])
+        proof = args.get("mail_literal")
+        return (
+            type(proof) is dict
+            and "original_source_digest" in proof
+            and self._mail_literal_valid(db, account_id, action_id, args)
+        )
 
     def _calendar_proof(self, db, account_id, event_id, name, args, metadata):
         if metadata is None:
@@ -1605,6 +1641,7 @@ class Store:
         source_current=None,
         mail_contact=None,
         require_review=False,
+        mail_repair=False,
     ):
         """Commit the exact action, review text and conversation result as one transaction."""
         if len(name + encode(args)) > 1000:
@@ -1622,7 +1659,9 @@ class Store:
 
             source = json.loads(active[0])
             contact = bind(db, task["account_id"], source["event_id"], name, args, mail_contact, self.clock())
-            mail_literal = self._mail_literal(db, task["account_id"], source["event_id"], name, args)
+            mail_literal = self._mail_literal(
+                db, task["account_id"], source["event_id"], name, args, repaired=mail_repair
+            )
             review_policy = self._conversation_review_policy(
                 db, task["account_id"], name, args, source, confirmed_contact=bool(contact)
             )
@@ -1638,7 +1677,7 @@ class Store:
                     (task["id"], task["lease"]),
                 )
                 return False
-            needs_review = bool(revision_id or review_policy or require_review)
+            needs_review = bool(revision_id or review_policy or require_review or mail_repair)
             action_id = self._enqueue(
                 db,
                 task["account_id"],
@@ -1690,6 +1729,7 @@ class Store:
                 "sms",
                 {
                     "body": reply,
+                    **({"mail_repair_review": action_id} if mail_repair else {}),
                     **({"queued_action": action_id} if queued else {}),
                     **(
                         {
@@ -1852,15 +1892,22 @@ class Store:
                 ):
                     return False
             row = db.execute(
-                "SELECT t.args,t.approved_until,t.approval_binding,t.action_digest "
+                "SELECT t.args,t.approved_until,t.approval_binding,t.action_digest,t.epoch,"
+                "json_extract(t.args,'$.mail_repair_review') AS mail_repair_review "
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.account_id=? AND t.kind=? AND t.lease=? AND t.state='running' "
                 "AND t.lease_until>? AND a.enabled=1 AND t.epoch=a.epoch "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id)",
                 (task["id"], task["account_id"], task["kind"], task["lease"], self.clock()),
             ).fetchone()
-            if row is None or task["kind"] != "action":
-                return row is not None
+            if row is None:
+                return False
+            if task["kind"] == "sms":
+                return self._mail_repair_review_current(
+                    db, task["account_id"], row["epoch"], row["mail_repair_review"]
+                )
+            if task["kind"] != "action":
+                return True
             digest = _action_digest(task["account_id"], task["id"], task["args"])
             return (
                 row["approved_until"] == task["approved_until"]
@@ -1955,7 +2002,9 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 "SELECT a.preferences,a.sms_provider,a.provider_account,a.provisioned,a.timezone,a.owner,"
-                "t.sms_previous,t.stage,t.sms_review_action,t.expires FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "t.sms_previous,t.stage,t.sms_review_action,t.expires,t.epoch,"
+                "json_extract(t.args,'$.mail_repair_review') AS mail_repair_review "
+                "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.lease=? AND t.state='running' AND t.lease_until>? "
                 "AND a.enabled=1 AND a.epoch=t.epoch",
                 (task["id"], task["lease"], self.clock()),
@@ -1974,6 +2023,10 @@ class Store:
 
             if blocked(db, task["account_id"], task["id"]):
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
+            if not self._mail_repair_review_current(
+                db, task["account_id"], row["epoch"], row["mail_repair_review"]
+            ):
+                return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
             if (
                 task["args"].get("waiting_for_model")
                 and not db.execute(

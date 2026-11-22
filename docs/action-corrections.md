@@ -18,12 +18,11 @@ correction. An old model result loses its lease and cannot publish work.
 If the first proposal has already been committed, the existing action
 correction and review checks apply.
 
-VANCE acknowledges the stopped request in the current wording profile
-and asks for the full corrected request. This branch establishes which
-pending turn to stop. A complete corrected payload comes from the
-owner's next request. A request to pause speech leaves the pending
-work available. An ordinary chat turn and a separate Company context
-stay outside the pending work match.
+When the edited fields are unclear, VANCE acknowledges the stopped
+request in the current wording profile and asks for the full corrected
+request. A request to pause speech leaves the pending work available.
+An ordinary chat turn and a separate Company context stay outside the
+pending work match.
 
 The prior package ran the model retry after a signed Friday correction
 and sent the old Thursday email to the fixture mailbox under a
@@ -47,10 +46,56 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 ./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.revisions as r; assert '.whl' in r.__file__; unittest.main(module=None)" -q test_pilot_revisions test_pilot_draft_review test_pilot_service test_pilot_messages test_pilot_rbm_runtime test_pilot_bandwidth_integration test_pilot_calendar_plan test_pilot_local_voice test_pilot_company_controls test_pilot_privacy
 ```
 
-Next, test whether complete pre-proposal requests can support a
-one-turn repair with validated source fields and fresh review. The
-owner task remained disabled. Live handset verification and the
+The owner task remained disabled. Live handset verification and the
 physical call remain open. Spend was $0.
+
+## Correct one exact mail field before the first review
+
+When the pending email already has a literal address, quoted subject
+and quoted body, a single quoted edit can produce a fresh review.
+For example, after a pending email request, send
+`Actually, body exactly: "Friday works for me."`. The host rebuilds
+the draft from the two authenticated turns. It preserves the address
+and unchanged field verbatim. A quote or address inside the new body
+stays in that body. The owner must approve the new review even when
+an earlier standing grant could have sent the first request.
+
+The proposed action stores digests of the original request, correction
+and outgoing payload. These are checked when queueing the review,
+sending it, approving the action and dispatching the email. Erasure
+of the source before the review blocks the text. Erasure after approval
+blocks the email. A plain or incomplete correction still asks for
+the full request. A voice transcript can use the same exact quoted
+syntax. Hearing and transcribing that syntax on a live call remain
+separate acceptance checks.
+
+The earlier wheel asked for the full request in both matched cases.
+The updated signed text fixture recovered from an earlier model
+deadline and prepared the exact body edit without another model
+request. Duplicate input and approval produced one write to the
+fixture mailbox. Local voice preserved the original recipient and
+body on a subject edit. Separate cases exercised missing fields,
+source erasure after approval, a withheld queued review and erasure
+during native endpoint preparation. All provider effects were
+synthetic. Owner runtime disabled and spend was $0.
+
+The first packaged run exposed a compatibility issue in the RCS
+authorization check. It supplies a compact lease row. The review
+guard now reads the current task's saved marker with that lease.
+The native erasure fixture also checks that it removed exactly one
+source row before grading the outgoing review.
+Source passed 133 focused tests and the exact package passed 340.
+All 158 packaged runtime paths matched source.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/exact-pending-mail-repair-final
+$wheel = Get-Item .vance/wheels/exact-pending-mail-repair-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.revisions as r; assert '.whl' in r.__file__; unittest.main(module=None)" -q test_pilot_draft_review test_pilot_revisions test_pilot_messages test_pilot_service test_pilot_rbm_runtime test_pilot_bandwidth_integration test_pilot_local_voice test_pilot_privacy test_pilot_google_review test_pilot_calendar_plan
+```
+
+Next, carry an exact Calendar window into a date correction before its
+first review, with the same source and approval checks.
 
 ## User behavior
 
