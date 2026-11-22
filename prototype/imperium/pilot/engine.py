@@ -294,6 +294,12 @@ class Pilot:
                         bandwidth_created_at=event.get("created_at"),
                     )
                 )
+            elif event["kind"] == "handoff":
+                outcomes.append(
+                    self.store.record_bandwidth_handoff(
+                        account_id, event["operation"], event["receipt"], event.get("occurred_at")
+                    )
+                )
             elif event["state"] in {"delivered", "failed", "uncertain"}:
                 outcomes.append(
                     self.store.delivery(

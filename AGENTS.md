@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Bandwidth handoff evidence in docs/bandwidth-provider.md.
+  An authenticated single-segment handoff stays separate from delivery.
+  A conflicting HTTP 429 retires a pending retry. Exact reviews still
+  require delivery evidence. Owner disabled, $0.
+
 - Latest Bandwidth receipt evidence in docs/bandwidth-provider.md.
   The read-only trace exposes a bounded native cause for the exact
   held or applied callback. A late delivery stays separate from its

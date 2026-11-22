@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — distinguish Bandwidth handoff from delivery
+
+- The SMS trace records the downstream handoff for an authenticated
+  single-segment callback after it matches the current attempt and
+  bound native ID. An early or out-of-order callback can be retained
+  without changing delivery or unlocking a reviewed action.
+- A handoff that conflicts with HTTP 429 while the send is issuing or
+  waiting for retry leaves the operation uncertain. Both fixtures
+  reopened the journal and made zero additional submission requests.
+- All 583 distinct packaged tests passed across messaging, native
+  channels, privacy and phone fixtures.
+- The saved owner rejection still shows HTTP 403 without a native ID
+  or downstream event. Actual outbound access and SMS eligibility
+  still need Bandwidth confirmation. Owner disabled, $0.
+  See docs/bandwidth-provider.md.
+
 ## Active increment — retain the Bandwidth callback cause in the trace
 
 - The read-only journal reports the bounded carrier error code for the

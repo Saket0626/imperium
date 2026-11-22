@@ -1,5 +1,61 @@
 # Bandwidth Build pilot
 
+## Distinguish downstream handoff from delivery
+
+Bandwidth's `message-sent` reports that Bandwidth passed a message downstream.
+The receipt has its own meaning before final delivery. The older
+`message-sending` event has a separate contract and remains ignored in the
+SMS trace. [Bandwidth callback announcement](https://www.bandwidth.com/support/en/articles/15606778-changes-to-message-delivery-callbacks-and-dlr-wait-time)
+
+An authenticated, single-segment Bandwidth SMS handoff now records the
+current operation, attempt and native message ID. The read-only trace
+shows `transport_handoff` only once that ID matches the saved result.
+It includes local receipt time and, when available, the provider event
+time. Early observations are bounded and duplicate callbacks keep the
+first recorded time. A matching handoff can arrive after final delivery.
+It leaves the final delivery result and exact approval requirements in
+place.
+
+An early handoff conflicting with HTTP 429, or one arriving while
+that attempt is waiting to retry, stops the automatic retry. The trace
+shows `unconfirmed_transport_handoff` and the HTTP 429, with the task
+uncertain. It supplies no accepted ID, delivery or approval. The two
+rate-limit fixtures each made one provider POST and no repeat after
+reopening the journal. A definite 403 remained failed despite an early
+callback.
+
+The early, late and duplicate callback fixtures verified exact binding
+and unchanged approval eligibility until final delivery. The owner
+journal returned the same saved HTTP 403 with its private correlation.
+It had no accepted native ID, callback or handoff. The owner service
+stayed disabled. There were no live provider requests and spending was
+$0. The next live step is for Bandwidth to confirm outbound access and
+SMS eligibility for the existing trial number using the saved 403
+correlation. Use a distinct approved handset probe once the route can
+be exercised within the $0 budget.
+
+All 583 distinct packaged tests passed across four groups. The four
+focused checks passed on four repeats. Ruff, formatting, compilation
+and dependency checks passed. All 158 packaged runtime files matched
+source. The broader mypy check reproduced the prior wheel's diagnostic
+at `engine.py:79`. The other three changed runtime modules passed mypy.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-transport-handoff
+$wheel = (Get-Item .vance/wheels/bandwidth-transport-handoff/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k bandwidth_transport_handoff -k early_bandwidth_handoff -k handoff_conflicting -k local_sms_journal test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_number_verification test_pilot_service
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q test_pilot_privacy test_pilot_revisions test_pilot_presence test_pilot_company_controls test_pilot_context_handoff
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m imperium.pilot.cli --config pilot.local.json bandwidth-sms-check aarav --outbound-task $taskId --journal-only
+```
+
+Evidence is indexed in `.vance/bandwidth-transport-handoff-evidence-index.json`.
+
 ## Retain the carrier cause in the read-only callback trace
 
 The SMS journal reports an optional `callback.provider_error_code`

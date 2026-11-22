@@ -162,6 +162,7 @@ def _lead_command(args, config, store):
 
 def _bandwidth_sms_journal(db, account_id, task_id, row):
     from .bandwidth import delivery_error_code, request_correlations, valid_message_id
+    from .provider_time import parse_provider_time
     from .store import utc
 
     scoped = (
@@ -227,6 +228,26 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
         "callback": callback,
         "handset_verified": False,
     }
+    if row["state"] == "uncertain" and row["error"] == "bandwidth-conflicting-handoff":
+        report["unconfirmed_transport_handoff"] = True
+    if valid_message_id(message_id) and row["state"] in {
+        "submitted",
+        "uncertain",
+        "delivered",
+        "undelivered",
+    }:
+        handoff = db.execute(
+            scoped + "AND json_extract(detail,'$.phase')='handoff-observed' "
+            "AND json_extract(detail,'$.attempt')=:attempt AND json_extract(detail,'$.external_id')=:message "
+            "ORDER BY id LIMIT 1",
+            keys | {"message": message_id},
+        ).fetchone()
+        if handoff is not None:
+            detail = json.loads(handoff["detail"])
+            at = parse_provider_time(detail.get("provider_occurred_at"))
+            report["transport_handoff"] = {"recorded_at": utc(handoff["created"])}
+            if at is not None and 0 <= at <= handoff["created"] + 30:
+                report["transport_handoff"]["provider_occurred_at"] = utc(at)
     if (
         message_id is None
         and row["stage"] == "issuing"
@@ -316,7 +337,7 @@ def _bandwidth_check(args, config, database):
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='privacy_items'"
                 ).fetchone()
                 row = db.execute(
-                    "SELECT json_extract(t.result,'$.external_id') AS message_id,t.state,t.stage,t.attempts,"
+                    "SELECT json_extract(t.result,'$.external_id') AS message_id,t.state,t.stage,t.attempts,t.error,"
                     "json_extract(t.result,'$.bandwidth_error_code') AS bandwidth_error_code "
                     "FROM tasks t "
                     "WHERE t.id=? AND t.account_id=? AND t.epoch=? AND t.kind='sms' "

@@ -2447,6 +2447,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
         return config
 
     def read_callback_trace(self, operation):
+        return self.read_sms_trace(operation)["callback"]
+
+    def read_sms_trace(self, operation):
         config = self.bandwidth_check_config()
         original = self.path.read_bytes()
         command = [
@@ -2468,7 +2471,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
             store.assert_not_called()
         self.assertEqual(self.path.read_bytes(), original)
         self.assertNotIn("Private phone", stdout.getvalue())
-        return json.loads(stdout.getvalue())["callback"]
+        return json.loads(stdout.getvalue())
 
     def test_sms_metadata_check_uses_bound_ids_and_cannot_unlock_review(self):
         config = self.bandwidth_check_config()
@@ -2726,12 +2729,18 @@ class BandwidthIntegrationTests(unittest.TestCase):
 
         def post_with_callback(url, **kwargs):
             if "json" in kwargs:
+                handoff = self.terminal(operation, "message1", "message-sent") | {"time": utc(self.now - 1)}
+                self.assertEqual(
+                    self.post([self.terminal(operation, "different-id", "message-sent")]), "200 OK"
+                )
+                self.assertEqual(self.post([handoff, handoff]), "200 OK")
                 self.assertEqual(self.post([self.terminal(operation, "message1")]), "200 OK")
                 held = journal()
                 self.assertEqual(held["local_state"], "running")
                 self.assertEqual(held["callback"]["stage"], "held")
                 self.assertIsNone(held["submission"])
                 self.assertIsNone(held["provider_message_id"])
+                self.assertNotIn("transport_handoff", held)
                 return self.accepted_response(post(url, **kwargs), kwargs["json"], receipt="message1")
             return post(url, **kwargs)
 
@@ -2765,6 +2774,10 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(summary["submission"]["correlations"], {"x-request-id": "fixture-request-1"})
         self.assertEqual(summary["provider_message_id"], "message1")
         self.assertEqual(summary["callback"]["stage"], "applied")
+        self.assertEqual(
+            summary.get("transport_handoff"),
+            {"recorded_at": utc(self.now), "provider_occurred_at": utc(self.now - 1)},
+        )
         self.assertEqual(summary["callback"]["delivery"], "delivered")
         self.assertEqual(self.path.read_bytes(), original)
         self.assertEqual(self.store.task(operation), before)
@@ -2779,6 +2792,120 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 1,
             )
         self.assertEqual(journal(), summary)
+
+    def test_bandwidth_transport_handoff_keeps_exact_review_proposed(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            self.now += 11
+        self.payloads.clear()
+        self.now += 61
+        action = self.store.propose_from_channel(
+            "owner",
+            "handoff-review",
+            "gmail.send",
+            {
+                "to": "fixture@example.test",
+                "subject": "Exact review",
+                "body": "Reviewed text for this exact proposal. " * 7,
+            },
+            current=lambda: True,
+        )
+        while self.pilot.run_once():
+            self.now += 11
+        first, *others = self.payloads
+        self.assertTrue(others)
+        operation = first["tag"]
+        expected = self.store.task(operation)
+        sent = self.terminal(operation, "message1", "message-sent") | {"time": utc(self.now - 1)}
+        self.assertEqual(self.post([sent], auth=False), "403 Forbidden")
+        self.assertEqual(self.post([sent | {"type": "message-sending"}]), "200 OK")
+        self.assertEqual(self.post([self.terminal(operation, "wrong-id", "message-sent")]), "200 OK")
+        self.assertEqual(self.post([sent | {"message": sent["message"] | {"segmentCount": 2}}]), "200 OK")
+        self.assertEqual(self.post([sent | {"message": sent["message"] | {"channel": "RBM"}}]), "200 OK")
+        self.assertNotIn("transport_handoff", self.read_sms_trace(operation))
+        self.assertEqual(self.post([sent, sent]), "200 OK")
+        self.assertEqual(self.store.task(operation), expected)
+        trace = self.read_sms_trace(operation)
+        self.assertIsNone(trace["callback"])
+        self.assertFalse(trace["handset_verified"])
+        self.assertEqual(
+            trace.get("transport_handoff"),
+            {"recorded_at": utc(self.now), "provider_occurred_at": utc(self.now - 1)},
+        )
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertFalse(self.pilot.run_once())
+        with self.store.db() as db:
+            count = db.execute(
+                "SELECT count(*) FROM activity WHERE task_id=? AND event='provider-boundary' "
+                "AND json_extract(detail,'$.phase')='handoff-observed'",
+                (operation,),
+            ).fetchone()[0]
+        self.assertEqual(count, 1)
+
+        for index, payload in enumerate((first, *others), start=1):
+            self.assertEqual(self.post([self.terminal(payload["tag"], f"message{index}")]), "200 OK")
+        late_operation, late_id = others[-1]["tag"], f"message{len(self.payloads)}"
+        self.assertEqual(self.post([self.terminal(late_operation, late_id, "message-sent")]), "200 OK")
+        late = self.read_sms_trace(late_operation)
+        self.assertEqual(late["callback"]["delivery"], "delivered")
+        self.assertIn("transport_handoff", late)
+        self.assertTrue(self.store.approve("owner", action))
+
+    def test_early_bandwidth_handoff_cannot_settle_a_refused_post(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        task = self.store.claim()
+        self.assertTrue(self.store.prepare_sms(task)["allowed"])
+        operation = task["id"]
+        sent = self.terminal(operation, "candidate-id", "message-sent")
+        self.assertEqual(self.post([sent]), "200 OK")
+        self.assertNotIn("transport_handoff", self.read_sms_trace(operation))
+        self.store.record_sms_boundary("owner", operation, {"phase": "http-response", "status": 403})
+        self.assertTrue(self.store.finish(task, "failed", error="bandwidth-rejected"))
+        self.assertEqual(self.post([sent]), "200 OK")
+        trace = self.read_sms_trace(operation)
+        self.assertEqual((trace["local_state"], trace["submission"]["http_status"]), ("failed", 403))
+        self.assertIsNone(trace["provider_message_id"])
+        self.assertIsNone(trace["callback"])
+        self.assertNotIn("transport_handoff", trace)
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(self.payloads, [])
+
+    def test_bandwidth_handoff_conflicting_with_rate_limit_stops_replay(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        for early in (True, False):
+            with self.subTest(early=early):
+                operation = self.store.enqueue("owner", "sms", {"body": "Test"}, f"rate-limit-{early}")
+                sent = self.terminal(operation, "unbound-id", "message-sent")
+                session = self.transport(429)
+                post = session.post
+
+                def post_with_callback(url, **kwargs):
+                    if early and "json" in kwargs:
+                        self.assertEqual(self.post([sent]), "200 OK")
+                    return post(url, **kwargs)
+
+                session.post = post_with_callback
+                self.assertTrue(self.pilot.run_once())
+                if not early:
+                    self.assertEqual(self.store.task(operation)["state"], "waiting")
+                    self.assertEqual(self.post([sent]), "200 OK")
+                self.assertEqual(self.post([sent]), "200 OK")
+                saved = self.store.task(operation)
+                self.assertEqual(
+                    (saved["state"], saved["error"]), ("uncertain", "bandwidth-conflicting-handoff")
+                )
+                trace = self.read_sms_trace(operation)
+                self.assertEqual(trace["submission"]["http_status"], 429)
+                self.assertTrue(trace.get("unconfirmed_transport_handoff"))
+                self.assertNotIn("transport_handoff", trace)
+                self.now += 121
+                self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+                self.assertFalse(self.pilot.run_once())
+                self.assertEqual(
+                    [url for url, _ in session.calls], [TOKEN_URL, BUILD_URL.format(account="1234567")]
+                )
 
     def test_voice_check_reads_the_configured_number_without_opening_a_mutable_store(self):
         config = self.bandwidth_check_config()

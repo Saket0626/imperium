@@ -2636,6 +2636,19 @@ class Store:
             conflicting_retry = pending is not None and state == "waiting"
             if conflicting_retry:
                 state, error, retry_at = "uncertain", "bandwidth-conflicting-delivery", None
+            elif (
+                task["kind"] == "sms"
+                and state == "waiting"
+                and error == "bandwidth-rate-limited"
+                and db.execute(
+                    "SELECT 1 FROM activity WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+                    "AND json_extract(detail,'$.provider')='bandwidth' "
+                    "AND json_extract(detail,'$.phase')='handoff-observed' "
+                    "AND json_extract(detail,'$.attempt')=? LIMIT 1",
+                    (task["account_id"], task["id"], task["attempts"]),
+                ).fetchone()
+            ):
+                state, error, retry_at = "uncertain", "bandwidth-conflicting-handoff", None
             if (
                 task["kind"] == "sms"
                 and task["args"].get("messages_binding")
@@ -3072,6 +3085,78 @@ class Store:
                     ),
                 )
             return "reconciled"
+
+    def record_bandwidth_handoff(self, account_id, operation, receipt, occurred_at=None):
+        """Keep authenticated transport evidence separate from delivery and task state."""
+        from .bandwidth import final_submission_rejection, valid_message_id
+        from .privacy import blocked
+
+        if not valid_message_id(receipt):
+            return "ignored"
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT t.state,t.attempts,json_extract(t.result,'$.external_id') AS message_id "
+                "FROM tasks t JOIN accounts a ON a.id=t.account_id AND a.epoch=t.epoch "
+                "WHERE t.id=? AND t.account_id=? AND t.kind='sms' "
+                "AND (t.stage='issuing' OR (t.state='waiting' AND t.stage='ready')) "
+                "AND a.sms_provider='bandwidth' AND json_type(t.args,'$.messages_binding') IS NULL",
+                (operation, account_id),
+            ).fetchone()
+            if row is None or blocked(db, account_id, operation):
+                return "ignored"
+            responses, accepted = self._bandwidth_submission_evidence(
+                db, account_id, operation, row["attempts"]
+            )
+            if len(responses) > 1 or len(accepted) > 1:
+                return "ignored"
+            if responses and final_submission_rejection(responses[0]):
+                return "ignored"
+            known = row["message_id"]
+            if (known is not None and known != receipt) or (accepted and accepted[0] != receipt):
+                return "ignored"
+            bound = known == receipt or bool(accepted)
+            waiting = row["state"] == "waiting"
+            if waiting and (bound or responses != [429]):
+                return "ignored"
+            if not bound and row["state"] not in {"running", "waiting"}:
+                return "ignored"
+            count, duplicate = db.execute(
+                "SELECT count(*),max(json_extract(detail,'$.external_id')=?) FROM activity "
+                "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+                "AND json_extract(detail,'$.provider')='bandwidth' "
+                "AND json_extract(detail,'$.phase')='handoff-observed' AND json_extract(detail,'$.attempt')=?",
+                (receipt, account_id, operation, row["attempts"]),
+            ).fetchone()
+            if duplicate:
+                return "duplicate"
+            if not bound and count >= 4:
+                return "ignored"
+            now = self.clock()
+            record = {
+                "provider": "bandwidth",
+                "phase": "handoff-observed",
+                "attempt": row["attempts"],
+                "external_id": receipt,
+            }
+            if type(occurred_at) in (int, float) and 0 <= occurred_at <= now + 30:
+                record["provider_occurred_at"] = utc(occurred_at)
+            db.execute(
+                "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'provider-boundary',?,?)",
+                (account_id, operation, encode(record), now),
+            )
+            if waiting:
+                error = "bandwidth-conflicting-handoff"
+                db.execute(
+                    "UPDATE tasks SET state='uncertain',stage='issuing',error=?,lease=NULL "
+                    "WHERE id=? AND account_id=? AND state='waiting'",
+                    (error, operation, account_id),
+                )
+                db.execute(
+                    "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'uncertain',?,?)",
+                    (account_id, operation, encode({"error": error}), now),
+                )
+            return "accepted" if bound else "held"
 
     def record_sms_boundary(self, account_id, operation, record, *, provider="bandwidth"):
         """Persist transport evidence even when strict acceptance validation fails."""

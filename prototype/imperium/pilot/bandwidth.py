@@ -949,6 +949,13 @@ class BandwidthAdapter:
             "operation": message["tag"],
             "state": state,
         }
+        if (
+            kind == "message-sent"
+            and type(message.get("segmentCount")) is int
+            and message["segmentCount"] == 1
+            and message.get("channel", "SMS") == "SMS"
+        ):
+            result.update(kind="handoff", occurred_at=parse_provider_time(event.get("time")))
         if state == "failed":
             code = event.get("errorCode")
             delivery = "uncertain" if code == _DELIVERY_RECEIPT_EXPIRED else "undelivered"
