@@ -236,6 +236,11 @@ _EVENTS = {
         "robotic": "Approval recorded for that proposal.",
         "friend": "I've recorded your approval for that proposal.",
     },
+    "approval_payload_unverified": {
+        "butler": "I could not verify the exact details this approval covered. Please ask for a fresh review.",
+        "robotic": "Review details unverified. Request a fresh review.",
+        "friend": "I couldn't verify what that approval covered. Ask me for a fresh review.",
+    },
     "review_delivery_unconfirmed": {
         "butler": "I could not confirm delivery of the full review. I have not applied your approval.",
         "robotic": "Full review delivery unconfirmed. Approval was not applied.",

@@ -5,14 +5,61 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Verify older proposals against their saved reviews
+
+An older proposal without a payload digest can be approved after its
+exact details match the original review. Recovery accepts the saved
+JSON and labeled review formats and checks the account, text route and
+complete part chain. A wording change since delivery does not change the
+approved details. The existing authenticated delivery checks still apply
+to Bandwidth and native text. Lead workflows compare the copy of the
+action and scheduled time recorded when the lead proposal was created.
+Missing or conflicting evidence leaves the action proposed and requests
+a fresh review.
+
+The previous wheel sent a changed Gmail draft after signed RCS approval,
+accepted a Bandwidth review with a broken part chain and accepted an
+older lead proposal with a different due time. The updated fixtures
+refused all three. The original JSON review survived migration from a
+schema without the digest column, including a profile change and duplicate
+approval. It sent one exact message to the fixture mailbox. The intact
+Bandwidth review bound approval after restoring its multipart chain,
+even with the SQLite row order changed. The lead could be approved after
+restoring its original due time. These are local fixture results.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/legacy-review-match
+$wheel = (Get-Item .vance/wheels/legacy-review-match/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k old_proposal -k reopened_unbound_approval -k fresh_approval_records test_pilot_rbm test_pilot_bandwidth_integration test_pilot_draft_review test_pilot_leads
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_calendar_plan test_pilot_privacy
+& $python -m unittest -q test_pilot_draft_review test_pilot_revisions test_pilot_service test_pilot_presence test_pilot_leads test_pilot_bandwidth_integration test_pilot_profile_threads test_pilot_profiles
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q -k approve -k handoff -k correction -k rcs test_pilot_bandwidth_voice test_pilot_voice_service
+```
+
+The exact wheel passed 619 distinct tests, including the 55-case phone
+group. Six focused tests passed four packaged runs. All 158 runtime files
+matched source. Lint, formatting, Store and profiles typing, compilation
+and dependency checks passed. The prior engine typing diagnostic reproduced.
+
+The read-only owner database check found zero legacy proposals. The owner
+runtime remained disabled. No live send occurred and spending was $0.
+The saved Bandwidth outbound HTTP 403 still requires confirmation of the
+existing free-trial number's SMS eligibility and the credential's outbound
+access before a distinct handset test. Run details are indexed in
+`.vance/legacy-review-match-evidence-index.json`.
+
 ## Require a saved payload for an approval carried through restart
 
 A queued approval from a journal without the saved payload digest can
 no longer authorize a write. The worker refuses it before opening the
 connector. The old approval acknowledgment is withheld and the owner is
 asked for a fresh review. A current standing grant retains its separate
-dispatch checks. An older proposal awaiting its first approval keeps the
-existing review and digest-binding path.
+dispatch checks. The later update above verifies proposals awaiting their
+first approval against the saved review before binding the digest.
 
 The signed RCS fixture delivered a Gmail review and queued an approval.
 It then copied the older journal shape by removing the digest and changed

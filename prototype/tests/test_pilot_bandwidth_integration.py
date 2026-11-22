@@ -918,6 +918,36 @@ class BandwidthIntegrationTests(unittest.TestCase):
             self.assertTrue(self.pilot.run_once())
         self.assertEqual(self.store.task(action)["state"], "waiting")
 
+    def test_old_proposal_needs_every_part_of_the_exact_bandwidth_review(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            pass
+        self.payloads.clear()
+        self.now += 61
+        arguments = {"to": "recipient@example.test", "subject": "Exact review", "body": "Résumé [✓]\n" * 20}
+        action = self.store.propose_from_channel(
+            "owner", "old-voice-review", "gmail.send", arguments, current=lambda: True
+        )
+        while self.pilot.run_once():
+            self.now += 11
+        self.assertGreaterEqual(len(self.payloads), 3)
+        for index, payload in enumerate(self.payloads, start=1):
+            self.assertEqual(self.post([self.terminal(payload["tag"], f"message{index}")]), "200 OK")
+        first, second = (payload["tag"] for payload in self.payloads[:2])
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET action_digest=NULL WHERE id=?", (action,))
+            db.execute("UPDATE tasks SET sms_previous=NULL WHERE id=?", (second,))
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+
+        self.assertEqual(self.store.approve_with_result("owner", action), "approval_payload_unverified")
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET sms_previous=? WHERE id=?", (first, second))
+            db.execute("UPDATE tasks SET rowid=(SELECT MAX(rowid)+1 FROM tasks) WHERE id=?", (first,))
+        self.assertTrue(self.store.approve("owner", action))
+        self.assertEqual(self.store.task(action)["args"]["arguments"], arguments)
+        self.assertIsNotNone(self.store.task(action)["action_digest"])
+
     def test_fresh_approval_notice_precedes_its_slow_action(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
         while self.pilot.run_once():

@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — match older proposals to their original reviews
+
+- Approval binds an older proposal only after its exact details match the
+  saved review. RCS, multipart Bandwidth and scheduled lead fixtures
+  exercised changed details and successful recovery of the original.
+- All 619 distinct packaged tests passed, including signed RCS and phone
+  approval and correction cases.
+- The owner journal had zero legacy proposals and stayed unchanged.
+  Owner disabled, $0. The saved Bandwidth outbound 403 still gates the
+  distinct live handset test. See docs/batch-a-evidence.md.
+
 ## Active increment — require exact approval evidence after restart
 
 - A queued legacy approval without a payload digest cannot authorize

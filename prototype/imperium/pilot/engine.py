@@ -1269,8 +1269,7 @@ class Pilot:
                 )
             elif failure.code == "approval-payload-unverified":
                 message = render_event(
-                    "failed",
-                    "I couldn't confirm what that approval covered. Ask me for a fresh review.",
+                    "approval_payload_unverified",
                     preferences=self.store.account(task["account_id"])["preferences"],
                 )
             else:

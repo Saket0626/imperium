@@ -253,6 +253,18 @@ class LeadWorkflowTests(unittest.TestCase):
         self.now += 600
         self.assertFalse(workflow_dispatch_allowed(self.store, self.store.task(scheduled["id"])))
 
+    def test_old_proposal_keeps_the_exact_lead_action_and_due_time(self):
+        task = self.followup(self.intake(), "older-lead", due=self.now + 60)
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET action_digest=NULL,due=due+60 WHERE id=?", (task["id"],))
+        self.store = Store(self.path, clock=self.clock)
+        self.assertEqual(self.store.approve_with_result("owner", task["id"]), "approval_payload_unverified")
+        self.assertEqual(self.store.task(task["id"])["state"], "proposed")
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (task["due"], task["id"]))
+        self.assertTrue(self.store.approve("owner", task["id"]))
+        self.assertTrue(workflow_dispatch_allowed(self.store, self.store.task(task["id"])))
+
     def test_scheduled_request_replay_after_due_does_not_create_another_action(self):
         lead = self.intake()
         due = self.now + 60

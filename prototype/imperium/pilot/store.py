@@ -80,7 +80,17 @@ def _record_provider_time(db, account_id, event_id, column, sent_at):
         )
 
 
-def review_text(name, arguments, action_id, queued, preferences, source=None, *, review_destination=False):
+def review_text(
+    name,
+    arguments,
+    action_id,
+    queued,
+    preferences,
+    source=None,
+    *,
+    review_destination=False,
+    legacy_json=False,
+):
     """Presentation surrounds the exact proposed payload; it cannot alter it."""
     from .profiles import render_event
     from .receipts import review_details
@@ -99,13 +109,106 @@ def review_text(name, arguments, action_id, queued, preferences, source=None, *,
     }.get(name, name)
     if queued:
         return render_event("queued", label + ".", preferences=preferences)
-    exact = label + ":\n" + (review_details(name, arguments) or encode(arguments))
+    details = None if legacy_json else review_details(name, arguments)
+    exact = label + ":\n" + (details or encode(arguments))
     if source:
         exact += "\nRequested by " + source + "."
     if review_destination:
         exact += "\nCheck the exact destination before approving."
     exact += f"\nReply APPROVE {action_id} for this exact action, or CANCEL {action_id}."
     return render_event("proposed", exact, preferences=preferences)
+
+
+def _legacy_review_matches(db, proposal, arguments):
+    """Compare the proposal to its original persisted review before binding approval."""
+    from .profiles import PRESETS
+
+    action_id, account_id = proposal["id"], proposal["account_id"]
+    name, payload = arguments.get("name"), arguments.get("arguments")
+    if type(name) is not str or type(payload) is not dict:
+        return False
+    if "lead_workflow" in arguments:
+        # Leads preserve an independent copy of the exact action and schedule.
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='lead_actions'"
+        ).fetchone():
+            return False
+        lead = db.execute(
+            "SELECT action,due FROM lead_actions WHERE account_id=? AND task_id=?", (account_id, action_id)
+        ).fetchone()
+        return lead is not None and tuple(lead) == (
+            encode({"name": name, "arguments": payload}),
+            proposal["due"],
+        )
+    if len(name + encode(payload)) > 1000:
+        return False
+
+    parent = proposal["parent"]
+    conversation_reply = identity(account_id, "sms", parent + ":reply") if parent else None
+    rows = db.execute(
+        "SELECT id,sms_previous,state,json_extract(args,'$.body') AS body,"
+        "json_extract(args,'$.messages_binding') AS binding FROM tasks "
+        "WHERE account_id=? AND kind='sms' AND epoch=? AND "
+        "(sms_review_action=? OR (sms_review_action IS NULL AND (parent=? OR id=?))) LIMIT 257",
+        (account_id, proposal["epoch"], action_id, action_id, conversation_reply),
+    ).fetchall()
+    if not rows or len(rows) > 256:
+        return False
+    binding = arguments.get("messages_binding")
+    by_previous = {}
+    for row in rows:
+        if (
+            row["sms_previous"] in by_previous
+            or row["binding"] != binding
+            or row["state"] not in {"delivered", "submitted"}
+            or type(row["body"]) is not str
+        ):
+            return False
+        by_previous[row["sms_previous"]] = (row["id"], row["body"])
+    previous, bodies = None, []
+    while previous in by_previous:
+        previous, body = by_previous.pop(previous)
+        bodies.append(body)
+    if by_previous:
+        return False
+
+    sources = db.execute(
+        "SELECT DISTINCT json_extract(detail,'$.source') FROM activity "
+        "WHERE account_id=? AND task_id=? AND event='channel-proposal' LIMIT 2",
+        (account_id, action_id),
+    ).fetchall()
+    if len(sources) > 1 or (sources and type(sources[0][0]) is not str):
+        return False
+    source = sources[0][0] if sources else None
+    if (
+        source is None
+        and db.execute(
+            "SELECT 1 FROM home_drafts WHERE account_id=? AND review_id=?", (account_id, action_id)
+        ).fetchone()
+    ):
+        source = "owner home draft"
+
+    for profile in PRESETS:
+        preferences = {"communication": {"wording_profile": profile}}
+        for legacy_json in (False, True):
+            text = review_text(
+                name,
+                payload,
+                action_id,
+                False,
+                preferences,
+                source,
+                review_destination=arguments.get("review_policy") == "owner-mail-destination-v1",
+                legacy_json=legacy_json,
+            )
+            parts = (
+                bandwidth_sms_parts(text)
+                if proposal["sms_provider"] == "bandwidth" and binding is None
+                else [text]
+            )
+            if parts == bodies:
+                return True
+    return False
 
 
 SCHEMA = """
@@ -1169,7 +1272,8 @@ class Store:
             if held(db, task_id):
                 return "unavailable"
             frozen = db.execute(
-                "SELECT t.args,t.action_digest FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "SELECT t.id,t.account_id,t.args,t.action_digest,t.parent,t.epoch,t.due,a.sms_provider "
+                "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.account_id=? AND t.id=? AND t.kind='action' AND t.state='proposed' "
                 "AND t.expires>? AND t.epoch=a.epoch",
                 (account_id, task_id, now),
@@ -1203,12 +1307,12 @@ class Store:
                     validate_dispatch(self, self.task(task_id))
                 except ProviderError:
                     return "unavailable"
-            account = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()
-            if account and account[0] == "local":
+            provider = frozen["sms_provider"]
+            if provider == "local":
                 return "unavailable"
-            if account and (account[0] == "bandwidth" or "messages_binding" in arguments):
+            if provider == "bandwidth" or "messages_binding" in arguments:
                 refusal = self._review_delivery_refusal(
-                    db, account_id, task_id, account[0], source_event_id, source_transport, now
+                    db, account_id, task_id, provider, source_event_id, source_transport, now
                 )
                 if refusal is not None:
                     if refusal == "unavailable":
@@ -1222,6 +1326,12 @@ class Store:
                     return refusal
             if source_current is not None and not source_current():
                 return "unavailable"
+            if frozen["action_digest"] is None and not _legacy_review_matches(db, frozen, arguments):
+                return (
+                    "unavailable"
+                    if private_action(db, account_id, task_id)
+                    else "approval_payload_unverified"
+                )
             changed = db.execute(
                 "UPDATE tasks SET state='waiting',approved_until=?,approval_binding=?,action_digest=? "
                 "WHERE id=? AND account_id=? "

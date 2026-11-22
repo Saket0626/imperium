@@ -7,6 +7,7 @@ import hmac
 import json
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -496,6 +497,58 @@ class RbmTests(unittest.TestCase):
         )
         self.assertEqual(self.store.task(new_action)["state"], "verified")
         self.assertEqual(self.store.task(action), retired)
+        self.assertFalse(self.sms_attempts)
+
+    def test_old_proposal_cannot_bind_approval_to_changed_mail_after_delivery(self):
+        action = self.delivered_mail_review()
+        review, text = self.requests[-1]
+        self.assertIn(fixtures.PAYLOAD["to"], text)
+        saved = self.store.task(action)
+        altered = saved["args"] | {
+            "arguments": fixtures.PAYLOAD | {"to": "other@example.test", "body": "Different mail."}
+        }
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET action_digest=NULL,args=? WHERE id=?", (json.dumps(altered), action))
+        self.pilot.close()
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot = self.make_pilot()
+
+        self.assertEqual(self.incoming("approve-old-review", f"APPROVE {action}"), "accepted")
+        self.drain()
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertIsNone(self.store.task(action)["action_digest"])
+        self.assertIsNone(self.store.task(action)["approved_until"])
+        self.assertEqual(self.store.task(review)["state"], "delivered")
+        self.assertIn("fresh review", self.requests[-1][1])
+        self.assertFalse(self.sms_attempts)
+
+    def test_old_proposal_recovers_exact_json_review_after_wording_change(self):
+        with patch("imperium.pilot.receipts.review_details", return_value=None):
+            action = self.delivered_mail_review()
+        review, text = self.requests[-1]
+        self.assertIn('"to":"' + fixtures.PAYLOAD["to"] + '"', text)
+        with self.store.db() as db:
+            db.execute("ALTER TABLE tasks DROP COLUMN action_digest")
+        self.store.set_preferences("owner", command="style butler")
+        self.pilot.close()
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot = self.make_pilot()
+
+        self.assertEqual(self.incoming("approve-original-json", f"APPROVE {action}"), "accepted")
+        self.drain()
+        self.assertEqual(self.incoming("approve-original-json", f"APPROVE {action}"), "duplicate")
+        self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        sent = self.http.parsed("sent1")
+        self.assertEqual(str(sent["To"]), fixtures.PAYLOAD["to"])
+        self.assertEqual(str(sent["Subject"]), fixtures.PAYLOAD["subject"])
+        self.assertEqual(
+            sent.get_body(preferencelist=("plain",)).get_content().rstrip(), fixtures.PAYLOAD["body"]
+        )
+        self.assertIsNotNone(self.store.task(action)["action_digest"])
+        self.assertEqual(self.store.task(review)["args"]["body"], text)
         self.assertFalse(self.sms_attempts)
 
     def test_fresh_approval_after_rcs_recovery_uses_the_new_grant_for_the_receipt(self):

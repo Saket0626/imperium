@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest legacy proposal approval evidence in docs/batch-a-evidence.md.
+  Exact saved review details can restore older proposals. A mismatch or
+  missing saved review requires a fresh review. Owner disabled, $0.
+  The Bandwidth outbound 403 remains open.
+
 - Latest queued approval recovery evidence in docs/batch-a-evidence.md.
   A legacy queued approval without its exact payload digest requires a
   fresh review. The signed RCS fixture refused the changed draft. Owner
