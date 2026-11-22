@@ -274,13 +274,16 @@ def erase_company(
                 connected and mutation and task["id"] in unsent_google and task["state"] != "submitted"
             )
             unsent = task["rcs_submit_phase"] == "reserved" or google_unsent
+            # A connector failure after issuing can still have an external effect.
+            issued_without_outcome = task["stage"] == "issuing" and (
+                task["state"] in {"running", "waiting", "submitted"}
+                or connected
+                and task["state"] == "failed"
+            )
             unknown = (
                 (mutation or task["kind"] == "sms")
                 and not unsent
-                and (
-                    task["state"] == "uncertain"
-                    or (task["stage"] == "issuing" and task["state"] in {"running", "waiting", "submitted"})
-                )
+                and (task["state"] == "uncertain" or issued_without_outcome)
             )
             if (
                 connected

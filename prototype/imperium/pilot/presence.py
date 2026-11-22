@@ -933,12 +933,19 @@ def respond(
 
             stop_checkins(db, account_id, context, source=event_id, now=store.clock())
             # Holds/cancels of business work are separate: refuse erasure during a live review.
-            pending = db.execute(
-                "SELECT 1 FROM home_drafts d JOIN tasks t ON t.id=d.review_id WHERE d.account_id=? AND d.context=? "
-                "AND t.state IN ('proposed','waiting','running','uncertain')",
+            reviews = db.execute(
+                "SELECT t.id,t.state FROM home_drafts d JOIN tasks t ON t.id=d.review_id "
+                "AND t.account_id=d.account_id AND t.kind='action' WHERE d.account_id=? AND d.context=? "
+                "AND (t.state IN ('proposed','waiting','running','uncertain') "
+                "OR (t.state='failed' AND t.stage='issuing'))",
                 (account_id, context),
-            ).fetchone()
-            if pending:
+            ).fetchall()
+            failed_issuing = {row["id"] for row in reviews if row["state"] == "failed"}
+            if failed_issuing and pilot.local_token_store is not None:
+                failed_issuing -= pilot.local_token_store.unsent_operation_ids(
+                    account_id, sorted(failed_issuing)
+                )
+            if failed_issuing or any(row["state"] != "failed" for row in reviews):
                 return (
                     "A home draft has pending or uncertain work. Cancel or reconcile that task before clearing this context.",
                     None,

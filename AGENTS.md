@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest issued failure erasure evidence in docs/privacy-lifecycle.md.
+  Company clear holds the draft and Company erase preserves a fenced
+  recovery operation until read-only confirmation or a no-send record.
+  Owner disabled, $0.
+
 - Latest copied draft recovery evidence in docs/home-link-recovery.md.
   An issued failure still holds matching copies until a receipt or exact
   no-send proof clears it. Owner disabled, $0.

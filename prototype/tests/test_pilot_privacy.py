@@ -615,7 +615,7 @@ class PrivacyTests(unittest.TestCase):
         }
         return presence.browser_home_drafts(self.store, "owner", copy, lambda _: True)["draft"]["id"]
 
-    def test_copy_waits_for_failed_issued_send_until_read_only_reconciliation(self):
+    def failed_home_send_after_fixture_acceptance(self):
         draft, original = self.open_short_home_review()
         request = self.http.request
 
@@ -633,7 +633,10 @@ class PrivacyTests(unittest.TestCase):
             (saved["state"], saved["stage"], saved["error"]), ("failed", "issuing", "google-http-error")
         )
         self.assertEqual(self.http.send_count, 1)
+        return draft, original
 
+    def test_copy_waits_for_failed_issued_send_until_read_only_reconciliation(self):
+        draft, original = self.failed_home_send_after_fixture_acceptance()
         record = self.tokens.load("owner")
         self.tokens.revoke("owner")
         publish_google_connection(self.store, self.tokens, "owner", record, self.tokens.revision("owner"))
@@ -661,7 +664,7 @@ class PrivacyTests(unittest.TestCase):
         )
         self.assertEqual(self.http.send_count, 1)
 
-    def test_copy_retires_failed_reservation_only_with_exact_unsent_proof(self):
+    def failed_home_send_before_transport(self):
         draft, original = self.open_short_home_review()
         operation = self.tokens.operation
 
@@ -679,7 +682,10 @@ class PrivacyTests(unittest.TestCase):
             ("failed", "issuing", "action-expired-before-dispatch"),
         )
         self.assertEqual(self.http.calls, [])
+        return draft, original
 
+    def test_copy_retires_failed_reservation_only_with_exact_unsent_proof(self):
+        draft, original = self.failed_home_send_before_transport()
         record = self.tokens.load("owner")
         self.tokens.revoke("owner")
         publish_google_connection(self.store, self.tokens, "owner", record, self.tokens.revision("owner"))
@@ -975,6 +981,88 @@ class PrivacyTests(unittest.TestCase):
             )
         self.assertEqual(self.erase()["state"], "complete")
         self.assertNotIn(SECRET, self.active_dump())
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_company_clear_keeps_failed_issued_home_review_until_reconciliation(self):
+        draft, action = self.failed_home_send_after_fixture_acceptance()
+        task_id = action["id"]
+        self.tokens.operation("other", task_id, "unrelated-digest", reserve=True)
+        self.tokens.finish("other", task_id, "unrelated-digest", "not-submitted")
+        calls = len(self.http.calls)
+        result = self.sms("Company clear")["result"]
+        self.assertIn("pending or uncertain work", result["reply"])
+        saved = presence.inspect(self.store, "owner", "habitat")
+        self.assertEqual([entry["id"] for entry in saved["drafts"]], [draft])
+        self.assertFalse(self.tokens.erased("owner", task_id))
+        self.assertEqual(len(self.http.calls), calls)
+
+        self.assertEqual(self.reconcile(task_id)["data"]["to"], MAIL["to"])
+        self.assertTrue(self.http.calls[calls:])
+        self.assertTrue(all(call[0] == "GET" for call in self.http.calls[calls:]))
+        self.assertIn("local drafts were cleared", self.sms("Company clear")["result"]["reply"])
+        self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"], [])
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_company_clear_and_erase_accept_issued_failure_with_unsent_proof(self):
+        _, action = self.failed_home_send_before_transport()
+        self.tokens.revoke("owner")
+        self.assertFalse(self.tokens.status("owner")["connected"])
+        self.assertIn("local drafts were cleared", self.sms("Company clear")["result"]["reply"])
+
+        result = self.erase()
+        self.assertEqual(result["state"], "complete")
+        self.assertEqual(result["unresolved_tasks"], [])
+        self.assertTrue(self.tokens.erased("owner", action["id"]))
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertEqual(self.http.calls, [])
+
+    def test_erasure_keeps_failed_issued_home_recovery_across_reconnect(self):
+        self.sms("Company on personal")
+        self.sms("Remember safe: separate-private-fact")
+        _, action = self.failed_home_send_after_fixture_acceptance()
+        task_id = action["id"]
+        calls = len(self.http.calls)
+        result = self.erase()
+        self.assertEqual(result["state"], "awaiting-reconciliation")
+        self.assertFalse(result["local_content_erased"])
+        self.assertEqual(result["unresolved_tasks"], [task_id])
+        self.assertFalse(self.tokens.erased("owner", task_id))
+        saved = self.store.task(task_id)
+        self.assertEqual(
+            (saved["state"], saved["stage"], saved["approved_until"]), ("uncertain", "issuing", None)
+        )
+        self.assertEqual(saved["args"]["arguments"], MAIL)
+        self.assertFalse(self.store.approve("owner", task_id))
+        self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"], [])
+        self.assertEqual(len(self.http.calls), calls)
+
+        record = self.tokens.load("owner")
+        self.tokens.revoke("owner")
+        publish_google_connection(self.store, self.tokens, "owner", record, self.tokens.revision("owner"))
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        self.tokens = self.pilot.local_token_store = self.connector.tokens = EncryptedTokenStore(
+            self.root / "google", self.key
+        )
+        self.assertGreater(self.store.account("owner")["epoch"], action["epoch"])
+        resume = {"token_store": self.tokens, "resume_job": result["job_id"]}
+        self.assertEqual(privacy.erase_company(self.store, "owner", None, **resume)["state"], result["state"])
+        self.assertEqual(len(self.http.calls), calls)
+        self.assertEqual(self.reconcile(task_id)["data"]["to"], MAIL["to"])
+        self.assertTrue(self.http.calls[calls:])
+        self.assertTrue(all(call[0] == "GET" for call in self.http.calls[calls:]))
+        calls = len(self.http.calls)
+
+        final = privacy.erase_company(self.store, "owner", None, **resume)
+        self.assertEqual(final["state"], "complete")
+        self.assertTrue(final["local_content_erased"])
+        self.assertEqual(final["unresolved_tasks"], [])
+        self.assertTrue(self.tokens.erased("owner", task_id))
+        self.assertIn("separate-private-fact", self.active_dump())
+        self.assertNotIn(SECRET, self.active_dump())
+        with self.assertRaisesRegex(ProviderError, "operation-content-erased"):
+            self.connector.execute("gmail.send", MAIL, task_id, lambda: True)
+        self.assertEqual(privacy.erase_company(self.store, "owner", None, **resume), final)
+        self.assertEqual(len(self.http.calls), calls)
         self.assertEqual(self.http.send_count, 1)
 
     def test_google_unsent_erasure_resumes_after_final_refusal_and_disconnect(self):

@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — preserve an unresolved Gmail outcome through Company deletion
+
+- Company clear keeps the local draft attached to a failed issuing send
+  while the outcome is unconfirmed. Company erase fences it and keeps
+  only the recovery payload for that operation until reconciliation.
+- The earlier package bypassed both holds. The fixture used read-only
+  mailbox checks to verify one exact send after reconnection and restart.
+  Resuming erasure removed the scoped recovery copies, preserved the
+  separate context and left the original operation blocked from replay.
+- A terminal same-account no-send record allows deletion without a
+  Google connection. A different account's proof cannot clear the hold.
+  All 825 packaged tests passed. See docs/privacy-lifecycle.md. Owner
+  disabled, $0. The saved outbound Bandwidth HTTP 403 still gates physical
+  handset verification.
+
 ## Active increment — hold matching home drafts after an unresolved send failure
 
 - A linked copy or copy of a copy stays on hold if a matching original
