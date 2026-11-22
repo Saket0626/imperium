@@ -1,5 +1,62 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Wait for fresh words after a generic phone readback
+
+In the earlier runtime, after a generic repeat prompt finished and its
+echo window expired, a bare “yes” entered ordinary conversation. The
+signed regression reached the model fixture and returned an unrelated
+answer. Generic and candidate readbacks now both keep the existing
+ten-second restatement window from the prompt's final estimated echo
+end. Agreement, disagreement and low-confidence restatements inside
+the window ask for fresh words. An accepted fresh utterance ends it.
+
+The signed regression uses a pending Thursday request. The initial
+uncertain correction, a bare “yes” and a low-confidence Saturday
+restatement each leave the original waiting and create no review or
+Calendar write. A clear Friday restatement cancels the old request and
+carries the exact clock to one fresh RCS review. A matching delivery
+event and signed approval gate the verified Friday fixture write and
+matching follow-up.
+
+The acoustic harness uses a split synthetic utterance and a clip with
+the last 120 ms of detected speech cut. On the split recording the
+host asked for a repeat. Earlier replays sometimes also rejected the
+first clean restatement. The harness allows one additional fresh
+recording and checks that the original is still waiting when it asks
+again. On the clipped recording Vosk was confident in “actually
+friday of that we.” The action path asked for the full updated
+details and held off on a new review. Recognition confidence alone
+missed this end-of-utterance loss.
+
+Each acoustic condition passed once against source and once against
+the exact wheel, with matched input hashes. Both split runs needed
+the additional recording before a fresh exact review. Both clipped
+runs recovered after the caller spoke the complete booking and a
+model fixture supplied its plan. Every run verified one Friday
+3–4 PM Central fixture event after native review delivery and fresh
+RCS approval. The local host submitted playback clear at 623 and
+658 ms for the split audio and 515 and 518 ms for the clipped audio.
+These timings measure local packet handling. The handset and actual
+call still need verification.
+
+The source suite passed 142 tests and the exact wheel passed 257.
+All 158 runtime files in the wheel matched source. Ruff lint and
+format, targeted mypy, compilation and dependency checks passed.
+The owner runtime stayed disabled and spend was $0.
+
+```powershell
+$model = '.vance/vosk-acoustic-window/6'
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_pending_restatement.py --source source --model $model --fault split
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_pending_restatement.py --source source --model $model --fault clipped
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/pending-phone-restatement
+$wheel = Get-Item .vance/wheels/pending-phone-restatement/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_pending_restatement.py --source wheel --model $model --fault split
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_pending_restatement.py --source wheel --model $model --fault clipped
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot as p; assert '.whl' in p.__file__; unittest.main(module=None)" -q test_pilot_bandwidth_voice test_pilot_calendar_plan test_pilot_messages test_pilot_voice_interruption test_pilot_windows_phone_synth test_pilot_render_grade
+```
+
 ## Correct a pending text request during spoken playback
 
 The signed local phone rehearsal starts a Butler style preview and

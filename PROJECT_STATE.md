@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — require fresh words after a phone repeat prompt
+
+- Generic readbacks now keep the bounded restatement window already
+  used by candidate readbacks. In the prior runtime, “yes” after
+  playback became a new model turn. The signed regression now keeps
+  agreement and low-confidence retries out of the review path.
+- A clear Friday restatement carries the pending clock range into an
+  exact RCS review. A confidently clipped word instead left the
+  parser without a complete date and triggered a full-request prompt.
+  Two split and two clipped phone-audio replays each reached one
+  verified fixture event after RCS approval. Both split runs needed
+  an extra restatement.
+- Source passed 142 focused checks and the exact package passed 257.
+  Next, measure a reversible playback pause on matched interruptions
+  and backchannels before the restatement path. Owner runtime disabled,
+  $0. Live handset and physical call evidence remain open.
+  [Restatement evidence](docs/speech-pipeline-timing.md#wait-for-fresh-words-after-a-generic-phone-readback)
+
 ## Active increment — rehearse the exact correction with phone audio
 
 - A signed local call interrupts its style preview while an exact RCS
@@ -14,9 +32,8 @@
   clear was 618 ms. The focused suite passed 256 tests each against
   source and the exact wheel.
 - The initial split clip asked for a repeat. The continuous clip
-  exercises the exact repair. Next, compare split and clipped speech
-  with matched restatements and grade whether clarification preserves
-  the pending review. Actual handset and call evidence remain open.
+  exercises the exact repair. The newer restatement evidence is above.
+  Actual handset and call evidence remain open.
   Owner runtime disabled and spend was $0.
   [Phone-audio rehearsal](docs/speech-pipeline-timing.md#correct-a-pending-text-request-during-spoken-playback)
 

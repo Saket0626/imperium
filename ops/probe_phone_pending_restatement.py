@@ -1,0 +1,77 @@
+"""Replay a pending Calendar correction after a generic phone readback."""
+
+import argparse
+from datetime import datetime
+from hashlib import sha256
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from imperium.pilot import bandwidth_speech_host
+from imperium.pilot.local_voice import OfflineRecognizer
+from imperium.pilot.reasoning import Cancellation
+from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
+from probe_phone_work_conversation import fixture_signal_end
+from test_pilot_bandwidth_voice import BandwidthVoiceTests
+
+
+def trial(model, synthesize, fault):
+    def caller(text, voice="Zira"):
+        return synthesize(
+            {"text": text, "voice": {"voice_id": f"sapi:Microsoft {voice} Desktop"}}, Cancellation()
+        )
+
+    weak = caller("Actually, Friday of that week.")
+    audio = {
+        b"\xa0": caller("Preview style Butler."),
+    }
+    if fault == "split":
+        audio[b"\x90"] = caller("Wait.") + b"\xff" * 3840 + weak
+        audio[b"\x85"] = caller("Yes.")
+        audio[b"\x84"] = caller("Wait, actually, Friday of that week.")
+        audio[b"\x87"] = caller("Actually, Friday of that week.", voice="David")
+    else:
+        audio[b"\x90"] = weak[: round(fixture_signal_end(weak) * 8000) - 960]
+        audio[b"\x84"] = caller("Schedule radio practice Friday this week from three P M to four P M.")
+    case = BandwidthVoiceTests()
+    case.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
+    try:
+        case.store.set_preferences(
+            "owner", {"communication": {"voice": {"voice_id": "sapi:Microsoft David Desktop"}}}
+        )
+        result = case.stream_pending_restatement(
+            SimpleNamespace(
+                synthesize=synthesize,
+                decoder=OfflineRecognizer(model, include_word_confidence=True),
+                audio=audio,
+                clipped=fault == "clipped",
+            )
+        )
+    finally:
+        case.doCleanups()
+    return {
+        "fault": fault,
+        "input_sha256": [sha256(clip).hexdigest() for clip in audio.values()],
+        "result": result,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--source", choices=("source", "wheel"), required=True)
+    parser.add_argument("--fault", choices=("split", "clipped"), required=True)
+    args = parser.parse_args()
+    assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
+    from vosk import Model, SetLogLevel
+
+    SetLogLevel(-1)
+    model = Model(str(args.model))
+    with WindowsPhoneSynthesizer() as synthesize:
+        synthesize.prepare()
+        result = trial(model, synthesize, args.fault)
+    print(json.dumps({"source": args.source, **result, "real_provider_calls": 0, "spending_usd": 0}))
+
+
+if __name__ == "__main__":
+    main()

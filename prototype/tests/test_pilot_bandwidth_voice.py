@@ -297,6 +297,176 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_correction_before_review_carries_the_exact_text_window(self):
         self.stream_calendar_work(rcs_review=True, before_review=True)
 
+    def test_generic_readback_requires_fresh_words_before_pending_calendar_review(self):
+        self.stream_pending_restatement()
+
+    def stream_pending_restatement(self, native=None):
+        texts = self.rcs_review_route()
+        http = self.calendar_fixture()
+        opening = "Preview style Butler."
+        pending = "Schedule Radio practice for Thursday, December 3, 2026 from 3 PM to 4 PM."
+        weak = "actually saturday of that week"
+        correction = "wait actually friday of that week"
+        clipped_text = "actually friday of that we"
+        clipped = native is not None and native.clipped
+        repeat = render_event("transcript_readback", channel="voice")
+        spoken, rendered, received = [], [], []
+        repeat_inputs = (b"\x90", b"\x85") if native else (b"\x90", b"\x85", b"\x86")
+        if clipped:
+            repeat_inputs = ()
+            correction = "schedule radio practice friday this week from three pm to four pm"
+            self.model.plan = {
+                "reply": "",
+                "action": {
+                    "name": "calendar.plan",
+                    "arguments": {
+                        "operation": "calendar.create",
+                        "day": {"kind": "date", "value": "2026-12-04"},
+                        "start_time": "15:00",
+                        "end_time": "16:00",
+                        "timezone": "America/Chicago",
+                        "calendar_id": "primary",
+                        "summary": "Radio practice",
+                        "send_updates": "none",
+                    },
+                },
+            }
+
+        class Decoder(SpeechFixture):
+            def flush(self):
+                self.word_confidences = tuple(0.3 if self.text == weak else 0.99 for _ in self.text.split())
+                return self.text
+
+        def synthesize(reply, token):
+            token.check()
+            spoken.append(reply["text"])
+            audio = (
+                native.synthesize(reply, token) if native else b"\x08" * (16000 if len(spoken) == 1 else 320)
+            )
+            rendered.append(audio)
+            return audio
+
+        def receive(client, index, *, done=True):
+            chunks = bytearray()
+            clears = 0
+            for _ in range(300):
+                message = json.loads(client.recv(timeout=5))
+                if message["eventType"] == "clear":
+                    chunks.clear()
+                    clears += 1
+                elif index != 1 or clears:
+                    chunks.extend(base64.b64decode(message["media"]["payload"], validate=True))
+                    if not done or (len(rendered) > index and len(chunks) >= len(rendered[index])):
+                        self.assertTrue(rendered[index].startswith(chunks), spoken)
+                        received.append(len(chunks))
+                        return clears
+            self.fail("Expected a complete reply")
+
+        with (
+            self.stream_speech(
+                (lambda: native.decoder)
+                if native
+                else lambda: Decoder(
+                    {b"\xa0": opening, b"\x90": weak, b"\x85": "yes", b"\x86": weak, b"\x84": correction}
+                ),
+                synthesize,
+                simulated_source=native is None,
+            ) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+
+            def say(code, *, quiet=False):
+                audio = native.audio[code] if native else code * (160 * 20)
+                prelude = b"\xff" * 6400 if quiet else b""
+                send(prelude + audio + b"\xff" * (-len(audio) % 160))
+
+            say(b"\xa0")
+            receive(client, 0, done=False)
+            self.assertEqual(spoken[0], preview_profile("butler"))
+            self.rcs_text("pending-before-repeat", pending)
+            with self.store.db() as db:
+                (source,) = db.execute("SELECT event_id FROM messages WHERE content=?", (pending,)).fetchone()
+            original = identity("owner", "conversation", source)
+
+            def assert_no_review():
+                self.assertEqual(self.actions(), [])
+                self.assertEqual(texts, [])
+                self.assertEqual(http.create_count, 0)
+                self.assertEqual(self.model.contexts, [])
+
+            for index, code in enumerate(repeat_inputs, start=1):
+                say(code, quiet=index > 1)
+                self.assertEqual(receive(client, index), int(index == 1), host.report)
+                self.assertEqual(spoken[index], repeat, (index, host.report))
+                self.assertEqual(self.store.task(original)["state"], "waiting")
+                assert_no_review()
+            if clipped:
+                say(b"\x90")
+                self.assertEqual(receive(client, 1), 1)
+                self.assertIn("give me the full updated details", spoken[1])
+                self.assertEqual(self.store.task(original)["state"], "cancelled")
+                assert_no_review()
+            say(b"\x84", quiet=True)
+            review_index = 2 if clipped else len(repeat_inputs) + 1
+            self.assertEqual(receive(client, review_index, done=not clipped), 0)
+            repeated_restatement = bool(native and not clipped and spoken[review_index] == repeat)
+            if repeated_restatement:
+                self.assertEqual(self.store.task(original)["state"], "waiting")
+                assert_no_review()
+                say(b"\x87", quiet=True)
+                correction = "actually friday of that week"
+                review_index += 1
+                self.assertEqual(receive(client, review_index, done=False), 0)
+            self.assertIn("in your RCS thread", spoken[review_index])
+            self.assertEqual(len(self.model.contexts), int(clipped))
+            self.assertEqual(self.store.task(original)["state"], "cancelled")
+            (action,) = self.actions()
+            self.assertEqual(action["state"], "proposed")
+            self.drain()
+            (review,) = texts
+            self.assertIn("2026-12-04T15:00:00-06:00", review["text"])
+            self.assertIn("2026-12-04T16:00:00-06:00", review["text"])
+            self.assertEqual(http.create_count, 0)
+            self.rcs_review_delivery(texts, 0)
+            self.now += 1
+            self.rcs_approve("approve-after-repeat", action["id"])
+            self.drain()
+            stop_media()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.assertEqual(host.report["turns"], review_index + 1)
+        self.assertEqual(
+            [row["kind"] for row in host.report["timing"]].count("transcript-readback"),
+            len(repeat_inputs) + int(repeated_restatement),
+        )
+        with self.store.db() as db:
+            rows = db.execute(
+                "SELECT content FROM messages WHERE event_id LIKE 'local-voice:%' AND role='user' ORDER BY id"
+            ).fetchall()
+        transcripts = ["preview style butler" if native else opening]
+        if clipped:
+            transcripts.append(clipped_text)
+        self.assertEqual([row[0] for row in rows], [*transcripts, correction])
+        self.assertEqual(http.create_count, 1)
+        (event,) = http.events.values()
+        self.assertEqual(event["start"]["dateTime"], "2026-12-04T15:00:00-06:00")
+        self.assertEqual(event["end"]["dateTime"], "2026-12-04T16:00:00-06:00")
+        self.assertTrue(self.store.task(action["id"])["result"]["verified"])
+        followup = "".join(part["text"] for part in texts[1:])
+        self.assertIn("Confirmed in Google Calendar", followup)
+        self.assertIn("Fri, Dec 4, 2026 at 3:00 PM CST to 4:00 PM CST", followup)
+        self.rcs_review_delivery(texts, 1)
+        self.assertEqual(self.payloads, [])
+        return host.report | {
+            "received_samples": received,
+            "fixture_calendar_writes": http.create_count,
+            "model_fixture_requests": len(self.model.contexts),
+            "resolution": "full-request" if clipped else "carried-window",
+            "repeated_restatement": repeated_restatement,
+        }
+
     def rcs_review_route(self):
         texts = []
         self.review_grant = RbmTesterGrant(AGENT, OWNER, "ACCEPTED", "fixture-voice-rcs", self.now + 3600)
@@ -1164,18 +1334,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(self.model.contexts, [])
         self.assertEqual(self.payloads, [])
 
-    def stream_calendar_work(
-        self,
-        *,
-        finish_during_synthesis=False,
-        acknowledged_correction=False,
-        resume_during_reply=False,
-        native=None,
-        rcs_review=False,
-        before_review=False,
-    ):
-        from websockets.exceptions import ConnectionClosed
-
+    def calendar_fixture(self):
         http = GoogleHTTP()
         tokens = EncryptedTokenStore(self.directory / "google-fixture", Fernet.generate_key())
         tokens.save(
@@ -1193,6 +1352,21 @@ class BandwidthVoiceTests(unittest.TestCase):
             account, tokens, session=http, clock=lambda: self.now
         )
         self.pilot.local_token_store = tokens
+        return http
+
+    def stream_calendar_work(
+        self,
+        *,
+        finish_during_synthesis=False,
+        acknowledged_correction=False,
+        resume_during_reply=False,
+        native=None,
+        rcs_review=False,
+        before_review=False,
+    ):
+        from websockets.exceptions import ConnectionClosed
+
+        http = self.calendar_fixture()
         texts = self.rcs_review_route() if rcs_review else self.payloads
         thursday = (
             "Create Radio practice on Thursday December 3, 2026, "

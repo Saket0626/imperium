@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest phone restatement evidence in docs/speech-pipeline-timing.md.
+  A generic repeat prompt now waits for fresh words after playback.
+  Acknowledgments and low-confidence retries stay out of the review
+  path during that window. Owner disabled, $0.
+
 - Latest phone-audio correction evidence in docs/speech-pipeline-timing.md.
   A spoken interruption can repair a pending signed RCS request, and
   a fresh exact RCS review gates the Friday fixture write. A split

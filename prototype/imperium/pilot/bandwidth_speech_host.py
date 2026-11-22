@@ -1096,7 +1096,9 @@ class _Call:
         echo_until = max(sent_at + duration, self.stream.estimated_playback_end) + _ECHO_TAIL_SECONDS
         kind = self.metrics.get("kind")
         if kind in {"transcript-readback", "candidate-readback"}:
-            self.echo.keep_readback_until(echo_until + _RESTATEMENT_WINDOW)
+            # Both prompts require fresh words even after playback and echo end.
+            self.restatement_until = echo_until + _RESTATEMENT_WINDOW
+            self.echo.keep_readback_until(self.restatement_until)
         self.echo.submitted(chunk, sent_at)
         self.playback = self.playback[len(chunk) :]
         if self.playback_started_at is None:
@@ -1114,8 +1116,6 @@ class _Call:
         # poll of delay per chunk. Do not enqueue a backlog after a stall.
         self.play_at = max(self.play_at, sent_at - _TICK_SECONDS) + duration
         self.echo_until = echo_until
-        if kind == "candidate-readback":
-            self.restatement_until = self.echo_until + _RESTATEMENT_WINDOW
         self.metrics["submitted_chunks"] += 1
         self.metrics["submitted_samples"] += len(chunk)
         self.metrics["submission_span_ms"] = (sent_at - self.playback_started_at) * 1000
