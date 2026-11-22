@@ -408,14 +408,14 @@ class Pilot:
                     expected_epoch=account["epoch"],
                 )
             return self._reply(task, presentation["reply"])
-        control = text.lower().rstrip(".! ")
+        control = revisions.control_name(text)
         if is_ending(text) or control in {"thanks", "thank you"}:
             return self._reply(task, render_event("ending", preferences=account["preferences"]))
         if control in {"hold on", "give me a second", "just listen"}:
             return self._reply(task, render_event("pause", preferences=account["preferences"]))
         if control == "wait":
             return self._reply(task, render_event("wait_for_change", preferences=account["preferences"]))
-        if control in {"let's drop it", "drop it"}:
+        if control in revisions.DROP_CONTROLS:
             return self._reply(
                 task,
                 "I'll leave that topic here. To cancel pending work, use CANCEL followed by its task ID.",

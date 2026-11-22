@@ -186,6 +186,10 @@ class ProfileThreadTests(unittest.TestCase):
                 ("Give me a second!", pause),
                 ("Just listen.", pause),
                 ("Wait.", wait),
+                (
+                    "Actually, let’s drop it.",
+                    "I'll leave that topic here. To cancel pending work, use CANCEL followed by its task ID.",
+                ),
             ):
                 with self.subTest(profile=profile, phrase=phrase):
                     self.say(phrase)
@@ -195,6 +199,7 @@ class ProfileThreadTests(unittest.TestCase):
                     self.assertEqual(pending["state"], "proposed")
                     self.assertEqual(pending["args"]["arguments"], args)
                     self.assertEqual(self.effects, [])
+                    self.assertEqual(self.store.status("owner")["revisions"], [])
         self.say("APPROVE " + action["id"])
         self.assertEqual(self.effects, [("gmail.send", args, action["id"])])
         self.assertEqual(len(self.calls), model_calls)

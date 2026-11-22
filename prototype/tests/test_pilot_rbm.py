@@ -380,6 +380,32 @@ class RbmTests(unittest.TestCase):
         self.now += 5
         return action
 
+    def test_smart_punctuation_topic_stop_preserves_a_delivered_review(self):
+        action = self.delivered_mail_review()
+        before = self.store.task(action)
+        model_calls = len(self.model_inputs)
+        self.assertEqual(self.incoming("leave-topic", "Actually, let’s drop it."), "accepted")
+        self.drain()
+        self.assertIn("leave that topic", self.requests[-1][1])
+        self.assertEqual(self.store.task(action), before)
+        self.assertEqual(self.store.status("owner")["revisions"], [])
+        self.assertEqual(len(self.model_inputs), model_calls)
+        self.assertEqual(self.http.send_count, 0)
+
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.now += 1
+        self.assertEqual(self.incoming("approve-original", f"APPROVE {action}"), "accepted")
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(self.http.send_count, 1)
+        sent = self.http.parsed("sent1")
+        self.assertEqual(str(sent["To"]), fixtures.PAYLOAD["to"])
+        self.assertEqual(str(sent["Subject"]), fixtures.PAYLOAD["subject"])
+        self.assertEqual(
+            sent.get_body(preferencelist=("plain",)).get_content().rstrip(), fixtures.PAYLOAD["body"]
+        )
+        self.assertEqual(self.sms_attempts, [])
+
     def test_replaced_rcs_grant_cannot_dispatch_an_approval_saved_before_restart(self):
         action = self.delivered_mail_review()
         self.assertEqual(self.incoming("approve-before-outage", f"APPROVE {action}"), "accepted")

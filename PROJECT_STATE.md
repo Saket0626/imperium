@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — keep smart punctuation out of the correction path
+
+- An exact “Actually, let’s drop it” now clears conversational focus
+  without holding the earlier action. Text, RCS and voice share control
+  matching. Genuine corrections and exact cancel retain their own paths.
+- In a signed RCS fixture the original proposal survived reopen, and a
+  later exact approval sent one email to the reviewed recipient. Text
+  tested the phrase under all three profiles. Voice retained the original
+  work after direct, prefixed and acknowledgment-prefixed controls. Owner
+  disabled, $0. Live handset acceptance remains open.
+
 ## Active increment — inspect an unvalidated SMS ID without unlocking review
 
 - The journal distinguishes the saved accepted ID from a unique

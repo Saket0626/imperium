@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest topic-stop evidence in docs/action-corrections.md.
+  Smart apostrophes, “actually” and a leading spoken acknowledgment
+  keep an exact topic stop out of work correction. A fresh approval can
+  still use the original delivered review. Owner disabled, $0.
+
 - Latest read-only SMS candidate evidence in docs/bandwidth-provider.md.
   A unique unvalidated 202 ID can locate provider metadata. It stays
   separate from accepted messages and cannot settle delivery or approve

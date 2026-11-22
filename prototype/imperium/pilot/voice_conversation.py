@@ -144,10 +144,10 @@ def respond(
     pilot.sync_google_disconnect(account_id)
     if not current():
         raise ProviderError("voice-turn-interrupted")
-    text = revisions.control_text(text)
+    text = revisions.control_text(text, channel="voice")
     preferences = account["preferences"]
     local_profile = account.get("sms_provider") == "local"
-    normalized = text.lower().rstrip(".! ")
+    normalized = revisions.control_name(text)
     if timings is not None:
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
     from .presence import respond as company_respond
@@ -222,7 +222,7 @@ def respond(
         return "I'll wait.", None
     if is_ending(text):
         return render_event("ending", preferences=preferences, channel="voice"), None
-    if normalized in {"let's drop it", "lets drop it"}:
+    if normalized in revisions.DROP_CONTROLS:
         return "I'll leave it there. Pending work hasn't been cancelled.", None
     reply = control_reply(text, account, pilot.store.clock)
     if reply is not None:

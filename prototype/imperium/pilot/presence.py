@@ -1101,12 +1101,12 @@ def respond(
         return f"The exact home draft needs a new {transport} approval. It has not been sent.", action_id
     if normalized == "wait":
         return render_event("wait_for_change", preferences=account["preferences"], channel=channel), None
-    if is_ending(text) or normalized.replace("’", "'") in {
+    from .revisions import DROP_CONTROLS, control_name
+
+    if is_ending(text) or control_name(text) in DROP_CONTROLS | {
         "just listen",
         "hold on",
         "give me a second",
-        "let's drop it",
-        "drop it",
         "thanks",
         "thank you",
     }:

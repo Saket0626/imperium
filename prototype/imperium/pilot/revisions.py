@@ -96,13 +96,12 @@ REPAIR = re.compile(
     r"(?is)^(?:(?:wait|hold on)" + _REPAIR_SEPARATOR + r")?"
     r"(?:actually" + _REPAIR_SEPARATOR + r"|make that\s+|change that to\s+|correction:\s*)(\S.{0,1900})$"
 )
-CONTROLS = {
+DROP_CONTROLS = {"let's drop it", "lets drop it", "drop it"}
+CONTROLS = DROP_CONTROLS | {
     "wait",
     "hold on",
     "give me a second",
     "just listen",
-    "let's drop it",
-    "lets drop it",
     "talk slower",
     "text me instead",
 }
@@ -126,9 +125,16 @@ _SAME_WEEK_DATE = re.compile(
 )
 
 
-def control_text(text):
-    repair = REPAIR.fullmatch(text.strip())
-    return repair[1].strip() if repair and repair[1].lower().rstrip(".! ") in CONTROLS else text
+def control_name(text):
+    return text.strip().casefold().replace("’", "'").rstrip(".! ")
+
+
+def control_text(text, *, channel="sms"):
+    wording = text.strip()
+    if channel == "voice":
+        wording = _VOICE_ACKNOWLEDGMENT.sub("", wording, count=1)
+    repair = REPAIR.fullmatch(wording)
+    return repair[1].strip() if repair and control_name(repair[1]) in CONTROLS else text
 
 
 def out_of_order_text_correction(db, account_id, text, sent_at):
@@ -368,13 +374,11 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         or parse_contact_request(text, current["created"], account["timezone"]) is not None
     ):
         return None
-    control_source = repair_text if repair else text
-    parsed_control = control_text(control_source)
-    normalized_control = parsed_control.lower().rstrip(".! ")
-    if normalized_control in {"let's drop it", "lets drop it"}:
+    normalized_control = control_name(control_text(text, channel=channel))
+    if normalized_control in DROP_CONTROLS:
         clear_focus()
         return None  # Leave the topic; no task or dispatch hold is cancelled.
-    if parsed_control != control_source:
+    if normalized_control in CONTROLS:
         return None  # Pausing speech or changing style never cancels work.
     conversational = repair[1] if repair else text
     if channel == "voice" and not explicit and not repair:

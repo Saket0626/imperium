@@ -1306,7 +1306,7 @@ class Store:
         from .policy import contact_decision
         from .presence import alias, current_db
         from .profiles import render_event
-        from .revisions import control_text
+        from .revisions import control_name, control_text
 
         key = VOICE_HANDOFF_KEY + event_id
         with self.db() as db:
@@ -1324,7 +1324,7 @@ class Store:
             if (
                 not account
                 or not turn
-                or control_text(turn[0]).casefold().rstrip(".! ") != "text me instead"
+                or control_name(control_text(turn[0], channel="voice")) != "text me instead"
                 or not current()
                 or not current_db(db, account_id, event_id)
             ):

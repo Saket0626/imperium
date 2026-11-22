@@ -666,6 +666,7 @@ class RevisionTests(unittest.TestCase):
     def test_reconciled_date_waits_when_turn_is_stale_or_has_newer_details(self):
         for further_turn in (
             "Let's drop it.",
+            "Actually, let’s drop it.",
             "Company on habitat",
             "Keep the date, but change the time to 3 PM",
         ):
@@ -938,12 +939,18 @@ class RevisionTests(unittest.TestCase):
             "wait, actually give me a second",
             "actually, just listen",
             "actually, let's drop it",
+            "let’s drop it.",
+            "Actually, let’s drop it.",
+            "Mm, actually, let’s drop it.",
+            "Drop it.",
             "actually, talk slower",
         ):
             reply = self.turn(text)
             self.assertIsNone(reply["action_id"])
             self.assertEqual(self.store.task(old)["state"], "proposed")
         self.assertEqual(len(self.model.contexts), calls)
+        with self.store.db() as db:
+            self.assertFalse(revisions.held(db, old))
         self.model.plan["action"]["arguments"] = deepcopy(FRIDAY) | {"attendees": ["wrong@example.test"]}
         self.assertIsNone(self.turn(f"REVISE {old}: Friday December 4")["action_id"])
         self.assertEqual(self.calendar.writes, [])

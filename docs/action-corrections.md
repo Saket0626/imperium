@@ -7,6 +7,44 @@ handset → correction → approved Google action → verified handset reply pat
 still unaccepted because outbound Build SMS returns403. No new live Google writes,
 carrier call, public ingress, paid resource or Hume audio were used.
 
+## Keep a topic stop out of work correction
+
+An exact “let’s drop it” or “drop it” closes conversational focus,
+including after “actually.” Voice uses the same leading acknowledgment
+rule as spoken corrections. Matching treats
+straight and smart apostrophes alike. It leaves the original transcript,
+body text in an email draft, and exact action arguments intact. Pausing
+or changing speech behavior also stays outside work correction.
+
+In the previous wheel a signed RCS “Actually, let’s drop it” put the
+existing review on hold and asked which action should change. In the
+SMS fixture it reached the model and generated another Gmail proposal.
+The updated wheel handles both controls deterministically. The
+RCS proposal and its delivered review survived a journal reopen. A
+later exact approval verified one fixture email with the original
+recipient, subject and body. The text fixture preserved its existing
+review under Butler, Robotic and Friend. Voice fixtures kept the review
+available after the same stop, including after a leading backchannel.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/topic-stop-punctuation
+$wheel = (Get-Item .vance/wheels/topic-stop-punctuation/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -v -k smart_punctuation_topic_stop test_pilot_rbm
+& $python -m unittest -v -k controls_do_not_cancel test_pilot_revisions
+& $python -m unittest -v -k preserve_review test_pilot_profile_threads
+```
+
+The source suite passed 158 cases. The exact wheel passed 503, including
+155 signed phone and media fixture cases. Four focused cases passed three
+additional packaged runs. All 158 runtime files matched source. These
+tests used synthetic transport and Google state. The owner runtime stayed
+disabled, the saved carrier evidence matched, and spending was $0. The
+live handset still needs outbound access on the existing Bandwidth
+trial and a distinct approved test. Local evidence is indexed in
+`.vance/topic-stop-punctuation-evidence-index.json`.
+
 ## Keep a delayed correction from changing newer work
 
 Authenticated timed texts such as `Actually, Friday` and `REVISE`
