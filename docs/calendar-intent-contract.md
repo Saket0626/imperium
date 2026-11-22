@@ -60,6 +60,67 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 The owner task remained disabled and spend was $0. Inference latency
 for model-dependent turns and live handset verification remain open.
 
+## Continue a delivered Calendar clarification on a phone call
+
+A phone caller can answer a previously delivered text clarification
+with AM or PM or with the requested time range. The journal joins
+the adjacent owner request to the exact outbound question. It checks
+the question's delivery receipt against the start of speech before
+proposing any work. An absent delivery, one received during speech,
+or an older unlinked question cannot supply that context. The same
+provenance is checked again when preparing the review and dispatching
+the approved action.
+
+Bandwidth's streams document audio submission and buffer clearing
+without a handset playback receipt. For a Calendar question the call
+itself asks, the streaming host asks the caller for the full request
+and time. It does not save carrier submission as a played assistant
+turn. The browser's existing played-text acknowledgments still let
+short answers use a question in that session.
+[Bandwidth streaming protocol](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/startStream/)
+
+An explicit “on” before the booking date now belongs to the date
+clause. The title from “Schedule Rehearsal on 2026-12-04” remains
+“Rehearsal” through exact review and verification.
+
+Four signed loopback tests used Windows-generated 8 kHz phone
+audio and real Vosk. The successes combined an authenticated
+RCS question, spoken clock answer, exact RCS review and fresh
+approval. They used the real Calendar connector against its
+fixture provider. No model calls were required.
+
+| Spoken answer | Text delivery | Verified outcome |
+| --- | --- | --- |
+| “P M” | Before speech | Created Rehearsal once for Friday 3–4 p.m. Central after approval. |
+| “From two P M to two thirty P M” | Before speech | Checked the primary calendar once for Friday 2–2:30 p.m. Central after approval. |
+| “P M” | Provider accepted the question without a delivery receipt | Asked for the full request and time. Zero proposals and provider calls. |
+| “From two P M to two thirty P M” | Receipt arrived during speech | Asked for the full range. Zero proposals and provider calls. |
+
+The previous package proposed work in both the missing-delivery
+and late-delivery regression cases. Those proposals still required
+approval. The updated flow stops before review. A separate streamed
+phone test confirmed that submitting a whole spoken prompt creates
+no played assistant message.
+
+Shadow Whisper agreed on the full range and misheard the isolated
+“P M” as “Pf.” Vosk's answer still went through exact review before
+work. An acoustic check of longer natural period answers remains
+open. The owner task stayed disabled, spend was $0, and actual
+carrier and handset acceptance remain open.
+
+The final build passed 77 focused source tests and 316 exact-wheel
+tests. The 158 packaged runtime files matched source. Ruff, targeted
+typing, compilation and dependency checks passed. Wheel SHA-256
+`f50f93c6ed2b0da112bee5c270f2b89bae2266909da2c91ba71c424cd3939a02`.
+
+```powershell
+$wheel = Get-Item .vance/wheels/delivered-calendar-clock-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_delivered_calendar_clock.py --source wheel --model .vance/vosk-acoustic-window/6 --whisper .vance/whisper-tiny-en-d026532 --output .vance/NEW-delivered-calendar-clock.jsonl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_revisions test_pilot_bandwidth_voice test_pilot_calendar_plan test_pilot_messages test_pilot_voice_interruption test_pilot_windows_phone_synth test_pilot_render_grade test_pilot_profiles
+```
+
 ## Link a short AM or PM answer to its Calendar request
 
 For a direct Calendar request with a day and a full unqualified time

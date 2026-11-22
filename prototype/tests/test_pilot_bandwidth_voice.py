@@ -40,6 +40,7 @@ from imperium.pilot.bandwidth_speech_host import (
 )
 from imperium.pilot.bandwidth_speech import speak as render_speech
 from imperium.pilot.audio import Mulaw16k, PcmFrame, TurnBinding, decode_mulaw
+from imperium.pilot.calendar_plan import CLOCK_QUESTION_REPLY, PERIOD_QUESTION_REPLY
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
@@ -309,6 +310,171 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_generic_readback_requires_fresh_words_before_pending_calendar_review(self):
         self.stream_pending_restatement()
+
+    def test_spoken_period_requires_the_exact_text_clarification_delivery_before_intake(self):
+        for delivery in ("before", "missing", "during"):
+            with self.subTest(delivery=delivery):
+                case = BandwidthVoiceTests()
+                case.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
+                try:
+                    case.stream_text_clock_answer("period", delivery)
+                finally:
+                    case.doCleanups()
+
+    def test_phone_submitted_question_does_not_supply_playback_evidence(self):
+        self.rcs_review_route()
+        http = self.calendar_fixture()
+        self.pilot.daily_model_calls = 0
+        spoken = []
+
+        def synthesize(reply, token):
+            token.check()
+            spoken.append(reply["text"])
+            return b"\x08" * 320
+
+        with (
+            self.stream_speech(
+                lambda: SpeechFixture(
+                    {b"\xa0": "Schedule Rehearsal on 2026-12-04 at three for one hour.", b"\x84": "P M."}
+                ),
+                synthesize,
+                simulated_source=True,
+            ) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+            for code in (b"\xa0", b"\x84"):
+                send(b"\xff" * (160 * 23) + code * (160 * 22))
+                self.assertEqual(json.loads(client.recv(timeout=5))["eventType"], "playAudio")
+            self.assertIn("Please repeat the full request with the time.", spoken[0])
+            self.assertIn("day and full time", spoken[1])
+            stop_media()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(host.report["playback_evidence"], "unavailable")
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(http.calls, [])
+        with self.store.read_db() as db:
+            self.assertFalse(db.execute("SELECT 1 FROM messages WHERE role='assistant'").fetchone())
+
+    def stream_text_clock_answer(self, kind, delivery, *, native=None):
+        if kind == "period":
+            original = "Schedule Rehearsal on 2026-12-04 at three for one hour."
+            prompt, answer = PERIOD_QUESTION_REPLY, "P M."
+            operation = "calendar.create"
+            expected = ("2026-12-04T15:00:00-06:00", "2026-12-04T16:00:00-06:00")
+        else:
+            original = "Check my primary calendar this Thursday from 10 AM to 11 AM, actually Friday at four."
+            prompt, answer = CLOCK_QUESTION_REPLY, "From two p m to two thirty p m."
+            operation = "calendar.availability"
+            expected = ("2026-12-04T14:00:00-06:00", "2026-12-04T14:30:00-06:00")
+        texts = self.rcs_review_route()
+        http = self.calendar_fixture()
+        self.pilot.daily_model_calls = 0
+        self.rcs_text("clock-question-source", original)
+        self.drain()
+        (question,) = texts
+        self.assertEqual(question["text"], prompt)
+        self.assertEqual(self.store.task(question["tag"])["state"], "submitted")
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(http.calls, [])
+
+        def deliver_question():
+            self.now += 1
+            self.rcs_review_delivery(texts, 0)
+
+        if delivery == "before":
+            deliver_question()
+        self.now += 1
+        rendered, spoken = [], []
+        capture_started = threading.Event()
+        receive = _Call.receive
+
+        def observe_capture(call, frame):
+            receive(call, frame)
+            if call.capture is not None:
+                capture_started.set()
+
+        def deliver_during_answer():
+            self.assertTrue(capture_started.wait(2))
+            deliver_question()
+
+        def synthesize(reply, token):
+            token.check()
+            spoken.append(reply["text"])
+            audio = native.synthesize(reply, token) if native is not None else b"\x08" * 320
+            rendered.append(audio)
+            return audio
+
+        with (
+            patch.object(_Call, "receive", observe_capture) if delivery == "during" else nullcontext(),
+            self.stream_speech(
+                (lambda: native.decoder) if native is not None else lambda: SpeechFixture({b"\xa0": answer}),
+                synthesize,
+                simulated_source=native is None,
+            ) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+            audio = native.audio if native is not None else b"\xa0" * (160 * 22)
+            send(audio, during_speech=deliver_during_answer if delivery == "during" else None)
+            received = bytearray()
+            while not rendered or len(received) < len(rendered[0]):
+                packet = json.loads(client.recv(timeout=6))
+                self.assertEqual(packet["eventType"], "playAudio")
+                received.extend(base64.b64decode(packet["media"]["payload"], validate=True))
+            self.assertEqual(received, rendered[0])
+            stop_media()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.assertEqual(http.calls, [])
+        self.assertEqual(self.model.contexts, [])
+        with self.store.read_db() as db:
+            (transcript,) = db.execute(
+                "SELECT content FROM messages WHERE account_id='owner' AND role='user' "
+                "AND event_id LIKE 'local-voice:%'"
+            ).fetchone()
+        result = {"transcript": transcript, "spoken": spoken[0], "review": None}
+        if delivery != "before":
+            self.assertEqual(self.actions(), [])
+            self.assertIn("full time", spoken[0])
+            return result
+        (action,) = self.actions()
+        self.assertEqual(action["state"], "proposed")
+        task = self.store.task(action["id"])
+        self.assertEqual(task["args"]["name"], operation)
+        arguments = task["args"]["arguments"]
+        fields = ("start", "end") if kind == "period" else ("time_min", "time_max")
+        self.assertEqual(tuple(arguments[key] for key in fields), expected)
+        if kind == "period":
+            self.assertEqual(arguments["summary"], "Rehearsal")
+        self.assertTrue(task["args"]["approval_required"])
+        self.assertIsNone(task["approved_until"])
+        self.drain()
+        (_, review) = texts
+        self.assertTrue(all(value in review["text"] for value in expected))
+        self.assertEqual(http.calls, [])
+        self.rcs_review_delivery(texts, 1)
+        self.now += 1
+        self.rcs_approve("approve-clock-action", action["id"])
+        self.drain()
+        self.assertTrue(self.store.task(action["id"])["result"]["verified"])
+        if kind == "period":
+            self.assertEqual(http.create_count, 1)
+            (saved,) = http.events.values()
+            self.assertEqual((saved["start"]["dateTime"], saved["end"]["dateTime"]), expected)
+            self.assertEqual(saved["summary"], "Rehearsal")
+        else:
+            self.assertEqual(http.create_count, 0)
+            ((method, url, options),) = http.calls
+            self.assertEqual((method, url.rsplit("/", 1)[1]), ("POST", "freeBusy"))
+            self.assertEqual(options["json"]["items"], [{"id": "primary"}])
+            self.assertEqual((options["json"]["timeMin"], options["json"]["timeMax"]), expected)
+        receipt = "".join(item["text"] for item in texts[2:])
+        self.assertIn("Google Calendar" if kind == "period" else "I checked your selected calendars", receipt)
+        self.rcs_review_delivery(texts, 2)
+        self.assertEqual(self.payloads, [])
+        return result | {"review": arguments, "fixture_writes": http.create_count, "receipt": receipt}
 
     def test_opening_comparison_asks_for_fresh_words_before_bound_review(self):
         calls = []

@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — answer a delivered Calendar question by phone
+
+- A short voice answer to a text clarification now requires the
+  exact question's delivery receipt before speech intake. The
+  work retains the original Calendar operation and exact review.
+  The phone's own clarification asks for the full request and
+  time because carrier submission provides no playback receipt.
+- Four signed phone replays used actual Vosk on Windows phone
+  audio. Delivered questions led to one fixture event creation
+  and one availability check after independent RCS review and
+  approval. Absent or late delivery caused zero proposals or
+  provider calls. The title Rehearsal survived review and write.
+  Focused source 77/77 and exact wheel 316/316 passed.
+- Next, compare more natural period answers with real decoders.
+  Shadow Whisper misheard isolated “P M” while Vosk recognized it.
+  Owner disabled, $0. Live carrier and handset acceptance remain
+  open.
+  [Calendar clarification evidence](docs/calendar-intent-contract.md#continue-a-delivered-calendar-clarification-on-a-phone-call)
+
 ## Active increment — scope bare time answers to the phone prompt
 
 - The opt-in phone host opens a bounded window after submitting a

@@ -154,7 +154,7 @@ _PERIOD_CHECK = re.compile(
     re.IGNORECASE,
 )
 _PERIOD_BOOK = re.compile(
-    rf"{_POLITE_REQUEST}(?:schedule|book)\s+(?P<title>[\w][\w -]{{0,79}}?)\s+(?:for\s+)?{_PERIOD_DAY}"
+    rf"{_POLITE_REQUEST}(?:schedule|book)\s+(?P<title>[\w][\w -]{{0,79}}?)\s+(?:(?:for|on)\s+)?{_PERIOD_DAY}"
     rf"\s+(?:{_PERIOD_RANGE}|{_PERIOD_POINT}){_DIRECT_ZONE}[.!?]?",
     re.IGNORECASE,
 )
@@ -1158,20 +1158,22 @@ def _clock_sources(db, account_id, source, question):
 
 def _question_proof(db, account_id, source, previous, recent, reply):
     from .presence import current_db
+    from .provider_time import parse_provider_time
     from .store import identity
 
     if not previous or not recent or recent["task_id"] != previous["event_id"]:
         return None
     source_digest = hashlib.sha256(previous["content"].encode()).hexdigest()
     question_event = previous["event_id"]
+    conversation = identity(account_id, "conversation", question_event)
     epoch = db.execute("SELECT epoch FROM accounts WHERE id=?", (account_id,)).fetchone()
     shown = db.execute(
-        "SELECT 1 FROM messages WHERE account_id=? AND role='assistant' AND event_id IN (?,?) "
+        "SELECT event_id FROM messages WHERE account_id=? AND role='assistant' AND event_id IN (?,?) "
         "AND id<=? AND created>=? AND content=? LIMIT 1",
         (
             account_id,
             question_event,
-            identity(account_id, "conversation", question_event),
+            conversation,
             source["prior_message_id"],
             previous["created"],
             reply,
@@ -1186,6 +1188,21 @@ def _question_proof(db, account_id, source, previous, recent, reply):
         or not current_db(db, account_id, source["event_id"])
     ):
         return None
+    if source["event_id"].startswith(("local-voice:", "voice:")) and shown["event_id"] == conversation:
+        # For a caller answering a text prompt, queued assistant history is
+        # insufficient. The exact outbound question must have been delivered
+        # before speech intake. Browser playback evidence follows its own path.
+        delivery = db.execute(
+            "SELECT id,json_extract(result,'$.retrieved_at') AS retrieved FROM tasks "
+            "WHERE account_id=? AND parent=? AND kind='sms' AND epoch=? AND state='delivered' "
+            "AND json_extract(args,'$.body')=? AND json_extract(result,'$.delivery')='delivered' LIMIT 2",
+            (account_id, conversation, epoch["epoch"], reply),
+        ).fetchall()
+        if len(delivery) != 1 or not current_db(db, account_id, delivery[0]["id"]):
+            return None
+        delivered_at = parse_provider_time(delivery[0]["retrieved"])
+        if delivered_at is None or not recent["created"] <= delivered_at <= source["created"]:
+            return None
     return {"event_id": question_event, "source_digest": source_digest}
 
 

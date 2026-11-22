@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest cross-channel Calendar evidence in docs/calendar-intent-contract.md.
+  A short phone answer needs the exact text question delivered before
+  speech. Acoustic fixtures verified one create and one availability
+  check after separate approved RCS reviews. Owner disabled, $0.
+
 - Latest bare time evidence in docs/speech-pipeline-timing.md.
   A time prompt is scoped to one call and one message boundary.
   Both real local decoders checked the fresh bare recordings.
