@@ -938,6 +938,8 @@ class BandwidthAdapter:
             }
         if not _matches(_OPERATION, message.get("tag")):
             raise ValueError()
+        if kind in {"message-delivered", "message-failed"} and message.get("channel", "SMS") != "SMS":
+            raise ValueError()
         if kind == "message-delivered" and (
             type(message.get("segmentCount")) is not int or message["segmentCount"] != 1
         ):

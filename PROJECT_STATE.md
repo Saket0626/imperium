@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — stop Bandwidth retries on conflicting delivery receipts
+
+- An authenticated SMS delivery or failure callback can retire a
+  rate-limited retry while it waits, after claim or during OAuth.
+  Conflicting evidence stays uncertain. Each stopped fixture made one
+  SMS POST and none after reopening.
+- An expired delivery receipt kept the exact Gmail review unapproved.
+  An already authorized retry settled on its own validated native ID.
+- All 589 distinct packaged tests passed across messaging, native
+  channels, privacy and phone fixtures.
+- The owner journal still shows the saved HTTP 403. Live outbound
+  access and SMS eligibility for the existing trial are open. Owner
+  disabled, $0. See docs/bandwidth-provider.md.
+
 ## Active increment — fence a Bandwidth retry at the final dispatch check
 
 - A handoff for a rate-limited SMS can still stop the retry after a

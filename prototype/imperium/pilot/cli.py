@@ -175,14 +175,17 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
         "(:attempt=1 AND json_type(detail,'$.attempt') IS NULL)) "
     )
     keys = {"account": account_id, "task": task_id, "attempt": row["attempts"]}
-    conflicting_handoff = row["state"] == "uncertain" and row["error"] == "bandwidth-conflicting-handoff"
+    rate_limit_conflict = row["state"] == "uncertain" and row["error"] in {
+        "bandwidth-conflicting-handoff",
+        "bandwidth-conflicting-delivery",
+    }
     submission_attempt = row["attempts"]
-    if conflicting_handoff:
+    if rate_limit_conflict:
         conflict = db.execute(
             "SELECT json_extract(detail,'$.submission_attempt') FROM activity "
             "WHERE account_id=:account AND task_id=:task AND event='uncertain' "
-            "AND json_extract(detail,'$.error')='bandwidth-conflicting-handoff' ORDER BY id DESC LIMIT 1",
-            keys,
+            "AND json_extract(detail,'$.error')=:error ORDER BY id DESC LIMIT 1",
+            keys | {"error": row["error"]},
         ).fetchone()
         if conflict and type(conflict[0]) is int and 1 <= conflict[0] <= row["attempts"]:
             submission_attempt = conflict[0]
@@ -201,9 +204,10 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
                 "recorded_at": utc(http[0]["created"]),
             }
     terminal = db.execute(
-        scoped + "AND json_extract(detail,'$.phase') IN ('terminal-held','terminal-applied') "
+        scoped
+        + "AND json_extract(detail,'$.phase') IN ('terminal-held','terminal-applied','terminal-conflict') "
         "AND json_extract(detail,'$.attempt')=:attempt ORDER BY id DESC LIMIT 1",
-        keys,
+        keys | {"attempt": submission_attempt},
     ).fetchone()
     message_id = row["message_id"]
     callback = None
@@ -239,10 +243,11 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
         "callback": callback,
         "handset_verified": False,
     }
-    if conflicting_handoff:
-        report["unconfirmed_transport_handoff"] = True
+    if rate_limit_conflict:
         if submission is not None and submission_attempt != row["attempts"]:
             report["submission_attempt"] = submission_attempt
+        if row["error"] == "bandwidth-conflicting-handoff":
+            report["unconfirmed_transport_handoff"] = True
     if valid_message_id(message_id) and row["state"] in {
         "submitted",
         "uncertain",

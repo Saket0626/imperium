@@ -1,5 +1,56 @@
 # Bandwidth Build pilot
 
+## Stop a retry on conflicting delivery evidence
+
+Bandwidth reports delivery and failure through separate outbound
+callbacks that carry the message ID and operation tag. The pilot now
+uses either SMS callback to stop a retry when the latest recorded
+submission returned HTTP 429 and the new claim has yet to pass the
+final dispatch check. This also works when the handoff callback is
+absent. [Bandwidth callback fields](https://dev.bandwidth.com/docs/messaging/webhooks/#callback-parameters)
+
+The callback and retry retirement are recorded in one transaction.
+The operation stays uncertain. The trace shows the HTTP 429,
+correlation, source attempt when it differs from the latest worker
+claim, and the callback with `stage: conflict`. An exact duplicate
+is acknowledged without another state change. The callback supplies
+no accepted provider ID or approval. The Gmail fixture's 9902 stayed
+uncertain across restart and left the action proposed.
+
+The previous wheel refused the callback while waiting and after
+claim. It made a second SMS POST in the OAuth fixture. Each updated
+fixture made one total SMS POST and none after reopening. A control
+where the second request had already been authorized kept its own
+acceptance and required the new provider ID for delivery. An
+unauthenticated callback and a callback from the wrong channel
+could not stop the retry.
+
+The saved owner result was unchanged. It remains HTTP 403 with no
+accepted native ID or handset proof. Bandwidth still needs to confirm
+outbound SMS access and eligibility for the existing trial using
+that correlation. Owner task disabled. No live requests or spend.
+
+All 589 distinct packaged tests passed across the four groups below.
+The 18 focused checks passed on four repeats. Ruff and mypy passed on
+the changed runtime files. All 158 packaged runtime files matched
+source. Compilation and dependency checks passed.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-terminal-retry
+$wheel = (Get-Item .vance/wheels/bandwidth-terminal-retry/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k bandwidth_handoff -k bandwidth_transport_handoff -k terminal -k local_sms_journal -k rate_limit test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_number_verification test_pilot_service
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q test_pilot_privacy test_pilot_revisions test_pilot_presence test_pilot_company_controls test_pilot_context_handoff
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m imperium.pilot.cli --config pilot.local.json bandwidth-sms-check aarav --outbound-task $taskId --journal-only
+```
+
+Evidence is indexed in `.vance/bandwidth-terminal-retry-evidence-index.json`.
+
 ## Fence a retry after the worker claims it
 
 After a Bandwidth SMS receives HTTP 429, a signed single-segment

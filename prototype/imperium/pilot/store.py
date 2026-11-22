@@ -2774,6 +2774,79 @@ class Store:
         accepted = [row["external_id"] for row in evidence if row["phase"] == "validated-acceptance"]
         return responses, accepted
 
+    def _bandwidth_rate_limited_attempt(self, db, account_id, row):
+        if row["state"] not in {"waiting", "running"} or row["stage"] not in {"ready", "issuing"}:
+            return None
+        latest = self._bandwidth_latest_request_attempt(db, account_id, row["id"])
+        if (
+            latest is None
+            or latest > row["attempts"]
+            or (latest == row["attempts"] and row["state"] == "running")
+        ):
+            return None
+        responses, accepted = self._bandwidth_submission_evidence(db, account_id, row["id"], latest)
+        return latest if responses == [429] and not accepted else None
+
+    def _stop_bandwidth_retry(self, db, account_id, row, attempt, error):
+        # No request was authorized for this claim. Return only its unused reservation.
+        if row["state"] == "running" and row["stage"] == "issuing":
+            db.execute(
+                "DELETE FROM usage WHERE id=(SELECT id FROM usage WHERE account_id=? AND task_id=? "
+                "AND provider='bandwidth-attempt' AND outcome='reserved' ORDER BY id DESC LIMIT 1)",
+                (account_id, row["id"]),
+            )
+        db.execute(
+            "UPDATE tasks SET state='uncertain',stage='issuing',error=?,lease=NULL WHERE id=? AND account_id=?",
+            (error, row["id"], account_id),
+        )
+        db.execute(
+            "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'uncertain',?,?)",
+            (account_id, row["id"], encode({"error": error, "submission_attempt": attempt}), self.clock()),
+        )
+
+    def _record_bandwidth_terminal(self, db, account_id, operation, receipt, outcome, code, attempt, phase):
+        detail = {
+            "provider": "bandwidth",
+            "phase": phase,
+            "attempt": attempt,
+            "external_id": receipt,
+            "delivery": outcome,
+        }
+        if code is not None:
+            detail["bandwidth_error_code"] = code
+        db.execute(
+            "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'provider-boundary',?,?)",
+            (account_id, operation, encode(detail), self.clock()),
+        )
+
+    def _bandwidth_retry_delivery(self, db, account_id, row, receipt, status, code):
+        from .bandwidth import valid_message_id
+        from .privacy import blocked
+
+        if row["error"] == "bandwidth-conflicting-handoff":
+            return "refused"
+        conflict = row["error"] == "bandwidth-conflicting-delivery"
+        attempt = None if conflict else self._bandwidth_rate_limited_attempt(db, account_id, row)
+        if attempt is None and not conflict:
+            return None
+        if not row["live_bandwidth"] or not valid_message_id(receipt) or blocked(db, account_id, row["id"]):
+            return "refused"
+        if conflict:
+            exact = db.execute(
+                "SELECT 1 FROM activity WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+                "AND json_extract(detail,'$.provider')='bandwidth' "
+                "AND json_extract(detail,'$.phase')='terminal-conflict' "
+                "AND json_extract(detail,'$.external_id')=? AND json_extract(detail,'$.delivery')=? "
+                "AND json_extract(detail,'$.bandwidth_error_code') IS ? LIMIT 1",
+                (account_id, row["id"], receipt, status, code),
+            ).fetchone()
+            return "duplicate" if exact else "refused"
+        self._record_bandwidth_terminal(
+            db, account_id, row["id"], receipt, status, code, attempt, "terminal-conflict"
+        )
+        self._stop_bandwidth_retry(db, account_id, row, attempt, "bandwidth-conflicting-delivery")
+        return "held"
+
     def _recover_bandwidth_submission(self, db, account_id, operation, attempt):
         from .bandwidth import submission_rejection_code, valid_message_id
 
@@ -2924,13 +2997,19 @@ class Store:
             match = "native_message_id" if native else "id"
             row = db.execute(
                 "SELECT id,result,state,stage,attempts,error,native_message_id,imessage_native_required,"
-                "rcs_submit_phase,json_extract(args,'$.messages_binding') AS binding FROM tasks "
+                "rcs_submit_phase,json_extract(args,'$.messages_binding') AS binding,"
+                "EXISTS(SELECT 1 FROM accounts a WHERE a.id=t.account_id AND a.epoch=t.epoch "
+                "AND a.sms_provider='bandwidth') AS live_bandwidth FROM tasks t "
                 f"WHERE {match}=? AND account_id=? AND kind='sms'",
                 (receipt if native else operation, account_id),
             ).fetchone()
-            if row is None or row["stage"] != "issuing":
+            if row is None:
                 return "refused"
-            if bandwidth and row["error"] == "bandwidth-conflicting-handoff":
+            if (
+                recovering
+                and bandwidth
+                and row["error"] in {"bandwidth-conflicting-handoff", "bandwidth-conflicting-delivery"}
+            ):
                 return "refused"
             binding = row["binding"]
             if messages_route != (binding.partition(":")[0] if binding is not None else None):
@@ -2955,6 +3034,14 @@ class Store:
                 else "external_id"
             )
             if result.get(receipt_key) not in (None, receipt):
+                return "refused"
+            if bandwidth and not recovering and binding is None and result.get(receipt_key) is None:
+                retry_result = self._bandwidth_retry_delivery(
+                    db, account_id, row, receipt, status, bandwidth_error_code
+                )
+                if retry_result is not None:
+                    return retry_result
+            if row["stage"] != "issuing":
                 return "refused"
             previous = row["state"]
             native_uncertain = native and status == "uncertain"
@@ -3007,28 +3094,15 @@ class Store:
                                 return "ignored"
                             if pending[1] != "uncertain":
                                 return "refused"
-                        db.execute(
-                            "INSERT INTO activity(account_id,task_id,event,detail,created) "
-                            "VALUES(?,?,'provider-boundary',?,?)",
-                            (
-                                account_id,
-                                row["id"],
-                                encode(
-                                    {
-                                        "provider": "bandwidth",
-                                        "phase": "terminal-held",
-                                        "attempt": row["attempts"],
-                                        "external_id": receipt,
-                                        "delivery": status,
-                                        **(
-                                            {"bandwidth_error_code": bandwidth_error_code}
-                                            if bandwidth_error_code is not None
-                                            else {}
-                                        ),
-                                    }
-                                ),
-                                self.clock(),
-                            ),
+                        self._record_bandwidth_terminal(
+                            db,
+                            account_id,
+                            row["id"],
+                            receipt,
+                            status,
+                            bandwidth_error_code,
+                            row["attempts"],
+                            "terminal-held",
                         )
                         return "held"
                     # An HTTP 202 candidate is journaled before the adapter validates
@@ -3122,7 +3196,7 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT t.state,t.stage,t.attempts,json_extract(t.result,'$.external_id') AS message_id "
+                "SELECT t.id,t.state,t.stage,t.attempts,json_extract(t.result,'$.external_id') AS message_id "
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id AND a.epoch=t.epoch "
                 "WHERE t.id=? AND t.account_id=? AND t.kind='sms' "
                 "AND (t.stage='issuing' OR (t.state IN ('waiting','running') AND t.stage='ready')) "
@@ -3131,11 +3205,13 @@ class Store:
             ).fetchone()
             if row is None or blocked(db, account_id, operation):
                 return "ignored"
-            attempt, known = row["attempts"], row["message_id"]
-            if known is None and (row["state"] == "waiting" or (row["state"] == "running" and attempt > 1)):
-                latest = self._bandwidth_latest_request_attempt(db, account_id, operation)
-                if latest is not None and latest < attempt:
-                    attempt = latest
+            known = row["message_id"]
+            rate_limited = (
+                self._bandwidth_rate_limited_attempt(db, account_id, row) if known is None else None
+            )
+            if rate_limited is None and (row["state"] == "waiting" or row["stage"] == "ready"):
+                return "ignored"
+            attempt = rate_limited if rate_limited is not None else row["attempts"]
             responses, accepted = self._bandwidth_submission_evidence(db, account_id, operation, attempt)
             if len(responses) > 1 or len(accepted) > 1:
                 return "ignored"
@@ -3144,11 +3220,6 @@ class Store:
             if (known is not None and known != receipt) or (accepted and accepted[0] != receipt):
                 return "ignored"
             bound = known == receipt or bool(accepted)
-            before_retry = row["state"] == "waiting" or attempt < row["attempts"]
-            if before_retry and (bound or responses != [429]):
-                return "ignored"
-            if row["stage"] == "ready" and not before_retry:
-                return "ignored"
             if not bound and row["state"] not in {"running", "waiting"}:
                 return "ignored"
             count, duplicate = db.execute(
@@ -3175,23 +3246,8 @@ class Store:
                 "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'provider-boundary',?,?)",
                 (account_id, operation, encode(record), now),
             )
-            if before_retry:
-                error = "bandwidth-conflicting-handoff"
-                if row["state"] == "running" and row["stage"] == "issuing":
-                    db.execute(
-                        "DELETE FROM usage WHERE id=(SELECT id FROM usage WHERE account_id=? AND task_id=? "
-                        "AND provider='bandwidth-attempt' AND outcome='reserved' ORDER BY id DESC LIMIT 1)",
-                        (account_id, operation),
-                    )
-                db.execute(
-                    "UPDATE tasks SET state='uncertain',stage='issuing',error=?,lease=NULL "
-                    "WHERE id=? AND account_id=?",
-                    (error, operation, account_id),
-                )
-                db.execute(
-                    "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'uncertain',?,?)",
-                    (account_id, operation, encode({"error": error, "submission_attempt": attempt}), now),
-                )
+            if rate_limited is not None:
+                self._stop_bandwidth_retry(db, account_id, row, rate_limited, "bandwidth-conflicting-handoff")
             return "accepted" if bound else "held"
 
     def record_sms_boundary(self, account_id, operation, record, *, provider="bandwidth"):

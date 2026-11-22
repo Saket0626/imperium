@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Bandwidth delivery conflict evidence in docs/bandwidth-provider.md.
+  A delayed SMS delivery or failure callback can stop a rate-limited
+  retry before final authorization. Disputed evidence stays separate
+  from acceptance and Google approval. Owner disabled, $0.
+
 - Latest Bandwidth retry evidence in docs/bandwidth-provider.md.
   A signed single-segment handoff after a retry claim or during OAuth
   can stop the new SMS request. The final dispatch check is journaled

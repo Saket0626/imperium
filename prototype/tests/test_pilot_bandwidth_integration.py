@@ -2109,16 +2109,19 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertTrue(self.pilot.run_once())
         self.assertEqual(self.store.task(operation)["state"], "waiting")
         self.now += 11
-        second = self.transport(500)
+        worker, second = self.configured_status_transport(lambda: None)
         post = second.post
 
         def post_with_callback(url, **kwargs):
-            if "json" in kwargs:
-                self.assertEqual(self.post([self.terminal(operation)]), "200 OK")
-            return post(url, **kwargs)
+            response = post(url, **kwargs)
+            if url == TOKEN_URL:
+                return response
+            self.assertEqual(self.post([self.terminal(operation)]), "200 OK")
+            response.close()
+            return Response(500, {})
 
         second.post = post_with_callback
-        self.assertTrue(self.pilot.run_once())
+        self.assertTrue(worker.run_once())
         self.assertEqual(self.store.task(operation)["state"], "delivered")
         self.assertEqual((len(first.calls), len(second.calls)), (2, 2))
 
@@ -3007,6 +3010,140 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 self.now += 121
                 reopened = Store(self.path, clock=lambda: self.now)
                 self.assertIsNone(reopened.claim())
+
+    def check_late_bandwidth_terminal_receipt(self, timing, later_requests):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        message_url = BUILD_URL.format(account="1234567")
+        self.now += 61
+        operation = self.store.enqueue("owner", "sms", {"body": "Test"}, "terminal-" + timing)
+        first = self.transport(429)
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual([url for url, _ in first.calls], [TOKEN_URL, message_url])
+        self.assertEqual(self.store.task(operation)["state"], "waiting")
+        late = self.terminal(operation, "old-native-result")
+        self.assertEqual(self.post([late], auth=False), "403 Forbidden")
+        self.assertEqual(self.store.task(operation)["state"], "waiting")
+        wrong_channel = late | {"message": late["message"] | {"channel": "RBM"}}
+        self.assertEqual(self.post([wrong_channel]), "400 Bad Request")
+        self.assertEqual(self.store.task(operation)["state"], "waiting")
+
+        def callback():
+            self.assertEqual(self.post([late, late]), "200 OK")
+
+        if timing == "waiting":
+            callback()
+        self.now += 11
+        retry = self.store.claim()
+        if timing == "waiting":
+            self.assertIsNone(retry)
+        else:
+            self.assertEqual((retry["id"], retry["attempts"], retry["stage"]), (operation, 2, "ready"))
+
+        def during_oauth():
+            if timing == "during-oauth":
+                self.assertEqual(self.store.task(operation)["stage"], "issuing")
+                callback()
+
+        worker, second = self.configured_status_transport(during_oauth)
+        second_post = second.post
+
+        def at_transport(url, **kwargs):
+            if timing == "after-authorization" and url == message_url:
+                callback()
+            return second_post(url, **kwargs)
+
+        second.post = at_transport
+        if timing == "claimed":
+            callback()
+        if retry:
+            worker._run_task(retry)
+        self.assertEqual([url for url, _ in second.calls], later_requests)
+        trace = self.read_sms_trace(operation)
+        self.assertFalse(trace["handset_verified"])
+        if timing == "after-authorization":
+            self.assertEqual(
+                (trace["local_state"], trace["provider_message_id"]), ("submitted", "configured-1")
+            )
+            self.assertEqual(self.post([late]), "403 Forbidden")
+            self.assertEqual(self.post([self.terminal(operation, "configured-1")]), "200 OK")
+            self.assertEqual(self.store.task(operation)["state"], "delivered")
+        else:
+            self.assertEqual(trace["local_state"], "uncertain")
+            self.assertIsNone(trace["provider_message_id"])
+            self.assertEqual(trace["submission"]["http_status"], 429)
+            self.assertEqual(trace["submission"]["correlations"], {"x-request-id": "fixture-request-1"})
+            self.assertEqual(trace.get("submission_attempt"), None if timing == "waiting" else 1)
+            self.assertEqual(trace["callback"]["stage"], "conflict")
+            self.assertEqual(trace["callback"]["delivery"], "delivered")
+            self.assertEqual(self.post([late]), "200 OK")
+            self.assertEqual(self.post([self.terminal(operation, "unbound-id")]), "403 Forbidden")
+            self.assertEqual(self.read_sms_trace(operation), trace)
+            with self.store.db() as db:
+                count = db.execute(
+                    "SELECT count(*) FROM usage WHERE task_id=? AND provider='bandwidth-attempt'",
+                    (operation,),
+                ).fetchone()[0]
+            self.assertEqual(count, 1)
+        self.now += 121
+        reopened = Store(self.path, clock=lambda: self.now)
+        self.assertIsNone(reopened.claim())
+
+    def test_late_bandwidth_terminal_receipt_while_waiting(self):
+        self.check_late_bandwidth_terminal_receipt("waiting", [])
+
+    def test_late_bandwidth_terminal_receipt_after_retry_claim(self):
+        self.check_late_bandwidth_terminal_receipt("claimed", [])
+
+    def test_late_bandwidth_terminal_receipt_during_oauth(self):
+        self.check_late_bandwidth_terminal_receipt("during-oauth", [TOKEN_URL])
+
+    def test_late_bandwidth_terminal_receipt_after_new_authorization(self):
+        self.check_late_bandwidth_terminal_receipt(
+            "after-authorization", [TOKEN_URL, BUILD_URL.format(account="1234567")]
+        )
+
+    def test_bandwidth_expiry_after_rate_limit_cannot_unlock_google_review(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            self.now += 11
+        self.now += 61
+        action = self.store.propose_from_channel(
+            "owner",
+            "terminal-conflict-review",
+            "gmail.send",
+            {"to": "fixture@example.test", "subject": "Exact review", "body": "Review this exact draft."},
+            current=lambda: True,
+        )
+        transport = self.transport(429)
+        self.assertTrue(self.pilot.run_once())
+        operation = transport.calls[1][1]["json"]["tag"]
+        expired = self.terminal(operation, "unknown-id", "message-failed") | {
+            "errorCode": 9902,
+            "description": "Private raw failure description",
+        }
+        self.assertEqual(self.post([expired, expired]), "200 OK")
+        self.assertEqual(self.post([self.terminal(operation, "unknown-id")]), "403 Forbidden")
+        saved = self.read_sms_trace(operation)
+        self.assertEqual(saved["local_state"], "uncertain")
+        self.assertIsNone(saved["provider_message_id"])
+        self.assertFalse(saved["handset_verified"])
+        self.assertEqual(
+            saved["callback"],
+            {
+                "stage": "conflict",
+                "delivery": "uncertain",
+                "recorded_at": utc(self.now),
+                "provider_error_code": 9902,
+            },
+        )
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.now += 121
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(len(transport.calls), 2)
+        self.assertEqual(self.read_sms_trace(operation), saved)
 
     def test_voice_check_reads_the_configured_number_without_opening_a_mutable_store(self):
         config = self.bandwidth_check_config()
