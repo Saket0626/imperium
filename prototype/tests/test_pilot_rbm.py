@@ -746,7 +746,7 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
         self.assertEqual(self.incoming("early-period-answer", "PM", sendTime=early_stamp), "accepted")
         self.drain()
-        self.assertIn("day and full time", self.requests[-1][1])
+        self.assertIn("Please send your answer again", self.requests[-1][1])
         with self.store.db() as db:
             self.assertIsNone(db.execute("SELECT id FROM tasks WHERE kind='action'").fetchone())
         self.assertEqual(self.model_inputs, [])
@@ -765,12 +765,21 @@ class RbmTests(unittest.TestCase):
             self.incoming("late-range", "Between 2 PM and 2:30 PM.", sendTime=early_stamp), "accepted"
         )
         self.drain()
-        self.assertIn("day and full time", self.requests[-1][1])
+        self.assertIn("Please send your answer again", self.requests[-1][1])
         self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
         self.assertEqual(self.model_inputs, [])
         self.assertEqual(self.http.calls, [])
+        self.now += 1
+        self.assertEqual(self.incoming("fresh-range", "From 3 PM to 3:30 PM."), "accepted")
+        self.drain()
+        review = self.requests[-1][0]
+        task = self.store.task(self.store.task(review)["sms_review_action"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2026-11-20T15:00:00-06:00")
+        self.assertEqual(task["args"]["arguments"]["time_max"], "2026-11-20T15:30:00-06:00")
+        self.assertEqual(self.http.calls, [])
 
-    def test_signed_period_answer_sent_before_delivery_needs_a_fresh_question(self):
+    def test_signed_period_answer_sent_before_delivery_can_be_repeated_fresh(self):
         request = "Check my primary calendar tomorrow from 9 to 10."
         self.assertEqual(self.incoming("period-before-delivery-source", request), "accepted")
         self.drain()
@@ -778,23 +787,23 @@ class RbmTests(unittest.TestCase):
         self.assertIn("Did you mean AM or PM", message)
         self.assertEqual(self.store.task(question)["state"], "submitted")
         self.now += 2
+        early_stamp = utc(self.now)
         self.assertEqual(self.incoming("sent-before-delivery", "PM"), "accepted")
         self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
         self.now += 1
         self.assertEqual(self.delivery(question), "reconciled")
         self.drain()
-        self.assertIn("day and full time", self.requests[-1][1])
+        self.assertIn("Please send your answer again", self.requests[-1][1])
         self.assertEqual(self.incoming("sent-before-delivery", "PM"), "duplicate")
         self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
         self.assertEqual(self.http.calls, [])
 
-        self.now += 1
-        self.assertEqual(self.incoming("new-period-question-source", request), "accepted")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertEqual(self.incoming("another-early-answer", "PM", sendTime=early_stamp), "accepted")
         self.drain()
-        self.assertIn("Did you mean AM or PM", self.requests[-1][1])
-        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
         self.now += 1
-        self.assertEqual(self.incoming("new-period-answer", "In the afternoon."), "accepted")
+        self.assertEqual(self.incoming("new-period-answer", "In the morning."), "accepted")
         self.drain()
         review = self.requests[-1][0]
         action = self.store.task(review)["sms_review_action"]
@@ -806,10 +815,31 @@ class RbmTests(unittest.TestCase):
         self.drain()
         self.assertEqual(self.store.task(action)["state"], "verified")
         [result] = [body for _, url, body in self.http.calls if url.endswith("/freeBusy")]
-        self.assertEqual(result["json"]["timeMin"], "2026-11-20T21:00:00-06:00")
-        self.assertEqual(result["json"]["timeMax"], "2026-11-20T22:00:00-06:00")
+        self.assertEqual(result["json"]["timeMin"], "2026-11-20T09:00:00-06:00")
+        self.assertEqual(result["json"]["timeMax"], "2026-11-20T10:00:00-06:00")
         self.assertEqual(self.model_inputs, [])
         self.assertFalse(self.sms_attempts)
+
+    def test_clock_answer_retry_does_not_survive_an_intervening_turn(self):
+        request = "Check my primary calendar tomorrow from 9 to 10."
+        self.assertEqual(self.incoming("intervening-period-source", request), "accepted")
+        self.drain()
+        question = self.requests[-1][0]
+        self.now += 1
+        self.assertEqual(self.incoming("intervening-early-answer", "AM"), "accepted")
+        self.now += 1
+        self.assertEqual(self.delivery(question), "reconciled")
+        self.drain()
+        self.assertIn("Please send your answer again", self.requests[-1][1])
+        self.now += 1
+        self.assertEqual(self.incoming("other-topic", "Tell me about the workshop."), "accepted")
+        self.drain()
+        self.now += 1
+        self.assertEqual(self.incoming("old-question-answer", "PM"), "accepted")
+        self.drain()
+        self.assertIn("day and full time", self.requests[-1][1])
+        self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
+        self.assertEqual(self.http.calls, [])
 
     def test_signed_date_answer_before_delivery_cannot_start_a_booking_review(self):
         self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()

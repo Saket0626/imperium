@@ -7,6 +7,40 @@ remain unchanged; no new provider writes or spending are authorized here.
 Research baseline `d36b563` and its live Google connector evidence remain the
 baseline; this increment does not repeat consent or diagnostic sends.
 
+## Repeat a Calendar answer after delivery catches up
+
+If delivery of a Calendar time or AM/PM question is confirmed when
+VANCE processes an earlier timed text answer, it asks for the answer
+again. The reply saves a link to the original question, its owner turn
+and its digest. The next eligible answer still needs the original
+delivery proof and falls within the same question window. An
+intervening owner turn or changed context ends the retry. With
+unconfirmed delivery, VANCE asks for the complete Calendar details.
+An exact date conflict continues to use its existing flow.
+
+The prior wheel asked the owner to restate the day and full time. The
+updated signed fixture rejected two early `PM` answers, including a
+distinct callback processed after a database reopen. A fresh `In the
+morning` reply produced the 9–10 a.m. review. A matching RCS delivery
+and fresh approval led to exactly one Calendar availability request.
+A separate fixture used a fresh time range on the original saved day.
+Switching topics left a subsequent short reply without a Calendar
+review. The early answers never opened a review or called Calendar.
+
+```powershell
+$wheel = Get-Item .vance/wheels/clock-answer-retry-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v test_pilot_rbm test_pilot_calendar_plan
+```
+
+The source suite passed 116 tests and the exact wheel passed 524
+distinct tests. Four focused cases passed three repeats and all 158
+runtime files matched. The Calendar planner passed targeted typing.
+The existing engine `isinstance` typing diagnostic remains. The
+fixtures ran locally, with the owner task disabled and $0 spent.
+The original uncertain SMS and Bandwidth outbound `403` were preserved.
+The evidence index is `.vance/clock-retry-evidence-index.json`.
+
 ## Bind Calendar answers to a question already delivered
 
 A short answer about an exact date, AM/PM or a time range needs the

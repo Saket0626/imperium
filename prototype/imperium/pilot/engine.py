@@ -552,6 +552,7 @@ class Pilot:
                 source_current=messages_current,
             )
         from .calendar_plan import (
+            ClockAnswerBeforeDelivery,
             absolute_availability_action,
             acknowledge_unlinked_create,
             arrival_date_question,
@@ -580,6 +581,15 @@ class Pilot:
         except ProviderError as error:
             if not messages_current():
                 raise ProviderError("text-authority-changed") from None
+            if isinstance(error, ClockAnswerBeforeDelivery) and self.store.clock() < error.expires:
+                return self._reply(
+                    task,
+                    clarification(error),
+                    presentation={"calendar_clock_retry": error.proof},
+                    reply_expires=error.expires,
+                )
+            if isinstance(error, ClockAnswerBeforeDelivery):
+                error = ProviderError("calendar-plan-needs-fresh-review")
             return self._reply(task, clarification(error))
         mail_contact = None
         context_reduced = False

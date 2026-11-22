@@ -217,6 +217,8 @@ def is_date_only_change(text):
 
 
 def clarification(error):
+    if isinstance(error, ClockAnswerBeforeDelivery):
+        return "Your reply arrived before I could confirm delivery of the Calendar question. Please send your answer again."
     if error.code == "calendar-create-request-unverified":
         return "I left your calendar alone."
     if error.code == "calendar-clock-period-unverified":
@@ -1158,22 +1160,67 @@ def _clock_sources(db, account_id, source, question):
         "ORDER BY id DESC LIMIT 1",
         (account_id, question, source["created"] - 900, source["created"]),
     ).fetchone()
+    if previous and recent and previous["event_id"] != recent["task_id"] and _answer_uses_delivery(source):
+        original = source_turn(db, account_id, recent["task_id"])
+        if original and _can_retry_from(db, account_id, previous, original):
+            previous = original
     return previous, recent
 
 
+class ClockAnswerBeforeDelivery(ProviderError):
+    def __init__(self, proof, expires):
+        super().__init__("calendar-answer-before-question-delivery")
+        self.proof, self.expires = proof, expires
+
+
+def _can_retry_from(db, account_id, previous, question):
+    from .presence import current_db
+    from .store import identity
+
+    response = identity(account_id, "conversation", previous["event_id"])
+    proof = db.execute(
+        "SELECT json_extract(t.result,'$.presentation.calendar_clock_retry') FROM tasks t "
+        "JOIN accounts a ON a.id=t.account_id AND a.epoch=t.epoch "
+        "WHERE t.account_id=? AND t.id=? AND t.kind='conversation' AND t.state='verified' "
+        "AND json_type(t.result,'$.presentation.calendar_clock_retry')='object'",
+        (account_id, response),
+    ).fetchone()
+    return bool(
+        proof
+        and proof[0]
+        and current_db(db, account_id, previous["event_id"])
+        and current_db(db, account_id, response)
+        and json.loads(proof[0])
+        == {
+            "event_id": question["event_id"],
+            "source_digest": hashlib.sha256(question["content"].encode()).hexdigest(),
+        }
+    )
+
+
+def _answer_at(source):
+    provider_time = source["provider_time"]
+    return min(source["created"], provider_time) if provider_time is not None else source["created"]
+
+
+def _answer_uses_delivery(source):
+    return source["provider_time"] is not None or source["event_id"].startswith(("local-voice:", "voice:"))
+
+
 def _question_available_before_answer(db, account_id, source, shown, conversation, epoch, reply):
-    """A later delivery receipt cannot turn an earlier reply into an answer."""
+    observed_at = _question_observed_at(db, account_id, source, shown, conversation, epoch, reply)
+    return observed_at is not None and observed_at <= _answer_at(source)
+
+
+def _question_observed_at(db, account_id, source, shown, conversation, epoch, reply):
+    """Return the timestamp supported by the saved question and its delivery evidence."""
     from .presence import current_db
     from .provider_time import parse_provider_time
 
-    provider_time = source["provider_time"]
-    answer_at = min(source["created"], provider_time) if provider_time is not None else source["created"]
-    if shown is None or shown["created"] > answer_at:
-        return False
-    if shown["event_id"] != conversation or (
-        provider_time is None and not source["event_id"].startswith(("local-voice:", "voice:"))
-    ):
-        return True
+    if shown is None:
+        return None
+    if shown["event_id"] != conversation or not _answer_uses_delivery(source):
+        return shown["created"]
     # Timed text and speech answering a text question need the exact outbound receipt.
     deliveries = db.execute(
         "SELECT id,json_extract(result,'$.retrieved_at') AS retrieved FROM tasks "
@@ -1182,9 +1229,9 @@ def _question_available_before_answer(db, account_id, source, shown, conversatio
         (account_id, conversation, epoch, reply),
     ).fetchall()
     if len(deliveries) != 1 or not current_db(db, account_id, deliveries[0]["id"]):
-        return False
+        return None
     delivered_at = parse_provider_time(deliveries[0]["retrieved"])
-    return delivered_at is not None and shown["created"] <= delivered_at <= answer_at
+    return delivered_at if delivered_at is not None and shown["created"] <= delivered_at else None
 
 
 def _question_proof(db, account_id, source, previous, recent, reply):
@@ -1215,12 +1262,21 @@ def _question_proof(db, account_id, source, previous, recent, reply):
         or not 0 <= source["created"] - previous["created"] < 900
         or not current_db(db, account_id, question_event)
         or not current_db(db, account_id, source["event_id"])
-        or not _question_available_before_answer(
-            db, account_id, source, shown, conversation, epoch["epoch"], reply
-        )
     ):
         return None
-    return {"event_id": question_event, "source_digest": source_digest}
+    observed_at = _question_observed_at(db, account_id, source, shown, conversation, epoch["epoch"], reply)
+    proof = {"event_id": question_event, "source_digest": source_digest}
+    if observed_at is None:
+        return None
+    if observed_at <= _answer_at(source):
+        return proof
+    if (
+        source["provider_time"] is not None
+        and shown["event_id"] == conversation
+        and not source["event_id"].startswith(("local-voice:", "voice:"))
+    ):
+        raise ClockAnswerBeforeDelivery(proof, previous["created"] + 900)
+    return None
 
 
 def _period_followup(db, account_id, source, owner_timezone, pm, *, daypart=False):

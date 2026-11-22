@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Active increment — let the owner repeat an early Calendar answer
+
+- If the original time or AM/PM question is now confirmed delivered,
+  VANCE asks for a fresh answer and saves the original question binding.
+  Another topic breaks the retry path. Review still requires the new
+  answer and exact approval.
+- Signed local RCS fixtures rejected two early PM replies and accepted
+  a fresh morning answer after a database reopen. The only Calendar
+  request followed approval. Owner disabled, $0. Live handset proof is open.
+
 ## Active increment — require delivery before binding Calendar answers
 
 - Timed text answers for a conflicting date, AM/PM or a complete

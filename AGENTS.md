@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Calendar answer recovery evidence in docs/calendar-intent-contract.md.
+  When a late receipt confirms the original question, the next fresh
+  short answer can use it. The early reply remains unbound and work
+  still needs exact approval. Owner disabled, $0.
+
 - Latest Calendar clarification evidence in docs/calendar-intent-contract.md.
   A timed answer needs the recorded question and its matching delivery
   evidence from before the answer. Fresh answers can cross channels.
