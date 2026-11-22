@@ -7,6 +7,57 @@ handset → correction → approved Google action → verified handset reply pat
 still unaccepted because outbound Build SMS returns HTTP 403. No new live Google writes,
 carrier call, public ingress, paid resource or Hume audio were used.
 
+## Preserve guest details during an approved Calendar update
+
+The Calendar review keeps the exact guest addresses and event version.
+If a complete Google read shows the same addresses, the conditional
+PATCH omits the attendee array. Google retains the existing records,
+including RSVP status and optional-guest flags. A reviewed change to the
+guest list still sends the full replacement list. The connector checks
+the event identity, ETag and complete attendee list before dispatch,
+then verifies the expected addresses and written time on readback.
+[Google Calendar patch](https://developers.google.com/workspace/calendar/api/v3/reference/events/patch)
+· [Conditional modification](https://developers.google.com/workspace/calendar/api/guides/version-resources)
+
+A partial attendee read before dispatch holds the update. After provider
+acceptance, a partial read leaves the outcome uncertain. The connector
+can settle the existing operation with a complete read using the saved
+operation marker. A lost PATCH response does not cause another write.
+
+The prior package lost guest details on a time update and two spoken
+corrections. It also issued a PATCH after a partial preflight read and
+confirmed a result using a partial readback. The updated fixtures
+preserved the accepted RSVP and optional flag after a lost response and
+token-journal reopen, held an update before submission, recovered a
+partial readback with GET only and kept explicit list replacement usable.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/calendar-time-handoff-release/*.whl).FullName
+$focus = '-k','calendar_update_preserves_guest','-k','incomplete_guest_snapshot','-k','complete_guest_snapshot','-k','exact_guest_list_change','-k','actual_google_connector_reconciles','-k','same_week_correction_reconciles','test_pilot_google','test_pilot_revisions'
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-update-attendees
+$wheel = (Get-Item .vance/wheels/calendar-update-attendees/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..3 | ForEach-Object {
+    & $python -m unittest -q @focus
+    if ($LASTEXITCODE) { throw 'The focused Calendar tests failed' }
+}
+& $python -m unittest -q test_pilot_google test_pilot_receipts test_pilot_revisions test_pilot_google_review test_pilot_calendar_plan test_pilot_bandwidth_integration test_pilot_rbm.RbmTests
+& $python -m unittest -v -k calendar -k stale_event test_pilot_bandwidth_voice.BandwidthVoiceTests test_pilot_voice_service.VoiceServiceTests
+```
+
+The Calendar connector used a fixture service with recorded HTTP
+requests and inspectable event state. All 350 related tests and 32
+Calendar call tests passed, for 382 distinct packaged tests. All six
+focused cases passed three packaged runs. The 159 packaged runtime
+files match source. Formatting, lint, targeted typing, compilation
+and dependency checks passed. The saved outbound Bandwidth 403 still
+gates handset verification. Owner runtime disabled, $0.
+
 ## Recheck authority immediately before Google submission
 
 Google checks current action authority after the token-store revision

@@ -1538,6 +1538,19 @@ class GoogleConnector:
             payload["end"]["timeZone"] = zone
         return payload
 
+    def _event_attendee_emails(self, event):
+        attendees = event.get("attendees", [])
+        if event.get("attendeesOmitted", False) is not False or type(attendees) is not list:
+            raise ValueError()
+        if any(
+            type(item) is not dict
+            or type(item.get("email")) is not str
+            or item.get("additionalGuests", 0) != 0
+            for item in attendees
+        ):
+            raise ValueError()
+        return sorted(self._address(item["email"]).casefold() for item in attendees)
+
     def _verify_event(self, event, payload, event_id):
         try:
             if (
@@ -1562,17 +1575,7 @@ class GoogleConnector:
                     event[field].get("dateTime")
                 ) != self._instant(payload[field]["dateTime"]):
                     raise ValueError()
-            actual_attendees = event.get("attendees", [])
-            if type(actual_attendees) is not list or any(
-                type(item) is not dict
-                or type(item.get("email")) is not str
-                or item.get("additionalGuests", 0) != 0
-                for item in actual_attendees
-            ):
-                raise ValueError()
-            actual = sorted(self._address(item["email"]).casefold() for item in actual_attendees)
-            desired = sorted(item["email"].casefold() for item in payload["attendees"])
-            if actual != desired:
+            if self._event_attendee_emails(event) != self._event_attendee_emails(payload):
                 raise ValueError()
         except (ValueError, TypeError, KeyError, AttributeError, ProviderError):
             raise ProviderError("calendar-write-unverified", uncertain=True) from None
@@ -1601,7 +1604,9 @@ class GoogleConnector:
         else:
             if operation == "calendar.create" and current:
                 raise ProviderError("calendar-id-conflict")
-            if operation == "calendar.update" and (not current or current.get("etag") != args["etag"]):
+            if operation == "calendar.update" and (
+                not current or current.get("id") != event_id or current.get("etag") != args["etag"]
+            ):
                 raise ProviderError("calendar-version-changed")
             # Preserve unrelated private properties during an update.
             if current:
@@ -1609,6 +1614,18 @@ class GoogleConnector:
                     **private,
                     **payload["extendedProperties"]["private"],
                 }
+            wire_payload = payload
+            if operation == "calendar.update":
+                try:
+                    same_attendees = self._event_attendee_emails(current) == self._event_attendee_emails(
+                        payload
+                    )
+                except (ValueError, ProviderError):
+                    raise ProviderError("calendar-attendees-unverified") from None
+                if same_attendees:
+                    # Google replaces arrays supplied in a PATCH. Keep existing RSVP and guest metadata.
+                    wire_payload = payload.copy()
+                    del wire_payload["attendees"]
             reservation, credentials = self._reserve_write(
                 [CALENDAR_EVENTS], authorized, operation_id, digest
             )
@@ -1627,7 +1644,7 @@ class GoogleConnector:
                     base if operation == "calendar.create" else url,
                     mutation=True,
                     credentials=credentials,
-                    json=payload,
+                    json=wire_payload,
                     params={"sendUpdates": args.get("send_updates", "none")},
                     headers={} if operation == "calendar.create" else {"If-Match": args["etag"]},
                 )

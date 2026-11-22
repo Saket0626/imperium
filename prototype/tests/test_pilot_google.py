@@ -873,6 +873,104 @@ class GoogleTests(unittest.TestCase):
             self.execute("calendar.update", update | {"summary": "Stale overwrite"}, "update2")
         self.assertEqual(self.http.patch_count, 1)
 
+    def test_calendar_update_preserves_guest_details_after_lost_response(self):
+        args = self.event_args() | {"attendees": ["guest@example.test"], "send_updates": "all"}
+        original = self.execute("calendar.create", args)
+        key = ("primary", original.external_id)
+        guest = {"email": "guest@example.test", "responseStatus": "accepted", "optional": True}
+        self.http.events[key]["attendees"] = [copy.deepcopy(guest)]
+        update = args | {
+            "event_id": original.external_id,
+            "etag": original.data["etag"],
+            "start": "2026-11-18T09:00:00-06:00",
+            "end": "2026-11-18T09:30:00-06:00",
+        }
+        request = self.http.request
+
+        def lose_patch_response(method, url, **kwargs):
+            result = request(method, url, **kwargs)
+            if method == "PATCH":
+                result.close()
+                raise requests.Timeout("fixture lost committed update")
+            return result
+
+        with patch.object(self.http, "request", side_effect=lose_patch_response):
+            with self.assertRaises(ProviderError) as lost:
+                self.execute("calendar.update", update, "reschedule")
+        self.assertTrue(lost.exception.uncertain)
+        self.assertEqual(self.http.patch_count, 1)
+        [patch_args] = [details for method, _, details in self.http.calls if method == "PATCH"]
+        self.assertNotIn("attendees", patch_args["json"])
+        self.assertEqual(patch_args["headers"]["If-Match"], update["etag"])
+        self.assertEqual(patch_args["params"], {"sendUpdates": "all"})
+        self.assertEqual(self.http.events[key]["attendees"], [guest])
+
+        reopened = EncryptedTokenStore(self.temp.name, self.key)
+        connector = GoogleConnector("owner", reopened, session=self.http, clock=lambda: 1000)
+        begin = len(self.http.calls)
+        receipt = connector.reconcile("calendar.update", update, "reschedule", lambda: True)
+        self.assertTrue(receipt.verified)
+        self.assertEqual(receipt.data["attendees"], [guest])
+        self.assertEqual(receipt.data["start"]["dateTime"], update["start"])
+        self.assertEqual([method for method, _, _ in self.http.calls[begin:]], ["GET"])
+        self.assertEqual(self.http.patch_count, 1)
+
+    def test_calendar_update_withholds_patch_for_incomplete_guest_snapshot(self):
+        args = self.event_args() | {"attendees": ["guest@example.test"], "send_updates": "all"}
+        original = self.execute("calendar.create", args)
+        event = self.http.events[("primary", original.external_id)]
+        event["attendeesOmitted"] = True
+        update = args | {"event_id": original.external_id, "etag": original.data["etag"], "attendees": []}
+        with self.assertRaisesRegex(ProviderError, "^calendar-attendees-unverified$") as refusal:
+            self.execute("calendar.update", update, "incomplete")
+        self.assertFalse(refusal.exception.uncertain)
+        self.assertEqual(event["attendees"], [{"email": "guest@example.test"}])
+        self.assertEqual(self.http.patch_count, 0)
+
+    def test_calendar_update_reconciles_only_a_complete_guest_snapshot(self):
+        args = self.event_args() | {"attendees": ["guest@example.test"], "send_updates": "all"}
+        original = self.execute("calendar.create", args)
+        event = self.http.events[("primary", original.external_id)]
+        update = args | {
+            "event_id": original.external_id,
+            "etag": original.data["etag"],
+            "summary": "New title",
+        }
+        request = self.http.request
+
+        def omit_attendees_after_patch(method, url, **kwargs):
+            result = request(method, url, **kwargs)
+            if method == "PATCH":
+                event["attendeesOmitted"] = True
+            return result
+
+        with patch.object(self.http, "request", side_effect=omit_attendees_after_patch):
+            with self.assertRaisesRegex(ProviderError, "^calendar-write-unverified$") as refusal:
+                self.execute("calendar.update", update, "readback")
+        self.assertTrue(refusal.exception.uncertain)
+        self.assertEqual(self.http.patch_count, 1)
+        with self.assertRaisesRegex(ProviderError, "^calendar-outcome-unknown$"):
+            self.execute("calendar.update", update, "readback")
+        del event["attendeesOmitted"]
+        verified = self.execute("calendar.update", update, "readback")
+        self.assertTrue(verified.verified)
+        self.assertEqual(verified.data["attendees"], [{"email": "guest@example.test"}])
+        self.assertEqual(self.http.patch_count, 1)
+
+    def test_calendar_update_applies_an_exact_guest_list_change(self):
+        args = self.event_args() | {"attendees": ["guest@example.test"], "send_updates": "all"}
+        original = self.execute("calendar.create", args)
+        update = args | {
+            "event_id": original.external_id,
+            "etag": original.data["etag"],
+            "attendees": ["different@example.test"],
+        }
+        verified = self.execute("calendar.update", update, "new-guest")
+        [patch_args] = [details for method, _, details in self.http.calls if method == "PATCH"]
+        self.assertEqual(patch_args["json"]["attendees"], [{"email": "different@example.test"}])
+        self.assertEqual(verified.data["attendees"], [{"email": "different@example.test"}])
+        self.assertEqual(self.http.patch_count, 1)
+
     def test_calendar_invites_and_timezones_need_exact_approval(self):
         with self.assertRaisesRegex(ProviderError, "attendee-notification-approval-required"):
             self.execute("calendar.create", self.event_args() | {"attendees": ["guest@example.test"]})

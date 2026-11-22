@@ -666,6 +666,8 @@ class RevisionTests(unittest.TestCase):
         calls = len(self.model.contexts)
         self.assertIsNone(self.turn(correction)["action_id"])
         google.http.request = request
+        guest = {"email": "sam@example.test", "responseStatus": "accepted", "optional": True}
+        next(iter(google.http.events.values()))["attendees"] = [deepcopy(guest)]
         self.now += 121
         before = len(google.http.calls)
         self.run_next()
@@ -688,7 +690,7 @@ class RevisionTests(unittest.TestCase):
         )
         actual = next(iter(google.http.events.values()))
         self.assertEqual(actual["start"]["dateTime"], FRIDAY["start"])
-        self.assertEqual(actual["attendees"], [{"email": "sam@example.test"}])
+        self.assertEqual(actual["attendees"], [guest])
 
     def test_pending_uncertainty_blocks_plain_followup_until_explicit_new_request(self):
         old = self.crash_original()

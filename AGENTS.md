@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest Calendar reschedule evidence in docs/action-corrections.md.
+  A matching guest list stays out of the Google PATCH. Incomplete guest
+  data cannot authorize a write or a verified receipt. Owner disabled, $0.
+
 - Latest Calendar clock handoff evidence in docs/voice-text-handoff.md.
   A short time answer continues the saved request after the matching text
   delivers. The Calendar review still needs approval. Owner disabled, $0.

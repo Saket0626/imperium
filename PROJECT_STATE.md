@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — preserve Calendar guest details during rescheduling
+
+- The exact approved guest list remains in the review and receipt check.
+  Google keeps the existing attendee records when the addresses match.
+  An approved change to the guest list still submits the exact list.
+- A partial attendee read stops an unissued update. If Google has already
+  accepted the update, a partial read keeps the outcome uncertain until
+  a complete read verifies it. Recovery does not send another PATCH.
+- Connector and local voice correction fixtures kept an accepted RSVP
+  and optional-guest flag across correction and recovery. All 382
+  distinct packaged tests passed. The six focused cases passed three
+  runs. See docs/action-corrections.md. Owner disabled, saved SMS HTTP
+  403, $0.
+
 ## Active increment — carry the Calendar time question to text
 
 - A caller can move a Calendar AM/PM or start-and-end-time question to
