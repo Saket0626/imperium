@@ -326,6 +326,8 @@ CREATE INDEX IF NOT EXISTS contact_update_activity ON activity(account_id,create
  WHERE event='preferences-updated';
 CREATE INDEX IF NOT EXISTS action_cancellation_activity ON activity(account_id,task_id)
  WHERE event='cancellation-requested';
+CREATE INDEX IF NOT EXISTS briefing_verified_activity ON activity(account_id,created DESC,id DESC)
+ WHERE event='verified';
 CREATE TABLE IF NOT EXISTS runtime_status (name TEXT PRIMARY KEY, last_seen REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS owner_action_links (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
@@ -2517,13 +2519,51 @@ class Store:
             origin = {"account_id": account_id, "id": occurrence, "args": {"messages_binding": binding}}
             self._enqueue_reply(db, origin, saved[0], occurrence + ":bound-reply", expires=expires)
 
+    def briefing_activity(self, db, account_id, at, *, event_ids=None):
+        """Read only current, normal-context verified completions for this snapshot."""
+        from .presence import private_action
+
+        rows = db.execute(
+            "SELECT a.id,a.task_id,a.created,json_extract(t.args,'$.name') AS operation "
+            "FROM activity a JOIN tasks t ON t.id=a.task_id AND t.account_id=a.account_id "
+            "JOIN accounts owner ON owner.id=t.account_id AND owner.epoch=t.epoch "
+            "WHERE a.account_id=:account AND a.event='verified' AND a.created>:since AND a.created<=:at "
+            "AND t.kind='action' AND t.state='verified' AND t.stage!='erased' "
+            "AND (:ids IS NULL OR a.id IN (SELECT value FROM json_each(:ids))) "
+            "AND NOT EXISTS (SELECT 1 FROM privacy_items p WHERE p.account_id=t.account_id AND p.item_id=t.id) "
+            "ORDER BY a.created DESC,a.id DESC",
+            {
+                "account": account_id,
+                "since": at - 86400,
+                "at": at,
+                "ids": None if event_ids is None else encode(event_ids),
+            },
+        )
+        activity = []
+        for row in rows:
+            if private_action(db, account_id, row["task_id"]):
+                continue
+            activity.append(
+                {
+                    "event_id": row["id"],
+                    "status": "verified-complete",
+                    "operation": row["operation"],
+                    "completed_at": row["created"],
+                }
+            )
+            if len(activity) == 101:
+                break
+        return activity
+
     def _retire_stale_briefing(self, db, task, preferences, *, before_post=False):
         """Require the saved briefing's sources and category selection to be current."""
         if task["parent"] is None:
             return False
         account_id, parent_id = task["account_id"], task["parent"]
         parent = db.execute(
-            "SELECT state,result FROM tasks WHERE id=? AND account_id=? AND kind='briefing'",
+            "SELECT t.state,t.result,m.content FROM tasks t LEFT JOIN messages m "
+            "ON m.account_id=t.account_id AND m.event_id=t.id AND m.role='assistant' AND m.journal_reply=1 "
+            "WHERE t.id=? AND t.account_id=? AND t.kind='briefing'",
             (parent_id, account_id),
         ).fetchone()
         if parent is None:
@@ -2531,7 +2571,7 @@ class Store:
         result = json.loads(parent["result"] or "null")
         now = self.clock()
         if parent["state"] == "verified" and self.briefing_snapshot_current(
-            db, account_id, result, preferences, now
+            db, account_id, result, preferences, now, reply=parent["content"]
         ):
             return False
         unsent = task["id"] if before_post else None
@@ -2550,19 +2590,36 @@ class Store:
         )
         return True
 
-    def briefing_snapshot_current(self, db, account_id, result, preferences, now):
+    def briefing_snapshot_current(self, db, account_id, result, preferences, now, *, reply):
         """Apply the same saved receipt boundary for sending and later recall."""
-        from .policy import briefing_categories, briefing_time_current
+        from .policy import briefing_categories, briefing_time_current, render_briefing
 
         try:
             categories = briefing_categories(preferences.get("briefing_categories"))
         except ValueError:
             return False
-        return (
+        if not (
             isinstance(result, dict)
             and result.get("categories") == categories
             and briefing_time_current(result.get("generated_at"), now)
             and self._briefing_sources_current(db, account_id, result, preferences, categories, now)
+        ):
+            return False
+        if "completed" not in categories:
+            return True
+        at = parse_provider_time(result["generated_at"])
+        if at is None:
+            return False
+        # Older receipts have no event IDs. Check their entire saved text against
+        # the permitted records at the original time before letting them out again.
+        ids = result.get("completed_event_ids")
+        if "completed_event_ids" in result and (
+            not isinstance(ids, list) or len(ids) > 101 or any(type(item) is not int for item in ids)
+        ):
+            return False
+        activity = self.briefing_activity(db, account_id, at, event_ids=ids)
+        return (ids is None or ids == [item["event_id"] for item in activity]) and reply == render_briefing(
+            result["sources"], activity, at, categories=categories
         )
 
     def _briefing_sources_current(self, db, account_id, result, preferences, categories, now):

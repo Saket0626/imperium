@@ -1,5 +1,53 @@
 # Contact policy, schedules and briefings
 
+## Keep private and retired work out of briefings
+
+The completed-work section uses verified activity from the current
+account session. It excludes erased work and actions from the private
+Company context, including replacements of earlier Company actions.
+The activity record binds a new briefing to the completion events it
+used. New completions can appear in the next briefing.
+
+SMS dispatch and later text or voice recall check those same records.
+If a selected record is removed or becomes private, the unsent
+scheduled briefing is held and recall says it couldn't verify a current
+saved briefing. For a briefing saved before event IDs were recorded,
+VANCE checks whether the original text can be rebuilt exactly from
+currently permitted records at the original briefing time.
+
+The previous package included Company mail and a retired account
+session in an ordinary briefing. It also sent a legacy queued briefing
+and read back a newer saved briefing after their completion was removed
+in fixture tests. All three regressions pass on the updated package.
+A separate upgrade rehearsal reopened two fixture journals actually
+written by the previous wheel. The regular briefing reached the fixture
+adapter. The one with private Company activity was cancelled before
+submission. No live provider requests. Owner runtime disabled, saved
+outbound Bandwidth 403 preserved, $0.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/briefing-recall-final/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v -k completed_briefing test_pilot_service
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/briefing-completion
+$wheel = (Get-Item .vance/wheels/briefing-completion/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..4 | ForEach-Object { & $python -m unittest -q -k completed_briefing test_pilot_service }
+& $python -m unittest -q test_pilot_service test_pilot_adversarial test_pilot_bandwidth_integration test_pilot_public_briefing test_pilot_policy test_pilot_reply_evidence
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_company_controls test_pilot_revisions test_pilot_rbm_runtime
+& $python -m unittest -q test_pilot_local_voice test_pilot_voice_service test_pilot_context_handoff
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_leads test_pilot_receipts
+& $python .vance/probe-briefing-completion-upgrade.py
+```
+
+All 610 targeted packaged tests passed. The three new cases passed four
+focused runs. All 159 packaged runtime files matched source and compiled.
+Dependency and lint checks passed. Targeted typing retained one existing
+`engine.py` diagnostic.
+
 ## Recall a saved briefing by text or voice
 
 Ask VANCE to read your latest briefing in the regular assistant context.

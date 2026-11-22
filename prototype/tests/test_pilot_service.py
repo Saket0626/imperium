@@ -836,6 +836,110 @@ class PilotServiceTests(unittest.TestCase):
         )
         self.assertEqual(self.connector.calls, ["calendar.list"])
 
+    def completed_fixture(self, name):
+        action = self.store.enqueue("owner", "action", {"name": name, "arguments": {}}, name)
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='verified' WHERE id=?", (action,))
+            event = db.execute(
+                "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'verified','{}',?)",
+                ("owner", action, self.now),
+            ).lastrowid
+        return action, event
+
+    def test_completed_briefing_excludes_private_lineage_and_previous_epoch(self):
+        self.store.set_preferences("owner", {"briefing_categories": ["completed"]})
+        _, visible = self.completed_fixture("calendar.list")
+        older, _ = self.completed_fixture("gmail.search")
+        company, _ = self.completed_fixture("gmail.send")
+        replacement, _ = self.completed_fixture("gmail.reply")
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET epoch=epoch-1 WHERE id=?", (older,))
+            db.execute(
+                "INSERT INTO company_turns(account_id,event_id,context,generation) VALUES(?,?,'habitat',1)",
+                ("owner", "crew-fixture"),
+            )
+            db.execute("INSERT INTO owner_action_links VALUES(?,?,?)", ("owner", "crew-fixture", company))
+            db.execute(
+                "INSERT INTO action_revisions(id,account_id,event_id,fingerprint,epoch,target_id,state,"
+                "created,replacement_id) SELECT 'crew-repair',account_id,'repair','fixture',epoch,?,"
+                "'replaced',?,id FROM tasks WHERE id=?",
+                (company, self.now, replacement),
+            )
+        briefing = self.store.enqueue("owner", "briefing", {}, "scoped-completed-briefing")
+        self.drain()
+        [message] = self.sends
+        self.assertIn("calendar.list", message["body"])
+        self.assertNotIn("gmail.", message["body"])
+        self.assertEqual(self.store.task(briefing)["result"]["completed_event_ids"], [visible])
+        self.assertEqual(self.post("LATEST BRIEFING", 85), "200 OK")
+        self.drain()
+        self.assertEqual(self.sends[-1]["body"], message["body"])
+
+    def test_completed_briefing_keeps_its_records_but_rechecks_scope_before_send(self):
+        self.store.set_preferences("owner", {"briefing_categories": ["completed"]})
+        original, visible = self.completed_fixture("calendar.create")
+        briefing = self.store.enqueue("owner", "briefing", {}, "bound-completions")
+        self.assertTrue(self.pilot.run_once())
+        self.now += 1
+        self.completed_fixture("calendar.update")
+        self.drain()
+        [message] = self.sends
+        self.assertIn("calendar.create", message["body"])
+        self.assertNotIn("calendar.update", message["body"])
+        self.assertEqual(self.post("LATEST BRIEFING", 86), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        self.sends.clear()
+
+        def erase_during_setup(_):
+            with self.store.db() as db:
+                db.execute("UPDATE tasks SET stage='erased' WHERE id=?", (original,))
+            return self.adapter
+
+        self.pilot.sms_adapter = erase_during_setup
+        self.drain()
+        self.assertEqual(
+            [item["body"] for item in self.sends], ["I couldn't verify a current saved briefing."]
+        )
+        self.assertEqual(self.store.task(briefing)["result"]["completed_event_ids"], [visible])
+
+    def test_completed_briefing_revalidates_preupgrade_receipts_without_event_ids(self):
+        self.store.set_preferences("owner", {"briefing_categories": ["completed"]})
+        original, _ = self.completed_fixture("calendar.create")
+        old = self.store.enqueue("owner", "briefing", {}, "legacy-completed-briefing")
+        self.assertTrue(self.pilot.run_once())
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET result=json_remove(result,'$.completed_event_ids') WHERE id=?", (old,)
+            )
+        self.drain()
+        self.assertIn("calendar.create", self.sends[-1]["body"])
+        self.assertEqual(self.post("LATEST BRIEFING", 87), "200 OK")
+        self.drain()
+        self.assertIn("calendar.create", self.sends[-1]["body"])
+
+        self.now += 1
+        blocked = self.store.enqueue("owner", "briefing", {}, "legacy-removed-completion")
+        self.assertTrue(self.pilot.run_once())
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET result=json_remove(result,'$.completed_event_ids') WHERE id=?", (blocked,)
+            )
+        self.sends.clear()
+
+        def erase_during_setup(_):
+            with self.store.db() as db:
+                db.execute("UPDATE tasks SET stage='erased' WHERE id=?", (original,))
+            return self.adapter
+
+        self.pilot.sms_adapter = erase_during_setup
+        self.drain()
+        self.assertEqual(self.sends, [])
+        self.assertEqual(self.post("LATEST BRIEFING", 88), "200 OK")
+        self.drain()
+        self.assertEqual(
+            [item["body"] for item in self.sends], ["I couldn't verify a current saved briefing."]
+        )
+
     def test_memory_corrected_and_deleted_with_account_isolation(self):
         self.post("Remember food: vegetarian", 2)
         self.drain()

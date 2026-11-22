@@ -240,9 +240,11 @@ def private_action(db, account_id, task_id):
             "UNION SELECT r.target_id FROM action_revisions r "
             "JOIN lineage l ON r.replacement_id=l.id WHERE r.account_id=? AND r.target_id IS NOT NULL) "
             "SELECT 1 FROM lineage l WHERE EXISTS(SELECT 1 FROM company_turns c "
-            "WHERE c.account_id=? AND c.event_id=l.id) OR EXISTS(SELECT 1 FROM home_drafts d "
+            "WHERE c.account_id=? AND c.event_id=l.id) OR EXISTS(SELECT 1 FROM owner_action_links o "
+            "JOIN company_turns c ON c.account_id=o.account_id AND c.event_id=o.event_id "
+            "WHERE o.account_id=? AND o.action_id=l.id) OR EXISTS(SELECT 1 FROM home_drafts d "
             "WHERE d.account_id=? AND d.review_id=l.id) LIMIT 1",
-            (task_id, account_id, account_id, account_id, account_id),
+            (task_id, account_id, account_id, account_id, account_id, account_id),
         ).fetchone()
         is not None
     )

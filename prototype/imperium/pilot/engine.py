@@ -993,7 +993,8 @@ class Pilot:
             if not route_current():
                 self.store.finish(task, "failed", error="scheduled-route-unavailable", _db=db)
                 return
-            now = self.store.clock()
+            instant = datetime.fromtimestamp(self.store.clock(), timezone.utc)
+            now = instant.timestamp()
             preferences = briefing_preferences(db)
             categories = selected_categories(preferences)
             source = (
@@ -1011,7 +1012,7 @@ class Pilot:
                 for snapshot in snapshots
                 if snapshot["provider"] in enabled and public_briefing.current(snapshot, now)
             )
-            generated_at = utc(now)
+            generated_at = instant.isoformat()
             if "business" in categories:
                 business = leads.briefing_source(
                     db,
@@ -1023,20 +1024,11 @@ class Pilot:
                 if business is not None:
                     sources.append(business)
             activity = []
-            if "completed" in categories:
-                activity = [
-                    {"status": "verified-complete", "operation": r["name"], "completed_at": r["completed_at"]}
-                    for r in db.execute(
-                        "SELECT json_extract(t.args,'$.name') AS name,a.created completed_at "
-                        "FROM tasks t JOIN activity a ON a.task_id=t.id AND a.account_id=t.account_id "
-                        "WHERE t.account_id=? AND t.kind='action' AND t.state='verified' "
-                        "AND t.stage!='erased' AND a.event='verified' AND a.created>? "
-                        "ORDER BY a.created DESC,a.id DESC LIMIT 101",
-                        (account_id, now - 86400),
-                    )
-                ]
-            reply = render_briefing(sources, activity, now, categories=categories)
             result = {"sources": sources, "generated_at": generated_at, "categories": categories}
+            if "completed" in categories:
+                activity = self.store.briefing_activity(db, account_id, now)
+                result["completed_event_ids"] = [item["event_id"] for item in activity]
+            reply = render_briefing(sources, activity, now, categories=categories)
             if has_calendar:
                 result["calendar_query"] = args
             self.store.finish(task, "verified", result=result, reply=reply, _db=db)

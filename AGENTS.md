@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest briefing activity scope evidence in docs/policy.md. Scheduled
+  and recalled briefings recheck their saved completions and exclude
+  private and retired work. Owner disabled, $0.
+
 - Latest saved briefing recall evidence in docs/policy.md. The shared
   text and voice lookup reads an existing receipt and rechecks its scope
   before presenting it. Owner disabled, $0.

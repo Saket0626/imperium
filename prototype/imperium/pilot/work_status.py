@@ -599,7 +599,9 @@ def _saved_briefing(store, db, account, current, now, *, target_id=None):
         result = json.loads(row["result"] or "null")
     except ValueError:
         result = None
-    if not row["content"] or not store.briefing_snapshot_current(db, account["id"], result, preferences, now):
+    if not row["content"] or not store.briefing_snapshot_current(
+        db, account["id"], result, preferences, now, reply=row["content"]
+    ):
         return _BRIEFING_UNAVAILABLE, evidence | {"resolution": "briefing-unavailable"}
     return row["content"], evidence | {"resolution": "saved-briefing", "generated_at": result["generated_at"]}
 
