@@ -1009,13 +1009,30 @@ def respond(
                         f"This draft already has task {draft['review_id']}. Check its status in activity.",
                         None,
                     )
-            if state["link"] != "online":
+            link = db.execute("SELECT link FROM company_state WHERE account_id=?", (account_id,)).fetchone()
+            if not link or link[0] != "online":
                 return "The analog link is offline or unknown. The draft remains local awaiting review.", None
             if draft["epoch"] != account["epoch"]:
                 return (
                     "Account permission changed after this draft. Queue a new exact draft before review.",
                     None,
                 )
+            if store.google_connection_change(account_id, _db=db) is not None:
+                return (
+                    "Google is reconnecting. Your draft is saved locally. Try HOME REVIEW again when it's ready.",
+                    None,
+                )
+            if pilot.local_token_store is not None:
+                from .google import GMAIL_READ, GMAIL_SEND
+
+                connection = pilot.local_token_store.status(account_id)
+                if not connection["connected"]:
+                    return "Connect Gmail before requesting a review. Your draft is saved locally.", None
+                if not {GMAIL_READ, GMAIL_SEND} <= set(connection["scopes"]):
+                    return (
+                        "Gmail needs permission to send and verify this message. Your draft is saved locally.",
+                        None,
+                    )
             payload = _payload(draft["payload"])
             key = "home:" + draft["id"]
             if draft["review_id"]:

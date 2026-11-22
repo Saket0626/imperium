@@ -15,7 +15,14 @@ from cryptography.fernet import Fernet
 from imperium.pilot.cli import main
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
-from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
+from imperium.pilot.google import (
+    CAPABILITIES,
+    GMAIL_SEND,
+    SCOPES,
+    EncryptedTokenStore,
+    GoogleConnector,
+    publish_google_connection,
+)
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot import presence, privacy
 from imperium.pilot.store import Store, encode, identity, utc
@@ -109,6 +116,76 @@ class PrivacyTests(unittest.TestCase):
         self.sms("HOME REVIEW " + draft)
         with self.store.db() as db:
             return db.execute("SELECT review_id FROM home_drafts WHERE id=?", (draft,)).fetchone()[0]
+
+    def test_home_review_stays_local_when_gmail_has_been_revoked(self):
+        record = self.tokens.load("owner")
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        self.tokens.revoke("owner")
+        draft = self.draft()
+        reply = self.sms("HOME REVIEW " + draft)["result"]
+        self.assertIn("Connect Gmail", reply["reply"])
+        self.assertIsNone(reply["action"])
+        before = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        self.assertEqual([(d["id"], d["payload"], d["review_id"]) for d in before], [(draft, MAIL, None)])
+        self.assertEqual(self.http.calls, [])
+        publish_google_connection(self.store, self.tokens, "owner", record, self.tokens.revision("owner"))
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        still_saved = self.sms("HOME REVIEW " + draft)["result"]
+        self.assertIn("permission changed", still_saved["reply"])
+        self.assertIsNone(still_saved["action"])
+        self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"][0]["payload"], MAIL)
+        self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
+        self.assertEqual(self.http.calls, [])
+
+    def test_home_review_waits_for_connection_publication_then_requires_exact_approval(self):
+        record = self.tokens.load("owner")
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        self.store.begin_google_connection_change("owner", "fixture-publication-in-progress")
+        draft = self.draft()
+        reply = self.sms("HOME REVIEW " + draft)["result"]
+        self.assertIn("reconnecting", reply["reply"])
+        self.assertIsNone(reply["action"])
+        self.assertEqual(self.http.calls, [])
+        publish_google_connection(self.store, self.tokens, "owner", record, self.tokens.revision("owner"))
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
+        self.store.grant("owner", "gmail.send", {}, self.now + 300)
+        action = self.sms("HOME REVIEW " + draft)["result"]["action"]
+        self.assertIsNotNone(action)
+        reviewed = self.store.task(action)
+        self.assertEqual(reviewed["state"], "proposed")
+        self.assertEqual(reviewed["args"]["arguments"], MAIL)
+        self.assertEqual(self.http.calls, [])
+        self.assertIsNone(self.sms("HOME REVIEW " + draft)["result"]["action"])
+        self.sms("APPROVE " + action)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='send',lease_until=? WHERE id=?",
+                (self.now + 60, action),
+            )
+        self.pilot._action(self.store.task(action))
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(self.http.send_count, 1)
+        sent = self.http.parsed("sent1")
+        self.assertEqual(sent["From"], record["email"])
+        self.assertEqual(sent["To"], MAIL["to"])
+        self.assertEqual(sent["Subject"], MAIL["subject"])
+        self.assertEqual(sent.get_body().get_content().rstrip(), MAIL["body"])
+        self.assertIsNone(self.sms("HOME REVIEW " + draft)["result"]["action"])
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_home_review_holds_when_gmail_connection_lacks_send_scope(self):
+        record = self.tokens.load("owner")
+        self.tokens.save("owner", record | {"scopes": sorted(set(record["scopes"]) - {GMAIL_SEND})})
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.draft()
+        reply = self.sms("HOME REVIEW " + draft)["result"]
+        self.assertIn("permission to send", reply["reply"])
+        self.assertIsNone(reply["action"])
+        self.assertEqual(self.http.calls, [])
 
     def erase(self, context="habitat", tokens=True):
         return privacy.erase_company(

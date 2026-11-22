@@ -1,5 +1,38 @@
 # Local privacy lifecycle increment
 
+## Keep a saved home draft local until Gmail can review it
+
+`HOME REVIEW` checks the current simulated link, account epoch and
+local Gmail connection before creating an exact proposal. Gmail needs
+both send access and read access to verify the sent message. A revoked
+or incomplete grant keeps the draft on the device. An unfinished
+credential publication gives the owner a retry prompt. These checks
+read local state and make no provider request.
+
+The prior wheel opened reviews with a revoked or read-only grant and
+raised a connection-changing error during publication. The updated
+fixture kept each draft local. Finishing publication created no task.
+A new `HOME REVIEW` on the same current-epoch draft opened one exact
+proposal despite a standing grant. A fresh approval then verified one
+fixture message with the expected sender, recipient, subject and body.
+Repeating review caused no second send. A separate revoked draft kept
+its exact contents after reconnect. Review required a fresh draft under
+the new account epoch.
+
+```powershell
+$wheel = Get-Item .vance/wheels/home-gmail-review/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v -k home_review test_pilot_privacy
+```
+
+The source suite passed 90 tests and the exact wheel passed 420 distinct
+tests. The three focused cases passed three repeats. All 158 runtime
+files matched source. Targeted typing, lint, compilation and dependency
+checks passed. These are local credential and provider fixtures. The
+owner task stayed disabled and spending was $0. The original uncertain
+SMS and Bandwidth outbound `403` stay in the journal. Test and package
+evidence is indexed in `.vance/home-gmail-review-evidence-index.json`.
+
 ## Repair retired replies when the journal opens
 
 An older account journal could still hold reply copies after a

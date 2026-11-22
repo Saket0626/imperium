@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Active increment — keep home drafts local until Gmail can review them
+
+- A revoked grant, an unfinished reconnection or missing Gmail scopes
+  leaves the draft local and explains what the owner can do. Review
+  uses the current simulated link and account epoch.
+- Publishing a connection created no task. A fresh review and approval
+  produced one exact fixture email. A revoked draft preserved its
+  contents across reconnect and still required a new draft under the
+  new epoch. Owner runtime disabled, $0. Live handset proof remains open.
+
 ## Active increment — resolve a delivered Calendar date question offline
 
 - An exact date answer can open review using the original request's

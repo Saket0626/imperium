@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest home-draft review evidence in docs/privacy-lifecycle.md.
+  `HOME REVIEW` checks the current Gmail connection and send and read
+  scopes before creating a proposal. Pending reconnection keeps the
+  draft local until a new review request. Owner disabled, $0.
+
 - Latest exact Calendar date-answer evidence in docs/calendar-intent-contract.md.
   A timely exact date can complete a delivered question and open review
   without inference. Dispatch rechecks the question and original window.
