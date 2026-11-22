@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest Google erasure evidence in docs/privacy-lifecycle.md.
+  Terminal proof of a refused write lets scoped erasure finish after
+  disconnect. Transport timeouts preserve reconciliation. Owner disabled, $0.
+
 - Latest Google refusal evidence in docs/home-link-recovery.md.
   A local proof of no transport retires the reserved operation. A fresh
   review still needs approval. Transport timeouts preserve reconciliation.

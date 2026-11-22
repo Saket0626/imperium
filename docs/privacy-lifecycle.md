@@ -1,5 +1,52 @@
 # Local privacy lifecycle increment
 
+## Erase a Google write refused before transport
+
+Company erasure can now resolve an uncertain Google write using the
+connector's terminal `not-submitted` record. The erasure job reads that
+proof for the same account and operation from the local connector journal.
+It works after Google disconnects, without loading OAuth credentials or
+making a provider request. The cleanup keeps an opaque replay tombstone.
+The recipient, subject and body are removed from VANCE's local scope.
+
+In the local erasure fixture, erasure begins after the connector reserves
+the approved Gmail write. The action stays unresolved until the final
+authorization check records that transport never started. The previous
+wheel retained that unresolved payload after the owner reopened the
+journal and disconnected Google. The updated fixture removes the scoped
+content, including the saved draft. It preserves a separate context's fact.
+An injected failure in connector cleanup leaves the job pending. A second
+reopen and resume complete it, and the old ID refuses execution after a
+new Google connection.
+
+A timeout after the connector entered transport still retains the original
+operation for reconciliation, even when the fixture mailbox contains no
+acceptance. A terminal proof from a different account leaves it unresolved.
+These are local journal and fixture transport checks. External mail copies
+remain outside local erasure. The owner task is disabled and spending was $0.
+
+The final wheel passed 654 distinct tests, including 37 phone cases.
+The new recovery and timeout cases and the existing accepted-mail control
+passed four additional packaged runs. All 158 runtime files matched
+source. Lint, formatting, targeted typing, compilation and dependencies
+passed. The package and evidence hashes are indexed in
+`.vance/google-unsent-erasure-evidence-index.json`.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/google-unsent-proof/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v -k google_unsent_erasure test_pilot_privacy
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-unsent-erasure
+$wheel = (Get-Item .vance/wheels/google-unsent-erasure/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_privacy test_pilot_presence test_pilot_company_controls test_pilot_management
+& $python -m unittest -q test_pilot_calendar_plan test_pilot_receipts test_pilot_revisions test_pilot_service test_pilot_adversarial test_pilot_draft_review test_pilot_context_handoff
+& $python -m unittest -q test_pilot_voice_service test_pilot_rbm_runtime test_pilot_bandwidth_integration test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q -k correction -k clock -k streamed_calendar -k pending_google_disconnect -k private -k handoff test_pilot_bandwidth_voice
+```
+
 ## Erase an RCS reply that never reached the send check
 
 A configured RCS message keeps its reserved state until the final

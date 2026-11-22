@@ -680,6 +680,103 @@ class PrivacyTests(unittest.TestCase):
         self.assertNotIn(SECRET, self.active_dump())
         self.assertEqual(self.http.send_count, 1)
 
+    def test_google_unsent_erasure_resumes_after_final_refusal_and_disconnect(self):
+        self.sms("Company on personal")
+        self.sms("Remember safe: separate-private-fact")
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        action = self.review()
+        self.assertTrue(self.store.approve("owner", action))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='reserved-send',lease_until=? WHERE id=?",
+                (self.now + 60, action),
+            )
+        reserve = self.tokens.operation
+        pending = []
+
+        def erase_after_reservation(account_id, operation_id, digest, **options):
+            result = reserve(account_id, operation_id, digest, **options)
+            if operation_id == action and options.get("reserve") and result["state"] == "new":
+                pending.append(self.erase())
+            return result
+
+        with patch.object(self.tokens, "operation", side_effect=erase_after_reservation):
+            self.pilot._run_task(self.store.task(action))
+        [request] = pending
+        self.assertEqual(request["state"], "awaiting-reconciliation")
+        self.assertEqual(request["unresolved_tasks"], [action])
+        self.assertEqual(self.http.calls, [])
+        identity = self.tokens.load("owner")
+        self.assertTrue(
+            self.tokens.write_not_submitted("owner", action, "gmail.send", MAIL, identity["subject"])
+        )
+
+        self.tokens.revoke("owner")
+        self.store = Store(self.store.path, clock=lambda: self.now)
+        self.tokens = EncryptedTokenStore(self.root / "google", self.key)
+        self.connector.tokens = self.tokens
+        self.assertFalse(self.tokens.status("owner")["connected"])
+        with patch.object(
+            self.tokens, "erase_operations", side_effect=OSError("fixture journal unavailable")
+        ):
+            deferred = privacy.erase_company(
+                self.store, "owner", None, token_store=self.tokens, resume_job=request["job_id"]
+            )
+        self.assertEqual(deferred["state"], "provider-purge-pending")
+        self.assertEqual(deferred["unresolved_tasks"], [])
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertFalse(self.tokens.erased("owner", action))
+        self.store = Store(self.store.path, clock=lambda: self.now)
+        completed = privacy.erase_company(
+            self.store, "owner", None, token_store=self.tokens, resume_job=request["job_id"]
+        )
+        self.assertEqual(completed["state"], "complete")
+        self.assertTrue(completed["local_content_erased"])
+        self.assertEqual(completed["unresolved_tasks"], [])
+        self.assertEqual(self.store.task(action)["state"], "cancelled")
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertIn("separate-private-fact", self.active_dump())
+        for path in self.root.glob("main.sqlite3*"):
+            self.assertNotIn(SECRET.encode(), path.read_bytes())
+        self.assertTrue(self.tokens.erased("owner", action))
+        self.assertEqual(
+            privacy.erase_company(
+                self.store, "owner", None, token_store=self.tokens, resume_job=request["job_id"]
+            ),
+            completed,
+        )
+        self.tokens.save("owner", identity)
+        with self.assertRaisesRegex(ProviderError, "operation-content-erased"):
+            self.connector.execute("gmail.send", MAIL, action, lambda: True)
+        self.assertEqual(self.http.calls, [])
+
+    def test_google_unsent_erasure_does_not_accept_a_timeout_or_another_accounts_proof(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        action = self.review()
+        self.assertTrue(self.store.approve("owner", action))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='send',lease_until=? WHERE id=?",
+                (self.now + 60, action),
+            )
+        self.http.fail_send = "before"  # The transport was called and returned no acceptance evidence.
+        self.pilot._run_task(self.store.task(action))
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(len(self.http.calls), 1)
+        self.tokens.operation("other", action, "different-digest", reserve=True)
+        self.tokens.finish("other", action, "different-digest", "not-submitted")
+
+        result = self.erase()
+        self.assertEqual(result["state"], "awaiting-reconciliation")
+        self.assertEqual(result["unresolved_tasks"], [action])
+        self.assertEqual(self.store.task(action)["args"]["arguments"], MAIL)
+        self.assertFalse(self.tokens.erased("owner", action))
+        self.assertFalse(self.tokens.erased("other", action))
+        self.assertEqual(len(self.http.calls), 1)
+
     def test_reconnected_calendar_reconciliation_checks_exact_original_event(self):
         args = {
             "calendar_id": "primary",

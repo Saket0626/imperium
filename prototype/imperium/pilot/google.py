@@ -32,6 +32,7 @@ import requests
 
 from ..gmail_message import decode_gmail_message
 from .contracts import Evidence, ProviderError
+from .sqlite_reads import read_connection
 
 
 GMAIL_READ = "https://www.googleapis.com/auth/gmail.readonly"
@@ -370,6 +371,24 @@ class EncryptedTokenStore:
                     (account_id, operation_id),
                 ).fetchone()
             )
+
+    def unsent_operation_ids(self, account_id, operation_ids):
+        """Read terminal no-send proof for erasure without opening credentials."""
+        _account_id(account_id)
+        if not operation_ids:
+            return set()
+        try:
+            with read_connection(self.path, timeout=0) as db:
+                return {
+                    row[0]
+                    for row in db.execute(
+                        "SELECT operation_id FROM operations WHERE account=? AND state='not-submitted' "
+                        "AND payload IS NULL AND operation_id IN (SELECT value FROM json_each(?))",
+                        (account_id, _json(operation_ids)),
+                    )
+                }
+        except sqlite3.OperationalError:
+            return set()
 
     def status(self, account_id):
         try:

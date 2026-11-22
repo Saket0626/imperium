@@ -1,5 +1,13 @@
 # VANCE project state
 
+## Active increment — finish erasure of a provably unsent Google write
+
+- Company erasure uses terminal local Google proof after disconnect. The
+  draft and task payload are erased, and the old ID retains its fence.
+- A reopened fixture resumes connector cleanup after an injected failure.
+  Timeouts with possible submission and proof from a different account
+  remain unresolved. Owner disabled, $0.
+
 ## Active increment — recover Google reservations with proof of no send
 
 - The final connector refusal proves when a reserved write never reached

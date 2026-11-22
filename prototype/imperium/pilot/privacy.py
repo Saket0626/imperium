@@ -258,21 +258,35 @@ def erase_company(
                 (job_id,),
             )
         ]
+        unsent_google = (
+            token_store.unsent_operation_ids(
+                account_id, [task["id"] for task in tasks if task["kind"] == "action"]
+            )
+            if token_store is not None
+            else set()
+        )
         unresolved = []
         for task in tasks:
             args = json.loads(task["args"])
             connected = task["kind"] == "action" and args.get("name", "").startswith(("gmail.", "calendar."))
             mutation = args.get("name") in {"gmail.send", "gmail.reply", "calendar.create", "calendar.update"}
-            rcs_unsent = task["rcs_submit_phase"] == "reserved"
+            google_unsent = (
+                connected and mutation and task["id"] in unsent_google and task["state"] != "submitted"
+            )
+            unsent = task["rcs_submit_phase"] == "reserved" or google_unsent
             unknown = (
                 (mutation or task["kind"] == "sms")
-                and not rcs_unsent
+                and not unsent
                 and (
                     task["state"] == "uncertain"
                     or (task["stage"] == "issuing" and task["state"] in {"running", "waiting", "submitted"})
                 )
             )
-            if connected and mutation and (task["stage"] == "issuing" or task["state"] == "verified"):
+            if (
+                connected
+                and mutation
+                and (google_unsent or task["stage"] == "issuing" or task["state"] == "verified")
+            ):
                 db.execute("INSERT OR IGNORE INTO privacy_provider_items VALUES(?,?)", (job_id, task["id"]))
             if not unknown or connected:
                 db.execute(
@@ -290,7 +304,7 @@ def erase_company(
                 )
                 continue
             state = task["state"]
-            if state in {"proposed", "waiting", "running"} or (state == "uncertain" and rcs_unsent):
+            if state in {"proposed", "waiting", "running"} or (state == "uncertain" and unsent):
                 state = "cancelled"
             db.execute(
                 "UPDATE tasks SET args=?,result=?,state=?,stage='erased',approved_until=NULL,approval_binding=NULL,"
