@@ -160,9 +160,7 @@ class LocalVoiceSession:
             row = self._active_session(db, preferences=True)
             if row is None:
                 return None
-            _, muted, review_required = voice_capture_policy(
-                self.store, self.account_id, local_crew=self.crew_profile, db=db
-            )
+            _, muted, review_required = voice_capture_policy(self.store, self.account_id, db=db)
             return None if muted or review_required else json.loads(row[0])
 
     def current(self, generation):
@@ -1682,7 +1680,7 @@ class BrowserVoiceLab:
                             continue
                     abandon()
                     capture_context, muted, review_required = voice_capture_policy(
-                        self.pilot.store, self.account_id, local_crew=session.crew_profile
+                        self.pilot.store, self.account_id
                     )
                     if muted:
                         send(

@@ -14,14 +14,14 @@ function element(id){if(!elements.has(id))elements.set(id,{
   append(value){this.children.push(value);if(!this.value&&value.value)this.value=value.value;},
   replaceChildren(){this.children=[];this.value='';},scrollIntoView(){},click(){},
 });return elements.get(id);}
-let sockets=[],utterances=[],events=[],clock=1000, voiceListener,nonce=0;
+let sockets=[],utterances=[],events=[],clock=1000, voiceListener,nonce=0,micRequests=0;
 const remote={name:'Cloud',voiceURI:'remote',localService:false};
 const local={name:'Installed',voiceURI:'installed',lang:'en-US',localService:true};
 let available=[];
 const context={
   document:{getElementById:element,createElement:()=>({scrollIntoView(){},click(){}})},
   location:{hash:'#test-token',pathname:'/',host:'127.0.0.1:8796'},history:{replaceState(){}},
-  window:{addEventListener(){}},navigator:{},performance:{now:()=>clock},
+  window:{addEventListener(){}},navigator:{mediaDevices:{getUserMedia(){micRequests++;return new Promise(()=>{});}}},performance:{now:()=>clock},
   setTimeout(){},Blob,URL,Option:class{constructor(text,value){this.textContent=text;this.value=value;}},
   crypto:{getRandomValues(bytes){bytes.fill(++nonce);return bytes;}},
   SpeechSynthesisUtterance:class{constructor(text){this.text=text;}},
@@ -118,8 +118,31 @@ element('speak').checked=true;
 element('priority').onclick();
 assert.equal(element('speak').checked,false);
 assert.equal(events.at(-1).text,'Priority mute');
-receive({type:'context-changed',generation:6});
-assert.match(element('status').textContent,/context changed/);
+const firstMute=events.at(-1).request;
+assert.match(firstMute,/^[a-f0-9]{24}$/);
+assert.equal(element('mic').disabled,true);
+assert.equal(element('speak').disabled,true);
+assert.equal(element('send').disabled,true);
+element('mic').onclick();
+receive({type:'context-changed',generation:6,company:{active:false}});
+receive({type:'recognition-state',state:'ready',capture_protocol:'vance-capture-v2'});
+receive({type:'reply',generation:6,request:'unrelated',company:{active:false,muted:true}});
+assert.equal(micRequests,0);
+assert.equal(element('mic').disabled,true);
+assert.equal(element('send').disabled,true);
+receive({type:'error',request:firstMute,code:'voice-journal-busy'});
+assert.equal(element('mic').disabled,true);
+assert.match(element('status').textContent,/try Human channel again/);
+element('priority').onclick();
+const confirmedMute=events.at(-1).request;
+assert.notEqual(confirmedMute,firstMute);
+receive({type:'reply',generation:6,request:confirmedMute,company:{active:false,muted:true}});
+assert.equal(element('mic').disabled,true);
+assert.equal(element('send').disabled,false);
+assert.match(element('status').textContent,/Muted for human communication/);
+assert.equal(utterances.length,spokenBeforeMute);
+receive({type:'context-changed',generation:6,company:{active:false,muted:false}});
+assert.equal(element('speak').checked,false);
 element('thread').children=[{textContent:'old-private-sentinel'}];
 element('speak').checked=true;
 receive({type:'turn',generation:7,text:'Company erase'});

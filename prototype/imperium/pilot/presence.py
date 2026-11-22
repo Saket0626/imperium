@@ -298,13 +298,7 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
     start = _COMPANY_ON.fullmatch(text.strip())
     normalized = text.strip().lower().rstrip(".! ")
     stop = normalized == "company off"
-    crew_muted = bool(
-        state
-        and state["muted"]
-        and channel == "voice"
-        and (start or stop or normalized == "resume company")
-        and db.execute("SELECT 1 FROM accounts WHERE id=? AND sms_provider='local'", (account_id,)).fetchone()
-    )
+    muted = bool(state and state["muted"])
     signed_at = signed_text_time(db, account_id, event_id) if start and channel == "sms" else None
     prior_selection = context_selected_at(db, state) if start or stop else None
     if signed_at is not None and prior_selection is not None and signed_at < prior_selection:
@@ -341,24 +335,30 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
             "INSERT INTO company_state(account_id,context,enabled,generation,updated,selected_at) VALUES(?,?,?,?,?,?) "
             "ON CONFLICT(account_id) DO UPDATE SET context=excluded.context,enabled=excluded.enabled,"
             "generation=excluded.generation,muted=?,updated=excluded.updated,selected_at=excluded.selected_at",
-            (account_id, context, int(bool(start)), generation, now, selected_at, int(crew_muted)),
+            (account_id, context, int(bool(start)), generation, now, selected_at, int(muted)),
         )
         command = "on" if start else "off"
         if stop:
             from .company_controls import stop as stop_checkins
 
             stop_checkins(db, account_id, context, source=event_id, now=now)
-    elif (
-        state
-        and (state["enabled"] or crew_muted)
-        and normalized in {"priority mute", "human channel", "resume company"}
+    elif normalized in {"priority mute", "human channel"} or (
+        normalized == "resume company" and state and (state["enabled"] or muted)
     ):
-        context, generation = state["context"], state["generation"] + 1
+        context = state["context"] if state else "personal"
         command = "resume" if normalized == "resume company" else "mute"
-        db.execute(
-            "UPDATE company_state SET generation=?,muted=?,updated=? WHERE account_id=?",
-            (generation, int(command == "mute"), store.clock(), account_id),
+        resume_at = (
+            signed_text_time(db, account_id, event_id) if command == "resume" and channel == "sms" else None
         )
+        if muted and resume_at is not None and resume_at < state["updated"]:
+            generation, command = state["generation"], "resume-superseded"
+        else:
+            generation = state["generation"] + 1 if state else 1
+            db.execute(
+                "INSERT INTO company_state(account_id,context,enabled,generation,muted,updated) VALUES(?,?,0,?,?,?) "
+                "ON CONFLICT(account_id) DO UPDATE SET generation=excluded.generation,muted=excluded.muted,updated=excluded.updated",
+                (account_id, context, generation, int(command == "mute"), store.clock()),
+            )
     elif state and state["enabled"]:
         context, generation, command = state["context"], state["generation"], None
         if normalized in {"company offline", "company online"}:
@@ -752,10 +752,16 @@ def respond(
             "This separates conversation retrieval; it does not hide local audit records."
         ), None
     state = _state(store, account_id)
+    if binding["command"] == "resume-superseded":
+        return "Human communication still has priority. Send a new Resume company when you're ready.", None
     if binding["command"] in {"mute", "resume"}:
         muted = binding["command"] == "mute"
-        if not muted and not state["enabled"]:
-            return "Media controls are available again. Human communication still takes priority.", None
+        if not state["enabled"]:
+            return (
+                "I'll pause for human communication. Pending work is separate."
+                if muted
+                else "Media controls are available again. Human communication still takes priority."
+            ), None
         return (
             "Company paused for human communication. I haven't contacted anyone or cancelled external work."
             if muted

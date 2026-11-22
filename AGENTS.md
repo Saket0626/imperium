@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest browser priority mute evidence in docs/drycrew-contact-loss.md.
+  The browser holds media while the journal saves the mute or asks for a
+  retry. The saved mute applies before Company, survives mode changes and
+  requires a new authenticated resume. Owner task disabled, $0.
+
 - Latest carrier callback evidence in docs/bandwidth-provider.md.
   The read-only commands compare exact SMS and Voice routes when configured.
   The owner SMS read still gets 403 for settings and the location feature.

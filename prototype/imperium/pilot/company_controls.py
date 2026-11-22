@@ -94,7 +94,7 @@ def _requires_voice_review(state):
     return bool(state and state["enabled"] and state["context"] == "drycrew")
 
 
-def voice_capture_policy(store, account_id, *, local_crew=False, db=None):
+def voice_capture_policy(store, account_id, *, db=None):
     """Read the browser media policy and capture generation in the same snapshot."""
     with nullcontext(db) if db is not None else store.read_db() as db:
         state = db.execute(
@@ -102,7 +102,7 @@ def voice_capture_policy(store, account_id, *, local_crew=False, db=None):
         ).fetchone()
     return (
         state["generation"] if state else 0,
-        bool(state and (local_crew or state["enabled"]) and state["muted"]),
+        bool(state and state["muted"]),
         _requires_voice_review(state),
     )
 
@@ -177,13 +177,7 @@ def view(store, account_id):
                 "checkins": "off",
                 "scope": state["generation"] if state else 0,
             }
-            if (
-                state
-                and state["muted"]
-                and db.execute(
-                    "SELECT 1 FROM accounts WHERE id=? AND sms_provider='local'", (account_id,)
-                ).fetchone()
-            ):
+            if state and state["muted"]:
                 inactive["muted"] = True
             return inactive
         value = settings_db(db, account_id, state["context"])

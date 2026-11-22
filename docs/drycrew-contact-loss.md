@@ -1,5 +1,50 @@
 # Dry-crew contact loss and private reconnect
 
+## Hold the browser mute while the journal is busy
+
+**Human channel · mute** stops local playback and microphone capture,
+clears private browser fields, and holds the media controls while the
+request is saved. An earlier reply, readiness notice or unmuted context
+notice cannot release the hold. If the journal is busy, the browser stays
+muted and offers a retry. A matching confirmation or a saved operator mute
+lets the browser accept text again with media held.
+
+The pause works before Company is enabled. Changing Company modes keeps
+it in place. A new authenticated `Resume company` makes media controls
+available, and the user turns them on explicitly. A delayed, authenticated
+resume from before the mute leaves it in place. This uses the existing
+account mute and the existing work journal. The human crew channel remains
+independent of VANCE.
+
+The comparison uses native Chrome with a synthetic input track and local
+Vosk, an isolated loopback voice lab and a deliberately held SQLite writer.
+The older package did not hold the browser controls during the lock. A
+source regression also reproduced the missing saved mute before Company.
+The corrected browser keeps the track stopped after the busy response,
+saves the mute after retry, and waits for explicit resume.
+Private participants, real device acoustics and independent human crew
+communication still need their own evidence.
+
+Three native Chrome runs reproduced the complete busy, retry and resume
+sequence. The synthetic input track stopped and media controls were held
+within 2.27–4.43 ms of the test driver's click request, with a 3.17 ms
+median. This measures when the driver observed browser state. Each run
+requested capture once, kept it off through the busy response, and made
+zero provider writes. The eight JavaScript contract suites also passed.
+The focused source run passed 201 tests and the exact wheel passed 332,
+including the Bandwidth phone regressions. All 158 runtime files matched
+source. Targeted type checking, lint and compilation passed.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_presence test_pilot_company_controls test_pilot_local_voice test_pilot_privacy test_pilot_voice_service test_pilot_voice_capture
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/browser-priority-hold-final
+$wheel = Get-Item .vance/wheels/browser-priority-hold-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_presence test_pilot_company_controls test_pilot_local_voice test_pilot_privacy test_pilot_voice_service test_pilot_voice_capture test_pilot_bandwidth_voice
+./.vance/activity-env/Scripts/python.exe .vance/probe-browser-priority-button.py --model .vance/assets/vosk-model-small-en-us-0.15 --output .vance/browser-priority-button-replay.jsonl
+```
+
 The [shared-room speech review](drycrew-speech-review.md) adds a host
 boundary for automatic capture and tests two overlapping synthetic speakers.
 

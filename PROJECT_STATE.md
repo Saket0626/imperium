@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — hold browser priority mute before journal confirmation
+
+- The Human channel button now immediately holds playback and microphone
+  controls. The hold remains after a busy-journal response and allows a
+  retry. Private fields and stale presentations stay hidden during the hold.
+- The account can save the mute before Company is active. Company context
+  switches and a delayed signed resume preserve it. A new authenticated
+  resume enables controls without starting capture or playback.
+- Three native Chrome runs with synthetic capture, eight browser suites,
+  201 source tests and 332 exact-wheel tests passed.
+- Next show the analog link and local conversation availability in the
+  browser during an outage. Verify the independent human channel when agreed
+  participants and real device audio are available. Carrier handset and call
+  acceptance remain open.
+  Owner task disabled, $0.
+  [Browser mute evidence](docs/drycrew-contact-loss.md#hold-the-browser-mute-while-the-journal-is-busy)
+
 ## Active increment — compare live carrier callbacks with local routes
 
 - The saved Bandwidth SMS application and number association returned 200.

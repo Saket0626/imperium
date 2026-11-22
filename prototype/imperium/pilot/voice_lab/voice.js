@@ -11,7 +11,7 @@ let wireCapture=null,finishing=false,micEpoch=0,micStarting=false,awaitingTransc
 let recognitionInterruptions=false;
 let recognitionAvailable=false;
 let closed=false,companyMuted=false,speechRequested=true,voiceReviewRequired=false;
-let priorityPending=null;
+let priorityPending=null,browserMute=false,browserMuteRequest=null;
 let activitySamples=[];
 let endpointEnabled=false,endpointSamples=[];
 let replyPresentation=false;
@@ -195,21 +195,22 @@ function receiveHome(value){
   if(operation!=='read'){homeOffset=0;sendHome('list',{offset:homeOffset});}
 }
 function companyPreference(value){
-  homePreference(value);
-  companyMuted=priorityPending!==null||value?.muted===true;
+  companyMuted=browserMute||priorityPending!==null||value?.muted===true;
+  homePreference(companyMuted?null:value);
   voiceReviewRequired=value?.active===true&&value.voice_review_required===true;
   if(voiceReviewRequired)el('auto').checked=false;
   el('auto').disabled=closed||voiceReviewRequired;
   if(companyMuted)suspendSpeech();
   el('speak').disabled=closed||companyMuted||!voices.length;
   el('mic').disabled=closed||companyMuted||!recognitionAvailable;
-  el('apply-recall').disabled=!connected||!value?.active;
+  el('apply-recall').disabled=!connected||browserMute||!value?.active;
   if(value?.active){el('recall').value=value.recall;el('company-state').textContent=`Context: ${value.context} · Recall: ${value.recall} · Check-ins: ${value.checkins}${companyMuted?' · Paused for human communication':''}${voiceReviewRequired?' · Speech review required':''}`;}
   else el('company-state').textContent=companyMuted?'Media paused for human communication.':'Company is off. Start with Company on personal.';
-  el('checkin-preview').disabled=!connected;el('checkin-off').disabled=!connected;
+  el('checkin-preview').disabled=!connected||browserMute;el('checkin-off').disabled=!connected||browserMute;
 }
 function submitText(text){
-  if(!connected||!text||priorityPending!==null)return;
+  if(/^(priority mute|human channel)[.! ]*$/i.test(text)){requestPriorityMute();return;}
+  if(!connected||!text||browserMute||priorityPending!==null)return;
   clearWorkProgress();
   // Retire unfinished microphone setup before admitting the typed turn.
   if(micStarting)shutdownMic();
@@ -408,9 +409,18 @@ async function microphone(){
   finally{if(epoch===micEpoch)micStarting=false;}
 }
 ws.onopen=()=>{if(!closed)send({token,playback_protocol:'vance-status-playback-v1',work_progress_protocol:'vance-foreground-work-v1'});token='';};
-function clearPrivateMedia(){
-  stopSpeaking(false);shutdownMic();clearActivity();suspendSpeech();
+function clearPrivateMedia(notify=false){
+  stopSpeaking(notify);shutdownMic();clearActivity();suspendSpeech();
   heard=0;reply='';el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
+}
+function requestPriorityMute(){
+  if(closed||!connected||browserMuteRequest!==null||priorityPending!==null)return;
+  browserMute=true;
+  browserMuteRequest=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
+  clearPrivateMedia(true);companyPreference(null);
+  el('send').disabled=true;el('priority').disabled=true;
+  status('Muted for human communication. Saving the mute.');
+  send({type:'text',text:'Priority mute',request:browserMuteRequest});
 }
 function recognitionState(value){
   if(!connected||ws.readyState!==WebSocket.OPEN)return;
@@ -430,13 +440,28 @@ ws.onmessage=({data})=>{
   }
   if(value.type==='context-changed'){
     if(value.control!==undefined&&value.control!==priorityPending)return;
+    if(browserMute&&!value.company?.muted)return;
     if(priorityPending!==null){
       if(value.control!==priorityPending)return;
       send({type:'priority-received',control:priorityPending});
       priorityPending=null;el('send').disabled=false;
     }
+    if(browserMute){browserMute=false;browserMuteRequest=null;el('send').disabled=false;el('priority').disabled=false;}
     clearPrivateMedia();companyPreference(value.company);generation=value.generation;
     status(value.company?.muted?'Muted for human communication. Playback and microphone stopped.':'Conversation context changed. Playback and microphone stopped.');
+    return;
+  }
+  if(browserMute){
+    if(browserMuteRequest!==null&&value.request===browserMuteRequest){
+      if(value.type==='reply'&&value.company?.muted){
+        browserMute=false;browserMuteRequest=null;generation=value.generation;
+        companyPreference(value.company);el('send').disabled=false;el('priority').disabled=false;
+        status('Muted for human communication. Type Resume company to continue.');
+      }else if(value.type==='error'||value.type==='reply'){
+        browserMuteRequest=null;el('priority').disabled=false;
+        status('Media stays muted here. To save the mute, try Human channel again.');
+      }
+    }
     return;
   }
   if(priorityPending!==null&&value.type!=='recognition-state')return;
@@ -553,7 +578,7 @@ el('checkin-off').onclick=()=>submitText('Company check-ins off');
 el('stop').onclick=()=>stopSpeaking();el('mic').onclick=microphone;el('finish').onclick=()=>releaseCapture();
 el('patience').oninput=()=>{explicitPatience=true;extraSilence=0;invalidateEnd();};
 el('barge').onchange=()=>{if(!el('barge').checked&&wireCapture?.watch)shutdownMic();else beginWatch();};
-el('priority').onclick=()=>{if(closed)return;homePreference(null,true);stopSpeaking();suspendSpeech();shutdownMic();if(connected)send({type:'text',text:'Priority mute'});status('Muted for human communication. Microphone stopped. Pending work is separate.');};
+el('priority').onclick=requestPriorityMute;
 function disableWorkSpeech(){if(workProgressTarget)workProgressTarget.eligible=false;stopWorkSpeech();}
 el('speak').onchange=()=>{speechRequested=el('speak').checked;if(!speechRequested)disableWorkSpeech();};
 el('speak-work').onchange=()=>{if(!el('speak-work').checked)disableWorkSpeech();};

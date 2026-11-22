@@ -62,6 +62,32 @@ class LocalVoiceTests(unittest.TestCase):
         generation, event_id, token = self.session.begin(text)
         return self.session.generate(text, generation, event_id, token)
 
+    def test_priority_mute_before_company_blocks_capture_until_explicit_resume(self):
+        from imperium.pilot.company_controls import view, voice_capture_policy
+
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE accounts SET sms_provider='bandwidth',provider_account='1234567' WHERE id='owner'"
+            )
+        reply = self.turn("Priority mute")
+        self.assertIn("human communication", reply["text"])
+        self.assertEqual(self.model.contexts, [])
+        self.assertFalse(view(self.store, "owner")["active"])
+        self.assertTrue(view(self.store, "owner")["muted"])
+        self.assertTrue(voice_capture_policy(self.store, "owner")[1])
+        self.assertEqual(
+            self.store.receive("owner", "old-resume", "Resume company", bandwidth_created_at=self.now - 10),
+            "accepted",
+        )
+        self.assertTrue(voice_capture_policy(self.store, "owner")[1])
+        self.turn("Company on habitat")
+        self.turn("Company off")
+        self.assertTrue(voice_capture_policy(self.store, "owner")[1])
+        self.assertEqual(self.store.receive("owner", "resume-media-by-text", "Resume company"), "accepted")
+        self.assertFalse(voice_capture_policy(self.store, "owner")[1])
+        self.assertFalse(view(self.store, "owner")["active"])
+        self.assertEqual(self.model.contexts, [])
+
     def test_model_timeout_uses_voice_profile_and_waits_for_playback(self):
         self.store.set_preferences(
             "owner",
