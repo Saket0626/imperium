@@ -1,6 +1,6 @@
 """Local voice behavior and real loopback transports; no provider effects."""
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -1178,6 +1178,69 @@ class LocalCrewTests(unittest.TestCase):
                 server.shutdown()
                 thread.join(3)
                 self.assertTrue(lab.idle.wait(3))
+
+    def test_browser_priority_mute_survives_disconnect_with_a_locked_journal(self):
+        from imperium.pilot.company_controls import view
+        from imperium.pilot.crew_mute import read_request, request_path
+        from websockets.sync.client import connect
+        from websockets.sync.server import serve
+
+        account = "crew-habitat"
+
+        @contextmanager
+        def browser(store):
+            lab = BrowserVoiceLab(Pilot(store, reasoner=None, sms_adapter=None), account, port=0, lifetime=30)
+            with serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server:
+                lab.port = server.socket.getsockname()[1]
+                lab.origin = f"http://127.0.0.1:{lab.port}"
+                thread = threading.Thread(target=server.serve_forever)
+                thread.start()
+                try:
+                    with connect(f"ws://127.0.0.1:{lab.port}/session", origin=lab.origin, proxy=None) as ws:
+                        ws.send(json.dumps({"token": lab.token}))
+                        yield lab, ws, json.loads(ws.recv(timeout=2))
+                finally:
+                    server.shutdown()
+                    thread.join(3)
+                    self.assertTrue(lab.idle.wait(3))
+
+        original = view(self.store, account)
+        with browser(self.store) as (lab, ws, ready):
+            self.assertEqual(ready["type"], "ready")
+            with self.store.db() as writer:
+                writer.execute("BEGIN IMMEDIATE")
+                control = (
+                    {"type": "priority-mute"}
+                    if ready.get("priority_control")
+                    else {"type": "text", "text": "Priority mute"}
+                )
+                ws.send(json.dumps({**control, "request": "a" * 24}))
+                stopped = json.loads(ws.recv(timeout=2))
+                self.assertEqual(stopped["type"], "priority-stop", stopped)
+                self.assertEqual(read_request(request_path(self.path)), stopped["control"])
+                self.assertEqual(view(self.store, account), original)
+                ws.send(json.dumps({"type": "text", "text": "Resume company"}))
+                ws.close()
+                self.assertTrue(lab.idle.wait(3))
+                # A second journal request cannot finish while this transaction holds the writer.
+                self.assertEqual(view(self.store, account), original)
+
+        reopened = Store(self.path)
+        with browser(reopened) as (_, ws, ready):
+            self.assertEqual(ready["priority_pending"], stopped["control"])
+            settled = json.loads(ws.recv(timeout=2))
+            self.assertEqual(settled["type"], "context-changed")
+            self.assertEqual(settled["control"], stopped["control"])
+            self.assertTrue(settled["company"]["muted"])
+            self.assertEqual(settled["company"]["scope"], original["scope"] + 1)
+            ws.send(json.dumps({"type": "priority-received", "control": stopped["control"]}))
+            ws.send(json.dumps({"type": "text", "text": "Company status"}))
+            self.assertEqual(json.loads(ws.recv(timeout=2))["text"], "Company status")
+            self.assertTrue(json.loads(ws.recv(timeout=2))["company"]["muted"])
+        with reopened.db() as db:
+            turns = db.execute("SELECT content FROM messages WHERE role='user'").fetchall()
+            self.assertEqual([row[0] for row in turns], ["Company status"])
+        self.assertIsNone(reopened.claim())
 
 
 class StreamingReasonerTests(unittest.TestCase):

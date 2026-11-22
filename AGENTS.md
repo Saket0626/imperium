@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest crew mute evidence in docs/drycrew-contact-loss.md.
+  The private crew browser publishes the same durable signal as the
+  operator console. A busy journal and browser disconnect preserve it
+  for the next session. Owner disabled, $0.
+
 - Latest review recovery evidence in docs/messaging-channels.md.
   An early text approval explains the saved delivery state. A fresh
   approval after complete proof is still required. Private reviews

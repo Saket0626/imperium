@@ -181,6 +181,33 @@ receive({type:'context-changed',generation:8,control:'fixture-signal',company:{a
 receive({type:'context-changed',generation:8,company:{active:false,scope:5,muted:false}});
 assert.equal(availability.hidden,true);
 
+// Crew media holds during a durable browser or reconnect mute until its matching receipt.
+receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',work_speech:true,priority_control:true,expires_in:60});
+element('speak').checked=true;
+element('priority').onclick();
+const crewRequest=events.at(-1);
+assert.equal(crewRequest.type,'priority-mute');
+assert.equal(crewRequest.text,undefined);
+assert.match(crewRequest.request,/^[a-f0-9]{24}$/);
+assert.equal(element('mic').disabled,true);
+assert.equal(element('send').disabled,true);
+receive({type:'priority-stop',control:'browser-signal'});
+receive({type:'context-changed',generation:8,control:'old-signal',company:{active:false,muted:true}});
+assert.equal(element('send').disabled,true);
+receive({type:'context-changed',generation:8,control:'browser-signal',company:{active:false,muted:true}});
+assert.equal(events.findLast(event=>event?.type==='priority-received').control,'browser-signal');
+assert.equal(element('send').disabled,false);
+assert.equal(element('mic').disabled,true);
+receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',work_speech:true,priority_control:true,priority_pending:'reconnect-signal',expires_in:60});
+assert.equal(element('mic').disabled,true);
+assert.equal(element('send').disabled,true);
+receive({type:'context-changed',generation:8,control:'reconnect-signal',company:{active:false,muted:true}});
+assert.equal(element('send').disabled,false);
+assert.equal(element('mic').disabled,true);
+receive({type:'context-changed',generation:8,company:{active:false,muted:false}});
+assert.equal(element('speak').checked,false);
+receive({type:'recognition-state',state:'preparing',capture_protocol:'vance-capture-v2'});
+
 // The same installed voice and unchanged text receive only a bounded rate factor.
 element('speak').checked=true;
 receive({type:'turn',generation:9,text:'hello'});

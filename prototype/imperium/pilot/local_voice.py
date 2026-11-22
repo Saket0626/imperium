@@ -37,7 +37,7 @@ from .voice_conversation import respond
 from .company_controls import acknowledged_request, local_crew_mute_pending, settle_local_crew_mute
 from .company_controls import view as company_view
 from .company_controls import voice_capture_policy
-from .crew_mute import read_request, request_path
+from .crew_mute import publish_request, read_request, request_path
 from .voice_analysis import CaptureAnalysis, FIXTURES
 from .voice_capture import CAPTURE_ID, PROTOCOL, CaptureError, CaptureStream
 from .voice_interruption import InterruptionGate, VERSION as INTERRUPTION_VERSION
@@ -770,7 +770,7 @@ class BrowserVoiceLab:
         recognition_state = None
         played_fields = {"type", "generation", "heard", "complete"}
         interrupt_fields = {"type", "generation", "heard"}
-        priority_id = None
+        priority_id = saved_priority = cleared_priority = retired_priority = None
         priority_watch = None
         stop_priority_watch = threading.Event()
 
@@ -779,9 +779,13 @@ class BrowserVoiceLab:
                 if handler_done and not worker_busy:
                     self.idle.set()
 
-        def send(value, *, draft_reply=False):
+        def send(value):
             with send_lock:
-                if draft_reply and priority_id != cleared_priority:
+                if priority_id != cleared_priority and value["type"] not in {
+                    "ready",
+                    "context-changed",
+                    "recognition-state",
+                }:
                     return
                 connection.send(json.dumps(value, ensure_ascii=False))
 
@@ -825,17 +829,20 @@ class BrowserVoiceLab:
                 }
             )
 
-        def watch_priority(path):
+        def observe_priority(path):
             nonlocal priority_id
+            with send_lock:
+                request = read_request(path)
+                if request is not None and request != priority_id:
+                    priority_id = request
+                    connection.send(json.dumps({"type": "priority-stop", "control": request}))
+
+        def watch_priority(path):
             # This thread has no journal access and can stop browser media
             # while the handler or an operator is waiting on a write.
             try:
                 while not stop_priority_watch.is_set():
-                    request = read_request(path)
-                    if request is not None and request != priority_id:
-                        with send_lock:
-                            priority_id = request
-                            connection.send(json.dumps({"type": "priority-stop", "control": request}))
+                    observe_priority(path)
                     stop_priority_watch.wait(CREW_PRIORITY_POLL_SECONDS)
             except Exception:
                 # A broken private signal or socket cannot re-enable media.
@@ -1383,7 +1390,6 @@ class BrowserVoiceLab:
                 self.recognition = recognizer
             readiness = recognizer.readiness() if recognizer else {"state": "unavailable", "elapsed_ms": None}
             recognition_state = readiness["state"]
-            saved_priority = cleared_priority = retired_priority = None
             if session.crew_profile:
                 signal_path = request_path(session.store.path)
                 with session.store.db() as db:
@@ -1412,6 +1418,7 @@ class BrowserVoiceLab:
                     },
                     "analysis": analysis.snapshot(),
                     "company": company,
+                    "priority_control": session.crew_profile,
                     **({"company_availability": availability} if company_status else {}),
                     **({"priority_pending": priority_id} if priority_id != saved_priority else {}),
                     "external_execution": False,
@@ -1545,7 +1552,30 @@ class BrowserVoiceLab:
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
-                if kind == "home-drafts":
+                if kind == "priority-mute" and session.crew_profile and set(value) == {"type", "request"}:
+                    request_id = value["request"]
+                    if type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id):
+                        raise ValueError("local-voice-request-id")
+                    if request_id in captures:
+                        continue
+                    if len(captures) >= 256:
+                        raise ValueError("local-voice-request-limit")
+                    if not session._valid():
+                        break
+                    captures.add(request_id)
+                    try:
+                        publish_request(signal_path)
+                    except OSError:
+                        send(
+                            {
+                                "type": "error",
+                                "request": request_id,
+                                "code": "crew-priority-signal-unavailable",
+                            }
+                        )
+                    else:
+                        observe_priority(signal_path)
+                elif kind == "home-drafts":
                     from .presence import browser_home_drafts
 
                     request = value.get("request")
@@ -1592,10 +1622,7 @@ class BrowserVoiceLab:
                             )
                     else:
                         draft_scope = value["scope"]
-                        send(
-                            {"type": "home-drafts", "request": request, "scope": draft_scope, **data},
-                            draft_reply=True,
-                        )
+                        send({"type": "home-drafts", "request": request, "scope": draft_scope, **data})
                 elif kind == "text" and set(value) in (
                     {"type", "text"},
                     {"type", "text", "request"},

@@ -2500,7 +2500,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                         self.rcs_approve("early-approval-for-corrected-rcs", new["id"])
                         self.drain()
                         self.assertEqual(self.store.task(new["id"])["state"], "proposed")
-                        self.assertIn("approval is unavailable", texts[-1]["text"])
+                        self.assertIn("couldn't confirm the full review", texts[-1]["text"])
+                        self.assertIn("haven't applied your approval", texts[-1]["text"])
                         self.assertEqual(http.create_count, 0)
                     self.rcs_review_delivery([review], 0)
                 else:

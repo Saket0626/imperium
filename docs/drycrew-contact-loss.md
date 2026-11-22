@@ -1,5 +1,54 @@
 # Dry-crew contact loss and private reconnect
 
+## Carry browser priority mute across a disconnect
+
+An authenticated private crew browser stops its microphone and playback
+on **Human channel · mute** and publishes the existing private operator
+signal through the host. Publication can finish while SQLite is busy.
+The next browser session holds media and normal input until the journal
+settles that signal. Buffered input and old output stay fenced while the
+mute is pending. A fresh **Resume company** restores the controls. The
+crew member still chooses when to start the microphone or playback.
+Reviewed speech follows the existing transcript and context checks.
+
+On the previous wheel, the Chrome button stopped the synthetic
+microphone but returned a busy error. In three trials the browser closed
+while the writer held its lock. No signal was saved, and the reopened
+session was unmuted. In three matched trials the new wheel published the
+signal before unlock, retired the old socket, and applied the exact
+signal on reconnect. The browser driver observed the local media hold
+in 2.15–3.45 ms and the pending signal in 28.50–30.13 ms after clicking.
+The reopened sessions made zero capture requests, including after
+explicit resume. No action tasks or provider calls were created.
+These measurements used Chrome's synthetic device and
+local Vosk. They do not measure physical audio or crew behavior.
+
+The authenticated loopback regression also verified that a buffered
+resume could not defeat the signal and a fresh status command could
+still be sent after the mute settled. The source suite passed 151 tests.
+All eight browser contract suites, targeted typing, lint, compilation,
+dependencies and the 158-file wheel comparison passed. The packaged
+suites covered 464 distinct tests. Two streamed Calendar fixtures had
+expected the earlier generic approval reply. The updated assertions
+verify the unconfirmed delivery and confirm that the early approval
+caused no Calendar write. Both fixtures then passed on the prior and
+current wheels through fresh approval and verified Calendar completion.
+The commands, artifact hashes and before/after results are in the private
+`.vance/crew-browser-signal-evidence-index.json`.
+
+```powershell
+$wheel = Get-Item .vance/wheels/crew-browser-signal/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -q test_pilot_local_voice.LocalCrewTests.test_browser_priority_mute_survives_disconnect_with_a_locked_journal
+./.vance/activity-env/Scripts/python.exe .vance/probe-browser-priority-reconnect.py after .vance/new-crew-reconnect.jsonl
+```
+
+The owner task remained disabled and spending was $0. The next crew gate
+is a rehearsal with separate participants and an independent human channel,
+including physical audio and explicit private reconnect. The earlier
+rehearsals below record the previous browser retry behavior and the
+separate operator control.
+
 ## Hold the browser mute while the journal is busy
 
 **Human channel · mute** stops local playback and microphone capture,

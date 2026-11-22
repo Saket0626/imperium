@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Active increment — carry browser priority mute across reconnect
+
+- The dry-crew browser's Human channel control stops media locally and
+  publishes the operator mute signal from the authenticated socket. On
+  reconnect the host applies that pending signal before normal input.
+- All three native Chrome fixture runs kept the mute through a busy
+  journal and disconnect. All three runs on the prior wheel lost it.
+  Explicit resume left capture and speech off until the user enables
+  them. Owner runtime disabled, $0. Participant acceptance remains open.
+
 ## Active increment — explain what happened to an early approval
 
 - VANCE distinguishes unconfirmed review delivery from an approval

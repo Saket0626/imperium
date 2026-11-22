@@ -12,7 +12,7 @@ let transcriptReview=null;
 let recognitionInterruptions=false;
 let recognitionAvailable=false;
 let closed=false,companyMuted=false,speechRequested=true,voiceReviewRequired=false;
-let priorityPending=null,browserMute=false,browserMuteRequest=null;
+let priorityPending=null,browserMute=false,browserMuteRequest=null,crewPriorityControl=false;
 let activitySamples=[];
 let endpointEnabled=false,endpointSamples=[];
 let replyPresentation=false;
@@ -448,6 +448,7 @@ function requestPriorityMute(review=null){
   clearPrivateMedia(true);companyPreference(null);
   el('send').disabled=true;el('priority').disabled=true;
   status('Muted for human communication. Saving the mute.');
+  if(crewPriorityControl&&review===null){send({type:'priority-mute',request:browserMuteRequest});return;}
   send({type:'text',text:'Priority mute',request:browserMuteRequest,...(review===null?{}:{review})});
 }
 function recognitionState(value){
@@ -497,6 +498,7 @@ ws.onmessage=({data})=>{
   if(value.type==='home-drafts-reset'){homePreference(value.company,true);return;}
   if(value.type==='home-drafts'||value.type==='home-drafts-error'){receiveHome(value);return;}
   if(value.type==='ready')endpointEnabled=value.endpoint_protocol==='vance-asr-endpoint-v1';
+  if(value.type==='ready')crewPriorityControl=value.priority_control===true;
   if(value.type==='ready')replyPresentation=value.presentation_protocol==='vance-reply-presentation-v1';
   if(value.type==='ready'){workSpeechSupported=value.work_speech===true;el('speak-work').disabled=!workSpeechSupported;}
   if(value.type==='ready')el('activity-state').textContent=value.activity?.mode==='shadow'?'Local speech timing is ready. It observes audio only while your microphone is on.':'Local speech timing is off.';
