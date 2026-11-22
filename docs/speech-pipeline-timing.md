@@ -1,5 +1,76 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Ask for fresh words when local decoders disagree about the opening
+
+The signed loopback phone host can opt into a second local decoder
+before admitting a final transcript after mixed playback or during a
+fresh restatement. It checks the same post-filter PCM as the primary
+decoder. It retains up to six seconds of audio in memory for the
+check and uses one worker per call. Ordinary dry turns skip the check.
+
+The opening rule can request a generic repeat. Alternate words stay
+out of playback, history, reasoning and the action path. Agreement,
+an empty result, a disagreement elsewhere or a 1.25-second timeout
+leave the primary admission decision in force. New speech cancels
+the check and supersedes the earlier capture. Admission still checks
+the original capture context. The opt-in is limited to the local host
+constructor and replay harness.
+
+The matched quiet fixtures stopped both previously admitted opening
+errors. With shifted echo, the studio question asked for a second
+repeat. With steady echo, the garbled “please do not cancel” asked for
+a repeat and the fresh capture admitted the exact request. The
+full-level retry run still needed another studio repeat and admitted
+one “a” / “the” difference in the booking phrase. The request's
+opening and booking day were preserved in that case.
+
+| Signed synthetic PCMU outcomes | Count |
+| --- | ---: |
+| Exact admission on the first capture | 2 |
+| Exact admission after fresh speech | 7 |
+| Further repeat needed | 6 |
+| Missed turn | 1 |
+| Inexact admission | 1 |
+| Backchannel, echo or noise control preserved | 3 |
+
+The host waited 172 ms median and 234 ms nearest-rank p95 for 12
+completed comparison checks. Those measurements cover the worker
+wait and polling on loopback. The explicit timeout fixture exercises
+a blocked decoder separately.
+
+The signed Calendar fixture kept the pending Thursday request out of
+review while the decoders disagreed. Fresh exact Friday words led to
+one bound RCS review. Fixture delivery and fresh approval preceded
+one verified Friday 3–4 p.m. Central Calendar write and the matching
+receipt. Separate signed fixtures exercised the full deadline and
+late results after fresh speech. The timeout retained only accepted
+primary words. The stale-result case recorded only the newer turn.
+
+```powershell
+$wheel = Get-Item .vance/wheels/signed-opening-comparison/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+$models = @('--model','.vance/vosk-acoustic-window/6','--shadow-whisper','.vance/whisper-tiny-en-d026532')
+foreach ($echo in @('shifted','steady')) {
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py --source wheel @models --compare-openings --held-out --echo $echo --output .vance/NEW-opening-$echo.jsonl
+}
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py --source wheel @models --compare-openings --held-out --echo shifted --repeat-level full --output .vance/NEW-opening-full.jsonl
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py --source wheel @models --compare-openings --waveforms .vance/interruption-baseline-waveforms.json --include-controls --echo shifted --output .vance/NEW-opening-controls.jsonl
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+$suites = @('test_pilot_bandwidth_voice','test_pilot_calendar_plan','test_pilot_messages','test_pilot_voice_interruption','test_pilot_windows_phone_synth','test_pilot_render_grade','test_pilot_profiles')
+./.venv/Scripts/python.exe -m unittest @suites
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest @suites
+```
+
+Source and the exact wheel each passed 270 tests. Ruff, formatting,
+targeted typing, compilation and dependency checks passed. All 158
+packaged runtime files matched the source checkout. Wheel SHA-256
+`5df394164d0b4e674df77149be8523b79f8c28dd95070f71fb6c86c18035b8e2`.
+The runs used synthetic phone audio, signed loopback transport and
+local provider fixtures. The owner task stayed disabled. No provider
+traffic or spending occurred. Actual handset and carrier-call
+verification remain open.
+
 ## Compare leading words on the capture that entered history
 
 The local Whisper comparison now records the first capture and the

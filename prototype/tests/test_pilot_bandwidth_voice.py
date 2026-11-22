@@ -233,7 +233,14 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     @contextmanager
     def stream_speech(
-        self, decoder, synthesize, *, analysis_fixture=None, simulated_source=False, readback_decoder=None
+        self,
+        decoder,
+        synthesize,
+        *,
+        analysis_fixture=None,
+        simulated_source=False,
+        readback_decoder=None,
+        compare_readback_opening=False,
     ):
         from websockets.exceptions import InvalidStatus
         from websockets.sync.client import connect
@@ -246,6 +253,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             synthesize=synthesize,
             analysis_fixture=analysis_fixture,
             readback_decoder=readback_decoder,
+            compare_readback_opening=compare_readback_opening,
         )
         settings = ET.fromstring(host.offer.bxml())[0].attrib
         authorization = basic(settings["destinationUsername"], settings["destinationPassword"])
@@ -301,7 +309,115 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_generic_readback_requires_fresh_words_before_pending_calendar_review(self):
         self.stream_pending_restatement()
 
-    def stream_pending_restatement(self, native=None):
+    def test_opening_comparison_asks_for_fresh_words_before_bound_review(self):
+        calls = []
+
+        def alternate(pcm, cancelled):
+            calls.append(len(pcm))
+            return "actually thursday of that week" if len(calls) == 1 else "actually friday of that week"
+
+        result = self.stream_pending_restatement(readback_decoder=alternate)
+        self.assertEqual(
+            [row["opening_comparison"] for row in result["timing"] if "opening_comparison" in row],
+            ["opening-disagreement", "agree"],
+        )
+        self.assertEqual(result["fixture_calendar_writes"], 1)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all(0 < size <= 6 * 32000 for size in calls))
+
+    def test_opening_comparison_timeout_keeps_only_primary_words(self):
+        self.stream_opening_comparison_deadline(new_speech=False)
+
+    def test_opening_comparison_discards_result_after_new_speech(self):
+        self.stream_opening_comparison_deadline(new_speech=True)
+
+    def stream_opening_comparison_deadline(self, *, new_speech):
+        opening = "Tell me something."
+        weak = "Check the studio today."
+        primary = "Could you check whether the studio is free?"
+        fresh = "Tell me one more thing."
+        self.model.plan = {"reply": "I'm listening.", "action": None}
+        decode_started, decode_cancelled = threading.Event(), threading.Event()
+        calls = []
+        spoken = []
+
+        class Decoder(SpeechFixture):
+            def flush(self):
+                self.word_confidences = tuple(0.3 if self.text == weak else 0.99 for _ in self.text.split())
+                return self.text
+
+        def alternate(pcm, cancelled):
+            calls.append(len(pcm))
+            if len(calls) > 1:
+                return fresh
+            decode_started.set()
+            if cancelled.wait(5):
+                decode_cancelled.set()
+            return "Check whether the studio is free."
+
+        def synthesize(reply, token):
+            token.check()
+            spoken.append(reply["text"])
+            if len(spoken) == 1:
+                return b"\x08" * (70 * 320)
+            return bytes([32 + len(spoken)]) * 320
+
+        def hear(client, marker):
+            for _ in range(80):
+                event = json.loads(client.recv(timeout=5))
+                if (
+                    event["eventType"] == "playAudio"
+                    and base64.b64decode(event["media"]["payload"]) == marker * 320
+                ):
+                    return
+            self.fail("Expected audio was not submitted")
+
+        with (
+            self.stream_speech(
+                lambda: Decoder({b"\xa0": opening, b"\x90": weak, b"\x84": primary, b"\x87": fresh}),
+                synthesize,
+                simulated_source=True,
+                readback_decoder=alternate,
+                compare_readback_opening=True,
+            ) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+            send(b"\xa0" * (160 * 14))
+            hear(client, b"\x08")
+            send(b"\x90" * (160 * 24))
+            hear(client, b"\x22")
+            self.assertEqual(spoken[1], render_event("transcript_readback", channel="voice"))
+            send(b"\xff" * (160 * 23) + b"\x84" * (160 * 20))
+            self.assertTrue(decode_started.wait(4))
+            if new_speech:
+                send(b"\x87" * (160 * 20))
+            hear(client, b"\x23")
+            self.assertTrue(decode_cancelled.wait(1))
+            self.assertEqual(
+                spoken,
+                ["I'm listening.", render_event("transcript_readback", channel="voice"), "I'm listening."],
+            )
+            stop_media()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.assertEqual(
+            [row["opening_comparison"] for row in host.report["timing"] if "opening_comparison" in row],
+            ["agree" if new_speech else "timeout"],
+        )
+        with self.store.db() as db:
+            turns = [
+                row[0]
+                for row in db.execute(
+                    "SELECT content FROM messages WHERE event_id LIKE 'local-voice:%' AND role='user' ORDER BY id"
+                )
+            ]
+        self.assertEqual(turns, [opening, fresh if new_speech else primary])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(len(calls), 2 if new_speech else 1)
+
+    def stream_pending_restatement(self, native=None, *, readback_decoder=None):
         texts = self.rcs_review_route()
         http = self.calendar_fixture()
         opening = "Preview style Butler."
@@ -379,10 +495,19 @@ class BandwidthVoiceTests(unittest.TestCase):
                 (lambda: native.decoder)
                 if native
                 else lambda: Decoder(
-                    {b"\xa0": opening, b"\x90": weak, b"\x85": "yes", b"\x86": weak, b"\x84": correction}
+                    {
+                        b"\xa0": opening,
+                        b"\x90": weak,
+                        b"\x85": "yes",
+                        b"\x86": weak,
+                        b"\x84": correction,
+                        b"\x87": "actually friday of that week",
+                    }
                 ),
                 synthesize,
                 simulated_source=native is None,
+                readback_decoder=readback_decoder,
+                compare_readback_opening=readback_decoder is not None,
             ) as (host, client),
             paced_carrier(client) as (send, stop_media),
         ):
@@ -436,7 +561,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                 review_index = 2 if clipped else len(repeat_inputs) + 1
                 self.assertEqual(receive(client, review_index, done=not clipped), 0)
                 repeated_restatement = bool(
-                    native and not clipped and spoken[review_index] in {repeat, repeat_louder}
+                    (native or readback_decoder)
+                    and not clipped
+                    and spoken[review_index] in {repeat, repeat_louder}
                 )
                 if repeated_restatement:
                     readbacks += 1
@@ -1143,6 +1270,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         ):
             with self.subTest(watch=watch, mixed=mixed, first=first, more=more):
                 call = object.__new__(_Call)
+                call.compare_readback_opening = False
                 capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, watch, "")
                 capture.gate.confirmed = True
                 capture.voiced = 6400
@@ -1183,6 +1311,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         ):
             with self.subTest(mixed=mixed, expected=expected):
                 call = object.__new__(_Call)
+                call.compare_readback_opening = False
                 capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, True, "")
                 capture.gate.confirmed = True
                 capture.voiced = 6400
@@ -1214,6 +1343,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         ):
             with self.subTest(expected=expected):
                 call = object.__new__(_Call)
+                call.compare_readback_opening = False
                 capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, False, "")
                 capture.voiced = 6400
                 capture.awaiting_restatement = True
@@ -1891,6 +2021,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         for ending in ("expiry", "cancel", "finish"):
             with self.subTest(ending=ending):
                 call = object.__new__(_Call)
+                call.compare_readback_opening = False
                 capture = _Capture("repair", 0, 0, (), 0, 0, 10, 1920, 10.12, True, "I can check")
                 capture.voiced = 1920
                 call.capture = capture

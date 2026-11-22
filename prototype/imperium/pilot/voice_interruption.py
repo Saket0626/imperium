@@ -18,6 +18,24 @@ def words(text):
     return re.findall(r"[^\W_]+(?:'[^\W_]+)*", text.casefold().replace("’", "'"), re.UNICODE)
 
 
+def opening_comparison(primary, alternate):
+    """Find localized disagreement without deciding which decoder is right."""
+    shared_suffix = 0
+    for original, other in zip(reversed(primary), reversed(alternate)):
+        if original != other:
+            break
+        shared_suffix += 1
+    if not alternate:
+        decision = "alternate-empty"
+    elif primary == alternate:
+        decision = "agree"
+    elif shared_suffix >= 3 and max(len(primary), len(alternate)) - shared_suffix <= 3:
+        decision = "opening-disagreement"
+    else:
+        decision = "other-disagreement"
+    return decision, shared_suffix
+
+
 def echo_prefix(tokens, reference):
     """Bounded alignment with a partial last word, never arbitrary substitutions."""
     if not tokens or not reference:

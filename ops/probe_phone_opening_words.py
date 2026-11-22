@@ -11,7 +11,7 @@ from imperium.pilot.audio import Mulaw16k
 from imperium.pilot.local_voice import OfflineRecognizer
 from imperium.pilot.profiles import render_event
 from imperium.pilot.reasoning import Cancellation
-from imperium.pilot.voice_interruption import uncertain_transcript, words
+from imperium.pilot.voice_interruption import opening_comparison, uncertain_transcript, words
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
 from probe_bandwidth_interruptions import voiced_extent
 from probe_phone_date_corrections import whisper_decoder
@@ -146,19 +146,9 @@ def compare_openings(result, expected, leading):
         return {"decision": "capture-unavailable", "capture": capture}
     primary = turns[0]
     second = words(alternate["final_transcript"] or "")
-    if not second:
-        return {"decision": "alternate-empty", "capture": capture}
-    shared_suffix = 0
-    for original, other in zip(reversed(primary), reversed(second)):
-        if original != other:
-            break
-        shared_suffix += 1
-    if primary == second:
-        decision = "agree"
-    elif shared_suffix >= 3 and max(len(primary), len(second)) - shared_suffix <= 3:
-        decision = "opening-disagreement"
-    else:
-        decision = "other-disagreement"
+    decision, shared_suffix = opening_comparison(primary, second)
+    if decision == "alternate-empty":
+        return {"decision": decision, "capture": capture}
     return {
         "decision": decision,
         "capture": capture,
@@ -211,6 +201,9 @@ def main():
     parser.add_argument("--echo", choices=("dry", *_ECHO), required=True)
     parser.add_argument("--repeat-level", choices=("same", "full"), default="same")
     parser.add_argument("--shadow-whisper", type=Path, help="Compare existing local Whisper offline")
+    parser.add_argument(
+        "--compare-openings", action="store_true", help="Enable the local phone-host comparison"
+    )
     parser.add_argument("--include-controls", action="store_true")
     parser.add_argument("--require-accurate-admission", action="store_true")
     args = parser.parse_args()
@@ -218,6 +211,8 @@ def main():
         parser.error("--repeat-level full requires --held-out")
     if args.include_controls and args.held_out:
         parser.error("--include-controls uses the original waveform manifest")
+    if args.compare_openings and not args.shadow_whisper:
+        parser.error("--compare-openings requires --shadow-whisper")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
     from vosk import Model, SetLogLevel
 
@@ -240,6 +235,8 @@ def main():
                 restatement=restatement,
                 final_decoders=(("whisper", alternate),) if alternate else (),
                 restatement_decoders=(("whisper", alternate),) if alternate else (),
+                readback_decoder=alternate if args.compare_openings else None,
+                compare_readback_opening=args.compare_openings,
                 inspect_capture=None
                 if args.held_out or alternate or expected is None
                 else lambda *capture: compare(model, stimulus, expected, *capture),

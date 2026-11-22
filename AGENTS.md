@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest opt-in opening comparison evidence in docs/speech-pipeline-timing.md.
+  The isolated phone host held both earlier opening errors. Timeout and
+  newer-speech fixtures verified the primary fallback and stale-result fence.
+  The bound Friday Calendar fixture wrote once after fresh RCS approval.
+  Owner disabled, $0. Wider voice and handset acceptance remain open.
+
 - Latest two-decoder evidence in docs/speech-pipeline-timing.md.
   The lab grade compares the capture that entered history. It
   flagged both opening errors and zero of ten exact admissions in

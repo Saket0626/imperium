@@ -56,6 +56,7 @@ def trial(
     matched_prefix=False,
     decoder_factory=None,
     readback_decoder=None,
+    compare_readback_opening=False,
     restatement=None,
     return_readback_ms=None,
     overlap_readback_ms=None,
@@ -161,6 +162,7 @@ def trial(
                 decoder_factory or (lambda: OfflineRecognizer(model, include_word_confidence=True)),
                 render,
                 readback_decoder=readback_decoder,
+                compare_readback_opening=compare_readback_opening,
             ) as (
                 host,
                 client,
@@ -350,6 +352,14 @@ def trial(
                 }
                 for row in host.report["timing"]
                 if row["kind"] == "candidate-readback"
+            ],
+            "opening_comparisons": [
+                {
+                    name: row.get(name)
+                    for name in ("opening_comparison", "readback_check_ms", "kind", "submitted_samples")
+                }
+                for row in host.report["timing"]
+                if "opening_comparison" in row
             ],
             "readback_audio_complete": bool(next_clip and received_after_clear[: len(next_clip)] == next_clip)
             if capture_readback

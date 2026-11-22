@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — ask for fresh words on opening disagreement
+
+- The isolated phone host can compare final openings after mixed playback
+  or during a restatement. A localized disagreement asks for fresh words.
+  The alternate has no authority. The 1.25-second deadline keeps the
+  primary result and newer speech supersedes the checked capture.
+- Twenty signed synthetic calls held both earlier opening errors. Nine
+  admitted exact words, six needed a repeat, one was missed, one differed
+  by an article and three controls completed. Host check median/p95 was
+  172/234 ms over 12 checks. The signed Calendar fixture wrote one Friday
+  event after an exact, delivered RCS review and fresh approval.
+  Source and exact wheel each passed 270 tests.
+- Next, replay the studio question with a second fresh recording in the
+  same signed call, then use the quiet cancellation and correction cases
+  to check recognition and retry behavior across more voices. Keep the
+  comparison opt-in pending that evidence. Owner disabled, $0. Live
+  handset and carrier-call verification remain open.
+  [Phone comparison evidence](docs/speech-pipeline-timing.md#ask-for-fresh-words-when-local-decoders-disagree-about-the-opening)
+
 ## Active increment — compare opening words on the admitted capture
 
 - The shadow comparison tracks the first capture and fresh
