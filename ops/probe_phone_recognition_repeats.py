@@ -147,6 +147,8 @@ def trace_call(
     return_readback_ms=None,
     overlap_readback_ms=None,
     clip_returned_readback=False,
+    inspect_capture=None,
+    should_restate=None,
 ):
     decoder = RecordedDecoder(model)
     wire = sha256()
@@ -159,10 +161,15 @@ def trace_call(
     primary_cue = None
     captured_final = None
     playback_pcm = bytearray()
+    raw_frames = []
+    decoder_chunks = []
+    stimulus_start = None
     tail_frames = filtered_tail_frames = 0
 
     def receive(call, frame):
         nonlocal tail_frames, filtered_tail_frames
+        if inspect_capture is not None:
+            raw_frames.append(frame)
         capture = call.capture
         tail = (
             capture
@@ -189,6 +196,12 @@ def trace_call(
         if submitted is not None:
             provisional_capture = capture
             playback_pcm.extend(submitted)
+            if inspect_capture is not None:
+                decoder_chunks.append(submitted)
+
+    def before_stimulus(start):
+        nonlocal stimulus_start
+        stimulus_start = start * 2  # The capture clock uses 16 kHz samples.
 
     def frame(sequence, packet):
         wire.update(packet)
@@ -249,7 +262,7 @@ def trace_call(
         patch.object(bandwidth_speech_host._Call, "_decode", decode),
         nullcontext() if attenuation else patch.object(PhoneEcho, "reduce", lambda _, frame, now: frame),
         patch.object(bandwidth_speech_host._Call, "_send_to_decoder", send)
-        if provisional_decoders or final_decoders
+        if provisional_decoders or final_decoders or inspect_capture is not None
         else nullcontext(),
     ):
         began = perf_counter()
@@ -269,6 +282,8 @@ def trace_call(
             return_readback_ms=return_readback_ms,
             overlap_readback_ms=overlap_readback_ms,
             clip_returned_readback=clip_returned_readback,
+            before_stimulus=before_stimulus if inspect_capture is not None else None,
+            should_restate=should_restate,
         )
         wall_ms = (perf_counter() - began) * 1000
     steps = tuple(decoder.steps)
@@ -312,6 +327,18 @@ def trace_call(
             if captured_final is not None and 0 < len(playback_pcm) <= 12 * 32000
             else {},
         }
+    if inspect_capture is not None:
+        result["capture_comparison"] = (
+            inspect_capture(
+                stimulus_start,
+                provisional_capture.start,
+                decoder_chunks,
+                raw_frames,
+                captured_final,
+            )
+            if provisional_capture is not None and captured_final is not None
+            else None
+        )
     return result | {
         "trial_ms": wall_ms,
         "whole_wire_sha256": wire.hexdigest(),

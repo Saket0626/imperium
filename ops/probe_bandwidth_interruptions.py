@@ -60,6 +60,8 @@ def trial(
     return_readback_ms=None,
     overlap_readback_ms=None,
     clip_returned_readback=False,
+    before_stimulus=None,
+    should_restate=None,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
@@ -73,6 +75,7 @@ def trial(
     clips: list[tuple[str, str]] = []
     first_clip = b""
     next_clip = b""
+    next_reply = None
     capture_readback = (
         readback_decoder is not None or restatement is not None or return_readback_ms is not None
     )
@@ -98,12 +101,13 @@ def trial(
             release_render.set()
 
     def render(reply, token):
-        nonlocal first_clip, next_clip
+        nonlocal first_clip, next_clip, next_reply
         clip = synthesize(reply, token)
         if not clips:
             first_clip = clip
         elif capture_readback and not next_clip:
             next_clip = clip
+            next_reply = reply["text"]
         clips.append((reply["text"], sha256(clip).hexdigest()))
         if during_render and len(clips) == 1:
             first_rendered.set()
@@ -215,6 +219,8 @@ def trial(
                         assert len(received_first) >= _MATCHED_ECHO_LEAD_BYTES
                     sent_before_stimulus = len(received_first)
                     assert bool(sent_before_stimulus) != during_render
+                if before_stimulus is not None:
+                    before_stimulus(supplied)
                 send(
                     stimulus,
                     resume_byte=case.get("resume_byte"),
@@ -254,7 +260,12 @@ def trial(
                             restatement_sent_at = time.monotonic()
                             send(returned_readback[offset:])
                         send(quiet * 62)
-                    if restatement is not None and delivered and overlap_readback_ms is None:
+                    if (
+                        restatement is not None
+                        and delivered
+                        and overlap_readback_ms is None
+                        and (should_restate is None or should_restate(next_reply))
+                    ):
                         # Separate the fresh caller turn from the readback's echo tail.
                         send(quiet * 24)
                         restatement_sent_at = time.monotonic()

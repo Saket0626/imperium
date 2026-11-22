@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest quiet speech evidence in docs/speech-pipeline-timing.md.
+  An offline substitution isolated the shifted-return opening error
+  to 160–320 ms. A clean restatement passed and the matched Calendar
+  reviews verified one Friday fixture event each. Owner disabled, $0.
+
 - Latest playback pause evidence in docs/speech-pipeline-timing.md.
   Sustained speech activity still paused on returned speech and a
   backchannel. Both experimental holds stay in the lab. Owner

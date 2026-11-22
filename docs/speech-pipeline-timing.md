@@ -1,5 +1,60 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Locate the quiet words lost during a shifted return
+
+The signed local probe records the exact decoder packet boundaries,
+then compares the same capture before filtering, after filtering and
+with the aligned synthetic caller signal alone. It substitutes short
+spans offline while leaving all other samples and packet boundaries
+in place. The observed decoder transcript must match the offline
+replay of the actual filtered bytes. Analysis saves hashes, scores
+and transcript evidence from these synthetic inputs.
+
+In the shifted-return quiet fixture, the unfiltered result began
+“we can count” and the filtered result began “the can stay.” The
+known caller said “could you stay.” Substituting only the 160–320 ms
+span from the start of the stimulus recovered the exact phrase
+without a low-confidence word. Substituting the first 160 ms left
+the error. These replacements use the known synthetic waveform.
+The steady return and the louder Friday correction passed with
+the current filter. The shifted quiet run asked for fresh words.
+Playing the same caller clip after that prompt without the echo
+produced one exact quiet turn.
+
+The Calendar fixture returns a 640 ms prefix of the actual spoken
+style preview into the caller's split correction. The replay
+requires the exact Friday review, verifies that nothing executes
+before approval, and checks one matching event and follow-up after
+signed RCS delivery and approval. The repeat branch checks that a
+bare acknowledgment still leaves the original request waiting.
+
+The source and wheel each reproduced the four diagnosis cases with
+matched phone, returned audio and reply hashes. Two additional
+Calendar calls per build verified the bound review and wrote one
+Friday 3–4 PM Central fixture event each. With the steady return,
+both calls needed the additional fresh recording. With the shifted
+return, both recognized the exact correction on the first capture
+with the leading “wait” lost. Neither Calendar path used the model.
+The first fixture incorrectly required a repeat in both cases.
+The final grader accepts a direct result only when the recorded
+material words, bound review and verified event all match.
+
+Source and package each passed 77 focused tests. Ruff lint and
+format and compilation passed. Owner runtime stayed disabled and
+spend was $0. The next filter experiment should test reacquisition
+around the 160 ms delay change with the unaffected control cases
+held fixed. Physical handset audio and actual calls remain open.
+
+```powershell
+$wheel = Get-Item .vance/wheels/pending-phone-restatement/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+$model = '.vance/vosk-acoustic-window/6'
+foreach ($echo in @('shifted','steady')) {
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py --source wheel --model $model --waveforms .vance/interruption-baseline-waveforms.json --echo $echo --output .vance/NEW-opening-$echo.jsonl
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_pending_restatement.py --source wheel --model $model --fault split --returned-preview $echo
+}
+```
+
 ## Compare early pauses before a Calendar restatement
 
 The signed replay compares shadow activity with a 240 ms hold on

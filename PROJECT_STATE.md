@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — isolate quiet words lost during a shifted return
+
+- Native decoder input and aligned caller-only audio show that a
+  160–320 ms substitution recovers the exact quiet opening in the
+  shifted-return fixture. A fresh replay after the repeat prompt
+  enters history once. The steady return admitted the first capture.
+- Four matched pending Calendar calls returned actual preview audio.
+  The steady condition needed fresh words, and the shifted condition
+  kept the exact date correction with the first “wait” masked. Each
+  verified one event after delivery of the bound RCS review and
+  fresh approval.
+- Source and package each passed 77 tests. Next, evaluate a filter
+  that reacquires around the delay change with matched controls.
+  Owner disabled, $0. Actual handset and call remain open.
+  [Quiet speech evidence](docs/speech-pipeline-timing.md#locate-the-quiet-words-lost-during-a-shifted-return)
+
 ## Active increment — compare early pauses before a phone restatement
 
 - Matched synthetic phone trials compared shadow activity and 240 ms
@@ -11,8 +27,8 @@
   audio remain open. Owner runtime disabled, $0.
 - All three matched Calendar replays produced one verified Friday
   fixture event after exact RCS review and fresh approval. Source and
-  package passed 77 focused checks each. Next, check why quiet words
-  need a repeat with returned playback and grade fresh readback.
+  package passed 77 focused checks each. The quiet-word trace is
+  recorded above.
   [Playback pause evidence](docs/speech-pipeline-timing.md#compare-early-pauses-before-a-calendar-restatement)
 
 ## Active increment — require fresh words after a phone repeat prompt

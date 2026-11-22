@@ -313,6 +313,8 @@ class BandwidthVoiceTests(unittest.TestCase):
         repeat = render_event("transcript_readback", channel="voice")
         spoken, rendered, received = [], [], []
         preview_received = bytearray()
+        returned_preview = getattr(native, "returned_preview", None)
+        presented_initial = None
         repeat_inputs = (b"\x90", b"\x85") if native else (b"\x90", b"\x85", b"\x86")
         if clipped:
             repeat_inputs = ()
@@ -348,7 +350,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             rendered.append(audio)
             return audio
 
-        def receive(client, index, *, done=True):
+        def receive(client, index, *, done=True, minimum_samples=0):
             chunks = bytearray()
             clears = 0
             for _ in range(300):
@@ -363,7 +365,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                 if index == 1 and not clears:
                     continue
                 chunks.extend(packet)
-                if not done or (len(rendered) > index and len(chunks) >= len(rendered[index])):
+                if (not done and len(chunks) >= minimum_samples) or (
+                    done and len(rendered) > index and len(chunks) >= len(rendered[index])
+                ):
                     self.assertTrue(rendered[index].startswith(chunks), spoken)
                     received.append(len(chunks))
                     return clears
@@ -383,12 +387,16 @@ class BandwidthVoiceTests(unittest.TestCase):
         ):
 
             def say(code, *, quiet=False):
+                nonlocal presented_initial
                 audio = native.audio[code] if native else code * (160 * 20)
+                if code == b"\x90" and returned_preview is not None:
+                    audio = returned_preview(bytes(preview_received[:5120]), audio)
+                    presented_initial = sha256(audio).hexdigest()
                 prelude = b"\xff" * 6400 if quiet else b""
                 send(prelude + audio + b"\xff" * (-len(audio) % 160))
 
             say(b"\xa0")
-            receive(client, 0, done=False)
+            receive(client, 0, done=False, minimum_samples=5120 if returned_preview is not None else 0)
             self.assertEqual(spoken[0], preview_profile("butler"))
             self.rcs_text("pending-before-repeat", pending)
             with self.store.db() as db:
@@ -401,10 +409,17 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertEqual(http.create_count, 0)
                 self.assertEqual(self.model.contexts, [])
 
+            review_index = None
+            readbacks = 0
             for index, code in enumerate(repeat_inputs, start=1):
                 say(code, quiet=index > 1)
                 self.assertEqual(receive(client, index), int(index == 1), host.report)
+                if index == 1 and returned_preview is not None and spoken[index] != repeat:
+                    self.assertIn("The corrected Calendar request is ready for review", spoken[index])
+                    review_index = index
+                    break
                 self.assertEqual(spoken[index], repeat, (index, host.report))
+                readbacks += 1
                 self.assertEqual(self.store.task(original)["state"], "waiting")
                 assert_no_review()
             if clipped:
@@ -413,17 +428,20 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertIn("give me the full updated details", spoken[1])
                 self.assertEqual(self.store.task(original)["state"], "cancelled")
                 assert_no_review()
-            say(b"\x84", quiet=True)
-            review_index = 2 if clipped else len(repeat_inputs) + 1
-            self.assertEqual(receive(client, review_index, done=not clipped), 0)
-            repeated_restatement = bool(native and not clipped and spoken[review_index] == repeat)
-            if repeated_restatement:
-                self.assertEqual(self.store.task(original)["state"], "waiting")
-                assert_no_review()
-                say(b"\x87", quiet=True)
-                correction = "actually friday of that week"
-                review_index += 1
-                self.assertEqual(receive(client, review_index, done=False), 0)
+            repeated_restatement = False
+            if review_index is None:
+                say(b"\x84", quiet=True)
+                review_index = 2 if clipped else len(repeat_inputs) + 1
+                self.assertEqual(receive(client, review_index, done=not clipped), 0)
+                repeated_restatement = bool(native and not clipped and spoken[review_index] == repeat)
+                if repeated_restatement:
+                    readbacks += 1
+                    self.assertEqual(self.store.task(original)["state"], "waiting")
+                    assert_no_review()
+                    say(b"\x87", quiet=True)
+                    correction = "actually friday of that week"
+                    review_index += 1
+                    self.assertEqual(receive(client, review_index, done=False), 0)
             self.assertIn("in your RCS thread", spoken[review_index])
             self.assertEqual(len(self.model.contexts), int(clipped))
             self.assertEqual(self.store.task(original)["state"], "cancelled")
@@ -446,7 +464,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(host.report["turns"], review_index + 1)
         self.assertEqual(
             [row["kind"] for row in host.report["timing"]].count("transcript-readback"),
-            len(repeat_inputs) + int(repeated_restatement),
+            readbacks,
         )
         with self.store.db() as db:
             rows = db.execute(
@@ -455,6 +473,9 @@ class BandwidthVoiceTests(unittest.TestCase):
         transcripts = ["preview style butler" if native else opening]
         if clipped:
             transcripts.append(clipped_text)
+        if returned_preview is not None and not readbacks and rows[-1][0] == "actually friday of that week":
+            # The return can mask the standalone Wait while leaving the exact repair intact.
+            correction = rows[-1][0]
         self.assertEqual([row[0] for row in rows], [*transcripts, correction])
         self.assertEqual(http.create_count, 1)
         (event,) = http.events.values()
@@ -474,9 +495,11 @@ class BandwidthVoiceTests(unittest.TestCase):
             "model_fixture_requests": len(self.model.contexts),
             "resolution": "full-request" if clipped else "carried-window",
             "repeated_restatement": repeated_restatement,
+            "initial_readback": readbacks > 0,
             "preview_render_sha256": sha256(rendered[0]).hexdigest(),
             "preview_received_sha256": sha256(preview_received).hexdigest(),
             "preview_received_samples": len(preview_received),
+            "presented_initial_sha256": presented_initial,
         }
 
     def rcs_review_route(self):
