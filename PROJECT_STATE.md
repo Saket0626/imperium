@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — recover a stale Calendar reschedule after an RSVP
+
+- A fresh read of the same event can recover a date-only reschedule when
+  the guest addresses still match the reviewed list. VANCE carries that
+  list and its notification setting into a fresh review.
+- A signed RCS fixture kept the approval gate after a guest accepted.
+  One conditional update used the fresh event version and left the RSVP
+  and guest details in Google. Changed guests, an incomplete list and
+  the rejected event version stayed on hold. All 465 distinct packaged
+  tests passed. See docs/action-corrections.md.
+- Owner disabled, original outbound SMS HTTP 403 preserved, $0.
+
 ## Active increment — preserve Calendar guest details during rescheduling
 
 - The exact approved guest list remains in the review and receipt check.

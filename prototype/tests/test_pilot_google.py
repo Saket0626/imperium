@@ -873,6 +873,16 @@ class GoogleTests(unittest.TestCase):
             self.execute("calendar.update", update | {"summary": "Stale overwrite"}, "update2")
         self.assertEqual(self.http.patch_count, 1)
 
+    def test_calendar_date_review_rejects_the_rejected_event_version(self):
+        args = self.event_args()
+        original = self.execute("calendar.create", args)
+        previous = args | {"event_id": original.external_id, "etag": original.data["etag"], "attendees": []}
+        begin = len(self.http.calls)
+        with self.assertRaisesRegex(ProviderError, "^calendar-fresh-event-needs-manual-review$"):
+            self.connector.current_event_for_date_review(previous, lambda: True)
+        self.assertEqual([method for method, _, _ in self.http.calls[begin:]], ["GET"])
+        self.assertEqual(self.http.patch_count, 0)
+
     def test_calendar_update_preserves_guest_details_after_lost_response(self):
         args = self.event_args() | {"attendees": ["guest@example.test"], "send_updates": "all"}
         original = self.execute("calendar.create", args)

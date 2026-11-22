@@ -370,6 +370,11 @@ _EVENTS = {
         "robotic": "Fresh review unavailable. The change is on hold.",
         "friend": "I couldn't prepare a new review from the current booking, so the change is on hold.",
     },
+    "calendar_refresh_guests_changed": {
+        "butler": "The guest list has changed since the review. Please confirm the exact guest list for a new review.",
+        "robotic": "The guest list changed. Confirm the exact list for a new review.",
+        "friend": "The guest list changed since the review. Please confirm who should be invited before we try again.",
+    },
     "calendar_correction_review": {
         "butler": "Google Calendar confirmed the original booking. I have prepared an update to that event. ",
         "robotic": "Original booking confirmed in Google Calendar. Update drafted. ",

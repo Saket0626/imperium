@@ -1345,7 +1345,9 @@ class Pilot:
                 )
             elif task["kind"] == "revision_reconcile" and task["args"].get("calendar_refresh"):
                 message = render_event(
-                    "calendar_refresh_unverified",
+                    "calendar_refresh_guests_changed"
+                    if failure.code == "calendar-refresh-guests-changed"
+                    else "calendar_refresh_unverified",
                     preferences=self.store.account(task["account_id"])["preferences"],
                 )
             elif failure.code == "approval-payload-unverified":

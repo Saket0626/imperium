@@ -990,15 +990,17 @@ class GoogleConnector:
             raise ProviderError("invalid-google-response")
         if (
             event.get("status") != "confirmed"
+            or event.get("etag") == previous["etag"]
             or event.get("eventType", "default") != "default"
             or event.get("recurrence")
             or event.get("recurringEventId")
             or event.get("locked")
-            or event.get("attendeesOmitted")
-            or event.get("attendees", []) != []
         ):
             raise ProviderError("calendar-fresh-event-needs-manual-review")
         try:
+            reviewed_attendees = previous["attendees"]
+            reviewed_emails = sorted(self._address(address).casefold() for address in reviewed_attendees)
+            current_emails = self._event_attendee_emails(event)
             start, end = event["start"], event["end"]
             zone = start.get("timeZone") or end.get("timeZone") or previous["timezone"]
             if any(point.get("timeZone", zone) != zone for point in (start, end)):
@@ -1012,13 +1014,15 @@ class GoogleConnector:
                 "start": self._instant(start["dateTime"]).astimezone(local).isoformat(),
                 "end": self._instant(end["dateTime"]).astimezone(local).isoformat(),
                 "timezone": zone,
-                "attendees": [],
-                "send_updates": "none",
+                "attendees": reviewed_attendees,
+                "send_updates": previous.get("send_updates", "none") if reviewed_attendees else "none",
             }
             _validate(current, CAPABILITIES["calendar.update"]["parameters"])
             self._event_payload(current, "", "", update=True)
         except (AttributeError, KeyError, TypeError, ValueError, ProviderError):
             raise ProviderError("calendar-fresh-event-needs-manual-review") from None
+        if current_emails != reviewed_emails:
+            raise ProviderError("calendar-refresh-guests-changed")
         return current
 
     def _get_message(self, message_id, authorized, *, format="full"):

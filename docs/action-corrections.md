@@ -7,6 +7,60 @@ handset → correction → approved Google action → verified handset reply pat
 still unaccepted because outbound Build SMS returns HTTP 403. No new live Google writes,
 carrier call, public ingress, paid resource or Hume audio were used.
 
+## Recover a stale Calendar reschedule after an RSVP
+
+When a date-only update fails because the event changed, a fresh read
+can recover the proposal if the complete guest list matches what the
+owner reviewed. A changed guest response can produce a new event version
+without changing the guest addresses. The refreshed review keeps the
+exact addresses and notification setting. It needs its own delivery
+receipt and owner approval before dispatch. [Google Calendar event read](https://developers.google.com/workspace/calendar/api/v3/reference/events/get)
+· [Conditional modification](https://developers.google.com/workspace/calendar/api/guides/version-resources)
+
+A read that still shows the rejected version leaves the change on hold.
+If the current guest addresses differ, VANCE asks the owner to confirm
+the guest list for a new review. A partial response also holds the
+change. RSVP comments and unreviewed guest addresses stay out of the
+text reply. [Google Calendar attendee fields](https://developers.google.com/workspace/calendar/api/v3/reference/events)
+
+The signed RCS fixture made an initial booking and then refused a stale
+reschedule before any PATCH. With the model offline, the next owner
+request read the new version and produced a fresh review. An early
+approval left the event untouched. A new approval after delivery
+produced one PATCH against the fresh version, preserved the RSVP and
+optional flag, and confirmed the saved time in the reply. Changed and
+incomplete guest fixtures made no PATCH.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/calendar-update-attendees/*.whl).FullName
+$focus = '-k','stale_guest_calendar_refresh','-k','rejects_the_rejected_event_version','test_pilot_google','test_pilot_bandwidth_voice.BandwidthVoiceTests'
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/stale-guest-calendar
+$wheel = (Get-Item .vance/wheels/stale-guest-calendar/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..3 | ForEach-Object {
+    & $python -m unittest -q @focus
+    if ($LASTEXITCODE) { throw 'The focused Calendar tests failed' }
+}
+& $python -m unittest -q test_pilot_google test_pilot_receipts test_pilot_revisions test_pilot_google_review test_pilot_calendar_plan test_pilot_bandwidth_integration test_pilot_rbm.RbmTests test_pilot_profiles test_pilot_profile_threads test_pilot_privacy
+& $python -m unittest -v -k calendar -k stale_event test_pilot_bandwidth_voice.BandwidthVoiceTests test_pilot_voice_service.VoiceServiceTests
+```
+
+All 430 related tests and 35 Calendar call tests passed, for 465
+distinct packaged tests. The four focused cases passed three runs.
+All 159 packaged runtime files match source. Lint, formatting,
+compilation, dependency checks, and typing for the connector and
+profiles passed. The engine type check reproduced its existing
+`isinstance` diagnostic on both packages.
+
+These runs used signed message fixtures and the Calendar connector
+against a fixture service. The saved Bandwidth outbound 403 still gates
+handset verification. Owner runtime disabled, $0.
+
 ## Preserve guest details during an approved Calendar update
 
 The Calendar review keeps the exact guest addresses and event version.
@@ -536,10 +590,12 @@ fresh review for the current event version. The read cannot dispatch an
 update. Delivery of the new review and a new approval are required.
 
 The retry preserves the current title and leaves the description in
-Calendar. This path handles confirmed, timed,
-nonrecurring events without guests. A changed time or time zone that would
-change the intended move asks for an exact new request. A guest list,
-recurrence, all-day event, or missing proof leaves the change on hold.
+Calendar. This checkpoint originally handled confirmed, timed,
+nonrecurring events without guests. The
+[later guest checkpoint](#recover-a-stale-calendar-reschedule-after-an-rsvp)
+also handles an unchanged, complete guest list. A changed time or time
+zone that would change the intended move asks for an exact new request.
+Recurrence, an all-day event, or missing proof leaves the change on hold.
 At dispatch the connector uses the newly reviewed version, with an
 `If-Match` header when it sends the patch.
 [Google Calendar version rules](https://developers.google.com/workspace/calendar/api/guides/version-resources)

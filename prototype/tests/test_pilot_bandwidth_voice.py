@@ -716,6 +716,116 @@ class BandwidthVoiceTests(unittest.TestCase):
             "period", "before", correct=True, race="stale-review", refresh_stale="disconnect-after-review"
         )
 
+    def stale_calendar_guest_review(self, attendee_read):
+        http, request = self.calendar_guest_voice_request()
+        texts = self.rcs_review_route()
+        self.model.plan["action"]["arguments"]["attendees"] = ["joe@example.test"]
+        self.rcs_text(
+            "book-with-guest",
+            request.replace("invite Joe", "invite joe@example.test and send all updates"),
+        )
+        self.drain()
+        [created] = self.actions()
+        self.rcs_review_delivery(texts, 0)
+        self.now += 1
+        receipt_index = len(texts)
+        self.rcs_approve("approve-book-with-guest", created["id"])
+        self.drain()
+        self.assertEqual(self.store.task(created["id"])["state"], "verified")
+        self.rcs_review_delivery(texts, receipt_index)
+        self.pilot.reasoner = None
+
+        begin = len(texts)
+        self.now += 1
+        self.rcs_text("propose-guest-reschedule", "Actually, Friday of that week, same time.")
+        self.drain()
+        _, stale = self.actions()
+        self.assertEqual(self.store.task(stale["id"])["state"], "proposed")
+        self.rcs_review_delivery(texts, begin)
+        [event] = http.events.values()
+        event["etag"] = '"outside-guest-edit"'
+        if attendee_read == "changed":
+            event["attendees"] = [{"email": "unreviewed@example.test"}]
+        elif attendee_read == "incomplete":
+            event["attendeesOmitted"] = True
+        else:
+            event["attendees"] = [
+                {
+                    "email": "joe@example.test",
+                    "responseStatus": "accepted",
+                    "optional": True,
+                    "comment": "Private guest note",
+                }
+            ]
+        self.now += 1
+        self.rcs_approve("approve-old-guest-reschedule", stale["id"])
+        self.drain()
+        self.assertEqual(self.store.task(stale["id"])["error"], "calendar-version-changed")
+        self.assertEqual(http.patch_count, 0)
+        before = len(http.calls)
+        first_reply = len(texts)
+        self.now += 1
+        self.rcs_text("refresh-guest-reschedule", f"REVISE {stale['id']}: Friday of that week, same time.")
+        self.drain()
+        self.assertEqual([method for method, _, _ in http.calls[before:]], ["GET"])
+        self.assertEqual((http.create_count, http.patch_count, len(self.model.contexts)), (1, 0, 1))
+        return http, texts, first_reply
+
+    def test_stale_guest_calendar_refresh_preserves_rsvp_with_a_fresh_approval(self):
+        http, texts, first_reply = self.stale_calendar_guest_review("same")
+        _, _, fresh = self.actions()
+        proposal = self.store.task(fresh["id"])
+        self.assertEqual(proposal["state"], "proposed")
+        self.assertIsNone(proposal["approved_until"])
+        args = proposal["args"]["arguments"]
+        self.assertEqual(args["etag"], '"outside-guest-edit"')
+        self.assertEqual(args["attendees"], ["joe@example.test"])
+        self.assertEqual(args["send_updates"], "all")
+        self.assertEqual(args["start"], "2026-12-04T14:00:00-06:00")
+        review = "".join(item["text"] for item in texts[first_reply:])
+        self.assertIn("joe@example.test", review)
+        self.assertNotIn("Private guest note", review)
+        self.assertIn("APPROVE " + fresh["id"], review)
+
+        self.now += 1
+        self.rcs_approve("early-fresh-guest-review", fresh["id"])
+        self.drain()
+        self.assertEqual(self.store.task(fresh["id"])["state"], "proposed")
+        self.assertEqual(http.patch_count, 0)
+        self.rcs_review_delivery(texts, first_reply)
+        self.now += 1
+        self.rcs_approve("approved-fresh-guest-review", fresh["id"])
+        self.drain()
+        self.assertEqual(self.store.task(fresh["id"])["state"], "verified")
+        self.assertEqual(http.patch_count, 1)
+        [event] = http.events.values()
+        self.assertEqual(event["start"]["dateTime"], args["start"])
+        self.assertEqual(event["end"]["dateTime"], args["end"])
+        self.assertEqual(event["attendees"][0]["responseStatus"], "accepted")
+        self.assertTrue(event["attendees"][0]["optional"])
+        [wire] = [options for method, _, options in http.calls if method == "PATCH"]
+        self.assertEqual(wire["headers"]["If-Match"], '"outside-guest-edit"')
+        self.assertEqual(wire["params"], {"sendUpdates": "all"})
+        self.assertNotIn("attendees", wire["json"])
+        followups = "".join(item["text"] for item in texts[first_reply:])
+        self.assertIn("Confirmed in Google Calendar", followups)
+        self.assertNotIn("Private guest note", followups)
+
+    def test_stale_guest_calendar_refresh_holds_changed_guests_for_confirmation(self):
+        http, texts, first_reply = self.stale_calendar_guest_review("changed")
+        self.assertEqual(len(self.actions()), 2)
+        reply = "".join(item["text"] for item in texts[first_reply:])
+        self.assertIn("guest list changed", reply)
+        self.assertNotIn("unreviewed@example.test", reply)
+        self.assertNotIn("APPROVE ", reply)
+        self.assertEqual(http.patch_count, 0)
+
+    def test_stale_guest_calendar_refresh_holds_an_incomplete_guest_read(self):
+        http, texts, first_reply = self.stale_calendar_guest_review("incomplete")
+        self.assertEqual(len(self.actions()), 2)
+        self.assertNotIn("APPROVE ", "".join(item["text"] for item in texts[first_reply:]))
+        self.assertEqual(http.patch_count, 0)
+
     def finish_refreshed_clock_review(self, texts, http, stale_id, scenario):
         begin = len(http.calls)
         first_reply = len(texts)

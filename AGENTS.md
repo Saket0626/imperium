@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest stale Calendar guest review evidence in docs/action-corrections.md.
+  A complete read with matching guest addresses can use a new event
+  version for fresh review. Changed guests stay on hold. Owner disabled, $0.
+
 - Latest Calendar reschedule evidence in docs/action-corrections.md.
   A matching guest list stays out of the Google PATCH. Incomplete guest
   data cannot authorize a write or a verified receipt. Owner disabled, $0.
