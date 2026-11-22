@@ -16,6 +16,7 @@ from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
 from imperium.pilot.store import Store
 from imperium.pilot.audio import PcmFrame, TurnBinding
 from imperium.pilot.expression import AnalysisPermit, ExpressionSidecar, HumeExpression
+from imperium.pilot.profiles import validate_communication
 from imperium.pilot.voice_analysis import CaptureAnalysis, FixtureTransport
 from imperium.pilot.voice_capture import packet
 
@@ -314,6 +315,35 @@ class VoiceAnalysisTests(unittest.TestCase):
             self.assertEqual(self.store.receive("owner", event, command), "accepted")
             self.assertEqual(session.analysis_preferences() is not None, available)
 
+    def test_cached_cadence_is_neutral_after_context_change_while_reader_is_held(self):
+        self.preferences()
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        armed, entered, release = threading.Event(), threading.Event(), threading.Event()
+
+        def preferences(**kwargs):
+            if armed.is_set():
+                entered.set()
+                release.wait(3)
+            return session.analysis_preferences(**kwargs)
+
+        analysis = CaptureAnalysis(session, preferences, fixture="confusion")
+        self.addCleanup(analysis.close)
+        self.addCleanup(release.set)
+        settings = validate_communication(self.store.account("owner")["preferences"]["communication"])
+        binding = analysis.start(settings, context=session.context_generation())
+        analysis.offer(bytes(3200), communication=settings)
+        deadline = time.monotonic() + 1
+        while not analysis.sidecar.snapshot()["measurements"] and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertEqual(analysis.delivery(binding, settings)["speed_factor"], 0.9)
+        armed.set()
+        self.assertTrue(entered.wait(0.5))
+        self.assertEqual(self.store.receive("owner", "other-context", "Company on personal"), "accepted")
+        self.assertEqual(analysis.delivery(binding, settings), {"extra_silence_ms": 0, "speed_factor": 1.0})
+        self.assertFalse(release.is_set())
+        self.assertEqual(analysis.sidecar.snapshot()["retired_by"], "invalidated")
+
     def test_asr_segment_does_not_cut_off_a_sentence_before_patience_finish(self):
         self.preferences()
         with self.lab() as (lab, ws):
@@ -377,14 +407,14 @@ class VoiceAnalysisTests(unittest.TestCase):
         original = LocalVoiceSession.analysis_preferences
         block, worker_waiting, voice_waiting, release = (threading.Event() for _ in range(4))
 
-        def delayed_preferences(session):
+        def delayed_preferences(session, **kwargs):
             if block.is_set():
                 waiting = (
                     worker_waiting if threading.current_thread().name == "vance-expression" else voice_waiting
                 )
                 waiting.set()
                 release.wait(3)
-            return original(session)
+            return original(session, **kwargs)
 
         with (
             patch.object(LocalVoiceSession, "analysis_preferences", delayed_preferences),
@@ -426,10 +456,10 @@ class VoiceAnalysisTests(unittest.TestCase):
         original = LocalVoiceSession.analysis_preferences
         waiting, release = threading.Event(), threading.Event()
 
-        def delayed_preferences(session):
+        def delayed_preferences(session, **kwargs):
             waiting.set()
             release.wait(3)
-            return original(session)
+            return original(session, **kwargs)
 
         with (
             patch.object(LocalVoiceSession, "analysis_preferences", delayed_preferences),

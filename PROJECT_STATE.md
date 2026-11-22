@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — retire expression analysis when context changes
+
+- Browser and phone analysis bind worker checks to the context at capture
+  start. In signed phone loopback, an old capture could no longer open
+  analysis or send a queued frame after a private context switch. Cached
+  cadence became neutral while the analysis reader was still held.
+- All 618 distinct packaged tests passed. Nine neutral Vosk and Windows
+  SAPI loopback replies submitted their first audio at a median 782 ms
+  and p95 814 ms after estimated speech end.
+- Owner disabled, $0. Live Hume eligibility, physical listening and the
+  Bandwidth outbound 403 remain open. See docs/voice-analysis-lab.md.
+
 ## Active increment — keep scheduled lead work at its reviewed time
 
 - Scheduled lead reviews show the exact date, time and offset. Too-early

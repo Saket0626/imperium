@@ -44,6 +44,7 @@ from imperium.pilot.audio import Mulaw16k, PcmFrame, TurnBinding, decode_mulaw
 from imperium.pilot.calendar_plan import CLOCK_QUESTION_REPLY, PERIOD_QUESTION_REPLY
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
+from imperium.pilot.expression import ExpressionSidecar
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.lifecycle import run_web
 from imperium.pilot.local_voice import LocalVoiceSession
@@ -2016,11 +2017,11 @@ class BandwidthVoiceTests(unittest.TestCase):
                 received_frames.append(frame)
             return send(transport, frame)
 
-        def read(session):
+        def read(session, **kwargs):
             if blocked_reader:
                 entered.set()
                 release.wait(5)
-            return preferences(session)
+            return preferences(session, **kwargs)
 
         decoder = native_decoder or SpeechFixture({b"\xa0": "What time is it?"})
         feed = decoder.feed
@@ -2109,6 +2110,81 @@ class BandwidthVoiceTests(unittest.TestCase):
             "pcm_audio": bytes(received),
             "reply": spoken[0][0],
         }
+
+    def _phone_analysis_context_switch(self, hold_read, expected_opens):
+        self.store.set_preferences(
+            "owner", {"communication": {"analysis": {"enabled": True, "provider": "hume-expression"}}}
+        )
+        entered, release, observed = threading.Event(), threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        preferences, run = LocalVoiceSession.analysis_preferences, ExpressionSidecar._run
+        open_transport, send = FixtureTransport.open, FixtureTransport.send
+        reads, opens, frames = 0, 0, 0
+
+        def read(session, **kwargs):
+            nonlocal reads
+            reads += 1
+            if reads == hold_read:
+                entered.set()
+                release.wait(4)
+            return preferences(session, **kwargs)
+
+        def finish(sidecar):
+            try:
+                run(sidecar)
+            finally:
+                observed.set()
+
+        def open_provider(transport):
+            nonlocal opens
+            opens += 1
+            if hold_read == 1:
+                observed.set()
+            return open_transport(transport)
+
+        def send_frame(transport, value):
+            nonlocal frames
+            if isinstance(value, bytes):
+                frames += 1
+                observed.set()
+            return send(transport, value)
+
+        with (
+            patch.object(LocalVoiceSession, "analysis_preferences", read),
+            patch.object(ExpressionSidecar, "_run", finish),
+            patch.object(FixtureTransport, "open", open_provider),
+            patch.object(FixtureTransport, "send", send_frame),
+            self.stream_speech(
+                lambda: SpeechFixture({b"\xa0": "What time is it?"}),
+                lambda *_: b"\x89" * 320,
+                analysis_fixture="confusion",
+            ) as (host, client),
+        ):
+            try:
+                for sequence in range(1, 7):
+                    client.send(media_frame(sequence, b"\xa0" * 160))
+                self.assertTrue(entered.wait(2))
+                self.assertEqual(
+                    self.store.receive("owner", "new-private-scope", "Company on personal"), "accepted"
+                )
+                release.set()
+                self.assertTrue(observed.wait(2))
+                self.assertEqual(opens, expected_opens)
+                self.assertEqual(frames, 0)
+                client.send(json.dumps(stream_event("stop")))
+                self.assertTrue(host.done.wait(3))
+            finally:
+                release.set()
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.assertEqual(host.report["turns"], 0)
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
+
+    def test_phone_analysis_cannot_open_after_private_context_change(self):
+        self._phone_analysis_context_switch(hold_read=1, expected_opens=0)
+
+    def test_phone_analysis_cannot_send_queued_audio_after_private_context_change(self):
+        self._phone_analysis_context_switch(hold_read=2, expected_opens=1)
 
     def test_streamed_progress_is_withdrawn_if_work_finishes_during_synthesis(self):
         self.stream_calendar_work(finish_during_synthesis=True)

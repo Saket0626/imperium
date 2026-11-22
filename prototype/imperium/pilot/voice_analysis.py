@@ -102,6 +102,7 @@ class CaptureAnalysis:
         self.session, self.preferences, self.fixture, self.clock = session, preferences, fixture, clock
         self.lock = threading.RLock()
         self.binding = None
+        self.context = None
         self.sidecar = None
         self.started = 0.0
         self.samples = 0
@@ -113,11 +114,11 @@ class CaptureAnalysis:
         return binding is not None and binding == self.binding
 
     def current(self, binding):
-        return self._bound(binding) and self._current_preferences() is not None
+        return self._bound(binding) and self._current_preferences(self.context) is not None
 
-    def _current_preferences(self):
+    def _current_preferences(self, context):
         try:
-            return self.preferences()
+            return self.preferences() if context is None else self.preferences(expected_context=context)
         except Exception:
             return None
 
@@ -128,7 +129,7 @@ class CaptureAnalysis:
         analysis = communication["analysis"]
         return analysis["enabled"] and analysis["provider"] == "hume-expression"
 
-    def start(self, communication, *, allow_analysis=True):
+    def start(self, communication, *, allow_analysis=True, context=None):
         self.invalidate()
         with self.lock:
             if self.sidecar and not self.last_cleanup:
@@ -138,6 +139,7 @@ class CaptureAnalysis:
             self.binding = TurnBinding(
                 self.session.id, "unverified-input", secrets.token_hex(12), self.serial
             )
+            self.context = context
             self.started, self.samples = self.clock(), 0
             if allow_analysis and self.fixture and self.last_cleanup:
                 provider = HumeExpression(
@@ -148,7 +150,7 @@ class CaptureAnalysis:
                     clock=self.clock,
                 )
                 self.sidecar = ExpressionSidecar.from_preferences(
-                    self._current_preferences,
+                    lambda: self._current_preferences(context),
                     provider,
                     initial_preferences={"communication": communication or {}},
                     current=self._bound,
@@ -179,6 +181,13 @@ class CaptureAnalysis:
             if not self._bound(binding) or self.sidecar is None or communication is None:
                 return {"extra_silence_ms": 0, "speed_factor": 1.0}
             cue = self.sidecar.take(binding, retain=True, allow=self._enabled(communication))
+            if (
+                cue is not None
+                and self.context is not None
+                and not self.session.analysis_context_current(self.context)
+            ):
+                self.sidecar.invalidate()
+                cue = None
             adjustment = cadence(cue, current=binding, now=self.clock())
             # An explicit saved speed always wins, including an explicit 1.0.
             speed = 1.0 if communication["voice"]["speed_explicit"] else adjustment.speed_factor
@@ -198,6 +207,7 @@ class CaptureAnalysis:
             if binding is not None and not self._bound(binding):
                 return
             self.binding = None
+            self.context = None
             if self.sidecar:
                 self.sidecar.invalidate()
                 # Never block the voice loop waiting for a provider thread.

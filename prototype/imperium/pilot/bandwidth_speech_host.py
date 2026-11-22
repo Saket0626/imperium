@@ -562,7 +562,7 @@ class _Call:
             self.capture = capture
             if self.analysis is not None:
                 capture.analysis_communication = communication
-                capture.analysis_binding = self.analysis.start(communication)
+                capture.analysis_binding = self.analysis.start(communication, context=context)
             for packet in self.preroll:
                 self._feed(capture, packet)
             self.preroll.clear()

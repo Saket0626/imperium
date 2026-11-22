@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest capture context evidence in docs/voice-analysis-lab.md. A new
+  context cannot authorize the old analysis transport or frame. Cached
+  cadence stays neutral if its context expired. Owner disabled, $0.
+
 - Latest scheduled lead evidence in docs/lead-workflows.md. Review shows
   the exact time and offset. Approval received too early stays unqueued,
   and restart preserves the original earliest dispatch time. Owner

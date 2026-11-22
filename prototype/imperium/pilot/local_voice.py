@@ -168,13 +168,26 @@ class LocalVoiceSession:
                 row if row is not None and self.pilot.google_reply_current(self.account_id, journal) else None
             )
 
-    def analysis_preferences(self):
+    def analysis_preferences(self, *, expected_context=None):
         with self.store.read_db() as db:
             row = self._active_session(db, preferences=True)
             if row is None:
                 return None
-            _, muted, review_required = voice_capture_policy(self.store, self.account_id, db=db)
-            return None if muted or review_required else json.loads(row[0])
+            context, muted, review_required = voice_capture_policy(self.store, self.account_id, db=db)
+            if muted or review_required or (expected_context is not None and context != expected_context):
+                return None
+            return json.loads(row[0])
+
+    def analysis_context_current(self, expected_context):
+        """Skip stale cadence without waiting for the analysis settings reader."""
+        if self.closed or self.store.clock() >= self.expires:
+            return False
+        try:
+            with self.store.read_db(timeout=0, snapshot=False) as db:
+                context, muted, review_required = voice_capture_policy(self.store, self.account_id, db=db)
+                return context == expected_context and not (muted or review_required)
+        except sqlite3.Error:
+            return False
 
     def current(self, generation, *, require_transport=True):
         # Called inside Store transactions too; read-only WAL connection is safe.
@@ -1828,7 +1841,9 @@ class BrowserVoiceLab:
                         watch_generation = session.generation
                     captures.add(capture)
                     # A room transcript can contain people who did not opt in.
-                    binding = analysis.start(communication, allow_analysis=not review_required)
+                    binding = analysis.start(
+                        communication, allow_analysis=not review_required, context=capture_context
+                    )
                     try:
                         media = CaptureStream(capture, binding, value["format"], clock=self.clock)
                         recognizer.start(capture, binding, ordered_host=watch is not None)

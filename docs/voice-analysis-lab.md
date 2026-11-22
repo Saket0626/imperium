@@ -1,5 +1,60 @@
 # Expression sidecar in the local voice lab
 
+## Retire analysis when the conversation context changes
+
+Browser and carrier capture now bind the analysis worker's preference
+reads to the context saved at capture start. A change of context retires
+the pending open or queued audio from the former capture. Opt-in in the
+new context cannot revive it. Before applying a cached cue, the voice path
+checks the current context with a local read that does not wait on the
+analysis worker. A stale or unavailable context check keeps delivery at
+the normal settings. The existing mute and shared-room review rules still
+apply.
+
+Two signed Bandwidth loopback cases held the worker before provider open
+and before sending its first queued chunk. An authenticated private
+context change landed while the worker was held. The previous package
+opened the old capture and sent a queued 100 ms fixture audio chunk in
+the respective cases. The new package opened zero transports in the
+first case and sent zero frames in both. A separate case confirmed that
+the old cached cue selected 0.9 speed after the context changed. The new
+delivery path returned 1.0 while the settings worker was still held.
+There was no new conversation, proposal or text from either retired
+phone capture. These are synthetic protocol and privacy regressions.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/expression-context
+$wheel = (Get-Item .vance/wheels/expression-context/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k phone_analysis_cannot -k cached_cadence -k slow_initial -k analysis_worker test_pilot_bandwidth_voice test_pilot_voice_analysis
+& $python -m unittest -q test_pilot_expression test_pilot_voice_analysis test_pilot_local_voice test_pilot_voice_capture test_pilot_recognition_worker test_pilot_voice_evaluation
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_company_controls test_pilot_context_handoff test_pilot_privacy test_pilot_presence test_pilot_voice_service
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_bandwidth_integration test_pilot_messages test_pilot_rbm
+& ./.vance/activity-env/Scripts/python.exe ops/probe_phone_expression.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --input .vance/speech-path-v2-native/17ec822ca5b43f7ccba915dd.wav
+```
+
+On the exact wheel, ten matched runs used actual Vosk and Windows SAPI
+through the local carrier socket. The nine neutral cases returned
+byte-identical audio. First submission after estimated speech end took
+782 ms median and 814 ms nearest-rank p95 in those cases. The one fresh
+adapted reply used speed 0.9 and submitted at 767 ms. The blocked reader
+kept the original speed and did not delay the reply waiting for a cue.
+These are socket-submission measurements on the pinned synthetic input.
+
+The wheel passed 618 distinct tests, including the complete 164-case
+phone suite. All five focused cases passed four packaged runs. All 158
+runtime files matched source. Lint, formatting, targeted typing,
+compilation and dependency checks passed.
+
+The owner task stayed disabled. There were zero external actions and $0
+spent. Live Hume still needs independently verified entitlement, consent,
+retention and a $0 allowance. Physical listening and carrier timing
+remain open. Runs and hashes are indexed in
+`.vance/expression-context-evidence-index.json`.
+
 ## Bandwidth phone-audio comparison
 
 The explicit Bandwidth loopback host can exercise the existing
