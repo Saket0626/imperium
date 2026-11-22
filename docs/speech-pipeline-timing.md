@@ -1,5 +1,60 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Bind a short spoken time to the phone prompt that asked for it
+
+The opt-in phone host scopes a time-specific prompt to one call, the
+conversation context, and the message boundary at the disputed turn.
+Its response window opens when the full prompt has been submitted.
+A new owner message, a context change, an unfinished prompt or an
+expired window fences the bare answer. A call that can still speak
+asks for the request and time again.
+
+Within the window, a complete bare clock needs agreement on the
+hour, minute and explicit AM or PM. A missing or unavailable result
+asks for the time again. On agreement, VANCE reads back the time and
+asks what to do with it. That acknowledgment stays outside the
+owner-message journal, reasoning and action review. A later full
+request or explicit correction follows the normal review path.
+
+The signed phone replay uses controlled decoders to create the
+initial clock conflict. It then streams Windows-generated PCMU
+answers to real Vosk and Whisper for the short-time capture. The
+other work turns use the signed local voice path, synthetic
+RCS callbacks and a Calendar HTTP fixture.
+
+| Bare answer case | Observed result |
+| --- | --- |
+| David, 3:15 p.m. | Vosk and Whisper agreed. VANCE read back 3:15 p.m. and asked what to do with it. |
+| Zira, 9:15 a.m. | Both decoders agreed. The pending request remained unchanged. |
+| David, 3:15 without AM/PM | VANCE asked again for AM or PM. |
+| David, 3:15 p.m. after a newer RCS request | VANCE asked which request and time. Both requests stayed pending. |
+| David, 3:15 p.m. after expiry | VANCE asked which request and time. The original request stayed pending. |
+
+All five signed loopback calls kept the bare answer out of the
+owner-message journal and made zero model calls, proposals or
+Calendar writes at that step. A subsequent explicit Friday
+correction in the first call led to one fixture event after
+delivered RCS review and fresh approval. The other four calls
+produced zero writes. The prompt-scope regression separately
+exercised a replaced prompt object, a message arriving during
+capture, and missing or conflicting alternate results.
+
+The 155 focused source regressions, the new prompt-scope test and
+314 exact-wheel tests passed. Ruff, targeted typing, compilation
+and dependency checks passed. All 158 packaged runtime files
+matched source. Wheel SHA-256
+`0d195e8ab5fd7416a42dd7a0288ed1e790e39b8669faa4af41660eb7f4281982`.
+The owner task stayed disabled and spend was $0. Actual handset
+and carrier-call acceptance remain open.
+
+```powershell
+$wheel = Get-Item .vance/wheels/scoped-clock-answers/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_clock_answers.py --source wheel --model .vance/vosk-acoustic-window/6 --whisper .vance/whisper-tiny-en-d026532 --output .vance/NEW-clock-answers.jsonl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_revisions test_pilot_bandwidth_voice test_pilot_calendar_plan test_pilot_messages test_pilot_voice_interruption test_pilot_windows_phone_synth test_pilot_render_grade test_pilot_profiles
+```
+
 ## Preserve a pending Calendar request through a spoken time question
 
 An exact spoken time question can use the immediately preceding pending

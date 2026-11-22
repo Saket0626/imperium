@@ -49,13 +49,7 @@ def _clock_openings(spoken, numeric):
     return None
 
 
-def _cued_clock(tokens):
-    for cue in _CLOCK_CUES:
-        if tuple(tokens[: len(cue)]) == cue:
-            break
-    else:
-        return None
-    parts = tokens[len(cue) :]
+def _clock_parts(parts, *, allow_hour=False):
     period = None
     if parts[-2:] in (["a", "m"], ["p", "m"]):
         period, parts = "".join(parts[-2:]), parts[:-2]
@@ -70,10 +64,27 @@ def _cued_clock(tokens):
     elif len(parts) == 2 and re.fullmatch(r"[0-9]{2}", parts[1]):
         minute = parts[1]
     else:
-        minute = _CLOCK_MINUTES.get(tuple(parts[1:]), "00" if period and len(parts) == 1 else "")
+        minute = _CLOCK_MINUTES.get(
+            tuple(parts[1:]), "00" if (period or allow_hour) and len(parts) == 1 else ""
+        )
     if not re.fullmatch(r"(?:[1-9]|1[0-2])", hour) or not re.fullmatch(r"[0-5][0-9]", minute):
         return None
-    return cue, (hour, minute), period
+    return (hour, minute), period
+
+
+def bare_clock(tokens):
+    """A time-shaped fragment is useful only within the prompt that asked for it."""
+    return _clock_parts(tokens, allow_hour=True)
+
+
+def _cued_clock(tokens):
+    for cue in _CLOCK_CUES:
+        if tuple(tokens[: len(cue)]) == cue:
+            value = _clock_parts(tokens[len(cue) :])
+            if value is not None:
+                return cue, *value
+            break
+    return None
 
 
 def opening_comparison(primary, alternate):

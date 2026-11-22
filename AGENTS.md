@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest bare time evidence in docs/speech-pipeline-timing.md.
+  A time prompt is scoped to one call and one message boundary.
+  Both real local decoders checked the fresh bare recordings.
+  Missing AM/PM, a newer request and expiry kept work untouched.
+  Owner disabled, $0. Live phone and handset acceptance remain open.
+
 - Latest pending clock continuity evidence in docs/speech-pipeline-timing.md.
   A clear time question preserved the exact pending Calendar window.
   The opt-in phone comparison held minute and AM/PM disagreements.

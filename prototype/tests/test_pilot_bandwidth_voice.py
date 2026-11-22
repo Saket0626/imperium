@@ -33,6 +33,7 @@ from imperium.pilot.bandwidth_speech_host import (
     BandwidthSpeechHost,
     _Call,
     _Capture,
+    _ClockPrompt,
     _ReadbackCheck,
     _SpokenReply,
     _readback_candidate,
@@ -2275,6 +2276,35 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(
             _readback_candidate("Friday at two.", "Thursday at two", "I can help today"), "Friday at two."
         )
+
+    def test_bare_clock_must_agree_within_the_same_unchanged_prompt(self):
+        intake = ("America/Chicago", 7)
+        prompt = _ClockPrompt(3, intake, until=20)
+        capture = _Capture("fixture", 0, 3, intake, 0, 0, 10, 6400, 10.4, False, "", clock_prompt=prompt)
+        for live, boundary, now, alternate, decision, answer in (
+            (prompt, intake, 11, ["3", "15", "pm"], "heard", "3:15 p.m."),
+            (prompt, intake, 11, ["3", "15"], "repeat", None),
+            (prompt, intake, 11, ["3", "15", "am"], "repeat", None),
+            (prompt, intake, 11, [], "repeat", None),
+            (prompt, ("America/Chicago", 8), 11, ["3", "15", "pm"], "stale", None),
+            (prompt, intake, 21, ["3", "15", "pm"], "stale", None),
+            (_ClockPrompt(3, intake, until=20), intake, 11, ["3", "15", "pm"], "stale", None),
+        ):
+            with self.subTest(decision=decision, boundary=boundary, now=now):
+                # Even the same numeric fields in another call cannot reuse this prompt.
+                call = object.__new__(_Call)
+                call.clock_prompt = live
+                call.session = SimpleNamespace(
+                    account_id="owner", store=SimpleNamespace(intake_context=lambda _: boundary)
+                )
+                with (
+                    patch.object(call, "_start_turn") as start,
+                    patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=now),
+                ):
+                    call._finish_clock_answer("three fifteen p m", capture, {}, alternate)
+                    start.assert_called_once_with(
+                        None, capture, {"clock_answer_check": decision}, clock_answer=answer
+                    )
 
     def stream_ambiguous_echo_repeat(self, *, contaminated):
         opening = "Tell me something."

@@ -312,6 +312,16 @@ _EVENTS = {
         "robotic": "Please repeat the time and include AM or PM.",
         "friend": "Could you say the time again, with AM or PM?",
     },
+    "transcript_clock_context": {
+        "butler": "Which request and time did you mean?",
+        "robotic": "Please repeat the request and the time.",
+        "friend": "Which request did you mean, and what time?",
+    },
+    "transcript_clock_heard": {
+        "butler": "I heard ",
+        "robotic": "I heard ",
+        "friend": "I heard ",
+    },
     "transcript_candidate": {
         "butler": "I may have heard ",
         "robotic": "Possible wording ",

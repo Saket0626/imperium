@@ -33,6 +33,7 @@ from .voice_endpoint import EndpointPolicy
 from .voice_interruption import (
     InterruptionGate,
     SegmentOpening,
+    bare_clock,
     echo_prefix,
     is_backchannel,
     opening_comparison,
@@ -142,6 +143,13 @@ def _listen_loopback(handler, upgrade, port=0):
 
 
 @dataclass
+class _ClockPrompt:
+    context: int
+    intake: tuple = field(repr=False)
+    until: float = 0.0
+
+
+@dataclass
 class _Capture:
     """One bounded utterance with the context in force at speech onset."""
 
@@ -176,6 +184,7 @@ class _Capture:
     analysis_communication: dict | None = field(default=None, repr=False)
     readback_pcm: bytearray | None = field(default=None, repr=False)
     awaiting_restatement: bool = False
+    clock_prompt: _ClockPrompt | None = field(default=None, repr=False)
 
     def append_segment(self, text: str, scores: tuple[float, ...]):
         self.segments.append(text)
@@ -347,6 +356,7 @@ class _Call:
         self.readback_worker: Future | None = None
         self.readback_check: _ReadbackCheck | None = None
         self.restatement_until = 0.0
+        self.clock_prompt: _ClockPrompt | None = None
         self.future = self.pending = None
         self.work: _WorkProgress | None = None
         self.progress = None
@@ -540,6 +550,7 @@ class _Call:
                 and (self.compare_readback_opening if restatement else watch)
                 else None,
                 awaiting_restatement=restatement,
+                clock_prompt=self.clock_prompt,
             )
             self.recognition.start(capture.id, frame.binding, ordered_host=False)
             self.capture = capture
@@ -702,6 +713,9 @@ class _Call:
                         and not capture.watch
                         and not short_reply
                         and low_confidence,
+                        "clock_answer_check": "pending"
+                        if capture.clock_prompt is not None and bare_clock(tokens) is not None
+                        else None,
                     },
                 )
             elif self.analysis is not None:
@@ -734,6 +748,7 @@ class _Call:
         *,
         candidate=None,
         retry_event=None,
+        clock_answer=None,
     ):
         analysis = self.analysis
 
@@ -744,14 +759,22 @@ class _Call:
         adapt = delivery if text is not None and analysis is not None and binding is not None else None
         try:
             return self._generate_reply(
-                text, generation, event, token, carrier_generation, adapt, candidate, retry_event
+                text,
+                generation,
+                event,
+                token,
+                carrier_generation,
+                adapt,
+                candidate,
+                retry_event,
+                clock_answer,
             )
         finally:
             if analysis is not None and binding is not None:
                 analysis.invalidate(binding)
 
     def _generate_reply(
-        self, text, generation, event, token, carrier_generation, adapt, candidate, retry_event
+        self, text, generation, event, token, carrier_generation, adapt, candidate, retry_event, clock_answer
     ):
         reply = self.session.generate(
             text, generation, event, token, defer_status_playback=True, analysis_delivery=adapt
@@ -774,7 +797,8 @@ class _Call:
             kind = "candidate-readback"
         elif retry_event is not None:
             preferences = self.session.store.account(self.session.account_id)["preferences"]
-            reply["text"] = render_event(retry_event, preferences=preferences, channel="voice")
+            detail = f"{clock_answer} What would you like me to do with that time?" if clock_answer else ""
+            reply["text"] = render_event(retry_event, detail, preferences=preferences, channel="voice")
 
         def render(value):
             voice = value["voice"]
@@ -1003,6 +1027,7 @@ class _Call:
                 else None
             )
         self.generation, self.carrier_generation = reply.generation, reply.carrier_generation
+        self.clock_prompt = timings.pop("clock_prompt", None)
         self.reference, self.playback = reply.reference, reply.audio
         self.echo.replace_reply(time.monotonic())
         self.last_filtered_sample = 0
@@ -1146,6 +1171,8 @@ class _Call:
             self.echo.keep_readback_until(self.restatement_until)
         self.echo.submitted(chunk, sent_at)
         self.playback = self.playback[len(chunk) :]
+        if not self.playback and kind == "transcript-readback" and self.clock_prompt is not None:
+            self.clock_prompt.until = self.restatement_until
         if self.playback_started_at is None:
             self.playback_started_at = sent_at
             if self.metrics.get("held_for_caller"):
@@ -1254,11 +1281,14 @@ class _Call:
         timing = check.timing | {"readback_check_ms": elapsed * 1000}
         if check.primary is not None:
             primary = check.primary
+            value = check.result.result() if elapsed < _READBACK_WAIT else None
+            valid = type(value) is str and 1 <= len(value) <= 240 and value.isprintable()
+            if timing.get("clock_answer_check") == "pending":
+                self._finish_clock_answer(primary, check.capture, timing, words(value) if valid else [])
+                return
             outcome = "timeout"
             if elapsed < _READBACK_WAIT:
-                value = check.result.result()
                 # Alternate words are never played or admitted in comparison mode.
-                valid = type(value) is str and 1 <= len(value) <= 240 and value.isprintable()
                 outcome, _ = opening_comparison(words(primary), words(value) if valid else [])
             self._start_turn(
                 None if outcome in {"opening-disagreement", "clock-disagreement"} else primary,
@@ -1273,6 +1303,25 @@ class _Call:
                 check.result.result(), " ".join(capture.segments), capture.reference
             )
         self._start_turn(None, check.capture, timing, candidate=candidate)
+
+    def _finish_clock_answer(self, text, capture, timing, alternate=()):
+        prompt: _ClockPrompt | None = capture.clock_prompt
+        assert prompt is not None
+        decision, answer = "stale", None
+        if (
+            prompt is self.clock_prompt
+            and prompt.context == capture.context
+            and prompt.intake == capture.intake
+            and time.monotonic() < prompt.until
+            and prompt.intake == self.session.store.intake_context(self.session.account_id)
+        ):
+            decision = "repeat"
+            primary = bare_clock(words(text)) if text is not None else None
+            if primary is not None and primary[1] and primary == bare_clock(list(alternate)):
+                (hour, minute), period = primary
+                answer = f"{hour}:{minute} {'a.m.' if period == 'am' else 'p.m.'}"
+                decision = "heard"
+        self._start_turn(None, capture, timing | {"clock_answer_check": decision}, clock_answer=answer)
 
     def poll(self, *, packet_authorized=False):
         # receive() checks the live grant before accepting the packet. Idle
@@ -1317,14 +1366,17 @@ class _Call:
             if isinstance(capture, _CaptureRecovery) or not self._start_readback_check(
                 capture, asr_timing, text
             ):
-                self._start_turn(text, capture, asr_timing)
+                if asr_timing.get("clock_answer_check") == "pending":
+                    self._finish_clock_answer(text, capture, asr_timing)
+                else:
+                    self._start_turn(text, capture, asr_timing)
         self._poll_readback(time.monotonic())
         if self.readback_check is not None:
             return
         self._poll_work(now)
         self._poll_handoff(now)
 
-    def _start_turn(self, text, capture, asr_timing, *, candidate=None):
+    def _start_turn(self, text, capture, asr_timing, *, candidate=None, clock_answer=None):
         if self.turns >= 100:
             raise BandwidthMediaError("bandwidth-speech-turn-limit")
         self.work = None
@@ -1351,11 +1403,18 @@ class _Call:
             if self.compare_readback_opening and capture.awaiting_restatement:
                 self.restatement_until = 0.0
             self.recovery_used = False
+        self.clock_prompt = None
         retry_event = None
-        if asr_timing.get("unclear_restatement"):
-            retry_event = "transcript_readback_retry"
-        elif asr_timing.get("opening_comparison") == "clock-disagreement":
+        clock_check = asr_timing.get("clock_answer_check")
+        if clock_check == "stale":
+            retry_event = "transcript_clock_context"
+        elif clock_check == "heard":
+            retry_event = "transcript_clock_heard"
+        elif clock_check == "repeat" or asr_timing.get("opening_comparison") == "clock-disagreement":
             retry_event = "transcript_readback_clock"
+            asr_timing = asr_timing | {"clock_prompt": _ClockPrompt(capture.context, capture.intake)}
+        elif asr_timing.get("unclear_restatement"):
+            retry_event = "transcript_readback_retry"
         elif asr_timing.get("opening_comparison") == "opening-disagreement" and capture.awaiting_restatement:
             retry_event = "transcript_readback_rephrase"
         self.turns += 1
@@ -1369,6 +1428,7 @@ class _Call:
             capture.analysis_binding,
             candidate=candidate,
             retry_event=retry_event,
+            clock_answer=clock_answer,
         )
         self.future = future, asr_timing | {"end_of_speech_at": capture.last_voice_at}
 

@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Active increment — scope bare time answers to the phone prompt
+
+- The opt-in phone host opens a bounded window after submitting a
+  time prompt. Both decoders must agree on hour, minute and AM/PM.
+  VANCE reads back the value and asks for the request. The bare
+  answer does not enter task history or Calendar review.
+- Five signed loopback replays used real Vosk and Whisper for
+  Windows-generated short time answers. They covered two exact
+  readings, a missing period, a newer RCS request and expiry. Old
+  and new requests remained intact in the stale cases. The fresh
+  date correction verified one fixture event after exact review
+  and approval. Voice output on an actual handset remains open.
+- The focused source suite and the new guard test passed. The
+  packaged build passed all 314 selected regression tests.
+- Next, exercise bare AM/PM and time-window answers inside a
+  previously saved, operation-bound Calendar clarification. Keep
+  that workflow separate from the read-only recognition prompt.
+  Owner disabled, $0.
+  [Short spoken time evidence](docs/speech-pipeline-timing.md#bind-a-short-spoken-time-to-the-phone-prompt-that-asked-for-it)
+
 ## Active increment — carry the pending window across a spoken question
 
 - A clear spoken time question now reads back the immediately

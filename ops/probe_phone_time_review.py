@@ -40,7 +40,7 @@ class Decoder(SpeechFixture):
         return super().flush()
 
 
-def trial(reasoner, synthesize, *, mode="changed-opening"):
+def trial(reasoner, synthesize, *, mode="changed-opening", clock_answer=None):
     fixture = BandwidthVoiceTests()
     fixture.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
     fixture.pilot.reasoner = reasoner
@@ -49,6 +49,9 @@ def trial(reasoner, synthesize, *, mode="changed-opening"):
     calendar = fixture.calendar_fixture()
     frames, spoken = [], []
     primary, alternate = _TRIALS[mode]
+    decoder = Decoder({b"\xa0": _OPENING, b"\x90": _NOISY, b"\x84": primary, b"\x87": _FRESH})
+    if clock_answer is not None:
+        decoder = clock_answer.attach(decoder)
 
     def render(reply, token):
         waveform = synthesize(reply, token)
@@ -58,6 +61,8 @@ def trial(reasoner, synthesize, *, mode="changed-opening"):
 
     def compare(pcm, cancelled):
         assert 0 < len(pcm) <= 6 * 32000
+        if clock_answer is not None and clock_answer.active.is_set():
+            return clock_answer.compare(pcm, cancelled)
         return None if cancelled.is_set() else alternate
 
     def hear(client, index, *, partial=False, needs_clear=False):
@@ -87,7 +92,7 @@ def trial(reasoner, synthesize, *, mode="changed-opening"):
     try:
         with (
             fixture.stream_speech(
-                lambda: Decoder({b"\xa0": _OPENING, b"\x90": _NOISY, b"\x84": primary, b"\x87": _FRESH}),
+                lambda: decoder,
                 render,
                 simulated_source=True,
                 readback_decoder=compare,
@@ -118,9 +123,33 @@ def trial(reasoner, synthesize, *, mode="changed-opening"):
             }
             assert not texts and not calendar.create_count
 
+            review_index = 3
+            answer = None
+            if clock_answer is not None:
+                clock_answer.before_send(fixture)
+                clock_answer.active.set()
+                try:
+                    send(b"\xff" * (160 * 25) + clock_answer.waveform)
+                    hear(client, review_index)
+                finally:
+                    clock_answer.active.clear()
+                with fixture.store.read_db() as db:
+                    (waiting,) = db.execute(
+                        "SELECT COUNT(*) FROM tasks WHERE account_id='owner' AND kind='conversation' AND state='waiting'"
+                    ).fetchone()
+                answer = {
+                    "heard_text": spoken[review_index],
+                    "model_calls": len(reasoner.observations) - 1,
+                    "proposals": len(fixture.actions()),
+                    "provider_writes": calendar.create_count,
+                    "in_history": len(users()) > 1,
+                    "waiting_requests": waiting,
+                }
+                review_index += 1
             review = None
-            send(b"\xff" * (160 * 25) + b"\x87" * (160 * 22))
-            hear(client, 3)
+            if clock_answer is None or clock_answer.scenario == "fresh":
+                send(b"\xff" * (160 * 25) + b"\x87" * (160 * 22))
+                hear(client, review_index)
             actions = fixture.actions()
             if len(actions) == 1 and actions[0]["state"] == "proposed":
                 proposal = fixture.store.task(actions[0]["id"])
@@ -162,6 +191,7 @@ def trial(reasoner, synthesize, *, mode="changed-opening"):
         return {
             "mode": mode,
             "before_fresh_correction": before,
+            "bare_answer": answer,
             "spoken": spoken,
             "fixture_user_history": users(),
             "calendar_writes": calendar.create_count,
