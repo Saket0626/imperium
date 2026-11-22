@@ -1,5 +1,57 @@
 # Bandwidth Build pilot
 
+## Check account-level HTTP Messaging access without sending
+
+The `bandwidth-sms-access-check` command now reports whether `HTTPV2`
+appears in the account product catalog when `--read-products` is used.
+The optional `--read-http-feature` flag separately reads the account's
+HTTP Messaging settings. On success it reports whether Bandwidth provided
+a default proxy ID and keeps the ID out of the result. A denial keeps its
+HTTP status and bounded request correlation. Invalid settings remain
+unavailable. These are provider diagnostics, never send authority or
+handset delivery proof. [Bandwidth Numbers API reference](https://dev.bandwidth.com/apis/numbers-apis/numbers/)
+
+At 16:33 UTC on November 22, the existing trial credential read the
+Messaging application, number assignment and account product catalog
+with HTTP 200. The catalog listed both SMS and HTTP V2. The new account
+HTTP Messaging settings read returned 403, as did the account Messaging
+settings and location SMS feature. The provider still needs to confirm
+the existing Build number's SMS enablement and the minimum permission
+for the saved outbound 403. The new request ID is in the private support
+draft. [Build trial requirements](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
+· [Messaging HTTP errors](https://dev.bandwidth.com/docs/messaging/errors/#http-status-codes)
+
+The live run used one OAuth exchange and eight GETs. It preserved the
+owner journal and authenticated inbound evidence. No SMS was submitted,
+and no settings, roles or billing changed. Owner runtime disabled, $0.
+
+All 865 distinct packaged tests passed. The seven focused tests passed
+four packaged runs, including the denied and malformed response cases.
+All 158 packaged runtime files matched source. Ruff, targeted typing,
+compilation and dependency checks passed.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/gmail-recovery-candidates/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v -k sms_access_uses_one -k sms_access_reads_account_http -k sms_access_check_reports_saved test_pilot_bandwidth test_pilot_bandwidth_integration
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-http-access
+$wheel = (Get-Item .vance/wheels/bandwidth-http-access/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k sms_access test_pilot_bandwidth test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_service test_pilot_sms_parts test_pilot_profiles test_pilot_profile_threads test_pilot_draft_review test_pilot_reply_evidence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_leads test_pilot_calendar_plan test_pilot_receipts
+& $python -m unittest -q test_pilot_messages test_pilot_rbm_runtime test_pilot_rbm
+& $python -m unittest -q test_pilot_voice_service test_pilot_local_voice test_pilot_voice_worker_storage
+& $python -m unittest -q -k status -k exact_review -k google_disconnect test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_adversarial test_pilot_number_verification test_pilot_readiness
+$env:PYTHONPATH = $wheel
+& ./ops/vance-local.ps1 -PilotArguments @('bandwidth-sms-access-check','aarav','--read-products','--read-http-feature')
+```
+
 ## Preserve the documented submission rejection type
 
 The outbound attempt journals the HTTP status and correlation before

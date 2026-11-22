@@ -216,6 +216,21 @@ def _messaging_product(raw):
     return {"product_enabled": value in {"true", "1"}}
 
 
+def _account_http_feature(raw):
+    root = _provider_xml(raw)
+    records = root.findall("AccountHttpFeature")
+    if (
+        root.tag != "AccountHttpFeatureResponse"
+        or len(records) != 1
+        or root.find("ResponseStatus") is not None
+    ):
+        raise ValueError("provider-account-http-feature-required")
+    proxy = _xml_text(records[0], "DefaultProxyPeerId")
+    if proxy is not None and not _matches(_ACCOUNT, proxy):
+        raise ValueError("invalid-provider-default-http-proxy")
+    return {"default_proxy_id_reported": proxy is not None}
+
+
 def _account_products(raw):
     body = _json(raw)
     products = body.get("products") if type(body) is dict else None
@@ -231,13 +246,15 @@ def _account_products(raw):
     if len(messaging) > 1:
         raise ValueError("ambiguous-provider-messaging-product")
     if not messaging:
-        return {"messaging_listed": False, "sms_feature_listed": False}
+        return {"messaging_listed": False, "sms_feature_listed": False, "http_v2_feature_listed": False}
     result = {"messaging_listed": True}
     features = messaging[0].get("features")
     if features is not None:
         if type(features) is not list or any(type(name) is not str or not name.strip() for name in features):
             raise ValueError("invalid-provider-messaging-features")
-        result["sms_feature_listed"] = any(name.casefold() == "sms" for name in features)
+        normalized = {name.casefold() for name in features}
+        result["sms_feature_listed"] = "sms" in normalized
+        result["http_v2_feature_listed"] = "httpv2" in normalized
     return result
 
 
@@ -647,7 +664,15 @@ class BandwidthClient:
             return report
         return report | {"evidence": "probe-log-candidate", "candidate_status": metadata["provider_status"]}
 
-    def inspect_sms_access(self, application_id, *, number=None, read_products=False, expected_callback=None):
+    def inspect_sms_access(
+        self,
+        application_id,
+        *,
+        number=None,
+        read_products=False,
+        read_http_feature=False,
+        expected_callback=None,
+    ):
         """Observe account settings and a saved application without submitting SMS."""
         if not _matches(_APPLICATION, application_id):
             raise ValueError("invalid-bandwidth-application")
@@ -686,6 +711,14 @@ class BandwidthClient:
         if read_products:
             catalog, products = self._read(f"{origin}/products", token, decode=_account_products)
             report["account_products"] = catalog | (products or {})
+        if read_http_feature:
+            http, feature = self._read(
+                f"{origin}/products/messaging/features/http",
+                token,
+                accept="application/xml",
+                decode=_account_http_feature,
+            )
+            report["account_http_feature"] = http | (feature or {})
         return report
 
     def _inspect_sms_route(self, origin, token, application_id, application, number):

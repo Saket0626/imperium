@@ -3601,6 +3601,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 Response(403, {}),
                 Response(403, {}),
                 Response(200, {"products": {"product": [{"name": "MESSAGING", "features": ["SMS"]}]}}),
+                Response(403, b"private HTTP feature denial"),
             ]
         )
         client = BandwidthClient("1234567", "test", "secret", session=session)
@@ -3613,7 +3614,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
             redirect_stderr(stderr),
         ):
             args = ["--config", str(config), "bandwidth-sms-access-check"]
-            self.assertEqual(main(args + ["owner", "--read-products"]), 0)
+            self.assertEqual(main(args + ["owner", "--read-products", "--read-http-feature"]), 0)
             self.assertEqual(main(args + ["other"]), 2)
             factory.assert_called_once()
             store.assert_not_called()
@@ -3626,12 +3627,18 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(report["messaging_settings"], {"http_status": 403})
         self.assertEqual(report["number_details"], {"http_status": 403})
         self.assertEqual(report["application_locations"], {"http_status": 403})
+        self.assertEqual(report["account_http_feature"], {"http_status": 403})
         self.assertEqual(
             report["account_products"],
-            {"http_status": 200, "messaging_listed": True, "sms_feature_listed": True},
+            {
+                "http_status": 200,
+                "messaging_listed": True,
+                "sms_feature_listed": True,
+                "http_v2_feature_listed": False,
+            },
         )
         self.assertEqual(len(session.calls), 1)
-        self.assertEqual(len(session.reads), 5)
+        self.assertEqual(len(session.reads), 6)
         self.assertTrue(session.closed)
         self.assertEqual(self.path.read_bytes(), original)
 

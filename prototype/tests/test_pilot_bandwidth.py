@@ -455,16 +455,20 @@ class BandwidthTransportTests(unittest.TestCase):
         for status, body, expected in (
             (
                 200,
-                {"products": [{"name": "MESSAGING", "features": ["SMS", "private-feature"]}]},
-                {"messaging_listed": True, "sms_feature_listed": True},
+                {"products": [{"name": "MESSAGING", "features": ["SMS", "httpv2", "private-feature"]}]},
+                {"messaging_listed": True, "sms_feature_listed": True, "http_v2_feature_listed": True},
             ),
             (
                 200,
                 {"products": [{"name": "MESSAGING", "features": ["MMS"]}]},
-                {"messaging_listed": True, "sms_feature_listed": False},
+                {"messaging_listed": True, "sms_feature_listed": False, "http_v2_feature_listed": False},
             ),
             (200, {"products": [{"name": "MESSAGING"}]}, {"messaging_listed": True}),
-            (200, {"products": []}, {"messaging_listed": False, "sms_feature_listed": False}),
+            (
+                200,
+                {"products": []},
+                {"messaging_listed": False, "sms_feature_listed": False, "http_v2_feature_listed": False},
+            ),
             (
                 200,
                 {"products": [{"name": "MESSAGING", "features": "SMS"}]},
@@ -495,6 +499,60 @@ class BandwidthTransportTests(unittest.TestCase):
                 self.assertEqual(options["headers"]["Accept"], "application/json")
                 self.assertFalse(options["allow_redirects"])
                 self.assertTrue(catalog.closed)
+
+    def test_sms_access_reads_account_http_feature_without_disclosing_proxy_id(self):
+        def feature(contents):
+            return (
+                b"<AccountHttpFeatureResponse><AccountHttpFeature>"
+                + contents
+                + b"</AccountHttpFeature></AccountHttpFeatureResponse>"
+            )
+
+        for status, body, expected in (
+            (
+                200,
+                feature(b"<DefaultProxyPeerId>998877</DefaultProxyPeerId>"),
+                {"default_proxy_id_reported": True},
+            ),
+            (200, feature(b""), {"default_proxy_id_reported": False}),
+            (
+                200,
+                feature(
+                    b"<DefaultProxyPeerId>998877</DefaultProxyPeerId><DefaultProxyPeerId>879654</DefaultProxyPeerId>"
+                ),
+                {"evidence": "response-unavailable"},
+            ),
+            (
+                200,
+                feature(b"<DefaultProxyPeerId>invalid</DefaultProxyPeerId>"),
+                {"evidence": "response-unavailable"},
+            ),
+            (403, b"private denial", {}),
+        ):
+            with self.subTest(status=status, expected=expected):
+                feature_response = Response(status, body)
+                feature_response.headers["X-Request-Id"] = "feature-fixture"
+                session = Session([token(), Response(403, {}), Response(403, {}), feature_response])
+                result = BandwidthClient(ACCOUNT, "client", "secret", session=session).inspect_sms_access(
+                    APP, read_http_feature=True
+                )
+                self.assertEqual(
+                    result["account_http_feature"],
+                    {"http_status": status, "request_id": "feature-fixture"} | expected,
+                )
+                self.assertEqual(result["messaging_settings"], {"http_status": 403})
+                self.assertNotIn("account_products", result)
+                self.assertNotIn("998877", json.dumps(result))
+                self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+                self.assertEqual(len(session.reads), 3)
+                url, options = session.reads[-1]
+                self.assertEqual(
+                    url,
+                    f"https://api.bandwidth.com/api/v2/accounts/{ACCOUNT}/products/messaging/features/http",
+                )
+                self.assertEqual(options["headers"]["Accept"], "application/xml")
+                self.assertFalse(options["allow_redirects"])
+                self.assertTrue(feature_response.closed)
 
     def test_sms_access_matches_the_number_account_and_exact_application_location(self):
         for label, account, peers_status, peers, expected_number, expected_link in (

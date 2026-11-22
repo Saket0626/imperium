@@ -443,6 +443,7 @@ def _bandwidth_check(args, config, database):
                 provider.get("application_id"),
                 number=route["number"],
                 read_products=args.read_products,
+                read_http_feature=args.read_http_feature,
                 expected_callback=expected,
             ) | {
                 "saved_verified_inbound": verified_inbound is not None,
@@ -484,6 +485,9 @@ def parser():
     sms_access.add_argument("account")
     sms_access.add_argument(
         "--read-products", action="store_true", help="Also read the account product catalog"
+    )
+    sms_access.add_argument(
+        "--read-http-feature", action="store_true", help="Also read account-level HTTP Messaging settings"
     )
     rcs_check = sub.add_parser("rcs-readiness", help="Inspect the owner's configured RCS test route")
     rcs_check.add_argument("account")

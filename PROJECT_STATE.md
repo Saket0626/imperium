@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — check read access to Bandwidth HTTP Messaging settings
+
+- The read-only preflight distinguishes the catalog's HTTP V2 listing
+  from the credential's access to account HTTP Messaging settings.
+- Live reads confirmed the dedicated number's linked location and the
+  SMS and HTTP V2 catalog entries. The account's HTTP settings read
+  returned 403. Its private correlation is in the support draft. All
+  865 packaged tests passed.
+- The saved outbound 403 still gates the physical handset round trip.
+  Provider confirmation is needed for the current number's SMS enablement
+  and minimum access. Owner disabled, $0. See docs/bandwidth-provider.md.
+
 ## Active increment — verify Gmail recovery against existing live messages
 
 - The packaged connector recovered the November 16 self-send and reply

@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest HTTP Messaging access evidence in docs/bandwidth-provider.md.
+  The live catalog lists SMS and HTTP V2. The new account settings read
+  returned 403. Owner disabled, $0.
+
 - Latest live Gmail recovery evidence in docs/google-live-evidence.md.
   The packaged lookup verified the existing owner self-send and reply
   with a temporary journal copy. Zero Gmail writes, owner disabled, $0.
