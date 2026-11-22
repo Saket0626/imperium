@@ -7,6 +7,44 @@ handset → correction → approved Google action → verified handset reply pat
 still unaccepted because outbound Build SMS returns403. No new live Google writes,
 carrier call, public ingress, paid resource or Hume audio were used.
 
+## Keep a delayed correction from changing newer work
+
+Authenticated timed texts such as `Actually, Friday` and `REVISE`
+check for newer accepted owner input across channels before entering
+conversation or selecting a task. The check uses the earlier of
+recorded intake and a trusted provider send time. The callback for an
+older correction records a stale receipt and deduplicates later delivery
+of that provider ID. The correction stays out of model history and
+leaves the newer proposal in place.
+Ordinary messages and standalone interaction controls keep their
+existing routing and freshness checks.
+
+The prior wheel let a delayed signed SMS cancel a newer RCS Calendar
+request while it was waiting for its first review. In the reverse
+direction, a delayed signed RCS `REVISE` followed the original task ID
+and cancelled the newer SMS replacement. The updated wheel preserved
+both. Replaying the stale SMS with a newer timestamp after a database
+reopen had no effect. A fresh correction then received exact review
+over SMS, verified all review parts, accepted a fresh approval and
+created one Friday event at 2–2:30 p.m. America/Chicago. No Thursday
+event was created. A separate fixture confirmed that a later callback
+for an older RCS request still allows a correction authored after it.
+
+```powershell
+$wheel = Get-Item .vance/wheels/cross-channel-correction/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v -k cross_channel_correction test_pilot_bandwidth_voice
+```
+
+The signed inputs, callbacks and Calendar provider are local fixtures.
+The exact wheel passed 567 distinct tests. The three focused checks
+also passed four repeat runs. Ruff, typing, compilation, dependencies
+and the comparison of all 158 runtime files passed.
+The wheel hash, test commands and results are in the private
+`.vance/correction-order-evidence-index.json`. The original uncertain
+SMS and saved Bandwidth `403` remain preserved. Live handset acceptance
+is open and spending was $0.
+
 ## Stop an earlier request before its first review
 
 An authenticated material correction can arrive while the immediately

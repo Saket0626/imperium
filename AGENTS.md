@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest correction evidence in docs/action-corrections.md.
+  Timed corrections respect newer authenticated owner turns across
+  channels. A fresh correction can still request a new exact review.
+  Owner disabled, $0.
+
 - Latest phone disconnect evidence in docs/voice-text-handoff.md.
   The streaming host fences new turn admission and handoff commits
   against the bound socket state. A handoff already queued retains its

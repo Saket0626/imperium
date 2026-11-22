@@ -309,6 +309,109 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_correction_before_review_carries_the_exact_text_window(self):
         self.stream_calendar_work(rcs_review=True, before_review=True)
 
+    def test_cross_channel_correction_uses_authored_sms_time_and_fresh_approval(self):
+        self.rcs_review_route()
+        http = self.calendar_fixture()
+        request = "Schedule Radio practice for Thursday, December 3, 2026 from 2 PM to 2:30 PM."
+        correction = "Actually, Friday of that week."
+        delayed_at = self.now
+        self.now += 3
+        self.rcs_text("newer-thursday-rcs", request)
+        with self.store.db() as db:
+            (event,) = db.execute("SELECT event_id FROM messages WHERE content=?", (request,)).fetchone()
+        original = identity("owner", "conversation", event)
+        self.now += 1
+        self.sms(correction, "delayed-friday-sms", sent_at=delayed_at)
+        self.assertEqual(self.store.task(original)["state"], "waiting")
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(http.create_count, 0)
+
+        self.pilot.store = self.store = Store(self.store.path, clock=lambda: self.now)
+        self.sms(correction, "delayed-friday-sms")  # Same provider ID cannot be refreshed on replay.
+        self.assertEqual(self.store.task(original)["state"], "waiting")
+        self.assertNotIn(correction, [row["content"] for row in self.store.history("owner")])
+        self.now += 1
+        self.sms(correction, "fresh-friday-sms")
+        self.assertEqual(self.store.task(original)["state"], "cancelled")
+        self.drain()
+        [replacement] = self.actions()
+        self.assertEqual(replacement["state"], "proposed")
+        self.assertEqual(http.create_count, 0)
+        self.assertTrue(self.payloads)
+        self.deliver(0)
+        self.now += 1
+        self.sms("APPROVE " + replacement["id"], "friday-approval")
+        self.drain()
+        self.assertEqual(http.create_count, 1)
+        self.assertEqual(self.store.task(replacement["id"])["state"], "verified")
+        [calendar_event] = http.events.values()
+        self.assertEqual(calendar_event["summary"], "Radio practice")
+        self.assertEqual(calendar_event["start"]["dateTime"], "2026-12-04T14:00:00-06:00")
+        self.assertEqual(calendar_event["end"]["dateTime"], "2026-12-04T14:30:00-06:00")
+
+    def test_cross_channel_correction_cannot_follow_newer_sms_replacement(self):
+        self.rcs_review_route()
+        self.calendar_fixture()
+        action = self.store.propose_from_channel(
+            "owner",
+            "original-thursday",
+            "calendar.create",
+            {
+                "calendar_id": "primary",
+                "summary": "Radio practice",
+                "timezone": "America/Chicago",
+                "start": "2026-12-03T14:00:00-06:00",
+                "end": "2026-12-03T14:30:00-06:00",
+            },
+            current=lambda: True,
+        )
+        old_time = self.now + 1
+        self.now += 4
+        self.sms(f"REVISE {action}: Friday December 4, 2026, same time.", "newer-sms-review")
+        self.drain()
+        retired, replacement = self.actions()
+        self.assertEqual((retired["state"], replacement["state"]), ("cancelled", "proposed"))
+
+        delayed = RbmTests.signed(
+            {
+                "agentId": AGENT,
+                "senderPhoneNumber": OWNER,
+                "messageId": "delayed-rcs-revision",
+                "text": f"REVISE {action}: Monday December 7, 2026, same time.",
+                "sendTime": utc(old_time),
+            }
+        )
+        received = self.pilot.ingest_messages("owner", delayed)
+        self.assertEqual(self.store.task(replacement["id"])["state"], "proposed")
+        self.assertEqual(received, "stale-inbound")
+        self.assertEqual(self.pilot.ingest_messages("owner", delayed), "duplicate")
+        chat = RbmTests.signed(
+            {
+                "agentId": AGENT,
+                "senderPhoneNumber": OWNER,
+                "messageId": "delayed-rcs-chat",
+                "text": "Hello there.",
+                "sendTime": utc(old_time),
+            }
+        )
+        self.assertEqual(self.pilot.ingest_messages("owner", chat), "accepted")
+
+    def test_cross_channel_correction_can_follow_an_older_buffered_request(self):
+        self.rcs_review_route()
+        self.calendar_fixture()
+        request = "Schedule Radio practice for Thursday, December 3, 2026 from 2 PM to 2:30 PM."
+        authored = self.now
+        self.now += 5
+        self.rcs_text("buffered-thursday-rcs", request, sent_at=authored)
+        self.now += 1
+        self.sms("Actually, Friday of that week.", "ordered-friday-sms", sent_at=authored + 2)
+        self.drain()
+        [proposal] = self.actions()
+        self.assertEqual(proposal["state"], "proposed")
+        arguments = json.loads(proposal["args"])["arguments"]
+        self.assertEqual(arguments["start"], "2026-12-04T14:00:00-06:00")
+        self.assertEqual(arguments["end"], "2026-12-04T14:30:00-06:00")
+
     @contextmanager
     def observe_stream_connection(self):
         admitted = []
@@ -1446,14 +1549,14 @@ class BandwidthVoiceTests(unittest.TestCase):
     def rcs_approve(self, identifier, action):
         self.rcs_text(identifier, "APPROVE " + action)
 
-    def rcs_text(self, identifier, text):
+    def rcs_text(self, identifier, text, *, sent_at=None):
         signed = RbmTests.signed(
             {
                 "agentId": AGENT,
                 "senderPhoneNumber": OWNER,
                 "messageId": identifier,
                 "text": text,
-                "sendTime": utc(self.now),
+                "sendTime": utc(self.now if sent_at is None else sent_at),
             }
         )
         self.assertEqual(self.pilot.ingest_messages("owner", signed), "accepted")
@@ -4433,7 +4536,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             time.sleep(0.005)
         self.fail(f"Turn {sequence} did not reach {expected}.")
 
-    def sms(self, text, receipt):
+    def sms(self, text, receipt, *, sent_at=None):
         status, _ = self.post(
             "/sms/owner/bandwidth",
             [
@@ -4448,7 +4551,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                         "from": OWNER,
                         "to": [SERVICE],
                         "direction": "in",
-                        "time": utc(self.now),
+                        "time": utc(self.now if sent_at is None else sent_at),
                         "text": text,
                     },
                 }

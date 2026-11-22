@@ -131,6 +131,24 @@ def control_text(text):
     return repair[1].strip() if repair and repair[1].lower().rstrip(".! ") in CONTROLS else text
 
 
+def out_of_order_text_correction(db, account_id, text, sent_at):
+    """A timed correction cannot use owner context written after it was sent."""
+    wording = text.strip()
+    if not EXPLICIT.fullmatch(wording) and (
+        not REPAIR.fullmatch(wording) or control_text(wording) != wording
+    ):
+        return False
+    return (
+        db.execute(
+            "SELECT 1 FROM messages m LEFT JOIN receipts r ON r.account_id=m.account_id "
+            "AND r.event_id=m.event_id WHERE m.account_id=? AND m.role='user' AND m.created>? "
+            "AND COALESCE(r.bandwidth_created_at,r.rcs_sent_at,r.imessage_sent_at,m.created)>? LIMIT 1",
+            (account_id, sent_at, sent_at),
+        ).fetchone()
+        is not None
+    )
+
+
 def link_action(db, account_id, event_id, action_id):
     db.execute("INSERT OR IGNORE INTO owner_action_links VALUES(?,?,?)", (account_id, event_id, action_id))
 

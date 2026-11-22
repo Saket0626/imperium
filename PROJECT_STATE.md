@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — keep delayed corrections from newer work
+
+- Timed SMS and native corrections check newer owner turns across
+  channels before changing a request or its replacement. The existing
+  stale-input receipt prevents replay. A later callback for an older
+  source does not block a correction authored after that source.
+- Signed SMS and RCS fixtures preserved both newer requests. A fresh
+  cross-channel correction passed review, approval and a single
+  verified Friday Calendar create. Owner runtime disabled, $0.
+  Live handset proof remains open.
+
 ## Active increment — fence streaming turns after socket loss
 
 - The phone media stream checks its bound WebSocket alongside carrier
