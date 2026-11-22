@@ -93,6 +93,25 @@ class RecognitionGateTests(unittest.TestCase):
                 self.assertIsNone(gate.offer("for", **context))
                 self.assertIsNone(gate.offer(text, final=True, **context))
 
+    def test_stable_mixed_speech_after_one_echo_word_can_request_a_repeat(self):
+        reply = "We can talk for a while or leave a little quiet. You can stop whenever you like."
+        for partial, final, mixed, expected in (
+            ("you only got a lot for a second", "you only got a lot for a second", True, True),
+            ("you heard someone talking outside", "you heard someone talking outside today", True, False),
+            ("you only got it", "you only got it", True, False),
+            ("you only got a lot for a second", "you only got a lot for a second", False, False),
+            ("you can stop whenever you liked", "you can stop whenever you liked", True, False),
+        ):
+            with self.subTest(partial=partial, final=final, mixed=mixed):
+                gate = InterruptionGate()
+                context = {"reply": reply, "playback_filtered": True, "playback_mixed": mixed}
+                self.assertIsNone(gate.offer("you", **context))
+                self.assertIsNone(gate.offer(partial, **context))
+                decision = gate.offer(final, final=True, **context)
+                self.assertEqual(
+                    decision, {"review_required": True, "basis": "local-recognition"} if expected else None
+                )
+
     def test_hesitation_does_not_hide_a_clear_control_or_resolved_words(self):
         self.assertIsNotNone(InterruptionGate().offer("um wait"))
         gate = InterruptionGate()

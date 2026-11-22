@@ -224,12 +224,27 @@ def _distinct_mixed_tail(tokens, references):
     )
 
 
+def _distinct_mixed_words(tokens, references):
+    # One shared word can mark a capture as possible echo. A longer,
+    # stable divergence can justify a repeat, with the capture still
+    # marked as contaminated.
+    if len(tokens) < 6 or not any(tokens[0] in reference for reference in references):
+        return False
+    distinct = {
+        token
+        for token in tokens[1:]
+        if len(token) > 2 and token not in FILLER and not any(token in reference for reference in references)
+    }
+    return len(distinct) >= 4
+
+
 class InterruptionGate:
     """One ephemeral ASR segment; only decides whether to pause local playback."""
 
     def __init__(self):
         self.contaminated = False
         self.confirmed = False
+        self._mixed_partial: tuple[str, ...] = ()
 
     def offer(
         self,
@@ -246,6 +261,8 @@ class InterruptionGate:
         references = (words(reply), words(work_update))
         if self.confirmed:
             return None
+        previous_partial = self._mixed_partial
+        self._mixed_partial = tuple(tokens) if not final and playback_filtered and playback_mixed else ()
         # Some decoders spell a hum as two single letters. Without aligned
         # scores this isolated fragment is too ambiguous to interrupt playback.
         filler = is_backchannel(tokens) or (tokens == ["m", "m"] and len(word_confidences) != len(tokens))
@@ -278,7 +295,14 @@ class InterruptionGate:
                 self.contaminated = False
             return None
         if playback_filtered and self.contaminated and tokens[0] not in CONTROLS:
-            if not (final and playback_mixed and _distinct_mixed_tail(tokens, references)):
+            if not (
+                final
+                and playback_mixed
+                and (
+                    _distinct_mixed_tail(tokens, references)
+                    or (tuple(tokens) == previous_partial and _distinct_mixed_words(tokens, references))
+                )
+            ):
                 return None
         if playback_mixed and not any(token in CONTROLS for token in tokens):
             short = len(tokens) < 3

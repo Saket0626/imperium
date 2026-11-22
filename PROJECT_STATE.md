@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — request a repeat on stable overlapping phone speech
+
+- Three Vosk acoustic chunk settings missed the same quiet request over
+  a second voice. The trace showed a single echo-like word followed by
+  settled, materially different wording. The gate can now ask for a
+  fresh repeat after quiet. Ambiguous words stay out of history and
+  action review.
+- All six decoder comparison calls completed a corrected Calendar
+  fixture flow with one verified write each. The shorter settings
+  showed no consistent clear-time gain across the full calls.
+  See docs/recognition-interruption.md.
+- The final wheel requested a repeat in both previously missed clips
+  and preserved playback in the four acknowledgment or keyboard
+  controls. The uncertain wording stayed out of caller history.
+  All 629 distinct packaged tests passed.
+- Owner disabled, $0. Actual listening and the 300 ms target remain
+  open. The saved outbound 403 still needs trial-number eligibility
+  and outbound access confirmed before the owner handset run.
+
 ## Active increment — bind phone echo checks to submitted audio
 
 - A completed reply's expired words no longer hide a new “wait” during

@@ -1,5 +1,97 @@
 # Recognition-confirmed local interruption
 
+## Ask for a repeat after stable divergence in overlapping phone speech
+
+The signed holdout overlays two distinct installed voices on a local
+PCMU call. It adds packet jitter and returns a fixed 640 ms prefix of the
+assistant's own audio at lower volume with a 20 ms gap and catch-up.
+The positive inputs are a quiet request over a short aside and a Friday
+correction over the same second voice at two gains. The negative inputs
+are overlapping acknowledgments and a pair of impulse packets after a
+backchannel. The runner separately grades the clear, the exact recorded
+words, and whether an entire repeat prompt reaches the loopback client.
+
+On the previous wheel, all three Vosk settings missed both quiet
+requests. A diagnostic replay on each model found the same final
+substitution, “you only got a lot for a second.” The first recognized
+word, “you,” had matched the reply. The rest stabilized on wording
+unrelated to both the intended request and the assistant's output.
+Each model asked for a repeat on both versions of the Friday correction
+in both runs. Both negative cases let playback finish in every run.
+
+The gate now allows a finalized, stable divergence to ask for a repeat
+when the capture was marked as possible echo and also contains measured
+mixed playback. The previous partial and final words must match. The
+opening shares a word with the reply, the final has at least six words
+and four distinct words outside the compared playback text. A short
+fragment, a changing partial or the echoed reply itself stays on the
+ordinary path. A repeat does not adopt the ambiguous wording into
+assistant context or an action. It cannot establish which person spoke.
+
+The final six-frame wheel repeated the ten calls with matching input,
+returned audio and mixed-signal digests. Both quiet misses became full
+repeat prompts, with clears observed at the loopback client after 2,515
+and 2,547 ms from the first voiced fixture packet. The four Friday
+inputs still requested a repeat, and all four negative replies
+completed. No overlapping transcript was saved as a caller turn. Four
+additional clipped or quieter return-only calls produced zero clears
+and zero additional turns. The new fallback still takes substantially
+longer than the 300 ms initial target.
+
+## Compare decoder settings on two full Calendar calls
+
+The pre-fix wheel ran a normal correction and a correction after a
+backchannel with each decoder setting. Each call used the same inputs
+as the other settings for its scenario. The fixture required a new
+exact SMS approval, played a real tool-wait update during a held local
+verification and verified one Friday event at 3–4 p.m. Central.
+The received follow-up text matched that receipt.
+
+| Acoustic chunk | Standard clear times, ms | Backchannel clear times, ms |
+| --- | ---: | ---: |
+| Six frames | 611, 733 | 1,729, 704 |
+| Three frames | 732, 700 | 1,734, 716 |
+| Nine frames | 627, 718 | 1,725, 705 |
+| Final six-frame wheel | | 1,743, 711 |
+
+The first backchannel time includes the pause in the input. Each timed
+cell has two clear observations from one fixture call. The final wheel
+matched the corrected payload and follow-up text with one fixture write.
+The alternate settings remain in the lab. These tests measure the local
+socket. Some runs shared the machine with other fixture checks.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = Get-Item .vance/wheels/phone-spoken-reference/*.whl
+$env:PYTHONPATH = $prior.FullName + ';prototype/tests;ops'
+$corpus = '.vance/interruption-baseline-waveforms.json'
+& $python ops/probe_phone_decoder_holdout.py --model .vance/vosk-acoustic-window/6 --model .vance/vosk-acoustic-window/3 --model .vance/vosk-acoustic-window/9 --waveforms $corpus --output .vance/NEW-phone-holdout-prior.jsonl
+foreach ($chunk in 6,3,9) {
+    $model = ".vance/vosk-acoustic-window/$chunk"
+    & $python ops/probe_phone_work_conversation.py --source wheel --model $model --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720
+    & $python ops/probe_phone_work_conversation.py --source wheel --model $model --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720 --acknowledged-correction $corpus --resume-during-reply
+}
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-mixed-holdout
+$current = Get-Item .vance/wheels/phone-mixed-holdout/*.whl
+$env:PYTHONPATH = $current.FullName + ';prototype/tests;ops'
+$model = '.vance/vosk-acoustic-window/6'
+& $python ops/probe_phone_decoder_holdout.py --model $model --waveforms $corpus --output .vance/NEW-phone-holdout-current.jsonl
+& $python ops/probe_phone_work_conversation.py --source wheel --model $model --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720 --acknowledged-correction $corpus --resume-during-reply
+& $python ops/probe_phone_echo.py --model $model --case clipped-echo --case quieter-echo --repeat 2
+$env:PYTHONPATH += ';' + (Resolve-Path .vance/mac-typedstream).Path
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_voice_interruption test_pilot_phone_echo test_pilot_recognition_worker test_pilot_recognition_preparation test_pilot_voice_service test_pilot_voice_capture test_pilot_local_voice test_pilot_voice_contention test_pilot_voice_analysis test_pilot_context_handoff test_pilot_company_controls
+& $python -m unittest -q test_pilot_privacy test_pilot_revisions test_pilot_presence test_pilot_bandwidth_integration test_pilot_sms_parts
+```
+
+All 629 distinct packaged tests passed. Four focused gate tests passed
+three packaged repetitions. Ruff, targeted mypy, compilation and
+dependency checks passed. The wheel matched all 158 runtime files.
+
+The owner runtime stayed disabled and spending was $0. The fixture and
+runtime results are indexed in `.vance/phone-mixed-holdout-evidence-index.json`.
+Acoustic playback, live carrier and the Bandwidth outbound 403 remain open.
+
 ## Compare against submitted speech during a phone interruption
 
 The phone host now binds echo comparison to the reply submitted to the

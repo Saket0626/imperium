@@ -66,6 +66,7 @@ def trial(
     should_restate=None,
     track_admission=False,
     expected_first_reply=None,
+    capture_followup=False,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
@@ -86,7 +87,10 @@ def trial(
     followup_clips = []
     restatement_attempts = []
     capture_readback = (
-        readback_decoder is not None or restatement is not None or return_readback_ms is not None
+        capture_followup
+        or readback_decoder is not None
+        or restatement is not None
+        or return_readback_ms is not None
     )
     received_first = bytearray()
     received_after_clear = bytearray()

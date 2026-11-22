@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest overlapping phone speech evidence in docs/recognition-interruption.md.
+  A stable divergence after possible echo can earn a repeat prompt after
+  quiet. Suspect words stay outside work and memory. The three- and
+  nine-frame decoder comparisons remain in the lab. Owner disabled, $0.
+
 - Latest phone interruption evidence in docs/recognition-interruption.md.
   Finished speech stops masking new controls after its echo window. A
   reply starting during capture can explain later frames as echo.
