@@ -189,6 +189,23 @@ class LocalVoiceSession:
         except sqlite3.Error:
             return False
 
+    def carrier_playback_communication(self, expected_context):
+        """Read the delivery preference without waiting for an analysis worker."""
+        try:
+            with self.store.read_db(timeout=0) as db:
+                context, muted, review = voice_capture_policy(self.store, self.account_id, db=db)
+                if context != expected_context or muted or review:
+                    return None
+                row = db.execute(
+                    "SELECT preferences FROM accounts WHERE id=? AND enabled=1 AND epoch=?",
+                    (self.account_id, self.epoch),
+                ).fetchone()
+                if row is not None:
+                    return validate_communication(json.loads(row[0]).get("communication", {}))
+        except sqlite3.Error:
+            pass
+        return None
+
     def current(self, generation, *, require_transport=True):
         # Called inside Store transactions too; read-only WAL connection is safe.
         from .presence import current_db

@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — honor analysis preferences at phone playback
+
+- Phone playback rechecks current opt-in and explicit speed. When
+  either changes during synthesis, the same unsent answer can render
+  once at the chosen or normal speed. If adapted playback has begun,
+  the queued tail is cleared.
+- The local comparison exercises the corrected Calendar call with a
+  fresh fixture cue and with delayed, lost and throttled analysis.
+  All seven calls verified the fixture event and all 753 distinct
+  packaged tests passed. The local recognizer missed the slowed final
+  opening in two of two tries. Human listening, live Hume access and
+  the physical call stay open.
+- The owner runtime stayed disabled and the saved Bandwidth 403
+  remains open. See docs/voice-analysis-lab.md.
+
 ## Active increment — keep a spoken work update after a side question
 
 - A streamed phone call retains the exact Calendar action while

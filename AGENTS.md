@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest phone analysis evidence in docs/voice-analysis-lab.md.
+  Opt-out or an explicit speed choice can retire adapted audio before
+  playback. The corrected Calendar call has a blind comparison and
+  matched local analysis fault cases. Owner disabled, $0.
+
 - Latest phone tool-wait evidence in docs/recognition-interruption.md.
   The call can answer a side question before a Calendar progress update.
   A request to listen quietly stops spoken updates while approved work

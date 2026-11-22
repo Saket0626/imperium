@@ -149,10 +149,10 @@ def contract(result):
     }
 
 
-def inspect_pair(results):
+def inspect_pair(results, *, expected_clears):
     off, adjusted = (results[key] for key in ("analysis-off", "fixture-analysis"))
     assert contract(off) == contract(adjusted)
-    assert off["clear_submissions"] == adjusted["clear_submissions"] == 2
+    assert off["clear_submissions"] == adjusted["clear_submissions"] == expected_clears
     assert off["playback_evidence"] == adjusted["playback_evidence"] == "unavailable"
     for neutral, active in zip(off["replies"], adjusted["replies"], strict=True):
         intended_ratio = active["samples"] / neutral["samples"]
@@ -166,8 +166,28 @@ def inspect_pair(results):
     assert any(reply["speed"] == 0.9 and not reply["cleared"] for reply in adjusted["replies"])
 
 
-def listening_bundle(root, results):
-    inspect_pair(results)
+def inspect_faults(results, *, expected_clears):
+    def complete_waveforms(result):
+        starts, wire = result["reply_starts"], result["wire"]
+        return [
+            None
+            if reply["cleared"]
+            else b"".join(data for _, kind, data in wire[begin:end] if kind == "playAudio")
+            for begin, end, reply in zip(starts, starts[1:] + [len(wire)], result["replies"], strict=True)
+        ]
+
+    neutral = results["analysis-off"]
+    waveforms = complete_waveforms(neutral)
+    for result in results.values():
+        assert contract(result) == contract(neutral)
+        assert result["clear_submissions"] == expected_clears
+        assert result["playback_evidence"] == "unavailable"
+        assert all(reply["speed"] == 1.0 for reply in result["replies"])
+        assert complete_waveforms(result) == waveforms
+
+
+def listening_bundle(root, results, *, expected_clears):
+    inspect_pair(results, expected_clears=expected_clears)
     pair = secrets.token_hex(12)
     variants: list[dict[str, str]] = []
     pair_spec = {
@@ -304,6 +324,11 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--analysis", choices=("off", "fixture"))
     mode.add_argument("--listener-output", type=Path, help="New offline A/B bundle using both conditions")
+    mode.add_argument(
+        "--compare-analysis-faults",
+        action="store_true",
+        help="Compare neutral audio with delayed, lost and throttled local analysis",
+    )
     args = parser.parse_args()
     stability_samples = getattr(bandwidth_speech_host, "_BACKCHANNEL_STABILITY_SAMPLES", args.decode_ms * 16)
     if args.resume_during_reply and not args.acknowledged_correction:
@@ -349,6 +374,8 @@ def main():
                 gap = 600 if args.resume_during_reply else 120
                 _, inputs[b"\x90"] = next(backchannel_continuations(backchannel, inputs[b"\x90"], (gap,)))
             conditions = {"analysis-off": None, "fixture-analysis": "confusion"}
+            if args.compare_analysis_faults:
+                conditions = {"analysis-off": None, "lag": "lag", "loss": "loss", "throttle": "throttle"}
             results = {
                 label: trial(
                     model,
@@ -362,8 +389,11 @@ def main():
                     clock_before_progress=args.clock_before_progress,
                 )
                 for label, stimulus in conditions.items()
-                if output or (args.analysis == "off") == (stimulus is None)
+                if output or args.compare_analysis_faults or (args.analysis == "off") == (stimulus is None)
             }
+        expected_clears = 1 if args.clock_before_progress else 2
+        if args.compare_analysis_faults:
+            inspect_faults(results, expected_clears=expected_clears)
         reports = {label: report(result) for label, result in results.items()}
         if args.grade_openings:
             for label, result in results.items():
@@ -382,6 +412,7 @@ def main():
             "resume_during_reply": args.resume_during_reply,
             "before_review": args.before_review,
             "clock_before_progress": args.clock_before_progress,
+            "compare_analysis_faults": args.compare_analysis_faults,
             "progress_audio_ms": args.progress_audio_ms,
             "input_sha256": [sha256(data).hexdigest() for data in inputs.values()],
             "trials": reports,
@@ -389,7 +420,7 @@ def main():
             "spending_usd": 0,
         }
         if output:
-            payload["bundle"] = listening_bundle(output, results)
+            payload["bundle"] = listening_bundle(output, results, expected_clears=expected_clears)
             (output / "probe-report.json").write_text(voice_evaluation.encode(payload), encoding="utf-8")
     except BaseException:
         if output:

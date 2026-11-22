@@ -316,6 +316,7 @@ class _SpokenReply:
     status: _StatusAudio | _HandoffNotice | None = field(default=None, repr=False)
     handoff_event: str | None = field(default=None, repr=False)
     suppress_work_progress: bool = False
+    unadapted: dict | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -382,6 +383,7 @@ class _Call:
         self.work: _WorkProgress | None = None
         self.progress = None
         self.status: _StatusAudio | _HandoffNotice | None = None
+        self.adapted_reply: _SpokenReply | None = None
         self.handoff: _TextHandoff | None = None
         self.handoff_completed = False
         self.playback = b""
@@ -699,6 +701,7 @@ class _Call:
         self.pending = None
         self.progress = None
         self.status = None
+        self.adapted_reply = None
         self.playback, self.reference = b"", ""
         self.submitted_reference = ""
         self.playback_yield = None
@@ -943,9 +946,8 @@ class _Call:
                 )
                 communication = validate_communication(preferences.get("communication", {}))
                 delivery = adapt(communication) if adapt is not None else {}
-                (reference, audio, elapsed), speed_factor = render(
-                    reply | {"text": message, "voice": communication["voice"]} | delivery
-                )
+                reply = reply | {"text": message, "voice": communication["voice"]} | delivery
+                (reference, audio, elapsed), speed_factor = render(reply)
                 synthesis_ms += elapsed
                 metrics["status_render_attempts"] = 2
             else:
@@ -967,6 +969,28 @@ class _Call:
             status=status,
             handoff_event=event if reply["timing"].get("text_handoff") is True else None,
             suppress_work_progress=reply["timing"].get("suppress_work_progress") is True,
+            unadapted={key: reply[key] for key in ("text", "voice", "apply_pronunciations")}
+            if speed_factor != 1.0
+            else None,
+        )
+
+    def _render_without_adaptation(self, reply, communication, token):
+        value = reply.unadapted
+        assert value is not None
+        if communication is not None:
+            value = value | {"voice": communication["voice"]}
+        reference, audio, elapsed = self._render(value, token)
+        return replace(
+            reply,
+            reference=reference,
+            audio=audio,
+            metrics=reply.metrics
+            | {
+                "synthesis_ms": reply.metrics["synthesis_ms"] + elapsed,
+                "analysis_speed_factor": 1.0,
+                "analysis_audio_render_attempts": 2,
+            },
+            unadapted=None,
         )
 
     def _read_spoken_status(self, generation, binding):
@@ -1108,6 +1132,8 @@ class _Call:
     def _receive_reply(self, reply, timings):
         if reply.carrier_generation != self.stream.generation or not self.session.current(reply.generation):
             return
+        if timings.get("cadence_refresh") and (self.capture is not None or self.pending is not None):
+            return
         if reply.metrics.get("kind") == "candidate-readback" and (
             self.capture is not None or self.pending is not None
         ):
@@ -1148,6 +1174,7 @@ class _Call:
         self.playback_yield = None
         self.progress = reply.progress
         self.status = reply.status
+        self.adapted_reply = reply if reply.unadapted is not None else None
         self.metrics = (
             reply.metrics
             | timings
@@ -1171,6 +1198,41 @@ class _Call:
             and now < self.handoff.deadline + _HANDOFF_NOTICE_GRACE_SECONDS
             and self._handoff_observation(self.handoff) == status.state
         )
+
+    def _adapted_audio_current(self):
+        reply = self.adapted_reply
+        if reply is None:
+            return True
+        communication = self.session.carrier_playback_communication(self.context)
+        if communication is not None:
+            analysis, voice = communication["analysis"], communication["voice"]
+            if (
+                analysis["enabled"]
+                and analysis["provider"] == "hume-expression"
+                and not voice["speed_explicit"]
+            ):
+                return True
+        self.adapted_reply = None
+        self.playback, self.status = b"", None
+        self.metrics["adapted_audio_withdrawn"] = True
+        if self.playback_started_at is not None:
+            self._clear_carrier("analysis-preference-changed")
+            self.echo.reset()
+            self.last_filtered_sample = 0
+        elif self.capture is None and self.pending is None and self.future is None:
+            self.reference = ""
+            future = self.reasoning.submit(
+                self._render_without_adaptation, reply, communication, self.session.token
+            )
+            self.future = (
+                future,
+                {
+                    "end_of_speech_at": self.first_audio_origin,
+                    "clock_prompt": self.clock_prompt,
+                    "cadence_refresh": True,
+                },
+            )
+        return False
 
     def _submit_audio(self, now):
         if not self.session.current(self.generation):
@@ -1237,6 +1299,7 @@ class _Call:
                 else:
                     self.reference = ""
                 self.playback, self.status = b"", None
+                self.adapted_reply = None
                 if (
                     isinstance(status, _StatusAudio)
                     and latest is not None
@@ -1264,6 +1327,8 @@ class _Call:
                 return
             if hold.paused_at is not None or now >= hold.armed_until:
                 self.playback_yield = None
+        if not self._adapted_audio_current():
+            return
         chunk = self.playback[:_PLAY_CHUNK]
         send_started = time.perf_counter()
         if not self.stream.play(self.carrier_generation, chunk):
@@ -1281,6 +1346,8 @@ class _Call:
             self.echo.keep_readback_until(self.restatement_until)
         self.echo.submitted(chunk, sent_at)
         self.playback = self.playback[len(chunk) :]
+        if not self.playback:
+            self.adapted_reply = None
         if not self.playback and kind == "transcript-readback" and self.clock_prompt is not None:
             self.clock_prompt.until = self.restatement_until
         if self.playback_started_at is None:
@@ -1467,6 +1534,8 @@ class _Call:
                     self.withdrawn_progress += 1
                 elif asr_timing.get("status_refresh"):
                     self.withdrawn_status += 1
+                elif asr_timing.get("cadence_refresh"):
+                    self.metrics["analysis_audio_refresh_failed"] = True
                 elif not isinstance(error, ProviderError) or error.code != "voice-turn-interrupted":
                     raise
             else:
@@ -1557,6 +1626,7 @@ class _Call:
         self.recovery = None
         self.work = self.progress = None
         self.status = None
+        self.adapted_reply = None
         self.playback, self.reference = b"", ""
         self.submitted_reference = ""
         self.preroll.clear()

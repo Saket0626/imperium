@@ -1,5 +1,81 @@
 # Expression sidecar in the local voice lab
 
+## Keep the owner's speed choice through phone playback
+
+The previous wheel sent the slowed waveform if the owner opted out
+or explicitly chose a new speed while synthesis was in progress.
+It also sent a second adapted packet when opt-out followed the first
+packet. Three signed local regressions reproduced those outcomes.
+
+The phone host rechecks current delivery preferences before sending
+adapted audio. This uses a local read with no wait for the analysis
+worker. If the reply is still unsent, VANCE can synthesize the same
+answer once at the saved speed, with the normal voice speed as the
+fallback when settings cannot be read. If adapted playback already
+began, the host clears the queued remainder and does not repeat the
+sentence. The old waveform and the unsent answer are held in memory
+for that reply. The replacement makes no new model or tool request.
+
+The Calendar replay now exports a blinded same-voice pair with the
+clock question before progress. Its verifier expects the single
+interruption in this scenario. A separate replay compares analysis
+off with a scripted two-second lag, loss and throttling. It checks
+the exact reply text, receipt and follow-up, normal speed in the
+fault cases and byte-for-byte equality of the completed reply audio.
+The matching gateway traces do not establish what a listener heard.
+
+Seven packaged calls used the same synthetic inputs, local Vosk and
+Windows SAPI. Each call completed one approved Friday fixture write
+and returned the matching text. The completed replies in the fault
+comparison were byte-identical to analysis off and used normal speed.
+There is one observation per fault condition.
+
+| Analysis condition | Clock input end to first recognized word packet | Verification start to first progress packet |
+| --- | ---: | ---: |
+| Off | 1,097 ms | 6,187 ms |
+| Two-second lag | 1,129 ms | 6,547 ms |
+| Loss | 1,066 ms | 6,016 ms |
+| Throttling | 1,129 ms | 6,250 ms |
+
+The blinded pair has two clips with the same input hash and anonymous
+A/B labels. The public player contains neither the condition nor speed
+metadata. Its nine DOM-mock checks passed. In both fresh-cue runs, the
+clock and final status replies used 0.9 speed, while the Calendar
+progress reply used normal speed. The local recognizer missed the
+expected final-status opening in both slowed runs and passed it in the
+two analysis-off runs and all three fault runs. The final reply text
+and work receipt matched. Human intelligibility, conversational fit
+and comfort still need ratings. The player is
+`.vance/voice-cadence-fence-listening/listener/index.html`.
+
+These are local playback-submission and visible fixture outcomes.
+Live Hume access, applicable consent, retention and allowance checks
+remain open. The protected owner journal still shows HTTP 403. The
+owner task stayed disabled and the tests cost $0.
+
+All 753 distinct packaged tests passed. Five focused checks passed on
+three repeats. Ruff, targeted mypy, compilation and dependency checks
+passed. All 158 packaged runtime files matched source.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-cadence-fence
+$wheel = (Get-Item .vance/wheels/voice-cadence-fence/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --grade-openings --clock-before-progress --endpoint-ms 720 --listener-output .vance/voice-cadence-fence-listening
+& $python ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --grade-openings --clock-before-progress --endpoint-ms 720 --compare-analysis-faults
+& $python ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --grade-openings --clock-before-progress --endpoint-ms 720 --analysis fixture
+& $python -m unittest -q -k during_synthesis_replaces_unsent_audio -k opt_out_clears_already_queued -k phone_analysis test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_voice_service test_pilot_voice_capture test_pilot_voice_interruption test_pilot_voice_analysis test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_voice_contention test_pilot_voice_intake_time
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_profiles test_pilot_reply_evidence test_pilot_service
+& $python -m unittest -q test_pilot_voice_evaluation test_pilot_expression test_pilot_recognition_worker
+```
+
+Run outputs are indexed in `.vance/voice-cadence-fence-evidence-index.json`.
+
 ## Retire analysis when the conversation context changes
 
 Browser and carrier capture now bind the analysis worker's preference

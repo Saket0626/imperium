@@ -1985,6 +1985,21 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_analysis_opt_out_during_capture_keeps_normal_speed(self):
         self.stream_analysis_trial("confusion", opt_out_during_capture=True)
 
+    def test_streamed_analysis_opt_out_during_synthesis_replaces_unsent_audio(self):
+        self.stream_analysis_trial(
+            "confusion", preferences_during_render={"analysis": {"enabled": False, "provider": "none"}}
+        )
+
+    def test_streamed_analysis_explicit_speed_during_synthesis_replaces_unsent_audio(self):
+        self.stream_analysis_trial(
+            "confusion",
+            expected_speed=1.1,
+            preferences_during_render={"voice": {"speed": 1.1, "speed_explicit": True}},
+        )
+
+    def test_streamed_analysis_opt_out_clears_already_queued_adapted_playback(self):
+        self.stream_analysis_trial("confusion", expected_speed=0.9, opt_out_during_playback=True)
+
     def test_streamed_analysis_provider_loss_keeps_the_call_responsive(self):
         self.stream_analysis_trial("loss")
 
@@ -2000,6 +2015,8 @@ class BandwidthVoiceTests(unittest.TestCase):
         blocked_reader=False,
         enabled=True,
         opt_out_during_capture=False,
+        preferences_during_render=None,
+        opt_out_during_playback=False,
         native_decoder=None,
         native_synthesizer=None,
         native_audio=None,
@@ -2015,8 +2032,10 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.store.set_preferences("owner", {"communication": profile})
         received_frames, recognized_frames, spoken = [], [], []
         entered, release = threading.Event(), threading.Event()
+        rendering, release_audio = threading.Event(), threading.Event()
         send = FixtureTransport.send
         preferences = LocalVoiceSession.analysis_preferences
+        submit_audio = _Call._submit_audio
 
         def observe(transport, frame):
             if isinstance(frame, bytes):
@@ -2050,14 +2069,29 @@ class BandwidthVoiceTests(unittest.TestCase):
             token.check()
             if voice_id:
                 self.assertEqual(reply["voice"]["voice_id"], voice_id)
-            audio = native_synthesizer(reply, token) if native_synthesizer else b"\x89" * 320
-            spoken.append((reply["text"], reply["voice"]["speed"], audio))
+            speed = reply["voice"]["speed"]
+            if preferences_during_render and not spoken:
+                self.assertEqual(speed, 0.9)
+                rendering.set()
+                self.assertTrue(release_audio.wait(3))
+            code = b"\x88" if preferences_during_render and speed == 0.9 else b"\x89"
+            samples = 3200 if opt_out_during_playback else 320
+            audio = native_synthesizer(reply, token) if native_synthesizer else code * samples
+            spoken.append((reply["text"], speed, audio))
             return audio
+
+        def hold_after_first_packet(call, now):
+            if call.metrics["submitted_chunks"] == 1 and not release_audio.is_set():
+                return
+            return submit_audio(call, now)
 
         waveform = native_audio if native_audio is not None else b"\xa0" * 2240
         with (
             patch.object(FixtureTransport, "send", observe),
             patch.object(LocalVoiceSession, "analysis_preferences", read),
+            patch.object(_Call, "_submit_audio", hold_after_first_packet)
+            if opt_out_during_playback
+            else nullcontext(),
             self.stream_speech(lambda: decoder, synthesize, analysis_fixture=mode) as (host, client),
         ):
             try:
@@ -2073,13 +2107,31 @@ class BandwidthVoiceTests(unittest.TestCase):
                         )
                         disabled = True
                 received = bytearray()
+                if preferences_during_render:
+                    self.assertTrue(rendering.wait(3))
+                    self.store.set_preferences(
+                        "owner", {"communication": profile | preferences_during_render}
+                    )
+                    release_audio.set()
                 while not received or len(received) < len(spoken[0][2]):
                     output = json.loads(client.recv(timeout=4))
                     self.assertEqual(output["eventType"], "playAudio")
                     chunk = base64.b64decode(output["media"]["payload"], validate=True)
                     self.assertTrue(0 < len(chunk) <= 320)
                     received.extend(chunk)
-                self.assertEqual(received, spoken[0][2])
+                    if opt_out_during_playback:
+                        self.store.set_preferences(
+                            "owner", {"communication": {"analysis": {"enabled": False, "provider": "none"}}}
+                        )
+                        release_audio.set()
+                        self.assertEqual(json.loads(client.recv(timeout=3)), {"eventType": "clear"})
+                        with self.assertRaises(TimeoutError):
+                            client.recv(timeout=0.2)
+                        break
+                expected_audio = b"\x89" * 320 if preferences_during_render else spoken[0][2]
+                self.assertEqual(
+                    received, expected_audio[:320] if opt_out_during_playback else expected_audio
+                )
                 if opt_out_during_capture:
                     self.assertTrue(disabled)
                 if blocked_reader:
@@ -2089,11 +2141,16 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertTrue(host.done.wait(3))
             finally:
                 release.set()
+                release_audio.set()
         self.assertEqual(host.report["outcome"], "carrier-stop")
         self.assertEqual(host.report["turns"], 1)
-        self.assertEqual(len(spoken), 1)
+        if opt_out_during_playback:
+            self.assertEqual(host.report["clear_reasons"], {"analysis-preference-changed": 1})
+        self.assertEqual(len(spoken), 2 if preferences_during_render else 1)
+        if preferences_during_render:
+            self.assertEqual(spoken[0][0], spoken[1][0])
         self.assertRegex(spoken[0][0], r"\d+:\d+")
-        self.assertEqual(spoken[0][1], expected_speed)
+        self.assertEqual(spoken[-1][1], expected_speed)
         self.assertEqual(self.model.contexts, [])
         self.assertEqual(self.actions(), [])
         self.assertEqual(self.payloads, [])
