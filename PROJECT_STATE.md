@@ -1,5 +1,14 @@
 # VANCE project state
 
+## Active increment — require RCS request authority for delivery receipts
+
+- The configured RCS worker records final request authorization after
+  OAuth. A reserved UUID alone cannot settle a signed receipt.
+- The fixture withheld approval of the unsent review and rejected
+  late delivery for a crash before the final check. A callback
+  inside the actual fixture POST still settled the original message.
+  Owner disabled, $0. Live RCS and the Bandwidth 403 remain open.
+
 ## Active increment — reconcile a bound iMessage during local erasure
 
 - The Mac receipt watcher can read delivery evidence for an uncertain

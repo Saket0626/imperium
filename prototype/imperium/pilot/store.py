@@ -218,6 +218,7 @@ class Store:
                 ("tasks", "sms_review_action", "TEXT"),
                 ("tasks", "native_message_id", "TEXT"),
                 ("tasks", "imessage_native_required", "INTEGER NOT NULL DEFAULT 0"),
+                ("tasks", "rcs_submit_phase", "TEXT"),
                 ("tasks", "action_digest", "TEXT"),
                 ("tasks", "approval_binding", "TEXT"),
                 ("messages", "intake_timezone", "TEXT"),
@@ -2108,6 +2109,7 @@ class Store:
         source_owner=None,
         native_message_id=None,
         imessage_native_required=False,
+        require_rcs_submission=False,
         check_reply=None,
     ):
         """Atomic dispatch boundary shared with inbound contact-control transactions."""
@@ -2239,8 +2241,14 @@ class Store:
                         (task["account_id"], task["id"], now),
                     )
                 db.execute(
-                    "UPDATE tasks SET stage='issuing',native_message_id=?,imessage_native_required=? WHERE id=?",
-                    (native_message_id, int(imessage_native_required), task["id"]),
+                    "UPDATE tasks SET stage='issuing',native_message_id=?,imessage_native_required=?,"
+                    "rcs_submit_phase=? WHERE id=?",
+                    (
+                        native_message_id,
+                        int(imessage_native_required),
+                        "reserved" if require_rcs_submission else None,
+                        task["id"],
+                    ),
                 )
             return decision
 
@@ -2598,7 +2606,7 @@ class Store:
             match = "native_message_id" if native else "id"
             row = db.execute(
                 "SELECT id,result,state,stage,attempts,native_message_id,imessage_native_required,"
-                "json_extract(args,'$.messages_binding') AS binding FROM tasks "
+                "rcs_submit_phase,json_extract(args,'$.messages_binding') AS binding FROM tasks "
                 f"WHERE {match}=? AND account_id=? AND kind='sms'",
                 (receipt if native else operation, account_id),
             ).fetchone()
@@ -2606,6 +2614,8 @@ class Store:
                 return "refused"
             binding = row["binding"]
             if messages_route != (binding.partition(":")[0] if binding is not None else None):
+                return "refused"
+            if native and row["rcs_submit_phase"] not in (None, "authorized"):
                 return "refused"
             if row["imessage_native_required"]:
                 if (

@@ -1,5 +1,51 @@
 # Native messaging direction
 
+## Require the final RCS send check before applying delivery
+
+The configured RCS worker reserves its message UUID before any
+required OAuth refresh. After OAuth, the final request check revalidates
+the exact route, reserved task, account policy and current context.
+It records authorization in the same transaction. Signed receipts for
+a reservation that never reached that check cannot settle delivery or
+unlock its review. The flag survives a worker crash and journal reopen.
+The existing receipt behavior remains available for older rows and
+directly injected transports without this request check.
+
+The prior wheel accepted a signed receipt during OAuth, marked
+the unsent review delivered and queued the fixture Gmail action from
+an early approval. It also marked a message delivered after a crash
+before request authorization and an expired lease. The updated fixtures
+left the early action proposed, made one POST for the original review,
+and required a new approval after matching delivery. The crash case
+made no POST and remained uncertain after reopening and receiving the
+callback. A separate case applied matching delivery during a real
+fixture POST and preserved the same receipt on duplicate delivery.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/rcs-request-receipt
+$wheel = (Get-Item .vance/wheels/rcs-request-receipt/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -v -k signed_delivery_during_sdk_oauth -k delivery_during_post -k crash_before_request_authority test_pilot_rbm_runtime
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_revisions test_pilot_privacy test_pilot_calendar_plan
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_context_handoff test_pilot_company_controls test_pilot_service test_pilot_sms_parts
+& $python -m unittest -q -k handoff -k private -k rcs test_pilot_bandwidth_voice
+```
+
+The wheel passed 509 distinct tests, including 36 phone cases. All
+three focused cases passed four packaged runs. All 158 packaged
+runtime files matched source. Lint, formatting, targeted typing,
+compilation and dependency checks passed.
+
+The fixture exercised the Google SDK request order with an intercepted
+transport and signed callbacks. The owner runtime stayed
+disabled and spending was $0. Live RCS still needs an approved agent,
+an accepted tester and an iPhone observation. Bandwidth's outbound
+403 still gates the separate SMS round trip. Local evidence is indexed
+in `.vance/rcs-request-receipt-evidence-index.json`.
+
 ## Explain what happened to an early text approval
 
 VANCE checks every required review part in the same transaction that

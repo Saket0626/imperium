@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest RCS receipt evidence in docs/messaging-channels.md.
+  A configured RCS reservation must pass the final request check
+  before delivery can settle it. The check survives journal reopen
+  and protects approval of unsent work. Owner disabled, $0.
+
 - Latest iMessage erasure evidence in docs/privacy-lifecycle.md.
   The Mac watcher can reconcile an uncertain operation when its
   exact native acceptance is still recorded. Local erasure finishes

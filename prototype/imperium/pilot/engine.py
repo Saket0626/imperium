@@ -1023,6 +1023,7 @@ class Pilot:
                 source_owner=channel.owner,
                 native_message_id=provider_message_id,
                 imessage_native_required=require_native_receipt,
+                require_rcs_submission=getattr(channel, "require_rcs_submission", False),
                 check_reply=lambda db: privacy.require_google_reply_current(
                     db, self.local_token_store, task["account_id"]
                 ),

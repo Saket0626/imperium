@@ -363,6 +363,8 @@ class TesterCache:
 
 
 class ConfiguredRbm(RbmChannel):
+    require_rcs_submission = True
+
     def __init__(self, store, account, route, *, worker=False, local_token_store=None):
         from .rbm_webhook import RbmHttp
 
@@ -448,7 +450,7 @@ class ConfiguredRbm(RbmChannel):
                 db.execute("BEGIN IMMEDIATE")
                 row = db.execute(
                     "SELECT * FROM tasks WHERE account_id=? AND native_message_id=? "
-                    "AND kind='sms' AND stage='issuing'",
+                    "AND kind='sms' AND stage='issuing' AND rcs_submit_phase='reserved'",
                     (account_id, message_id),
                 ).fetchone()
                 grant = self._cache.lookup(_db=db)
@@ -462,6 +464,9 @@ class ConfiguredRbm(RbmChannel):
                 ):
                     raise ProviderError("rcs-binding-refused")
                 retired = privacy.reserved_sms_retired(db, store, self._local_token_store, task)
+                if not retired:
+                    # The reserved UUID is visible before OAuth; callback authority starts here.
+                    db.execute("UPDATE tasks SET rcs_submit_phase='authorized' WHERE id=?", (task["id"],))
         except sqlite3.OperationalError:
             raise ProviderError("rcs-dispatch-unavailable", retryable=True) from None
         if retired:
