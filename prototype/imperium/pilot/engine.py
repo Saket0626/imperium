@@ -557,10 +557,10 @@ class Pilot:
             acknowledge_unlinked_create,
             arrival_date_question,
             clarification,
-            clock_answer_action,
             digest,
             for_turn,
             open_clock_question,
+            question_answer_action,
             record_clock_question,
         )
 
@@ -574,8 +574,8 @@ class Pilot:
             return self._reply(task, question)
 
         try:
-            action = clock_answer_action(self, account, event_id, text) if not revision else None
-            bound_clock_answer = action is not None
+            action = question_answer_action(self, account, event_id, text) if not revision else None
+            bound_question_answer = action is not None
             if action is None and not revision:
                 action = absolute_availability_action(self, account, event_id, text)
         except ProviderError as error:
@@ -664,7 +664,7 @@ class Pilot:
                 action,
                 revisions.model_capabilities(revision, self.model_capabilities(account_id)),
                 revision=bool(revision),
-                bound_clock_answer=bound_clock_answer,
+                bound_question_answer=bound_question_answer,
             )
         except ProviderError as error:
             if revision:

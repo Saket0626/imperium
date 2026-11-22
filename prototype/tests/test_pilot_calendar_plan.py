@@ -739,13 +739,13 @@ class CalendarPlanTests(unittest.TestCase):
         answer = "Between 2 PM and 2:30 PM."
         _, event, _ = voice.begin(answer)
         account = self.store.account("owner")
-        action = calendar.clock_answer_action(self.pilot, account, event, answer)
+        action = calendar.question_answer_action(self.pilot, account, event, answer)
         self.assertIsNotNone(action)
         with self.store.db() as db:
             db.execute("DELETE FROM activity WHERE event=?", (calendar.CLOCK_QUESTION,))
             db.execute("DELETE FROM messages WHERE content=?", (original,))
         with self.assertRaisesRegex(ProviderError, "calendar-clock-question-unavailable"):
-            calendar.for_turn(self.store, account, event, action, CAPABILITIES, bound_clock_answer=True)
+            calendar.for_turn(self.store, account, event, action, CAPABILITIES, bound_question_answer=True)
         self.assertEqual(self.http.calls, [])
 
     def test_voice_reference_uses_only_the_current_authorized_turn(self):

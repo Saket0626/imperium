@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — resolve a delivered Calendar date question offline
+
+- An exact date answer can open review using the original request's
+  saved title, window and timezone without waiting for the model.
+  Dispatch rechecks the question and its delivery evidence. A missing
+  clock range prompts for date and times together.
+- Signed RCS and local voice fixtures exercised the path. The model-off
+  booking verified once after approval. Removing delivery proof after
+  approval withheld the Calendar read even with a standing grant.
+  Owner runtime disabled, $0. Live handset proof remains open.
+
 ## Active increment — let the owner repeat an early Calendar answer
 
 - If the original time or AM/PM question is now confirmed delivered,

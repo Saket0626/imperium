@@ -7,6 +7,43 @@ remain unchanged; no new provider writes or spending are authorized here.
 Research baseline `d36b563` and its live Google connector evidence remain the
 baseline; this increment does not repeat consent or diagnostic sends.
 
+## Resolve an exact date answer while the model is offline
+
+When a direct Calendar request crosses a date boundary in transit,
+VANCE asks for an exact date. A timely answer such as `Use November
+19, 2026` can now recover the original verified question and complete
+its saved time window without using the model. A booking keeps its
+title, timezone and approved scope. An availability check stays on
+the primary calendar. If the original clock range is incomplete, the
+reply asks for the exact date and both times together.
+
+The new proposal saves the question source and its digest. The host
+rechecks the original request, exact prompt, delivery evidence and
+payload before proposal, approval and dispatch. Both reads and writes
+require a fresh exact review for these date answers. The prior wheel
+deferred a valid answer while the local model was unavailable. In the
+updated signed RCS fixture the answer reached review with the model
+offline and created one verified calendar event after approval. A
+local voice turn also answered a delivered RCS question. In a separate
+signed text fixture, removing the question receipt after approval
+blocked dispatch of the Calendar read. An early answer created no
+proposal or model call.
+
+```powershell
+$wheel = Get-Item .vance/wheels/bound-date-answer-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v test_pilot_rbm test_pilot_calendar_plan
+```
+
+The source suite passed 119 tests and the exact wheel passed 559
+distinct tests. Five focused cases passed three repeats. All 158
+packaged runtime files matched source. Targeted typing passed for the
+planner, Store and shared voice. The existing engine `isinstance`
+typing diagnostic remains. These are local fixtures. Owner runtime
+stayed disabled and spending was $0. The original uncertain SMS and
+Bandwidth outbound `403` remain preserved. Evidence is in
+`.vance/date-answer-evidence-index.json`.
+
 ## Repeat a Calendar answer after delivery catches up
 
 If delivery of a Calendar time or AM/PM question is confirmed when

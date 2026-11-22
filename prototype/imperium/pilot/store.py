@@ -1581,10 +1581,9 @@ class Store:
         if metadata is None:
             return
         from .calendar_plan import (
-            CLOCK_FOLLOWUP_VERSION,
             PREPROPOSAL_REPAIR_VERSION,
-            clock_followup,
             preproposal_date_plan,
+            question_followup,
             source_turn,
             validate_saved,
         )
@@ -1617,8 +1616,8 @@ class Store:
             capabilities=CAPABILITIES,
             provider_time=source["provider_time"],
             followup=(
-                clock_followup(db, account_id, event_id, account[0])
-                if type(metadata) is dict and metadata.get("version") == CLOCK_FOLLOWUP_VERSION
+                question_followup(db, account_id, event_id, account[0], metadata.get("version"))
+                if type(metadata) is dict
                 else None
             ),
         )
@@ -1718,6 +1717,8 @@ class Store:
             self._calendar_proof(db, task["account_id"], task["args"]["event_id"], name, args, calendar_plan)
             if calendar_plan and "clock_question" in calendar_plan:
                 review_policy = "calendar-clock-followup-v1"
+            elif calendar_plan and "date_question" in calendar_plan:
+                review_policy = "calendar-date-followup-v1"
             calendar_repair = calendar_plan and "original_source_digest" in calendar_plan
             if calendar_repair:
                 review_policy = "calendar-before-proposal-repair-v1"

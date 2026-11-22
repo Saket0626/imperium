@@ -331,10 +331,11 @@ def respond(
         absolute_availability_action,
         acknowledge_unlinked_create,
         clarification,
-        clock_answer_action,
         digest,
         for_turn,
+        is_date_answer,
         open_clock_question,
+        question_answer_action,
         record_clock_question,
     )
 
@@ -346,8 +347,8 @@ def respond(
         return question, None
 
     try:
-        action = clock_answer_action(pilot, account, event_id, text) if not revision else None
-        bound_clock_answer = action is not None
+        action = question_answer_action(pilot, account, event_id, text) if not revision else None
+        bound_question_answer = action is not None
         if action is None and not revision and not local_profile:
             action = absolute_availability_action(pilot, account, event_id, text)
     except ProviderError as error:
@@ -418,9 +419,12 @@ def respond(
         action = plan.get("action")
         context_reduced = plan.get("host_context_reduced") is True
     elif timings is not None:
-        timings["planning_path"] = (
-            "calendar-clock-answer" if bound_clock_answer else "calendar-absolute-availability"
-        )
+        if bound_question_answer:
+            timings["planning_path"] = (
+                "calendar-date-answer" if is_date_answer(text) else "calendar-clock-answer"
+            )
+        else:
+            timings["planning_path"] = "calendar-absolute-availability"
     if not current():
         raise ProviderError("voice-turn-interrupted")
     if action is None:
@@ -446,7 +450,7 @@ def respond(
             action,
             revisions.model_capabilities(revision, pilot.model_capabilities(account_id)),
             revision=bool(revision),
-            bound_clock_answer=bound_clock_answer,
+            bound_question_answer=bound_question_answer,
         )
     except ProviderError as error:
         if revision:

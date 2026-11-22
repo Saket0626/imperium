@@ -16,6 +16,8 @@ from .contracts import ProviderError
 VERSION = 3
 CLOCK_FOLLOWUP_VERSION = 4
 PREPROPOSAL_REPAIR_VERSION = 5
+DATE_FOLLOWUP_VERSION = 6
+_QUESTION_FIELDS = {CLOCK_FOLLOWUP_VERSION: "clock_question", DATE_FOLLOWUP_VERSION: "date_question"}
 CLOCK_QUESTION = "calendar-clock-question"
 CLOCK_QUESTION_REPLY = "What are the final start and end times, including AM or PM or 24-hour time? No new calendar action was queued."
 PERIOD_QUESTION = "calendar-period-question"
@@ -49,6 +51,7 @@ _DATE_REPAIR = re.compile(
     rf"(?:(?P<iso>\d{{4}}-\d{{2}}-\d{{2}})|"
     rf"(?P<month>{_MONTHS})\s+(?P<day>\d{{1,2}})(?:st|nd|rd|th)?,?\s+(?P<year>\d{{4}}))\b"
 )
+_DATE_ANSWER = re.compile(rf"use\s+{_DATE_REPAIR.pattern}[.!]?", re.IGNORECASE)
 _DAY_REPAIR = re.compile(rf"(?:(this|next)\s+)?({_WEEKDAYS})(?:\s+(this|next)\s+week)?\b")
 _HOURS = {
     word: hour
@@ -247,6 +250,8 @@ def clarification(error):
         return CLOCK_QUESTION_REPLY
     if error.code == "calendar-clock-question-unavailable":
         return "Please give the day and full time range for the calendar check. No new calendar action was queued."
+    if error.code == "calendar-date-answer-needs-window":
+        return "Please send the exact date and the start and end times together. No new calendar action was queued."
     if error.code == "calendar-inline-repair-zone":
         return "Which time zone should I use for the corrected window? No new calendar action was queued."
     if error.code in {"calendar-plan-source-unavailable", "calendar-plan-needs-fresh-review"}:
@@ -836,77 +841,100 @@ def _owner_source(store, account_id, event_id):
         return source_turn(db, account_id, event_id)
 
 
-def _booking_date_answer(store, account, source, plan):
-    """Allow a date-only answer to a saved conflict on the preceding booking."""
-    answer = re.fullmatch(r"use\s+(.+?)[.!]?", source["content"].strip().casefold())
-    if answer is None or _DATE_REPAIR.fullmatch(answer[1]) is None:
-        return False
+def _direct_relative_request(text):
+    match = _DIRECT_AVAILABILITY.fullmatch(text)
+    if match is not None:
+        return "calendar.availability", match
+    match = _DIRECT_BOOKING.fullmatch(text)
+    if match is not None and not _OTHER_SCHEDULE.search(match["title"]):
+        return "calendar.create", match
+    return None
+
+
+def _date_followup(db, account_id, event_id, owner_timezone):
+    """Recover only a complete direct request with a proved date question."""
     from .presence import current_db
     from .store import identity
 
-    owner = account["id"]
-    prompt = clarification(ProviderError("calendar-text-date-conflict"))
-    with store.db() as db:
-        previous = db.execute(
-            _TURN_SOURCE + " AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT 1",
-            (owner, source["prior_message_id"], source["id"]),
-        ).fetchone()
-        if (
-            not previous
-            or previous["provider_time"] is None
-            or not 0 <= source["created"] - previous["created"] < 900
-            or not current_db(db, owner, previous["event_id"])
-        ):
-            return False
-        earlier = previous["event_id"]
-        conversation = identity(owner, "conversation", earlier)
-        shown = db.execute(
-            "SELECT event_id,created FROM messages WHERE account_id=? AND role='assistant' "
-            "AND event_id IN (?,?) AND id<=? AND created>=? AND content=? LIMIT 1",
-            (owner, earlier, conversation, source["prior_message_id"], previous["created"], prompt),
-        ).fetchone()
-        visible = _question_available_before_answer(
-            db, owner, source, shown, conversation, account["epoch"], prompt
-        )
-    first = _DIRECT_BOOKING.fullmatch(previous["content"].strip()) if visible else None
-    title = plan.get("summary")
-    if not first or type(title) is not str or title.casefold() != first["title"].casefold():
-        return False
-    reference = _source_reference(previous["content"], {})
+    source = source_turn(db, account_id, event_id)
+    answer = _DATE_ANSWER.fullmatch(source["content"].strip().casefold()) if source else None
+    if answer is None:
+        return None
+    previous = db.execute(
+        _TURN_SOURCE + " AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT 1",
+        (account_id, source["prior_message_id"], source["id"]),
+    ).fetchone()
+    if not previous or previous["provider_time"] is None:
+        return None
+    text = previous["content"].strip()
+    original = _direct_relative_request(text)
+    reference = _source_reference(text, {}) if original else None
     if reference is None:
-        return False
-    zone_name = first["zone"] or account["timezone"]
+        return None
+    operation, match = original
+    prompt = clarification(ProviderError("calendar-text-date-conflict"))
+    earlier = previous["event_id"]
+    conversation = identity(account_id, "conversation", earlier)
+    shown = db.execute(
+        "SELECT event_id,created FROM messages WHERE account_id=? AND role='assistant' "
+        "AND event_id IN (?,?) AND id<=? AND created>=? AND content=? LIMIT 1",
+        (account_id, earlier, conversation, source["prior_message_id"], previous["created"], prompt),
+    ).fetchone()
+    if shown is None:
+        return None
+    epoch = db.execute("SELECT epoch FROM accounts WHERE id=?", (account_id,)).fetchone()
+    explicit_zone = match["zone"]
+    if (
+        not epoch
+        or not 0 <= source["created"] - previous["created"] < 900
+        or not current_db(db, account_id, earlier)
+        or not current_db(db, account_id, event_id)
+        or not _question_available_before_answer(
+            db, account_id, source, shown, conversation, epoch[0], prompt
+        )
+        or (
+            explicit_zone is None
+            and (source["intake_timezone"] != owner_timezone or previous["intake_timezone"] != owner_timezone)
+        )
+    ):
+        raise ProviderError("calendar-plan-needs-fresh-review")
     try:
-        chosen = _repair_date("tomorrow, actually " + answer[1])[0]
-        zone = ZoneInfo(zone_name)
+        zone = ZoneInfo(explicit_zone or owner_timezone)
         local_day = datetime.fromtimestamp(previous["created"], zone).date()
         provider_day = _provider_day(previous["provider_time"], zone)
-        return (
-            provider_day is not None
-            and _day(reference, local_day) != _day(reference, provider_day)
-            and plan.get("day") == chosen
-            and plan.get("end_day", chosen) == chosen
-            and plan.get("timezone", account["timezone"]) == zone_name
-            and plan.get("calendar_id", "primary") == "primary"
-            and plan.get("attendees", []) == []
-            and plan.get("send_updates", "none") == "none"
-            and "description" not in plan
-            and [plan.get("start_time"), plan.get("end_time")]
-            == _repair_clocks(previous["content"].casefold())
-        )
-    except (ProviderError, ValueError, ZoneInfoNotFoundError):
-        return False
+        if provider_day is None or _day(reference, local_day) == _day(reference, provider_day):
+            return None
+        chosen = _absolute_date(answer)
+    except (ValueError, OverflowError, ZoneInfoNotFoundError):
+        raise ProviderError("calendar-absolute-date-invalid") from None
+    try:
+        start, end = _repair_clocks(text.casefold())
+    except ProviderError:
+        raise ProviderError("calendar-date-answer-needs-window") from None
+    fields = {
+        "operation": operation,
+        "day": {"kind": "date", "value": chosen.isoformat()},
+        "start_time": start,
+        "end_time": end,
+    }
+    if operation == "calendar.create":
+        fields["summary"] = match["title"]
+    else:
+        fields["calendar_ids"] = ["primary"]
+    if explicit_zone is not None:
+        fields["timezone"] = explicit_zone
+    return fields, {
+        "event_id": earlier,
+        "source_digest": hashlib.sha256(previous["content"].encode()).hexdigest(),
+    }
 
 
 def arrival_date_question(pilot, account, event_id, text):
     """Clarify a direct Calendar request whose authenticated clocks disagree."""
-    match = _DIRECT_AVAILABILITY.fullmatch(text)
-    operation = "calendar.availability"
-    if match is None:
-        match = _DIRECT_BOOKING.fullmatch(text)
-        operation = "calendar.create"
-        if match is None or _OTHER_SCHEDULE.search(match["title"]):
-            return None
+    request = _direct_relative_request(text)
+    if request is None:
+        return None
+    operation, match = request
     source = _owner_source(pilot.store, account["id"], event_id)
     if (
         not source
@@ -1380,7 +1408,7 @@ def planning_reference(store, account_id, event_id, text, owner_timezone):
     return fields
 
 
-def _clock_effective(action, fields):
+def _effective_question_answer(action, fields):
     if "operation" in fields:
         if action != {"name": NAME, "arguments": fields}:
             raise ProviderError("calendar-period-question-unavailable")
@@ -1395,9 +1423,28 @@ def _clock_effective(action, fields):
     return plan, fields["day"]
 
 
-def clock_answer_action(pilot, account, event_id, text):
-    """An explicit answer fills the clock of an already scoped Calendar request."""
-    if not _can_answer_clock(text):
+def is_date_answer(text):
+    return _DATE_ANSWER.fullmatch(text.strip()) is not None
+
+
+def _question_version(text) -> int | None:
+    if is_date_answer(text):
+        return DATE_FOLLOWUP_VERSION
+    return CLOCK_FOLLOWUP_VERSION if _can_answer_clock(text) else None
+
+
+def question_followup(db, account_id, event_id, owner_timezone, version):
+    if version == DATE_FOLLOWUP_VERSION:
+        return _date_followup(db, account_id, event_id, owner_timezone)
+    if version == CLOCK_FOLLOWUP_VERSION:
+        return clock_followup(db, account_id, event_id, owner_timezone)
+    return None
+
+
+def question_answer_action(pilot, account, event_id, text):
+    """Resolve a short answer against the saved owner request and question."""
+    version = _question_version(text)
+    if version is None:
         return None
     capabilities = pilot.model_capabilities(account["id"])
     if not any(_supports_window(name, capabilities) for name in ("calendar.availability", "calendar.create")):
@@ -1408,7 +1455,7 @@ def clock_answer_action(pilot, account, event_id, text):
     if not 0 <= pilot.store.clock() - source["created"] < 86400:
         raise ProviderError("calendar-plan-needs-fresh-review")
     with pilot.store.db() as db:
-        followup = clock_followup(db, account["id"], event_id, account["timezone"])
+        followup = question_followup(db, account["id"], event_id, account["timezone"], version)
     if followup is None:
         return None
     fields = followup[0]
@@ -1604,7 +1651,7 @@ def preproposal_date_for_turn(pilot, account, event_id, revision):
     return planned
 
 
-def for_turn(store, account, event_id, action, capabilities, *, revision=False, bound_clock_answer=False):
+def for_turn(store, account, event_id, action, capabilities, *, revision=False, bound_question_answer=False):
     """Only an authenticated owner's persisted turn can supply the planning anchor."""
     if action["name"] not in OPERATIONS | {NAME}:
         return action, None
@@ -1616,11 +1663,16 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
     if not source:
         raise ProviderError("calendar-plan-source-unavailable")
     followup = None
-    if not revision and _can_answer_clock(source[0]):
+    question_version = _question_version(source[0]) if not revision else None
+    if question_version is not None:
         with store.db() as db:
-            followup = clock_followup(db, account["id"], event_id, account["timezone"])
-    if bound_clock_answer and followup is None:
-        raise ProviderError("calendar-clock-question-unavailable")
+            followup = question_followup(db, account["id"], event_id, account["timezone"], question_version)
+    if bound_question_answer and followup is None:
+        raise ProviderError(
+            "calendar-plan-needs-fresh-review"
+            if question_version == DATE_FOLLOWUP_VERSION
+            else "calendar-clock-question-unavailable"
+        )
     if action["name"] != NAME:
         # Legacy explicit payloads and host-normalized corrections do not need
         # model date arithmetic. Fresh inferred timestamps cannot use this path.
@@ -1650,12 +1702,11 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
         and followup is None
         and proposal.get("operation") == "calendar.create"
         and not _create_requested(source[0], proposal.get("summary"))
-        and not _booking_date_answer(store, account, source, proposal)
     ):
         raise ProviderError("calendar-create-request-unverified")
     try:
         effective, reference = (
-            _clock_effective(action, followup[0])
+            _effective_question_answer(action, followup[0])
             if followup is not None
             else _effective_action(
                 action, source[0], source[1], account["timezone"], check_clock=not revision
@@ -1694,7 +1745,9 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
         source_digest=hashlib.sha256(source[0].encode()).hexdigest(),
     )
     if followup is not None:
-        metadata.update(version=CLOCK_FOLLOWUP_VERSION, clock_question=followup[1])
+        assert question_version is not None
+        metadata["version"] = question_version
+        metadata[_QUESTION_FIELDS[question_version]] = followup[1]
     return compiled, metadata
 
 
@@ -1727,13 +1780,14 @@ def validate_saved(
         if type(metadata) is not dict:
             raise ValueError()
         version = metadata["version"]
-        if version == CLOCK_FOLLOWUP_VERSION:
-            expected_fields.add("clock_question")
+        question_field = _QUESTION_FIELDS.get(version)
+        if question_field is not None:
+            expected_fields.add(question_field)
         if set(metadata) != expected_fields:
             raise ValueError()
         if (
             type(metadata["version"]) is not int
-            or metadata["version"] not in {2, VERSION, CLOCK_FOLLOWUP_VERSION}
+            or metadata["version"] not in {2, VERSION, *_QUESTION_FIELDS}
             or metadata["source_event_id"] != event_id
             or metadata["anchor"] != source_created
         ):
@@ -1748,10 +1802,10 @@ def validate_saved(
             raise ValueError()
         if metadata["source_digest"] != hashlib.sha256(source_text.encode()).hexdigest():
             raise ValueError()
-        if version == CLOCK_FOLLOWUP_VERSION:
-            if followup is None or metadata["clock_question"] != followup[1]:
+        if question_field is not None:
+            if followup is None or metadata[question_field] != followup[1]:
                 raise ValueError()
-            effective, reference = _clock_effective(metadata["proposal"], followup[0])
+            effective, reference = _effective_question_answer(metadata["proposal"], followup[0])
         else:
             effective, reference = _effective_action(
                 metadata["proposal"], source_text, source_created, metadata["zone"], version=version
@@ -1779,7 +1833,7 @@ def validate_saved(
         )
         if any(resolved["arguments"].get(k) != arguments.get(k) for k in keys):
             raise ValueError()
-        if version == CLOCK_FOLLOWUP_VERSION and resolved["arguments"] != arguments:
+        if question_field is not None and resolved["arguments"] != arguments:
             raise ValueError()
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError, ProviderError):
         raise ProviderError("calendar-plan-needs-fresh-review") from None
@@ -1909,10 +1963,8 @@ def validate_dispatch(store, task):
                     metadata,
                 )
                 return
-            followup = (
-                clock_followup(db, task["account_id"], metadata["source_event_id"], account["timezone"])
-                if metadata["version"] == CLOCK_FOLLOWUP_VERSION
-                else None
+            followup = question_followup(
+                db, task["account_id"], metadata["source_event_id"], account["timezone"], metadata["version"]
             )
         if not source or not saved or json.loads(saved[0]) != task["args"] or source[1] != metadata["anchor"]:
             raise ValueError()

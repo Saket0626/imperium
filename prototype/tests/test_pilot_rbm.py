@@ -674,16 +674,15 @@ class RbmTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertIsNone(db.execute("SELECT 1 FROM tasks WHERE kind='action'").fetchone())
 
-        self.plan["action"]["arguments"]["day"] = {"kind": "date", "value": "2026-11-19"}
-        self.pilot.reasoner.ready = lambda: True
         exact = "Use November 19, 2026."
         self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
         self.now += 1
         self.assertEqual(self.incoming("absolute", exact), "accepted")
         self.drain()
-        self.assertIn(text, [message["content"] for message in self.model_inputs[-1]["history"]])
+        self.assertEqual(self.model_inputs, [])
         review = self.requests[-1][0]
         action = self.store.task(review)["sms_review_action"]
+        self.assertIsNotNone(action, self.requests[-1][1])
         before = self.store.task(action)
         self.assertEqual(before["args"]["arguments"]["start"], "2026-11-19T09:00:00-06:00")
         self.assertEqual(before["state"], "proposed")
@@ -700,6 +699,79 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(event["start"]["dateTime"], "2026-11-19T09:00:00-06:00")
         self.assertEqual(event["summary"], "Workshop prep")
         self.assertFalse(self.sms_attempts)
+
+    def test_signed_date_answer_rechecks_prompt_proof_at_calendar_dispatch(self):
+        self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()
+        self.pilot.reasoner.ready = lambda: False
+        self.store.grant("owner", "calendar.availability", {}, self.now + 3600)
+        request = "Check my primary calendar tomorrow from 9 AM to 10 AM."
+        self.assertEqual(
+            self.incoming("calendar-check-date", request, sendTime=utc(self.now - 24)), "accepted"
+        )
+        self.drain()
+        question = self.requests[-1][0]
+        self.assertIn("Which exact calendar date should I use?", self.requests[-1][1])
+        self.assertEqual(self.delivery(question), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("choose-date", "Use 2026-11-20."), "accepted")
+        self.drain()
+        review = self.requests[-1][0]
+        action = self.store.task(review)["sms_review_action"]
+        self.assertIsNotNone(action, self.requests[-1][1])
+        task = self.store.task(action)
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2026-11-20T09:00:00-06:00")
+        self.assertEqual(self.model_inputs, [])
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("approve-dated-read", "APPROVE " + action), "accepted")
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(action)["state"], "waiting")
+        with self.store.db() as db:
+            db.execute("DELETE FROM tasks WHERE id=?", (question,))
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "failed")
+        self.assertEqual(self.store.task(action)["error"], "calendar-plan-needs-fresh-review")
+        self.assertEqual(self.http.calls, [])
+
+    def test_voice_date_answer_resolves_a_delivered_rcs_question_without_a_model(self):
+        self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()
+        self.pilot.reasoner.ready = lambda: False
+        request = "Check my primary calendar tomorrow from 9 AM to 10 AM."
+        self.assertEqual(self.incoming("voice-date-source", request, sendTime=utc(self.now - 24)), "accepted")
+        self.drain()
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.now += 1
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        answer = "Use November 19, 2026."
+        reply = voice.generate(answer, *voice.begin(answer))
+        self.assertEqual(reply["timing"]["planning_path"], "calendar-date-answer")
+        task = self.store.task(reply["action_id"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2026-11-19T09:00:00-06:00")
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.model_inputs, [])
+
+    def test_date_answer_to_a_day_only_question_requests_a_complete_window(self):
+        self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()
+        self.pilot.reasoner.ready = lambda: False
+        self.assertEqual(
+            self.incoming("day-only-request", "Check my calendar tomorrow.", sendTime=utc(self.now - 24)),
+            "accepted",
+        )
+        self.drain()
+        self.assertIn("Which exact calendar date should I use?", self.requests[-1][1])
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("day-only-answer", "Use 2026-11-20."), "accepted")
+        self.drain()
+        self.assertIn("the exact date and the start and end times together", self.requests[-1][1])
+        self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
+        self.assertEqual(self.model_inputs, [])
+        self.assertEqual(self.http.calls, [])
 
     def test_signed_am_answer_requires_exact_calendar_review_even_with_a_grant(self):
         self.store.grant("owner", "calendar.availability", {}, self.now + 3600)
@@ -868,6 +940,7 @@ class RbmTests(unittest.TestCase):
         self.drain()
         self.assertFalse(any(task["kind"] == "action" for task in self.store.status("owner")["tasks"]))
         self.assertEqual(self.http.create_count, 0)
+        self.assertEqual(self.model_inputs, [])
 
     def test_calendar_date_question_bypasses_cold_model_only_for_a_clear_request(self):
         self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()
