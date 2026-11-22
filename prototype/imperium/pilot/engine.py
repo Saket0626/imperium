@@ -31,7 +31,7 @@ from .profiles import (
 from .receipts import render_receipt
 from . import contacts, privacy, revisions
 from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
-from .work_status import HOME_STATUS_TOOL
+from .work_status import HOME_STATUS_TOOL, UNCONFIRMED_WRITE_DETAIL, google_write_issuing
 
 
 CONNECTOR_ACTION_SLOTS = 2
@@ -1254,6 +1254,13 @@ class Pilot:
                     return
                 retry = False
             state = "uncertain" if failure.uncertain else ("waiting" if retry else "failed")
+            write_failed_after_issuing = state == "failed" and google_write_issuing(live)
+            tokens = self.local_token_store
+            not_submitted = (
+                write_failed_after_issuing
+                and tokens is not None
+                and task["id"] in tokens.unsent_operation_ids(task["account_id"], [task["id"]])
+            )
             if retry or task["kind"] in ("sms", "sms_audit"):
                 message = None
             elif task["kind"] == "action" and (
@@ -1291,6 +1298,13 @@ class Pilot:
                     "approval_payload_unverified",
                     preferences=self.store.account(task["account_id"])["preferences"],
                 )
+            elif write_failed_after_issuing:
+                preferences = self.store.account(task["account_id"])["preferences"]
+                message = (
+                    render_event("status_write_not_submitted", preferences=preferences)
+                    if not_submitted
+                    else render_event("uncertain", UNCONFIRMED_WRITE_DETAIL, preferences)
+                )
             else:
                 message = render_event(
                     "uncertain" if failure.uncertain else "failed",
@@ -1302,6 +1316,7 @@ class Pilot:
             self.store.finish(
                 task,
                 state,
+                result={"dispatch": "not-submitted"} if not_submitted else None,
                 error=failure.code,
                 retry_at=self.store.clock() + 2 ** task["attempts"] if retry else None,
                 reply=message,

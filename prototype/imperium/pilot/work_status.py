@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import json
 import re
 
+from .google import CAPABILITIES as GOOGLE_CAPABILITIES
 from .profiles import effective_profile, render_event
 from .policy import schedule_status
 from .provider_time import parse_provider_time
@@ -12,7 +13,10 @@ from .store import ACTION_EXPIRED_BEFORE_DISPATCH, review_delivery_parts, utc
 from .contracts import ProviderError
 
 
-VERSION = "vance-work-status-v6"
+VERSION = "vance-work-status-v7"
+UNCONFIRMED_WRITE_DETAIL = (
+    "An attempt may have reached the provider. Check the activity and reconcile before retrying."
+)
 _EXPLICIT = re.compile(
     r"(?:(?:work )?status|what(?: is|'s|’s) the status of)\s+([a-f0-9]{32})", re.IGNORECASE
 )
@@ -124,6 +128,28 @@ def _expired_before_dispatch(task, now):
     )
 
 
+def google_write_issuing(task):
+    """The local stage allows a Google write to have reached transport."""
+    args = task["args"]
+    if task["kind"] != "action" or task["stage"] != "issuing" or not isinstance(args, dict):
+        return False
+    name = args.get("name")
+    return isinstance(name, str) and bool(GOOGLE_CAPABILITIES.get(name, {}).get("mutation"))
+
+
+def _failed_google_dispatch(task):
+    if not (
+        task["state"] == "failed"
+        and google_write_issuing(task)
+        and not (task["error"] == "calendar-version-changed" and task["args"]["name"] == "calendar.update")
+    ):
+        return None
+    result = task["result"]
+    if isinstance(result, dict) and result.get("dispatch") == "not-submitted":
+        return "not dispatched"
+    return "unconfirmed"
+
+
 def _review_delivery(db, task, now):
     if task["sms_provider"] != "bandwidth" and "messages_binding" not in (task["args"] or {}):
         return None
@@ -184,13 +210,21 @@ def _render(db, task, account, now, channel):
     if state == "uncertain" or stage == "issuing" and state not in {"verified", "failed"}:
         return render_event(
             "uncertain",
-            "An attempt may have reached the provider. Check the activity and reconcile before retrying.",
+            UNCONFIRMED_WRITE_DETAIL,
             preferences,
             channel,
         ), evidence
     if _expired_before_dispatch(task, now):
         evidence.update(resolution="expired-before-dispatch", expires_at=utc(task["expires"]))
         return render_event("status_request_expired", preferences=preferences, channel=channel), evidence
+    if dispatch := _failed_google_dispatch(task):
+        if dispatch == "not dispatched":
+            evidence["resolution"] = "not-dispatched"
+            return render_event(
+                "status_write_not_submitted", preferences=preferences, channel=channel
+            ), evidence
+        evidence["resolution"] = "outcome-unconfirmed"
+        return render_event("uncertain", UNCONFIRMED_WRITE_DETAIL, preferences, channel), evidence
     if state == "proposed" and stage == "ready":
         delivery = _review_delivery(db, task, now)
         if delivery is not None:
@@ -269,6 +303,8 @@ def _overview(db, account, current, now):
             state = "unconfirmed"
         elif _expired_before_dispatch(task, now):
             state = "expired"
+        elif dispatch := _failed_google_dispatch(task):
+            state = dispatch
         elif state == "awaiting approval" and (delivery := _review_delivery(db, task, now)) in {
             "failed",
             "unconfirmed",

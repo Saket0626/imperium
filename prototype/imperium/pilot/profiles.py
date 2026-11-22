@@ -271,6 +271,11 @@ _EVENTS = {
         "robotic": "Request expired before dispatch.",
         "friend": "The request expired before it was dispatched.",
     },
+    "status_write_not_submitted": {
+        "butler": "The request ended before I could dispatch it.",
+        "robotic": "Request stopped before dispatch.",
+        "friend": "The request stopped before dispatch.",
+    },
     "approval_before_review": {
         "butler": "Your approval came before I could confirm delivery. Please read the review and send APPROVE again.",
         "robotic": "Approval preceded confirmed delivery. Review the proposal and send APPROVE again.",

@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — describe failed Google writes from saved evidence
+
+- A worker failure after issuing reports the external outcome as
+  unconfirmed in the action notice, detailed status and overview.
+  Read-only reconciliation can settle the original without a new write.
+- If the connector proves no request entered transport, the worker
+  records that fact. Reopening the runtime preserves the no-dispatch
+  reply without a provider check or new inference.
+- Fixture evidence includes one exact message accepted despite a
+  conflicting error and zero provider requests after cancellation at
+  reservation. All 828 packaged tests passed. See
+  docs/model-selected-status.md. Owner disabled, $0. The saved Bandwidth
+  403 still gates physical handset verification.
+
 ## Active increment — preserve an unresolved Gmail outcome through Company deletion
 
 - Company clear keeps the local draft attached to a failed issuing send

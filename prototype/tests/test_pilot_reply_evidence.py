@@ -260,7 +260,8 @@ class ReplyEvidenceTests(unittest.TestCase):
             ("uncertain", "ready", "may have reached"),
             ("cancelled", "ready", "before dispatch"),
             ("cancelled", "issuing", "may have reached"),
-            ("failed", "issuing", "wasn't verified"),
+            ("failed", "ready", "wasn't verified"),
+            ("failed", "issuing", "may have reached"),
         ]:
             with self.subTest(state=state, stage=stage):
                 self.change(task_id, state=state, stage=stage)
@@ -272,6 +273,17 @@ class ReplyEvidenceTests(unittest.TestCase):
                 self.assertGreaterEqual(result["timing"]["tool_ms"], 0)
                 self.assertEqual(result["timing"]["model_ms"], 0)
                 self.assertEqual(self.store.task(task_id)["attempts"], 0)
+        self.assertEqual(self.model.calls, calls)
+
+    def test_status_overview_distinguishes_local_failure_from_unverified_dispatch(self):
+        task_id = self.proposal()
+        self.change(task_id, state="failed", stage="issuing")
+        calls = self.model.calls
+        self.assertIn(task_id + " is unconfirmed.", self.sms("STATUS")["result"]["reply"])
+        self.change(task_id, result=encode(["not-submitted"]))
+        self.assertIn(task_id + " is unconfirmed.", self.sms("STATUS")["result"]["reply"])
+        self.change(task_id, stage="ready")
+        self.assertIn(task_id + " is failed.", self.sms("STATUS")["result"]["reply"])
         self.assertEqual(self.model.calls, calls)
 
     def test_real_connector_fixture_receipt_exact_recipient_body_and_no_new_provider_check(self):
@@ -579,7 +591,8 @@ class ReplyEvidenceTests(unittest.TestCase):
             ("uncertain", "issuing", "may have reached"),
             ("cancelled", "ready", "before dispatch"),
             ("cancelled", "issuing", "may have reached"),
-            ("failed", "issuing", "wasn't verified"),
+            ("failed", "ready", "wasn't verified"),
+            ("failed", "issuing", "may have reached"),
         ):
             for channel in ("sms", "voice"):
                 with self.subTest(state=state, stage=stage, channel=channel):

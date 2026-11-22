@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest Google write status evidence in docs/model-selected-status.md.
+  A failed issuing write stays unconfirmed unless saved evidence settles
+  its transport or outcome. Owner disabled, $0.
+
 - Latest issued failure erasure evidence in docs/privacy-lifecycle.md.
   Company clear holds the draft and Company erase preserves a fenced
   recovery operation until read-only confirmation or a no-send record.

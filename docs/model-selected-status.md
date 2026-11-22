@@ -1,5 +1,62 @@
 # Model-selected saved work status
 
+## Report the outcome of a failed Google write
+
+The local worker can record a failed attempt without establishing whether
+Google carried out the request. When a failed write reached the issuing
+stage, the worker notice, detailed saved status and status overview now
+report an unconfirmed outcome. The detailed reply points to reconciliation
+before trying again. The activity view keeps the original state, stage
+and error available for review.
+
+If the connector has a terminal no-send record for that same account
+and operation, the worker saves the dispatch fact alongside the failure.
+Later status can report that it stopped before dispatch using that saved
+fact. Existing expiry wording remains specific. A Calendar update that
+reports a stale version still asks for a fresh review. Older failed
+writes without a saved dispatch fact remain unconfirmed.
+
+The previous package said the request failed after the fixture mailbox
+had accepted it. SMS and local voice status now report uncertainty until
+read-only reconciliation finds the exact recipient. The subsequent reply
+reports the saved sent-mailbox result and keeps recipient delivery
+unconfirmed. With cancellation after reservation, the fixture makes zero
+provider requests and reports the saved no-send fact after reopening the
+runtime journal. This uses the real connector with a synthetic mailbox.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/issued-home-erasure/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v -k home_status_and_notice -k home_status_reports_no_dispatch -k recognized_status_states -k status_overview_distinguishes -k google_deadline_after_reservation -k unmatched_receipts test_pilot_privacy test_pilot_reply_evidence
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/issued-google-status-final
+$wheel = (Get-Item .vance/wheels/issued-google-status-final/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k home_status_and_notice -k home_status_reports_no_dispatch -k recognized_status_states -k status_overview_distinguishes -k google_deadline_after_reservation -k unmatched_receipts test_pilot_privacy test_pilot_reply_evidence
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_leads test_pilot_calendar_plan test_pilot_receipts
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_service test_pilot_sms_parts test_pilot_profiles test_pilot_profile_threads test_pilot_draft_review test_pilot_reply_evidence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_messages test_pilot_rbm_runtime test_pilot_rbm
+& $python -m unittest -q test_pilot_voice_service test_pilot_local_voice test_pilot_voice_worker_storage
+& $python -m unittest -q -k status -k exact_review -k google_disconnect test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_adversarial test_pilot_number_verification test_pilot_readiness
+```
+
+All 828 distinct packaged tests passed. The six focused cases passed
+four packaged runs. The first package exposed three voice regressions
+from changing the existing uncertainty phrase and two assertions for
+the older failed-write wording. The final package retains the established
+phrase and exercises both the reviewed and unresolved cases through the
+model-selected tool. All 158 runtime files matched source. Ruff,
+compilation and dependency checks passed. Mypy reproduced the single
+existing engine diagnostic with no new findings in these files.
+
+The owner runtime stayed disabled and spending was $0. The saved
+Bandwidth HTTP 403 still needs a provider determination on the trial's
+outbound SMS access before another live send.
+
 ## Track review delivery and pre-dispatch expiry
 
 Status now uses the same saved review parts that the protected approval

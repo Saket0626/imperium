@@ -664,6 +664,67 @@ class PrivacyTests(unittest.TestCase):
         )
         self.assertEqual(self.http.send_count, 1)
 
+    def test_home_status_and_notice_report_unverified_failed_issuing_send(self):
+        draft, original = self.failed_home_send_after_fixture_acceptance()
+        task_id = original["id"]
+        with self.store.db() as db:
+            notice = db.execute(
+                "SELECT content FROM messages WHERE account_id='owner' AND event_id=? AND role='assistant'",
+                (task_id,),
+            ).fetchone()[0]
+        self.assertIn("may have reached", notice)
+        self.assertIn("before retrying", notice)
+        self.assertNotIn("couldn't complete", notice)
+
+        calls = len(self.http.calls)
+        self.pilot.daily_model_calls = 0
+        text = "HOME STATUS " + draft
+        self.assertIn("may have reached", self.sms(text)["result"]["reply"])
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        voice = session.generate(text, *session.begin(text))
+        self.assertIn("may have reached", voice["text"])
+        self.assertEqual(voice["timing"]["work_status"]["state"], "failed")
+        self.assertEqual(len(self.http.calls), calls)
+
+        self.assertEqual(self.reconcile(task_id)["data"]["to"], MAIL["to"])
+        self.assertTrue(all(method == "GET" for method, _, _ in self.http.calls[calls:]))
+        calls = len(self.http.calls)
+        reply = self.sms(text)["result"]["reply"]
+        self.assertIn(MAIL["to"], reply)
+        self.assertIn("recipient delivery is unconfirmed", reply)
+        self.assertEqual(len(self.http.calls), calls)
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_home_status_reports_no_dispatch_when_final_send_authority_was_withdrawn(self):
+        draft, original = self.open_short_home_review()
+        task_id = original["id"]
+        reserve = self.tokens.operation
+
+        def cancel_reserved(account_id, operation_id, digest, **options):
+            saved = reserve(account_id, operation_id, digest, **options)
+            if operation_id == task_id and options.get("reserve"):
+                self.store.cancel(account_id, task_id)
+            return saved
+
+        with patch.object(self.tokens, "operation", side_effect=cancel_reserved):
+            self.pilot._run_task(original)
+        saved = self.store.task(task_id)
+        self.assertEqual(
+            (saved["state"], saved["stage"], saved["error"]), ("failed", "issuing", "permission-revoked")
+        )
+        self.assertTrue(
+            self.tokens.write_not_submitted("owner", task_id, "gmail.send", MAIL, "synthetic-subject")
+        )
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        with patch.object(
+            self.tokens, "unsent_operation_ids", side_effect=AssertionError("unexpected journal read")
+        ):
+            status = self.sms("HOME STATUS " + draft)["result"]
+        self.assertIn("stopped before dispatch", status["reply"])
+        self.assertEqual(status["presentation"]["work_status"]["resolution"], "not-dispatched")
+        self.assertEqual(self.http.calls, [])
+
     def failed_home_send_before_transport(self):
         draft, original = self.open_short_home_review()
         operation = self.tokens.operation
