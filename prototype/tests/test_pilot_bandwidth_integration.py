@@ -1460,6 +1460,44 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual((saved["state"], saved["error"]), ("failed", "work-notice-stale"))
         self.assertEqual(self.store.task(action)["state"], "waiting")
 
+    def configured_review_during_oauth(self, correction):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.assertEqual(self.post([self.event("Draft an email to Sam", "review-before-oauth")]), "200 OK")
+        turn = self.store.claim()
+        args = {"to": "sam@example.test", "subject": "Before correction", "body": "Meet on Thursday?"}
+        self.assertTrue(self.store.propose(turn, "gmail.send", args, False))
+        notice = self.store.claim()
+        action = notice["sms_review_action"]
+        self.assertIn(args["subject"], notice["args"]["body"])
+
+        def receive_correction():
+            self.assertEqual(self.store.task(notice["id"])["stage"], "issuing")
+            self.now += 1
+            self.assertEqual(self.post([self.event(correction(action), "review-correction")]), "200 OK")
+
+        pilot, session = self.configured_status_transport(receive_correction)
+        pilot._run_task(notice)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        self.assertFalse(self.store.approve("owner", action))
+        return self.store.task(action), self.store.task(notice["id"])
+
+    def test_configured_corrected_review_is_withheld_after_oauth(self):
+        action, notice = self.configured_review_during_oauth(
+            lambda task: f'REVISE {task}: subject exactly: "After correction"'
+        )
+        self.assertEqual(action["state"], "cancelled")
+        self.assertEqual((notice["state"], notice["error"]), ("failed", "work-notice-stale"))
+
+    def test_configured_review_held_during_oauth_waits_without_submission(self):
+        action, notice = self.configured_review_during_oauth(lambda _: "Actually, could we change that?")
+        self.assertEqual(action["state"], "proposed")
+        self.assertEqual(
+            (notice["state"], notice["stage"], notice["error"]),
+            ("waiting", "ready", "review-held-for-correction"),
+        )
+        self.assertIsNone(notice["result"])
+
     def test_configured_status_rechecks_work_that_finishes_during_oauth(self):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")

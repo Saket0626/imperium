@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest review submission evidence in docs/action-corrections.md.
+  Bandwidth SMS and configured RCS recheck exact review state after
+  OAuth refresh. A stale proposal or temporary correction hold cannot
+  send the old review. Owner disabled, $0.
+
 - Latest topic-stop evidence in docs/action-corrections.md.
   Smart apostrophes, “actually” and a leading spoken acknowledgment
   keep an exact topic stop out of work correction. A fresh approval can

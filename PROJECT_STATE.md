@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Active increment — recheck exact reviews after OAuth
+
+- Before submission, the outbox checks that a tagged review still has
+  a live proposal with the exact saved digest. A correction can retire
+  a reserved review, and an ambiguity hold can keep it waiting.
+- Signed Bandwidth and configured RCS SDK fixtures injected a correction
+  during credential refresh. The prior package sent the original review.
+  The corrected package suppressed it. The Bandwidth hold fixture stayed
+  queued without submitting. Owner disabled, $0. The live 403 remains open.
+
 ## Active increment — keep smart punctuation out of the correction path
 
 - An exact “Actually, let’s drop it” now clears conversational focus

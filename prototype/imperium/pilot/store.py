@@ -2077,6 +2077,25 @@ class Store:
             bool(approval_for) or self.permitted(account_id, action["name"], action["arguments"], _db=db)
         )
 
+    def review_notice_problem(self, db, task, review_action):
+        if review_action is None:
+            return None
+        from .privacy import blocked
+        from .revisions import held
+
+        account_id = task["account_id"]
+        proposal = db.execute(
+            "SELECT args,action_digest FROM tasks WHERE id=? AND account_id=? AND epoch=? "
+            "AND kind='action' AND state='proposed' AND expires>?",
+            (review_action, account_id, task["epoch"], self.clock()),
+        ).fetchone()
+        if proposal is None or blocked(db, account_id, review_action):
+            return "work-notice-stale"
+        args = json.loads(proposal["args"])
+        if proposal["action_digest"] not in (None, _action_digest(account_id, review_action, args)):
+            return "work-notice-stale"
+        return "review-held-for-correction" if held(db, review_action) else None
+
     def prepare_sms(
         self,
         task,
@@ -2158,13 +2177,12 @@ class Store:
                 ):
                     self._retire_unbound_schedule_reply(db, task, scheduled_binding, row["expires"])
                     return {"allowed": False, "reason": "scheduled-reply-retired", "next_at": None}
-            from .revisions import held
-
-            if row["sms_review_action"] and held(db, row["sms_review_action"]):
+            review_problem = self.review_notice_problem(db, task, row["sms_review_action"])
+            if review_problem is not None:
                 return {
                     "allowed": False,
-                    "reason": "review-held-for-correction",
-                    "next_at": self.clock() + 300,
+                    "reason": review_problem,
+                    "next_at": self.clock() + 300 if review_problem == "review-held-for-correction" else None,
                 }
             if not self.work_notice_current(db, task):
                 return {"allowed": False, "reason": "work-notice-stale", "next_at": None}

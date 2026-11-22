@@ -420,7 +420,8 @@ def reserved_sms_retired(db, store, tokens, task):
 
     now = store.clock()
     row = db.execute(
-        "SELECT a.preferences,a.timezone,t.expires FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=?",
+        "SELECT a.preferences,a.timezone,t.expires,t.sms_review_action FROM tasks t "
+        "JOIN accounts a ON a.id=t.account_id WHERE t.id=?",
         (task["id"],),
     ).fetchone()
     if row["expires"] <= now:
@@ -445,6 +446,8 @@ def reserved_sms_retired(db, store, tokens, task):
     if not decision["allowed"]:
         raise ProviderError("contact-policy-changed")
     require_google_reply_current(db, tokens, task["account_id"])
+    if problem := store.review_notice_problem(db, task, row["sms_review_action"]):
+        raise ProviderError(problem, retryable=problem == "review-held-for-correction")
     if not store.work_notice_current(db, task):
         raise ProviderError("work-notice-stale")
     return store._retire_stale_status(db, task, row, before_post=True)

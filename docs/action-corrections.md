@@ -7,6 +7,41 @@ handset → correction → approved Google action → verified handset reply pat
 still unaccepted because outbound Build SMS returns403. No new live Google writes,
 carrier call, public ingress, paid resource or Hume audio were used.
 
+## Recheck a reserved review after OAuth
+
+An exact review is checked when the outbox reserves it and again before
+the Bandwidth or configured RCS message POST. Its action must still be
+a current, unexpired proposal. A saved digest must match. A superseded
+review is retired. If a signed owner correction temporarily holds
+the proposal while details are unresolved, the reserved review waits.
+Delivery callbacks for work previously submitted continue through the
+existing receipt path.
+
+In the prior wheel, the configured Bandwidth client posted the old
+review when a correction arrived during OAuth. It also posted when
+an ambiguous correction put the action on hold. The configured RCS SDK
+posted an exact review with the old subject after a signed correction
+cancelled it. With the new check, those credential exchanges still ran
+in the fixtures and the message POSTs were withheld. The invalid
+reviews could not authorize their earlier proposals.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/review-after-oauth
+$wheel = (Get-Item .vance/wheels/review-after-oauth/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -v -k after_oauth test_pilot_bandwidth_integration
+& $python -m unittest -v -k correction_during_sdk_oauth test_pilot_rbm_runtime
+```
+
+The source suite passed 181 cases and the exact wheel passed 536,
+including 155 Bandwidth phone-suite cases. Three focused cases passed
+three additional packaged runs. All 158 runtime files matched source.
+These tests used local fixtures. The owner runtime stayed disabled,
+the saved carrier evidence matched and spending was $0. The live
+handset still needs outbound access on the existing Bandwidth trial.
+Local evidence is indexed in `.vance/review-after-oauth-evidence-index.json`.
+
 ## Keep a topic stop out of work correction
 
 An exact “let’s drop it” or “drop it” closes conversational focus,

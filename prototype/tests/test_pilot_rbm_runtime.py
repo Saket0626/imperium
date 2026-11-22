@@ -1158,6 +1158,14 @@ class RbmRuntimeTests(unittest.TestCase):
                         self.assertFalse(self.store.account("owner")["enabled"])
                     elif during_oauth == "status":
                         self.assertTrue(self.store.cancel("owner", work["id"]))
+                    elif during_oauth == "review-corrected":
+                        correction = self.text(
+                            "fixture-sdk-correction", f'REVISE {action}: subject exactly: "Friday"'
+                        )
+                        self.assertEqual(
+                            self.request(correction.body, signature=correction.signature)[0], "200 OK"
+                        )
+                        self.assertEqual(self.store.task(action)["state"], "cancelled")
                 result = {"access_token": "fixture-" + scope, "expires_in": 600, "token_type": "Bearer"}
             elif url.netloc == "businesscommunications.googleapis.com":
                 self.assertEqual(request.method, "GET")
@@ -1201,6 +1209,27 @@ class RbmRuntimeTests(unittest.TestCase):
                 operation = stale["id"]
                 worker._run_task(stale, status_only=True)
                 worker.run_once()  # A refreshed reply can be ready after the transport check.
+            elif during_oauth == "review-corrected":
+                incoming = self.text("fixture-sdk-review", "Draft an email to Sam")
+                self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
+                turn = self.store.claim()
+                self.assertTrue(
+                    self.store.propose(
+                        turn,
+                        "gmail.send",
+                        {
+                            "to": "sam@example.test",
+                            "subject": "Thursday",
+                            "body": "Can you come?",
+                        },
+                        False,
+                    )
+                )
+                review = self.store.claim()
+                operation, action = review["id"], review["sms_review_action"]
+                self.assertIsNotNone(action)
+                worker._run_task(review)
+                self.assertFalse(self.store.approve("owner", action))
             else:
                 incoming = self.text("fixture-sdk-message")
                 self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
@@ -1208,7 +1237,8 @@ class RbmRuntimeTests(unittest.TestCase):
                 with self.store.db() as db:
                     operation = db.execute("SELECT id FROM tasks WHERE kind='sms'").fetchone()[0]
                 self.assertTrue(worker.run_once())
-            self.assertFalse(worker.run_once())
+            if during_oauth != "review-corrected":
+                self.assertFalse(worker.run_once())
         self.assertEqual(token_scopes, ["businesscommunications", "rcsbusinessmessaging"])
         return operation, posts
 
@@ -1244,6 +1274,12 @@ class RbmRuntimeTests(unittest.TestCase):
         self.assertEqual(len(posts), 0)
         task = self.store.task(operation)
         self.assertEqual((task["state"], task["error"]), ("failed", "rcs-binding-refused"))
+
+    def test_signed_correction_during_sdk_oauth_blocks_rcs_review(self):
+        operation, posts = self.sdk_dispatch("review-corrected")
+        self.assertEqual(posts, [])
+        task = self.store.task(operation)
+        self.assertEqual((task["state"], task["error"]), ("failed", "work-notice-stale"))
 
     def test_signed_checkin_opt_out_after_reservation_blocks_provider_post(self):
         worker = self.worker()
