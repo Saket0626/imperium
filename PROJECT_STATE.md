@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — isolate late phone audio from a post-reply status question
+
+- Delaying the second clock-reply chunk reproduced the earlier third
+  clear. The old fixture counted the quiet gap from the first chunk.
+  The corrected fixture observes the whole reply before starting the
+  gap. A separate fixture still speaks inside the echo window.
+- Phone interruption reports now include the estimated playback end
+  relative to caller onset and the count of unsent samples when the
+  clear reached the socket. Both Calendar cases retain exact approval
+  and one verified fixture write. Owner disabled, $0. Handset playback
+  and the live call remain unverified.
+
 ## Active increment — recover a frozen home draft without duplicating its send
 
 - The private editor can save a versioned copy locally after a Gmail

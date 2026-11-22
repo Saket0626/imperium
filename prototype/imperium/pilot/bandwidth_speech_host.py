@@ -667,6 +667,8 @@ class _Call:
                 word_confidences=word_confidences,
             )
             if decision is not None:
+                estimated_playback_end = self.stream.estimated_playback_end
+                unsent_samples = len(self.playback)
                 submitted_at = self._clear("caller-interruption", keep_capture_echo=result.kind == "feed")
                 if submitted_at is not None:
                     assert result.ready_at is not None
@@ -680,6 +682,11 @@ class _Call:
                                 (result.ready_at - capture.first_voice_at) * 1000 - source_ms
                             ),
                             "result_ready_to_clear_ms": (submitted_at - result.ready_at) * 1000,
+                            "estimated_playback_end_to_onset_ms": (
+                                capture.first_voice_at - estimated_playback_end
+                            )
+                            * 1000,
+                            "unsent_reply_samples_at_clear": unsent_samples,
                             "recognition_position_samples": relative_end,
                             "transcript_review_required": decision["review_required"],
                         }

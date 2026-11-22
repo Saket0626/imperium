@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest phone timing evidence in docs/speech-pipeline-timing.md.
+  The Calendar correction fixture measures its quiet gap from the
+  final clock-reply packet. Each caller clear reports local playback
+  estimates and unsent samples. Owner disabled, $0.
+
 - Latest home-draft copy evidence in docs/company-offline-analogs.md.
   The private editor links copies to their source. An identical copy
   waits for an active review or unconfirmed send to resolve. Reconnect

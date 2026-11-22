@@ -1,5 +1,52 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Measure the quiet gap from the final phone packet
+
+The packaged Calendar fixture had occasionally issued a third playback
+clear. Delaying the second clock-reply chunk by 240 ms reproduced it on
+the prior implementation. The synthetic caller began waiting after just
+one of the two chunks. In that replay, the status question began with
+184 ms left in the modeled echo window. The host had already submitted
+the short clock reply and had no unsent reply samples by the clear.
+
+The fixture now waits for the complete clock reply on the socket before
+its quiet gap. It still injects the late second chunk in the correction
+case. A separate case speaks about 100 ms after the final packet, inside
+the echo window. It keeps the legitimate third clear and the normal
+400 ms gap produces two clears. Both cases require exact approval and
+verify one Friday Calendar write and its matching text. The phone host
+keeps its existing interruption behavior.
+
+Every submitted caller clear includes the signed offset from estimated
+playback end to caller onset and the count of unsent 8 kHz reply samples.
+A positive offset puts the estimated end before onset. These are local
+pacing measurements. The report does not retain words or audio in these
+fields, and the results cannot establish when a handset played or
+stopped audio.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-clear-late-clock
+$wheel = (Get-Item .vance/wheels/phone-clear-late-clock/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -v -k streamed_correction_clears_playback test_pilot_bandwidth_voice
+& $python -m unittest -v -k status_question_during_echo_tail test_pilot_bandwidth_voice
+```
+
+The packaged replay ran each scenario three times. These timings cover
+estimated caller onset to clear submission inside the local socket fixture.
+
+| Scenario | Clear events | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Delayed clock reply, then status after the quiet gap | 6 | 101.5 ms | 203 ms |
+| Status within the clock reply's echo window | 9 | 94 ms | 156 ms |
+
+The packaged suites collected 271 cases, with 269 passing and two
+skipped. The five focused source cases passed and all 158 runtime files
+matched the wheel. Owner runtime disabled and spending was $0. The
+local index `.vance/phone-clear-late-clock-evidence-index.json` includes
+the earlier failure, the reproduced timing and the final results.
+
 ## Clear the phone buffer once per audio submission
 
 The Bandwidth host now retires the old playback generation on every

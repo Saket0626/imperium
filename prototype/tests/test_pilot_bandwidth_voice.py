@@ -298,7 +298,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertTrue(finished or host.done.is_set(), host.report)
 
     def test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval(self):
-        self.stream_calendar_work()
+        self.stream_calendar_work(delay_clock_tail=True)
 
     def test_streamed_correction_after_backchannel_keeps_exact_calendar_approval(self):
         self.stream_calendar_work(acknowledged_correction=True)
@@ -2511,6 +2511,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         rcs_review=False,
         before_review=False,
         status_during_echo=False,
+        delay_clock_tail=False,
     ):
         from websockets.exceptions import ConnectionClosed
 
@@ -2559,11 +2560,20 @@ class BandwidthVoiceTests(unittest.TestCase):
         progress_render, release_render, busy_read = (threading.Event() for _ in range(3))
         first_rendered, release_first = threading.Event(), threading.Event()
         receive_frame = _Call.receive
+        submit_audio = _Call._submit_audio
+        clock_tail_delayed = threading.Event()
 
         def release_at_acknowledgment(call, frame):
             receive_frame(call, frame)
             if first_rendered.is_set() and call.capture is not None and call.capture.watch:
                 release_first.set()
+
+        def delay_second_clock_chunk(call, now):
+            first_chunk = call.playback == b"\x99" * 640
+            submit_audio(call, now)
+            if first_chunk and call.playback == b"\x99" * 320:
+                call.play_at += 0.24
+                clock_tail_delayed.set()
 
         decoder = SpeechFixture(
             {
@@ -2603,7 +2613,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                 4: (b"\x99", 2),
                 5: (b"\x89", 2),
             }[len(speech)]
-            return code * 320 * chunks
+            audio = code * 320 * chunks
+            rendered.append(audio)
+            return audio
 
         incoming = SimpleQueue()
         stop_audio = threading.Event()
@@ -2668,14 +2680,14 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.fail(f"Expected a {wanted} event")
 
         def receive_reply(client, index, code, *, complete=False, minimum_samples=0):
-            event = receive_until(client, "playAudio", None if native else code)
-            if not native:
-                return
-            starts.append((wire_position, index))
+            expected = None if native else code
+            event = receive_until(client, "playAudio", expected)
+            if native:
+                starts.append((wire_position, index))
             size = len(base64.b64decode(event["media"]["payload"], validate=True))
             target = len(rendered[index]) if complete else min(minimum_samples, len(rendered[index]))
             while size < target:
-                event = receive_until(client, "playAudio")
+                event = receive_until(client, "playAudio", expected)
                 size += len(base64.b64decode(event["media"]["payload"], validate=True))
 
         checking, release = threading.Event(), threading.Event()
@@ -2709,6 +2721,9 @@ class BandwidthVoiceTests(unittest.TestCase):
             patch.object(LocalVoiceSession, "work_progress", briefly_busy),
             patch.object(_Call, "receive", release_at_acknowledgment)
             if resume_during_reply
+            else nullcontext(),
+            patch.object(_Call, "_submit_audio", delay_second_clock_chunk)
+            if delay_clock_tail
             else nullcontext(),
             self.stream_speech(
                 lambda: decoder,
@@ -2834,7 +2849,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                     "reply": "The model answer is not evidence.",
                     "action": {"name": "task.status", "arguments": {"family": "calendar"}},
                 }
-                silence_frames = 1 if status_during_echo else 20
+                # Count the gap from the last clock-reply packet, including under a late submission.
+                silence_frames = 5 if status_during_echo else 20
                 feed((b"\xff", silence_frames), (b"\x84", 14))
                 receive_reply(
                     client,
@@ -2865,6 +2881,11 @@ class BandwidthVoiceTests(unittest.TestCase):
         if status_during_echo:
             expected_clears += 1
             self.assertEqual(host.report["clear_reasons"], {"caller-interruption": expected_clears})
+            tail_clear = host.report["interruptions"][-1]
+            self.assertEqual(tail_clear["unsent_reply_samples_at_clear"], 0)
+            self.assertGreater(tail_clear["estimated_playback_end_to_onset_ms"], 0)
+        if delay_clock_tail:
+            self.assertTrue(clock_tail_delayed.is_set())
         self.assertEqual(host.report["clear_submissions"], expected_clears, host.report["clear_reasons"])
         self.assertEqual(host.report["turns"], len(transcripts))
         self.assertEqual(host.report["playback_evidence"], "unavailable")
@@ -3019,7 +3040,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                 )
                 cleared = []
                 call.stream = SimpleNamespace(
-                    audio_since_clear=True, interrupt=lambda: cleared.append("carrier")
+                    audio_since_clear=True,
+                    estimated_playback_end=10.11,
+                    interrupt=lambda: cleared.append("carrier"),
                 )
                 call.session = SimpleNamespace(interrupt=lambda: cleared.append("session"))
                 call.future = call.pending = call.analysis = call.recovery = None
@@ -3044,6 +3067,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                     call.receive(packet)
                 self.assertEqual(cleared, ["carrier", "session"])
                 self.assertEqual(call.clear_reasons, {"caller-interruption": 1})
+                self.assertEqual(call.interruptions[0]["unsent_reply_samples_at_clear"], len(b"queued"))
+                self.assertAlmostEqual(call.interruptions[0]["estimated_playback_end_to_onset_ms"], -110)
                 self.assertEqual(call.playback, b"")
                 self.assertIsNone(call.pending)
                 self.assertEqual(capture.voiced, 1920)
