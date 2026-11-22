@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — ground the guest list for a new Calendar event
+
+- A proposed Calendar create uses the exact guest addresses in the current
+  owner's invitation. Ambiguous, omitted or additional guests prompt
+  clarification. Quoted event content supplies no guest identity.
+- Review, approval and dispatch recheck the saved guest list. A fixture
+  date correction held its original guessed invite, and a separate
+  approved booking verified both exact guests. All 238 targeted packaged
+  tests passed. See docs/batch-a-evidence.md. Owner disabled, saved
+  outbound 403 unchanged, $0.
+
 ## Active increment — recover a pending draft with an exact recipient edit
 
 - The stale-contact refusal gives the draft ID. An exact edit recovers

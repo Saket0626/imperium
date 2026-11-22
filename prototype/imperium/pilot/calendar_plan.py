@@ -11,6 +11,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .contracts import ProviderError
+from .policy import leading_mail_addresses, mentioned_addresses, unquoted_instructions
 
 
 VERSION = 3
@@ -179,6 +180,114 @@ _CREATE_FOLLOWUP = re.compile(
     r"use\s+.+?\bfor\s+(?:(?:the|my|our|a)\s+)?(?P<last>[^.!?\n]+))",
     re.IGNORECASE,
 )
+_INVITE_CLAUSE = re.compile(
+    r"(?:^\s*(?:(?:please|also|then)\s+)*|,\s*|\s+and\s+)"
+    r"(?:invite(?:\s+only)?\s+|add\s+(?:these\s+)?(?:invitees|attendees|guests)\s*[: ]\s*|"
+    r"(?:invitees|attendees|guests)\s*:\s*)",
+    re.IGNORECASE,
+)
+_MEETING_WITH = re.compile(
+    r"\b(?:meeting|appointment|event|call|session|rehearsal|sync|review)\s+with\s+"
+    r"(?!(?:no\b|(?:an?\s+)?(?:agenda|description|reminder|title)\b))",
+    re.IGNORECASE,
+)
+_INVITE_DATA = re.compile(
+    r"\b(?:summary|title|description|location|notes)\s*(?:exactly\b|is\b|:)", re.IGNORECASE
+)
+_NO_INVITES = re.compile(
+    r"\b(?:no|without)\s+(?:invitees|attendees|guests)\b|\b(?:do not|don['’]t|never)\s+invite\b",
+    re.IGNORECASE,
+)
+_INVITE_TAIL = re.compile(
+    r"\s*(?:[,.!]\s*)?(?:(?:and\s+)?(?:please|send (?:all |no )?(?:attendee )?updates|"
+    r"(?:don't|do not) send (?:attendee )?updates)[.!]?\s*)?$",
+    re.IGNORECASE,
+)
+_WITH_TIME = re.compile(
+    rf"^\s+(?:(?:for|on|at|from|between|tomorrow|today|this|next|{_WEEKDAYS})\b|\d{{4}}-\d{{2}}-\d{{2}})",
+    re.IGNORECASE,
+)
+
+
+def check_create_invitees(text, arguments):
+    """Guests must come from an owner invitation field, outside event content."""
+    invitees = arguments.get("attendees", [])
+    addresses = []
+    prohibited = False
+    for sentence in re.split(r"(?<=[.!?。？！])\s+|\n", unquoted_instructions(text)):
+        instructions = _INVITE_DATA.split(sentence, maxsplit=1)[0]
+        for part in instructions.split(";"):
+            no_guests = _NO_INVITES.search(part)
+            prohibited |= no_guests is not None
+            direct = _INVITE_CLAUSE.search(part)
+            meeting = _MEETING_WITH.search(part) if not no_guests else None
+            if direct and meeting:
+                raise ProviderError("calendar-invitees-unverified")
+            field = direct or meeting
+            if field is None:
+                continue
+            named, tail = leading_mail_addresses(part[field.end() :])
+            timed = (
+                meeting
+                and _WITH_TIME.match(tail)
+                and not mentioned_addresses(tail)
+                and not re.search(r"\b(?:or|if|unless|except)\b", tail, re.IGNORECASE)
+            )
+            if not named or not (_INVITE_TAIL.fullmatch(tail) or timed):
+                raise ProviderError("calendar-invitees-unverified")
+            addresses.extend(named)
+    if (
+        (prohibited and (addresses or invitees))
+        or type(invitees) is not list
+        or not all(isinstance(address, str) for address in invitees)
+        or set(addresses) != set(invitees)
+        or len(invitees) != len(set(invitees))
+    ):
+        raise ProviderError("calendar-invitees-unverified")
+
+
+def invitees_current(db, account_id, action_id, action, *, checked=()):
+    """Recheck older linked creates as well as newly compiled proposals."""
+    if action.get("name") != "calendar.create":
+        return True
+    if action_id in checked or len(checked) >= 8:
+        return False
+    source = db.execute(
+        "SELECT l.event_id,m.content,v.revision_id FROM owner_action_links l "
+        "LEFT JOIN messages m ON m.account_id=l.account_id AND m.event_id=l.event_id AND m.role='user' "
+        "LEFT JOIN revision_turns v ON v.account_id=l.account_id AND v.event_id=l.event_id "
+        "WHERE l.account_id=? AND l.action_id=?",
+        (account_id, action_id),
+    ).fetchall()
+    if not source:
+        return True  # Scheduled or explicitly seeded work has its own authority path.
+    if len(source) != 1 or source[0]["content"] is None:
+        return False
+    from .privacy import blocked
+
+    if blocked(db, account_id, source[0]["event_id"]):
+        return False
+    if revision_id := source[0]["revision_id"]:
+        prior = db.execute(
+            "SELECT t.id,t.args FROM action_revisions r JOIN tasks t ON t.id=r.target_id "
+            "AND t.account_id=r.account_id AND t.epoch=r.epoch WHERE r.account_id=? AND r.id=? "
+            "AND r.replacement_id=?",
+            (account_id, revision_id, action_id),
+        ).fetchone()
+        guests = action["arguments"].get("attendees", [])
+        if not guests:
+            return True
+        if prior is None or blocked(db, account_id, prior["id"]):
+            return False
+        previous = json.loads(prior["args"])
+        if previous["arguments"].get("attendees", []) == guests:
+            return invitees_current(db, account_id, prior["id"], previous, checked=(*checked, action_id))
+        return True  # The correction compiler checks an explicit attendee edit before publication.
+    try:
+        check_create_invitees(source[0]["content"], action["arguments"])
+    except ProviderError:
+        return False
+    return True
 
 
 def _create_requested(text, summary):
@@ -219,11 +328,15 @@ def is_date_only_change(text):
     )
 
 
-def clarification(error):
+def clarification(error, *, preferences=None, channel="sms"):
     if isinstance(error, ClockAnswerBeforeDelivery):
         return "Your reply arrived before I could confirm delivery of the Calendar question. Please send your answer again."
     if error.code == "calendar-create-request-unverified":
         return "I left your calendar alone."
+    if error.code == "calendar-invitees-unverified":
+        from .profiles import render_event
+
+        return render_event("calendar_invitees_unverified", preferences=preferences, channel=channel)
     if error.code == "calendar-clock-period-unverified":
         return "Please give the full calendar window with AM or PM. No new calendar action was queued."
     if error.code == "calendar-period-question-unavailable":
@@ -1689,6 +1802,8 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
             and action["arguments"][k] in source[0]
             for k in keys
         ):
+            if action["name"] == "calendar.create" and not revision:
+                check_create_invitees(source[0], action["arguments"])
             return action, None
         raise ProviderError("calendar-plan-reference-required")
     if not 0 <= store.clock() - source[1] < 86400:
@@ -1739,6 +1854,8 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
         create_defaults=not revision,
         provider_time=source["provider_time"],
     )
+    if compiled["name"] == "calendar.create" and not revision and followup is None:
+        check_create_invitees(source[0], compiled["arguments"])
     metadata.update(
         proposal=deepcopy(action),
         anchor_reference=reference,

@@ -485,7 +485,7 @@ def respond(
                     timings["apply_pronunciations"] = True
                 return response.text, None
         question = record_clock_question(pilot.store, account, event_id, action, error)
-        return question or clarification(error), None
+        return question or clarification(error, preferences=preferences, channel="voice"), None
     name, args = action["name"], action["arguments"]
     if name not in pilot.capabilities:
         raise ProviderError("unknown-capability")

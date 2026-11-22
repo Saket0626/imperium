@@ -375,6 +375,11 @@ _EVENTS = {
         "robotic": "Original booking confirmed in Google Calendar. Update drafted. ",
         "friend": "Google Calendar already saved the original booking. I've prepared an update to it. ",
     },
+    "calendar_invitees_unverified": {
+        "butler": "Whom should I invite? Please include each exact email address with the meeting details, or say no guests.",
+        "robotic": "Confirm the guest list. Include each exact email address with the meeting details, or say no guests.",
+        "friend": "Who should be on the invite? Include each exact email address with the meeting details, or say no guests.",
+    },
     "calendar_review_stale": {
         "butler": "The event changed in Google Calendar. I will need a new review before updating it.",
         "robotic": "The event changed in Google Calendar. A new review is required.",

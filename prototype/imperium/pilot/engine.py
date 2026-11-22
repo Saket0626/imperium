@@ -707,7 +707,7 @@ class Pilot:
                 if response is not None:
                     return self._reply(task, response.text, presentation={"model_guard": response.evidence})
             question = record_clock_question(self.store, account, task["args"]["event_id"], action, error)
-            return self._reply(task, question or clarification(error))
+            return self._reply(task, question or clarification(error, preferences=account["preferences"]))
         name, args = action["name"], action["arguments"]
         if name not in self.capabilities:
             raise ProviderError("unknown-capability")

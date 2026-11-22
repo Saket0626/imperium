@@ -1168,7 +1168,7 @@ class RevisionTests(unittest.TestCase):
         ]
         for payload, chosen, word in cases:
             self.model.plan = {"action": {"name": "calendar.create", "arguments": payload}, "reply": "Draft."}
-            self.turn("New request: prepare this explicit event for review")
+            self.turn("New request: prepare this explicit event for review. Invite sam@example.test.")
             count = len(self.model.contexts)
             reply = self.turn("Actually make that " + chosen + ", same time and all other details.")
             self.assertIsNone(reply["action_id"])
@@ -1185,7 +1185,9 @@ class RevisionTests(unittest.TestCase):
                     "action": {"name": "calendar.create", "arguments": original},
                     "reply": "Draft.",
                 }
-                old = self.turn("New request: prepare this explicit event for review")["action_id"]
+                old = self.turn(
+                    "New request: prepare this explicit event for review. Invite sam@example.test."
+                )["action_id"]
                 calls = len(self.model.contexts)
                 reply = self.turn(f"Actually, {target} of that week, same time.")
                 self.assertIsNone(reply["action_id"])
@@ -1260,7 +1262,7 @@ class RevisionTests(unittest.TestCase):
         while len("calendar.create" + encode(payload)) < 985:
             payload["description"] += "x"
         self.model.plan = {"action": {"name": "calendar.create", "arguments": payload}, "reply": "Draft."}
-        old = self.turn("Propose the original long-description event")["action_id"]
+        old = self.turn("Propose the original long-description event. Invite sam@example.test.")["action_id"]
         self.store.approve("owner", old)
         self.run_next()
         reply = self.turn("Actually make that Friday December 4, 2026, same time and all other details.")

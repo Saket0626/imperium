@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest Calendar guest scope in docs/batch-a-evidence.md. New bookings
+  check guest addresses against the owner turn before review, approval
+  and dispatch. Owner disabled, $0.
+
 - Latest recipient review recovery evidence in docs/batch-a-evidence.md.
   An exact edit can recover a pending email with the model offline.
   The replacement still needs its own review and approval. Owner disabled, $0.

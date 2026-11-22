@@ -5,6 +5,55 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Ground new Calendar guests in the owner's request
+
+A new Calendar event checks its guest list against the authenticated
+owner's current request. An explicit `Invite` or `Guests:` field can
+name exact addresses. A named person without an address gets a focused
+clarification in the active wording profile. A model guess, an address
+in quoted event content, an extra guest, and an omitted owner address
+cannot become an approval prompt or a queued booking.
+
+The journal rechecks guest scope when preparing a review, recording
+approval and authorizing dispatch. This also catches older proposals
+linked to an owner turn. A date-only correction cannot carry forward
+an unverified guest from such a proposal. Updates to existing events
+continue through their existing correction and exact-review checks.
+
+Six cases reproduced gaps on the previous package. The updated fixtures
+held the guessed and omitted guest lists, the address from a description,
+and the older approval and date correction. The positive case approved
+one fixture Calendar write and verified both exact guests from the saved
+event. The voice case used a Robotic clarification and made zero provider
+requests. Three existing date-correction tests now put their fixture
+guest in the original request.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/recipient-recovery/*.whl).FullName
+$focus = '-k','invitee_scope','test_pilot_calendar_plan'
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-guests
+$wheel = (Get-Item .vance/wheels/calendar-guests/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..3 | ForEach-Object { & $python -m unittest -q @focus }
+& $python -m unittest -q test_pilot_calendar_plan test_pilot_revisions
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_profiles test_pilot_profile_threads
+& $python -m unittest -q -k calendar -k exact_review -k handset test_pilot_bandwidth_integration test_pilot_bandwidth_voice test_pilot_rbm_runtime test_pilot_voice_service
+```
+
+All 238 targeted packaged tests passed. The seven focused cases
+passed three repeated runs. The packaged runtime matched all 159
+source files. Formatting, lint, compilation and dependency checks
+passed. Typing reproduced one existing engine diagnostic.
+
+These are local and provider-shaped fixtures. Live invite delivery remains
+unverified. The saved outbound Bandwidth HTTP 403 still gates the physical
+handset round trip. Owner runtime disabled, $0.
+
 ## Recover a pending draft with an exact recipient edit
 
 After a stale-contact approval is refused, the reply supplies the draft's

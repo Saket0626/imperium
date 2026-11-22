@@ -1363,10 +1363,13 @@ class Store:
             if self._google_change_blocks(db, account_id, arguments.get("name")):
                 return "unavailable"
             from .contacts import current as contact_current
+            from .calendar_plan import invitees_current
 
             if not contact_current(db, account_id, arguments, now):
                 return REVIEW_CONTACT_STALE
-            if not self._mail_literal_valid(db, account_id, task_id, arguments):
+            if not self._mail_literal_valid(db, account_id, task_id, arguments) or not invitees_current(
+                db, account_id, task_id, arguments
+            ):
                 return "unavailable"
             if arguments.get("calendar_plan") is not None:
                 from .calendar_plan import review_valid, validate_dispatch
@@ -2234,12 +2237,14 @@ class Store:
             if task["kind"] == "conversation" and not current_db(db, task["account_id"], task["id"]):
                 return False
             if task["kind"] == "action":
+                from .calendar_plan import invitees_current
                 from .contacts import current as contact_current
 
                 if (
                     self._google_change_blocks(db, task["account_id"], task["args"].get("name"))
                     or not home_review_online(db, task["account_id"], task["id"])
                     or not contact_current(db, task["account_id"], task["args"], self.clock())
+                    or not invitees_current(db, task["account_id"], task["id"], task["args"])
                     or not self._mail_literal_valid(db, task["account_id"], task["id"], task["args"])
                 ):
                     return False
@@ -2380,6 +2385,7 @@ class Store:
         notice_for = approval_for or args.get("queued_action")
         if not notice_for:
             return True
+        from .calendar_plan import invitees_current
         from .contacts import current as contact_current
         from .privacy import blocked
         from .revisions import held
@@ -2409,6 +2415,7 @@ class Store:
         return (
             pending["action_digest"] in (None, _action_digest(account_id, notice_for, action))
             and contact_current(db, account_id, action, now)
+            and invitees_current(db, account_id, notice_for, action)
             and (
                 bool(approval_for) or self.permitted(account_id, action["name"], action["arguments"], _db=db)
             )
@@ -2419,6 +2426,7 @@ class Store:
             review_action = _legacy_review_action(db, task)
         if review_action is None:
             return None
+        from .calendar_plan import invitees_current
         from .contacts import current as contact_current
         from .privacy import blocked
         from .revisions import held
@@ -2441,6 +2449,8 @@ class Store:
             return "work-notice-stale"
         if not contact_current(db, account_id, args, now):
             return REVIEW_CONTACT_STALE
+        if not invitees_current(db, account_id, review_action, args):
+            return "work-notice-stale"
         return "review-held-for-correction" if held(db, review_action) else None
 
     def prepare_sms(

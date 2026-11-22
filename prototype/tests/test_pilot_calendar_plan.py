@@ -870,6 +870,117 @@ class CalendarPlanTests(unittest.TestCase):
         self.assertEqual(task["state"], "proposed")
         self.assertEqual(self.http.calls, [])
 
+    def test_invitee_scope_refuses_a_model_guessed_address_with_a_standing_grant(self):
+        self.store.grant("owner", "calendar.create", {}, self.now + 3600)
+        self.model.action["arguments"].update(
+            operation="calendar.create",
+            summary="Reef review",
+            attendees=["guessed@example.test"],
+            send_updates="all",
+        )
+        self.assertIsNone(self.propose("Schedule Reef review tomorrow from 9 AM to 10 AM and invite Joe."))
+        self.assertIn("each exact email address", self.store.history("owner")[-1]["content"])
+        self.assertEqual(self.http.calls, [])
+
+    def test_invitee_scope_does_not_omit_a_named_guest_in_voice(self):
+        self.model.action["arguments"].update(operation="calendar.create", summary="Reef review")
+        self.store.set_preferences("owner", {"communication": {"wording_profile": "robotic"}})
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "Schedule a meeting with Joe tomorrow from 9 AM to 10 AM."
+        reply = session.generate(text, *session.begin(text))
+        self.assertIsNone(reply["action_id"])
+        self.assertTrue(reply["text"].startswith("Confirm the guest list."))
+        self.assertIn("each exact email address", reply["text"])
+        self.assertEqual(self.http.calls, [])
+
+    def test_invitee_scope_treats_an_address_inside_the_description_as_data(self):
+        address = "desk@example.test"
+        self.model.action["arguments"].update(
+            operation="calendar.create", summary="Reef review", attendees=[address], send_updates="all"
+        )
+        self.assertIsNone(
+            self.propose(
+                'Schedule Reef review tomorrow from 9 AM to 10 AM. Description exactly "Invite desk@example.test".'
+            )
+        )
+        self.assertIn("each exact email address", self.store.history("owner")[-1]["content"])
+        self.assertEqual(self.http.calls, [])
+
+    def test_invitee_scope_verifies_the_exact_guest_list_after_approval(self):
+        addresses = ["sam+reef@example.test", "robin@example.test"]
+        self.model.action["arguments"].update(
+            operation="calendar.create", summary="Reef review", attendees=addresses, send_updates="all"
+        )
+        task = self.propose(
+            "Schedule Reef review tomorrow from 9 AM to 10 AM. "
+            "Invite only sam+reef@example.test and robin@example.test and send all updates."
+        )
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(self.http.calls, [])
+        self.pilot._action(self.running(task))
+        self.assertEqual(self.store.task(task["id"])["state"], "verified")
+        [event] = self.http.events.values()
+        self.assertEqual([guest["email"] for guest in event["attendees"]], addresses)
+        self.assertEqual(self.http.create_count, 1)
+
+    def test_invitee_scope_refuses_an_omitted_address_from_the_owner_list(self):
+        self.model.action["arguments"].update(
+            operation="calendar.create", summary="Reef review", attendees=["robin@example.test"]
+        )
+        self.assertIsNone(
+            self.propose(
+                "Schedule Reef review tomorrow from 9 AM to 10 AM. Invite robin@example.test and joe@example.test."
+            )
+        )
+        self.assertIn("each exact email address", self.store.history("owner")[-1]["content"])
+        self.assertEqual(self.http.calls, [])
+
+    def test_invitee_scope_rechecks_legacy_review_and_approval(self):
+        text = "Schedule Reef review tomorrow from 9 AM to 10 AM and invite Joe."
+        self.assertEqual(self.store.receive("owner", "legacy-invite", text), "accepted")
+        turn = self.store.claim()
+        arguments = self.compiled(
+            {"kind": "tomorrow"},
+            operation="calendar.create",
+            summary="Reef review",
+            attendees=["guessed@example.test"],
+            send_updates="all",
+        )
+        self.assertTrue(self.store.propose(turn, "calendar.create", arguments, False))
+        action = self.store.task(turn["id"])["result"]["action"]
+        notice = self.store.claim()
+        self.assertFalse(self.store.prepare_sms(notice)["allowed"])
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.http.calls, [])
+
+    def test_invitee_scope_holds_an_old_guessed_address_through_a_date_only_correction(self):
+        self.assertEqual(
+            self.store.receive(
+                "owner", "legacy-invite", "Schedule Reef review tomorrow from 9 AM to 10 AM and invite Joe."
+            ),
+            "accepted",
+        )
+        turn = self.store.claim()
+        arguments = self.compiled(
+            {"kind": "tomorrow"},
+            operation="calendar.create",
+            summary="Reef review",
+            attendees=["guessed@example.test"],
+            send_updates="all",
+        )
+        self.assertTrue(self.store.propose(turn, "calendar.create", arguments, False))
+        original = self.store.task(turn["id"])["result"]["action"]
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "Actually, Saturday January 2, 2027, same time."
+        reply = session.generate(text, *session.begin(text))
+        self.assertEqual(self.store.task(original)["state"], "cancelled")
+        replacement = self.store.task(reply["action_id"])
+        self.assertEqual(replacement["args"]["arguments"]["attendees"], arguments["attendees"])
+        self.assertFalse(self.store.approve("owner", replacement["id"]))
+        self.assertEqual(self.http.calls, [])
+
     def test_calendar_creation_cannot_guess_am_or_pm(self):
         self.model.action["arguments"].update(
             operation="calendar.create", summary="Rehearsal", start_time="15:00", end_time="16:00"

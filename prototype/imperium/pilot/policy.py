@@ -28,6 +28,10 @@ _MAX_AGE = {"news": 4 * 3600, "markets": 30 * 60, "meetings": 12 * 3600, "busine
 _QUOTED_DATA = re.compile(r'"(?:[^"\\]|\\.)*"|`[^`]*`|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\'\n]*\'(?!\w)')
 _MAIL_ADDRESS = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:[a-z0-9-]+\.)+[a-z]{2,63}"
 _ADDRESS_IN_TEXT = re.compile(_MAIL_ADDRESS, re.IGNORECASE)
+_ADDRESS_ITEM = rf"(?:{_MAIL_ADDRESS})(?![\w@-]|\.[\w-])"
+_ADDRESS_LIST_START = re.compile(
+    rf"{_ADDRESS_ITEM}(?:(?:,\s*(?:and\s+)?|\s+and\s+){_ADDRESS_ITEM})*", re.IGNORECASE
+)
 _MAIL_RECIPIENT_CHANGE = re.compile(
     r"^\s*(?:please\s+)?(?:(?:change|switch|set|update)\s+(?:the\s+)?(?:e-?mail\s+)?recipient\s+to|"
     r"(?:send|address)\s+(?:it|(?:the\s+)?(?:e-?mail|message|draft))\s+to|(?:send|e-?mail)\s+to)\s+",
@@ -89,6 +93,11 @@ def unquoted_instructions(text: str) -> str:
 
 def mentioned_addresses(instructions: str) -> list[str]:
     return _ADDRESS_IN_TEXT.findall(instructions)
+
+
+def leading_mail_addresses(text: str) -> tuple[list[str], str]:
+    match = _ADDRESS_LIST_START.match(text)
+    return (mentioned_addresses(match[0]), text[match.end() :]) if match else ([], text)
 
 
 def mail_recipient_change(instructions: str, *, recipient_only: bool = False) -> tuple[bool, str | None]:
