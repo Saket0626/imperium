@@ -353,8 +353,8 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(len(self.calendar.events), events + 1)
         correction = self.turn(phrase)
         self.assertIsNone(correction["action_id"])
-        self.assertIn("may already", correction["text"])
-        self.assertIn("queued a read-only", correction["text"])
+        self.assertIn("checking whether Google Calendar saved", correction["text"])
+        self.assertIn("approval", correction["text"])
         self.assertEqual(len(self.model.contexts), calls + 1)
         self.now += 121
         return old
@@ -601,6 +601,33 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(len(self.calendar.writes), 1)
         with self.store.db() as db:
             self.assertTrue(revisions.held(db, old))
+
+    def test_calendar_reconciliation_wording_obeys_channel_profiles_and_actual_job_state(self):
+        preferences = {
+            "communication": {
+                "wording_profile": "friend",
+                "channel_profiles": {"sms": "butler", "voice": "robotic"},
+            }
+        }
+        revision = {
+            "state": "reconcile-required",
+            "reconciliation_job_state": "running",
+            "original": {"args": {"name": "calendar.create"}},
+        }
+        cases = (
+            ("sms", "I will check", "I could not verify"),
+            ("voice", "Original booking unconfirmed", "Original booking unverified"),
+        )
+        for channel, checking, unavailable in cases:
+            with self.subTest(channel=channel):
+                reply = revisions.reply_before_model(revision, preferences=preferences, channel=channel)
+                self.assertTrue(reply.startswith(checking), reply)
+                self.assertIn("Google Calendar", reply)
+                self.assertIn("approval", reply.lower())
+                stopped = revision | {"reconciliation_job_state": "failed"}
+                reply = revisions.reply_before_model(stopped, preferences=preferences, channel=channel)
+                self.assertTrue(reply.startswith(unavailable), reply)
+                self.assertIn("hold", reply)
 
     def test_exact_review_and_receipt_roll_back_together_and_resume_once(self):
         old = self.crash_original("Wait, actually Friday December 4, 2026, same time.")

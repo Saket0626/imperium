@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — correct an approved booking while its worker is active
+
+- Real workers held before issuing or before a connector reservation made
+  zero Calendar requests for Friday. An already accepted Friday event was
+  verified by a read and moved to Saturday with one freshly approved update.
+  Every fixture ended with exactly one event and a matching RCS receipt.
+- In an outcome check, VANCE now explains that it is checking whether
+  Google Calendar saved the original booking. It uses the channel's wording
+  profile. A finished but unverified check still leaves the change on hold.
+- All six signed acoustic fixtures needed a clearer repeat and then completed.
+  Focused source 135/135 and 325 packaged cases passed across the full sweep
+  and a corrected revisions rerun. All 158 runtime files matched source.
+- Next exercise a worker that finishes while the repeat is still
+  pending. Live handset and carrier-call proof remain open. Owner disabled,
+  $0. [Worker-race evidence](docs/action-corrections.md#correct-a-booking-while-the-calendar-worker-is-active)
+
 ## Active increment — change an approved Calendar booking during a call
 
 - After approval and before dispatch, a spoken “Saturday of that week,

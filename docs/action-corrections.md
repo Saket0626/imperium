@@ -191,10 +191,55 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 ./.vance/activity-env/Scripts/python.exe ops/probe_phone_delivered_calendar_clock.py --source wheel --model .vance/vosk-acoustic-window/6 --output .vance/reviewed-calendar-correction-replay.jsonl --correct-reviewed
 ```
 
-The next voice proof is the dispatch race with a permitted human caller
-or an acoustic fixture that gates the worker around recognition and
-restatement. The saved Bandwidth Build SMS 403 and actual carrier-call
-and handset delivery remain open.
+## Correct a booking while the Calendar worker is active
+
+The signed phone fixture pairs a delivered RCS approval with a quiet
+spoken correction and a clearer restatement. It holds the real worker
+at three points while the caller corrects the date. The quiet attempt
+asks for a repeat and keeps the prior action's state until the restatement
+is admitted.
+
+| Where the worker was held | Outcome before the replacement approval | Final Calendar fixture state |
+| --- | --- | --- |
+| After claim, before issuing | Friday was cancelled with zero Calendar requests. | One Saturday create. |
+| After issuing, before the connector reserved a write | The outcome check found no write reservation. Friday was cancelled with zero Calendar requests. | One Saturday create. |
+| After Google accepted the create | The action became uncertain, then a provider read verified the Friday event. The new review identified that event and its ETag. | One create and one update. The same event moved from Friday to Saturday. |
+
+Each case requires a fresh approval after delivery of the replacement's
+review. Repeating the earlier approval or approving the replacement early
+initiates no Google work. The verified RCS receipt shows the corrected
+date. In the two outcome-check cases VANCE explains that it is checking
+whether Google Calendar saved the original booking. If the check has
+ended without verification, it says the change is on hold. The wording
+follows the selected profile and channel. The verified state and payload
+are the same across profiles.
+
+This uses synthetic Windows Zira audio at 53% gain for the first utterance,
+Vosk, signed test carrier and RCS sessions, and the Google HTTP fixture.
+Two runs at each of the three positions passed. Every quiet attempt needed
+the clearer restatement. The worker was deliberately held at the named point.
+The next proof is to
+release the worker while VANCE is waiting for a repeat, then check that a
+completed original remains visible and the fresh correction still updates
+that same event. Live carrier, handset and permitted human-speech evidence
+remain open. The saved Bandwidth outbound Build SMS response is HTTP 403.
+
+Focused source passed 135 tests. The exact package passed all 325 selected
+cases across the full sweep and the focused rerun. The sweep's only failures
+were in the revisions module, which still asserted the earlier wording.
+All 45 revision tests passed on the same wheel after the shared assertion
+was updated. All 158 packaged runtime files matched source. A replay of the
+previous wheel passed 267 tests before the wording change.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_revisions test_pilot_calendar_plan test_pilot_profiles
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-correction-worker-race
+$wheel = Get-Item .vance/wheels/calendar-correction-worker-race/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_revisions test_pilot_bandwidth_voice test_pilot_calendar_plan test_pilot_messages test_pilot_voice_interruption test_pilot_windows_phone_synth test_pilot_render_grade test_pilot_profiles
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_delivered_calendar_clock.py --source wheel --model .vance/vosk-acoustic-window/6 --output .vance/calendar-correction-worker-race-replay.jsonl --race-reviewed
+```
 
 ## User behavior
 

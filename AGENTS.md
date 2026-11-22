@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest worker-race evidence in docs/action-corrections.md.
+  A signed quiet correction and its restatement exercise the claimed lease,
+  issuing state before reservation, and accepted Calendar create. Exact
+  replacement approval follows the observed outcome. Owner disabled, $0.
+
 - Latest reviewed Calendar correction evidence in docs/action-corrections.md.
   A same-week weekday repair uses the prior event's local date. It cancels
   queued work only after speech is admitted, and the replacement needs its

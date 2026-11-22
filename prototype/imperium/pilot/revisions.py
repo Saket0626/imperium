@@ -642,7 +642,14 @@ def reply_before_model(revision, *, preferences=None, channel="sms"):
             + ", ".join(revision["candidates"])
         )
     if state == "reconcile-required":
-        if revision.get("reconciliation_job_state") not in {"waiting", "running"}:
+        checking = revision.get("reconciliation_job_state") in {"waiting", "running"}
+        original = revision["original"]
+        if original and original["args"]["name"] in {"calendar.create", "calendar.update"}:
+            from .profiles import render_event
+
+            event = "calendar_correction_checking" if checking else "calendar_correction_unverified"
+            return render_event(event, preferences=preferences, channel=channel)
+        if not checking:
             return (
                 "I couldn't verify the original outcome. The replacement is still blocked, and I won't resend the original. "
                 "The activity view has the unresolved check."
