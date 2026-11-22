@@ -160,6 +160,7 @@ def set_state(store, task_id, state):
             data={
                 "time_min": args["time_min"],
                 "time_max": args["time_max"],
+                "provider_window": {"time_min": args["time_min"], "time_max": args["time_max"]},
                 "coverage": "selected-calendars-only",
                 "calendars": {
                     "primary": {"busy": [{"start": "2026-11-17T15:00:00Z", "end": "2026-11-17T16:00:00Z"}]}

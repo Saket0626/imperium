@@ -172,7 +172,12 @@ class ReceiptTests(unittest.TestCase):
     def test_missing_calendar_or_incomplete_scope_cannot_imply_availability(self):
         evidence = self.execute("calendar.availability", WINDOW)
         self.assert_unknown("calendar.availability", evidence, WINDOW | {"calendar_ids": ["primary", "work"]})
-        for patch in ({"coverage": "unknown"}, {"calendars": {}}, {"time_min": "2026-11-17"}):
+        for patch in (
+            {"coverage": "unknown"},
+            {"calendars": {}},
+            {"time_min": "2026-11-17"},
+            {"provider_window": {"time_min": WINDOW["time_min"], "time_max": "2026-11-17T15:15:00Z"}},
+        ):
             changed = copy.deepcopy(evidence)
             changed.data.update(patch)
             self.assert_unknown("calendar.availability", changed, WINDOW)
@@ -203,7 +208,12 @@ class ReceiptTests(unittest.TestCase):
             "calendar.availability",
             None,
             "2026-11-01T05:00:00Z",
-            {**args, "calendars": {"primary": {"busy": []}}, "coverage": "selected-calendars-only"},
+            {
+                **args,
+                "provider_window": dict(args),
+                "calendars": {"primary": {"busy": []}},
+                "coverage": "selected-calendars-only",
+            },
         )
         result = render_receipt("calendar.availability", evidence, args)
         self.assertIn("Nov 1, 2026 at 1:00 AM CDT to 1:30 AM CST", result)
@@ -219,6 +229,7 @@ class ReceiptTests(unittest.TestCase):
             "2026-11-01T05:00:00Z",
             {
                 **args,
+                "provider_window": dict(args),
                 "calendars": {
                     "primary": {"busy": [{"start": "2026-11-01T05:55:00Z", "end": "2026-11-01T07:12:00Z"}]}
                 },

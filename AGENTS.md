@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest saved Calendar coverage evidence in docs/batch-a-evidence.md.
+  Receipts carry returned bounds. Archived reads without those bounds report
+  the gap and cannot authorize a lead meeting. Owner disabled, $0.
+
 - Latest Calendar availability coverage evidence in docs/batch-a-evidence.md.
   The connector verifies the exact returned window and reports partial
   coverage plainly. Live read and fixture delivery passed. Owner disabled, $0.

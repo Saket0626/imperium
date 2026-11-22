@@ -86,6 +86,14 @@ Without an applicable scoped standing grant, the task is `proposed` and the owne
 
 Meeting proposals require a qualified lead, its contact among the attendees, an allowed owned calendar, and fresh verified `calendar.availability` evidence covering the requested interval with no conflicts or provider errors. Missing or malformed availability fails closed. Adding `event_id` selects `calendar.update`, which also requires the connector's reviewed ETag; otherwise the proposal is `calendar.create`. The Google connector verifies the resulting event before the workflow advances. Availability is a snapshot, not a reservation or a guarantee that attendees will accept.
 
+The availability receipt must carry the provider's returned window. The
+worker checks that window against the request again at dispatch. Older
+receipts stay in activity. For an unissued meeting that used an older
+receipt, `lead-meeting` can perform a fresh availability check and prepare
+a separate proposal with a fresh request ID. Existing approval and grant
+rules apply to that proposal. Reconcile an uncertain issued meeting before
+preparing a replacement. [Coverage verification](batch-a-evidence.md#keep-returned-calendar-bounds-with-saved-availability)
+
 The Python proposal APIs accept an optional `due` Unix timestamp. The existing durable task queue stores the schedule. A stable `request_id` identifies one action per account/workflow: identical retries, including retries after the due time, return the same task. Reusing the ID for changed arguments, lead, configuration revision or explicit due time is rejected. A new request cannot be scheduled in the past or more than 366 days ahead.
 
 For `lead-followup`, `--due` takes an ISO 8601 time with an explicit UTC

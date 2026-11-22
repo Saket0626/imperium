@@ -241,6 +241,14 @@ def _render(db, task, account, now, channel):
                 spoken_preview_limit=spoken_preview_limit,
             )
             evidence["receipt_retrieved_at"] = retrieved.astimezone(timezone.utc).isoformat()
+            data = receipt.get("data")
+            if (
+                name == "calendar.availability"
+                and type(data) is dict
+                and data.get("coverage") == "selected-calendars-only"
+                and "provider_window" not in data
+            ):
+                evidence["resolution"] = "calendar-window-unrecorded"
             if spoken_calendar:
                 return reply + correction, evidence
             return "Last saved result: " + reply + " No new provider check was made." + correction, evidence

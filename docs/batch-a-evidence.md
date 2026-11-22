@@ -5,6 +5,43 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Keep returned Calendar bounds with saved availability
+
+New Google availability receipts carry the actual returned start and end in
+`provider_window`. The receipt still carries the exact requested window and
+the selected calendar data. Text and voice compare both windows before
+using an archived result. For an older receipt that lacks the returned
+bounds, VANCE explains that a fresh check is needed and keeps the original
+receipt in activity. Looking up that result makes no provider request.
+
+The previous wheel let an already-approved lead meeting pass its dispatch
+check with a stored availability receipt that had only the requested window.
+The updated workflow checks the two sets of bounds at proposal and dispatch.
+The fixture declined missing or mismatched coverage and blocked the older
+approved task. It took a new Calendar read, a distinct proposal and the
+existing exact approval to make the replacement eligible. Both Calendar
+reads and all delivery events in this increment were fixture-backed.
+The [preceding live Calendar read](#verify-the-time-window-in-a-calendar-availability-response)
+provides separate evidence for the Google response format.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-receipt-source
+$wheel = (Get-Item .vance/wheels/calendar-receipt-source/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& ./.vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_google test_pilot_google_review test_pilot_receipts test_pilot_reply_evidence test_pilot_status_benchmark test_pilot_leads test_pilot_local_voice test_pilot_voice_service test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_bandwidth_integration test_pilot_calendar_plan test_pilot_service test_pilot_privacy
+& ./.vance/activity-env/Scripts/python.exe -m unittest -q -k calendar -k availability -k clock_answer test_pilot_bandwidth_voice
+& ./.vance/rehearse-sms-calendar-window.ps1 -Mode fixture -Record calendar-receipt-source-sms-replay -WheelDirectory calendar-receipt-source
+```
+
+The fixture reports and the wheel hash are indexed in
+`.vance/calendar-receipt-source-evidence-index.json`. All 629 packaged
+regressions and 41 phone tests passed. The 23-test lead suite also passed
+with the replacement approval check. All 160 wheel runtime files matched
+source. Lint, formatting, targeted typing, compilation and dependencies
+passed. Owner disabled, $0. Live handset delivery still requires the
+existing Bandwidth send access.
+
 ## Verify the time window in a Calendar availability response
 
 The Google connector now requires the response start and end to match the

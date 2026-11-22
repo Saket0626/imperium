@@ -47,6 +47,8 @@ class ReadConnector:
             data = {
                 "time_min": args["time_min"],
                 "time_max": args["time_max"],
+                "provider_window": {"time_min": args["time_min"], "time_max": args["time_max"]},
+                "coverage": "selected-calendars-only",
                 "calendars": {calendar: {"busy": []} for calendar in args["calendar_ids"]},
             }
             external = None
@@ -456,6 +458,10 @@ class LeadWorkflowTests(unittest.TestCase):
         data = availability.data
         malformed = [
             {},
+            {key: value for key, value in data.items() if key != "provider_window"},
+            data | {"provider_window": {"time_max": data["time_max"]}},
+            data | {"provider_window": {"time_min": data["time_min"], "time_max": utc(self.now + 1)}},
+            data | {"coverage": "unknown"},
             data | {"calendars": {}},
             data | {"time_min": "invalid"},
             data | {"calendars": {"primary": {}}},
@@ -485,6 +491,35 @@ class LeadWorkflowTests(unittest.TestCase):
             )
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+    def test_approved_legacy_meeting_requires_a_new_availability_review(self):
+        lead = self.intake()
+        availability = self.availability()
+        task = self.workflow.propose_meeting(
+            lead["id"], self.meeting_args(), "previously-approved", availability=availability
+        )
+        self.store.approve("owner", task["id"])
+        approved = self.store.task(task["id"])
+        self.assertTrue(workflow_dispatch_allowed(self.store, approved))
+        legacy = deepcopy(availability.as_dict())
+        del legacy["data"]["provider_window"]
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE lead_actions SET availability=? WHERE task_id=?", (encode(legacy), approved["id"])
+            )
+        self.assertFalse(workflow_dispatch_allowed(self.store, self.store.task(task["id"])))
+
+        self.now += 1
+        replacement = self.workflow.propose_meeting(
+            lead["id"], self.meeting_args(), "fresh-review", availability=self.availability()
+        )
+        self.assertNotEqual(replacement["id"], approved["id"])
+        self.assertEqual(replacement["state"], "proposed")
+        self.assertFalse(workflow_dispatch_allowed(self.store, replacement))
+        self.store.approve("owner", replacement["id"])
+        self.assertTrue(workflow_dispatch_allowed(self.store, self.store.task(replacement["id"])))
+        self.assertFalse(workflow_dispatch_allowed(self.store, self.store.task(approved["id"])))
+        self.assertEqual([name for name, _, _ in self.connector.calls], ["calendar.availability"] * 2)
 
     def test_meeting_progression_requires_exact_external_event_evidence(self):
         lead = self.intake()

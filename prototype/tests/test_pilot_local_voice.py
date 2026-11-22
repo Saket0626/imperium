@@ -190,7 +190,12 @@ class LocalVoiceTests(unittest.TestCase):
             "external_id": None,
             "verified": True,
             "retrieved_at": utc(self.now),
-            "data": {**args, "calendars": {"primary": {"busy": []}}, "coverage": "selected-calendars-only"},
+            "data": {
+                **args,
+                "provider_window": dict(args),
+                "calendars": {"primary": {"busy": []}},
+                "coverage": "selected-calendars-only",
+            },
         }
         with self.store.db() as db:
             db.execute("UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(receipt), target))
@@ -217,6 +222,17 @@ class LocalVoiceTests(unittest.TestCase):
         self.assertNotIn("CST", playback["text"])
         self.assertIsNone(playback["action_id"])
         self.assertEqual(playback["timing"]["work_status"]["task_id"], target)
+        self.assertEqual(self.store.task(target)["result"], receipt)
+        self.assertEqual(self.model.contexts, [])
+
+        del receipt["data"]["provider_window"]
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET result=? WHERE id=?", (encode(receipt), target))
+        legacy = self.session.generate(text, *self.session.begin(text))
+        self.assertIn("fresh availability check", legacy["text"])
+        self.assertNotIn("Busy from", legacy["text"])
+        self.assertEqual(legacy["timing"]["work_status"]["resolution"], "calendar-window-unrecorded")
+        self.assertIsNone(legacy["action_id"])
         self.assertEqual(self.store.task(target)["result"], receipt)
         self.assertEqual(self.model.contexts, [])
 

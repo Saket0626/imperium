@@ -300,8 +300,26 @@ def _mail_read(data, args, evidence, profile):
     return reply
 
 
+def verified_availability_window(data):
+    """Validate the provider bounds carried in a saved availability receipt."""
+    window = data["provider_window"]
+    if type(window) is not dict or data.get("coverage") != "selected-calendars-only":
+        raise ValueError()
+    low, high = _instant(window["time_min"]), _instant(window["time_max"])
+    if low >= high or (low, high) != (_instant(data["time_min"]), _instant(data["time_max"])):
+        raise ValueError()
+    return low, high
+
+
 def _availability(data, args, zone, profile, *, spoken_status, spoken_preview_limit):
-    low, high = _instant(data["time_min"]), _instant(data["time_max"])
+    if "provider_window" not in data and data.get("coverage") == "selected-calendars-only":
+        return _voice(
+            profile,
+            "The saved result lacks Google's time window. Please request a fresh availability check.",
+            "The saved result lacks Google's time window. A fresh availability check is needed.",
+            "I don't have Google's time window from that result. We can do a fresh availability check.",
+        )
+    low, high = verified_availability_window(data)
     requested_low, requested_high = _instant(args["time_min"]), _instant(args["time_max"])
     calendars, requested = data["calendars"], args.get("calendar_ids", ["primary"])
     if (
@@ -312,7 +330,6 @@ def _availability(data, args, zone, profile, *, spoken_status, spoken_preview_li
         or len(requested) > 10
         or any(type(item) is not str for item in requested)
         or set(calendars) != set(requested)
-        or data.get("coverage") != "selected-calendars-only"
         or low > requested_low
         or high < requested_high
         or requested_high <= requested_low

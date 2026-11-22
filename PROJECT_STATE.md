@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — carry Calendar coverage into saved results and meeting reviews
+
+- New Calendar availability receipts retain the provider's returned window.
+  Saved text and voice results check the stored bounds. Older results tell
+  the owner a fresh check is needed and retain their original activity data.
+- The prior wheel allowed an already-approved lead meeting to rely on an
+  older receipt. Proposal and dispatch now require the returned bounds.
+  The fixture held the old task and verified a separate review using a
+  fresh read and original permission rules. See docs/batch-a-evidence.md.
+- All 670 related packaged tests passed, and the final lead suite passed
+  again after adding the replacement approval check.
+- Provider data and SMS delivery in this increment are fixtures. The earlier
+  live Google bounds evidence still applies. The owner runtime is disabled,
+  and the recorded Bandwidth rejection is preserved. $0.
+
 ## Active increment — verify the returned Calendar availability window
 
 - The connector compares the approved time range with the returned bounds

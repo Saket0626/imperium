@@ -1015,6 +1015,9 @@ class GoogleTests(unittest.TestCase):
         self.assertTrue(receipt.verified)
         self.assertEqual(receipt.data["time_min"], args["time_min"])
         self.assertEqual(receipt.data["time_max"], args["time_max"])
+        self.assertEqual(
+            receipt.data["provider_window"], {"time_min": valid["timeMin"], "time_max": valid["timeMax"]}
+        )
         for change in (
             {"timeMax": "2026-11-20T15:30:00Z"},
             {"timeMin": "2026-11-20T15:30:00Z"},

@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 from .contracts import Evidence, ProviderError
 from .google import CAPABILITIES, _validate
+from .receipts import verified_availability_window
 from .store import APPROVAL_SECONDS, encode, identity
 
 
@@ -182,10 +183,11 @@ def _availability_matches(evidence, args, now, max_age):
         age = now - _instant(evidence["retrieved_at"])
         start, end = _instant(args["start"]), _instant(args["end"])
         data = evidence["data"]
+        low, high = verified_availability_window(data)
         row = data["calendars"][args.get("calendar_id", "primary")]
         if (
             not 0 <= age <= max_age
-            or not _instant(data["time_min"]) <= start < end <= _instant(data["time_max"])
+            or not low.timestamp() <= start < end <= high.timestamp()
             or row.get("errors")
             or type(row.get("busy")) is not list
         ):
@@ -195,7 +197,7 @@ def _availability_matches(evidence, args, now, max_age):
             if busy_start >= busy_end or (busy_start < end and busy_end > start):
                 return False
         return True
-    except (ProviderError, KeyError, TypeError, AttributeError):
+    except (ProviderError, KeyError, TypeError, AttributeError, ValueError, OverflowError):
         return False
 
 

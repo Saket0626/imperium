@@ -1479,6 +1479,7 @@ class GoogleConnector:
                 "calendars": {item: rows[item] for item in calendars},
                 "time_min": args["time_min"],
                 "time_max": args["time_max"],
+                "provider_window": {"time_min": result["timeMin"], "time_max": result["timeMax"]},
                 "coverage": "selected-calendars-only",
             },
         )
