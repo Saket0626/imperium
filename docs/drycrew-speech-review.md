@@ -1,5 +1,55 @@
 # Shared-room speech review in the dry-crew analog
 
+## Apply the capture policy to carrier speech
+
+The shared phone runtime checks the saved capture policy before opening a
+call, accepting a PIN, admitting a speech callback or returning a reply.
+Priority mute and the `drycrew` review requirement both block carrier
+speech. Use the private browser to review a dry-crew transcript before
+sending it. Authenticated text still works. The journal checks the same
+policy inside the transaction that would persist carrier speech, using the
+same snapshot as the capture generation.
+
+The previous package produced a speech Gather after a valid PIN in the
+shared room, returned a poll after a muted Bandwidth speech callback, and
+allowed the Twilio speech route in `drycrew`. It also accepted a transcript
+when a stale session check succeeded after mute. Four local regressions
+cover those cases with authenticated fixture callbacks and a journal race.
+Blocked speech produced no conversation turn, action or message send.
+The wheel passed 579 distinct tests across the Bandwidth phone, voice
+control, privacy and messaging suites. All 158 packaged runtime files
+matched source. Commands, package identity and the replay report are
+indexed in `.vance/phone-capture-policy-evidence-index.json`.
+
+A packaged loopback call with local Vosk and Windows synthesis still
+handled a mid-sentence Calendar correction, a clock question during the
+tool wait, one approved fixture write for the corrected time and a
+matching follow-up text. Four of five reply openings met the local
+recognition check. The caller interrupted the remaining opening. The
+warm clock's first verified word ended at about 1,069 ms, and the two
+clear submissions followed estimated interruption onset by 622 ms and
+711 ms. Both lab targets remain open in this run.
+
+This check applies at the VANCE boundary. If a carrier is already gathering
+speech under a previously issued response, it may transcribe before VANCE
+refuses the callback. Carrier-side capture and physical playback timing
+still need live verification. The owner runtime stayed disabled and the
+fixtures cost $0.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/bandwidth-rejection-recovery/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v -k gather_capture_policy test_pilot_bandwidth_voice test_pilot_voice_service
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-capture-policy
+$wheel = (Get-Item .vance/wheels/phone-capture-policy/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_voice_service test_pilot_voice_capture test_pilot_context_handoff test_pilot_company_controls test_pilot_voice_contention test_pilot_local_voice test_pilot_voice_analysis test_pilot_twilio_media test_pilot_voice_interruption
+& $python -m unittest -q test_pilot_privacy test_pilot_bandwidth_integration test_pilot_presence test_pilot_revisions test_pilot_sms_parts
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720
+```
+
 ## Keep reviewed speech on its original context
 
 The browser includes the capture ID when someone sends a transcript from

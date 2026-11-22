@@ -17,6 +17,7 @@ import secrets
 
 from ..text_channel import TwilioWebhook
 from .bandwidth_voice import BANDWIDTH_VOICE_PREFIX, BandwidthVoiceAdapter, dispatch_bandwidth_voice
+from .company_controls import voice_capture_policy
 from .contracts import ProviderError
 from .policy import contact_decision
 from .profiles import validate_communication
@@ -177,6 +178,9 @@ class VoiceRuntime:
                 account = self._account(db)
                 if not account or not self._grant(db, "voice.outbound"):
                     return False
+                _, muted, review_required = voice_capture_policy(self.store, self.account_id, db=db)
+                if muted or review_required:
+                    return False
                 if not contact_decision(
                     json.loads(account["preferences"]), self.store.clock(), channel="voice"
                 )["allowed"]:
@@ -220,6 +224,10 @@ class VoiceRuntime:
                 db.execute("BEGIN IMMEDIATE")
             account = self._account(db)
             if not account:
+                return False
+            # Carrier speech cannot pass the shared-room transcript review step.
+            _, muted, review_required = voice_capture_policy(self.store, self.account_id, db=db)
+            if muted or review_required:
                 return False
             session = db.execute(
                 "SELECT * FROM voice_sessions WHERE account_id=? AND call_sid=?",
@@ -464,7 +472,8 @@ class VoiceRuntime:
             provenance = db.execute(
                 "SELECT * FROM voice_events WHERE account_id=? AND event_id=?", (self.account_id, event_id)
             ).fetchone()
-            if not account or not provenance or not current():
+            generation, muted, review_required = voice_capture_policy(self.store, self.account_id, db=db)
+            if not account or not provenance or muted or review_required or not current():
                 raise ProviderError("voice-turn-interrupted")
             existing = db.execute(
                 "SELECT * FROM voice_bridge_turns WHERE account_id=? AND event_id=?",
@@ -487,15 +496,12 @@ class VoiceRuntime:
                 or not 0 <= self.store.clock() - received_at < 86400
             ):
                 raise ProviderError("voice-intake-time-unavailable")
-            context = db.execute(
-                "SELECT generation FROM company_state WHERE account_id=?", (self.account_id,)
-            ).fetchone()
             if any(
                 provenance[key] is None
                 for key in ("context_generation", "intake_timezone", "prior_message_id")
             ):
                 raise ProviderError("voice-intake-context-unavailable")
-            if provenance["context_generation"] != (context[0] if context else 0):
+            if provenance["context_generation"] != generation:
                 raise ProviderError("voice-context-changed")
             db.execute(
                 "INSERT INTO voice_bridge_turns VALUES(?,?,?,'running',NULL,NULL,?)",

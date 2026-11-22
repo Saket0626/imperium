@@ -282,6 +282,28 @@ class VoiceServiceTests(unittest.TestCase):
         with self.store.db() as db:
             return [dict(row) for row in db.execute("SELECT * FROM tasks ORDER BY rowid")]
 
+    def test_gather_capture_policy_refuses_signed_shared_room_transcript(self):
+        self.authenticate()
+        self.assertTrue(self.runtime.authorized(CALL, "voice.turn"))
+        self.assertEqual(self.store.receive("owner", "enter-room", "Company on drycrew"), "accepted")
+        self.assertFalse(self.runtime.authorized(CALL, "voice.turn"))
+        self.assertEqual(self.turn("Company offline")[0], "403 Forbidden")
+
+    def test_gather_capture_policy_rejects_stale_session_check_in_journal_transaction(self):
+        self.authenticate()
+        current = self.runtime.authorized(CALL, "voice.turn")
+        self.assertTrue(current)
+        self.assertEqual(self.store.receive("owner", "late-mute", "Priority mute"), "accepted")
+        event = self.runtime.note_turn(CALL, 1)
+        with self.assertRaisesRegex(ProviderError, "voice-turn-interrupted"):
+            self.runtime.handle_turn("Private fixture speech", event, lambda: current)
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM messages WHERE event_id=?", (event,)).fetchone())
+            self.assertIsNone(
+                db.execute("SELECT 1 FROM voice_bridge_turns WHERE event_id=?", (event,)).fetchone()
+            )
+        self.assertEqual(self.model.contexts, [])
+
     def test_signed_call_can_continue_after_the_model_deadline(self):
         self.authenticate()
         with patch.object(self.model, "respond", side_effect=ProviderError("reasoning-deadline-exceeded")):

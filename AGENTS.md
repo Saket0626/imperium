@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest carrier speech policy evidence in docs/drycrew-speech-review.md.
+  Phone callbacks honor priority mute and shared-room transcript review.
+  The journal fences stale session checks before saving speech.
+  Owner disabled, $0.
+
 - Latest Bandwidth rejection recovery evidence in docs/bandwidth-provider.md.
   The journal restores a definite rejection for the original attempt.
   Conflicting HTTP records keep the result uncertain. Owner disabled, $0.

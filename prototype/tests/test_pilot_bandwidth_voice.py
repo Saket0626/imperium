@@ -4531,6 +4531,30 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(status, "200 OK")
         return ET.fromstring(body).find("Gather")
 
+    def test_gather_capture_policy_refuses_speech_after_priority_mute(self):
+        entry = self.authenticate()
+        self.sms("Priority mute", "owner-voice-mute")
+        status, body = self.follow(entry, text="Text me instead.")
+        self.assertEqual(status, "200 OK")
+        self.assertEqual([node.tag for node in ET.fromstring(body)], ["Hangup"])
+        self.assertEqual(self.follow(entry, text="Company online"), (status, body))
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM voice_events").fetchone()[0], 0)
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM messages WHERE event_id LIKE 'voice:%'").fetchone()[0], 0
+            )
+        self.assertEqual((self.model.contexts, self.actions(), self.payloads), ([], [], []))
+
+    def test_gather_capture_policy_refuses_post_pin_speech_in_shared_room(self):
+        pin = self.services.issue_pin("owner")
+        link = self.pin_link()
+        self.sms("Company on drycrew", "owner-shared-room")
+        status, body = self.follow(link, digits=pin)
+        self.assertEqual(status, "200 OK")
+        self.assertEqual([node.tag for node in ET.fromstring(body)], ["Hangup"])
+        self.assertEqual(self.static("initiate"), (status, body))
+        self.assertEqual((self.model.contexts, self.actions(), self.payloads), ([], [], []))
+
     def test_gather_handoff_distinguishes_carrier_silence_from_speech(self):
         self.pilot.sms_adapter.handoff_available = lambda _: True
         entry = self.authenticate()

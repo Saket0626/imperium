@@ -95,7 +95,7 @@ def _requires_voice_review(state):
 
 
 def voice_capture_policy(store, account_id, *, db=None):
-    """Read the browser media policy and capture generation in the same snapshot."""
+    """Read the voice capture policy and context generation in the same snapshot."""
     with nullcontext(db) if db is not None else store.read_db() as db:
         state = db.execute(
             "SELECT generation,context,enabled,muted FROM company_state WHERE account_id=?", (account_id,)

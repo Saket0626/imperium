@@ -1,5 +1,14 @@
 # VANCE project state
 
+## Active increment — enforce the shared-room policy on phone callbacks
+
+- Signed carrier speech is refused during priority mute or required
+  shared-room review. A stale session check cannot save a blocked
+  transcript. Use the private browser to review shared-room speech.
+- Four local regressions reproduced the gap on the prior build. The
+  owner runtime stayed disabled and spending was $0. Live Bandwidth
+  outbound authorization and physical phone evidence are still open.
+
 ## Active increment — preserve definite Bandwidth rejections on recovery
 
 - The journal restores an unambiguous rejection for the same attempt.
