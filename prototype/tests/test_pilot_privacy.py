@@ -187,6 +187,63 @@ class PrivacyTests(unittest.TestCase):
         self.assertIsNone(reply["action"])
         self.assertEqual(self.http.calls, [])
 
+    def test_copy_waits_for_unconfirmed_send_across_google_reconnect(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        action = self.review()
+        self.assertTrue(self.store.approve("owner", action))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='send',lease_until=? WHERE id=?",
+                (self.now + 60, action),
+            )
+        self.http.fail_send = "after"
+        self.pilot._run_task(self.store.task(action))
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(self.http.send_count, 1)
+
+        record = self.tokens.load("owner")
+        self.tokens.revoke("owner")
+        publish_google_connection(self.store, self.tokens, "owner", record, self.tokens.revision("owner"))
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        account = self.store.account("owner")
+        self.assertGreater(account["epoch"], self.store.task(action)["epoch"])
+        original = presence.inspect(self.store, "owner", "habitat")["drafts"][0]
+        self.sms("Company offline")
+        scope = presence._state(self.store, "owner")["generation"]
+
+        def browser(operation, request, **fields):
+            command = {"type": "home-drafts", "operation": operation, "scope": scope, "request": request}
+            return presence.browser_home_drafts(self.store, "owner", command | fields, lambda _: True)[
+                "draft"
+            ]
+
+        frozen = browser("read", "a" * 24, id=original["id"])
+        self.assertFalse(frozen["editable"])
+        copied = browser("copy", "b" * 24, id=frozen["id"], version=frozen["version"], payload=MAIL)
+        self.assertEqual(copied["state"], "queued-local")
+        self.assertEqual(copied["payload"], MAIL)
+        before = len(self.http.calls)
+        offline = self.sms("HOME REVIEW " + copied["id"])["result"]
+        self.assertIn("link is offline", offline["reply"])
+        self.assertIsNone(offline["action"])
+        self.sms("Company online")
+        reply = self.sms("HOME REVIEW " + copied["id"])["result"]
+        self.assertIn("send is unconfirmed", reply["reply"])
+        self.assertIsNone(reply["action"])
+        self.assertEqual(len(self.http.calls), before)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 1)
+
+        self.assertEqual(self.reconcile(action)["data"]["to"], MAIL["to"])
+        self.assertTrue(self.http.calls[before:])
+        self.assertTrue(all(call[0] == "GET" for call in self.http.calls[before:]))
+        fresh = self.sms("HOME REVIEW " + copied["id"])["result"]["action"]
+        self.assertIsNotNone(fresh)
+        self.assertEqual(self.store.task(fresh)["state"], "proposed")
+        self.assertEqual(self.store.task(fresh)["args"]["arguments"], MAIL)
+        self.assertEqual(self.http.send_count, 1)
+
     def erase(self, context="habitat", tokens=True):
         return privacy.erase_company(
             self.store, "owner", context, token_store=self.tokens if tokens else None

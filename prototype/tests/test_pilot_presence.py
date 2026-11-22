@@ -265,6 +265,30 @@ assert pilot.run_once()
         } | details
         return presence.browser_home_drafts(self.store, "owner", command, lambda _: True)["draft"]
 
+    def test_matching_draft_review_is_shared_by_copies_but_changes_need_their_own_review(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        original = self.browser_draft("save", "a" * 24, payload=PAYLOAD)
+        first = self.sms("HOME REVIEW " + original["id"])["result"]["action"]
+        self.assertIsNotNone(first)
+        source = {"id": original["id"], "version": original["version"]}
+        copied = self.browser_draft("copy", "b" * 24, **source, payload=PAYLOAD)
+        self.assertEqual(self.browser_draft("copy", "b" * 24, **source, payload=PAYLOAD), copied)
+        self.assertNotEqual(original["id"], copied["id"])
+        reply = self.sms("HOME REVIEW " + copied["id"])["result"]
+        self.assertIn("active review", reply["reply"])
+        self.assertIsNone(reply["action"])
+        changed = PAYLOAD | {"body": "A different draft to review."}
+        with self.assertRaisesRegex(ValueError, "home-draft-changed"):
+            self.browser_draft("copy", "b" * 24, **source, payload=changed)
+        revised = self.browser_draft("copy", "c" * 24, **source, payload=changed)
+        second = self.sms("HOME REVIEW " + revised["id"])["result"]["action"]
+        self.assertIsNotNone(second)
+        self.assertEqual(self.store.task(first)["args"]["arguments"], PAYLOAD)
+        self.assertEqual(self.store.task(second)["args"]["arguments"], changed)
+        self.assertEqual(len(self.actions()), 2)
+        self.assertFalse(self.mailbox.send_attempts)
+
     def test_restoring_the_original_draft_text_does_not_reuse_its_old_version(self):
         self.sms("Company on habitat")
         original = self.browser_draft("save", "a" * 24, payload=PAYLOAD)
@@ -355,6 +379,7 @@ os._exit(23)
         with self.store.db() as db:
             db.execute("ALTER TABLE home_drafts DROP COLUMN edit_revision")
             db.execute("ALTER TABLE home_drafts DROP COLUMN last_edit_request")
+            db.execute("ALTER TABLE home_drafts DROP COLUMN copy_origin")
         self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
         saved = self.browser_draft("read", "b" * 24, id=original["id"])
         self.assertEqual(saved["payload"], PAYLOAD)

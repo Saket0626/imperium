@@ -288,10 +288,18 @@ The browser and host bind draft access to the current private session,
 account and Company context. Closing the pane, switching contexts,
 priority mute and disconnect clear the visible fields. A stale editor
 cannot overwrite a newer version. Once a draft enters review, the
-original stays frozen. The editor can save a separate copy with a new
-ID. The editor has no send control. A connected profile must still use
+original stays frozen. The editor can save a linked copy with a new ID
+and the current account epoch, even while the simulated link is offline.
+The editor has no send control. A connected profile must still use
 `HOME REVIEW <id>` and exact approval. A local-only crew profile keeps
 the draft on the device.
+
+If an identical draft in the same family has an active review or an
+unconfirmed send, VANCE directs the owner to activity before opening
+another review. It checks the exact recipient, subject and body. A
+changed payload follows the regular review and approval path. Drafts
+copied by older versions have no recorded source, so this check applies
+to copies linked by the updated editor.
 
 Three native Chrome runs with isolated local crew profiles saved,
 changed and reopened the same draft. One run used a 420-pixel mobile
@@ -316,6 +324,37 @@ $env:PYTHONPATH = 'prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m unittest discover -s prototype/tests -p 'test_pilot_*.py' -v
 .\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-home-drafts
 ```
+
+### Recover a copied draft after reconnect
+
+The prior wheel opened a second identical review while the first send
+was uncertain. In the updated Gmail fixture, the provider accepted one
+message and the response timed out. The owner reopened the original
+after revocation, reconnection and a journal restart, then saved a copy
+while the simulated link was offline. Restoring the link opened no
+proposal. `HOME REVIEW` held the matching copy until a read-only check
+verified the original message. A fresh review then made an exact
+proposal. The fixture recorded one send. A separate test held an
+identical copy while review was pending and let a changed body open its
+own review.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-draft-copies
+$wheel = Get-Item .vance/wheels/home-draft-copies/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v -k copy_waits test_pilot_privacy
+./.venv/Scripts/python.exe -m unittest -v -k matching_draft_review test_pilot_presence
+```
+
+All 422 packaged cases passed across the final test groups, including
+154 messaging cases across four shards. The source suite passed 127
+tests and eight browser source suites passed. The editor test confirmed
+that **Save a new copy** sends the source ID and version outside chat.
+The first serial messaging run reported an extra playback clear in one
+Calendar correction fixture. That case passed three isolated runs on
+each wheel. These runs used fixtures. The owner runtime stayed disabled
+and spending was $0. Evidence is indexed in
+`.vance/home-draft-copy-evidence-index.json`.
 
 ### Recover a draft edit after restart
 

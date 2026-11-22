@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest home-draft copy evidence in docs/company-offline-analogs.md.
+  The private editor links copies to their source. An identical copy
+  waits for an active review or unconfirmed send to resolve. Reconnect
+  never approves or sends a copy. Owner disabled, $0.
+
 - Latest home-draft review evidence in docs/privacy-lifecycle.md.
   `HOME REVIEW` checks the current Gmail connection and send and read
   scopes before creating a proposal. Pending reconnection keeps the

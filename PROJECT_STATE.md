@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — recover a frozen home draft without duplicating its send
+
+- The private editor can save a versioned copy locally after a Gmail
+  account change. Copies carry the original draft ID in the local
+  journal. Exact copies wait while a matching review is active or a
+  matching send is unconfirmed. A changed message needs its own review.
+- A synthetic Gmail send lost its response after acceptance. After
+  reconnect and journal restart, a copy saved offline stayed local as
+  the link returned. Read-only reconciliation verified the original. A
+  fresh review made a proposal and the send count stayed at one. Owner
+  disabled, $0. Live handset acceptance remains open.
+
 ## Active increment — keep home drafts local until Gmail can review them
 
 - A revoked grant, an unfinished reconnection or missing Gmail scopes

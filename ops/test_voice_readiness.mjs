@@ -174,3 +174,23 @@ export const report={passed:true,checks:['preparing-text-usable-without-mic','st
   assert.equal(pane.hidden,true);assert.equal(h.element('home-body').value,'');
   report.checks.push('private-draft-scope-and-disconnect');
 }
+{
+  const h=harness(),company={active:true,context:'habitat',recall:'facts',checkins:'off',scope:3};
+  h.receive({type:'ready',expires_in:60,company});
+  const pane=h.element('home-drafts');pane.open=true;pane.ontoggle();
+  const listing=h.events.at(-1);
+  const original={id:'a'.repeat(32),version:'b'.repeat(32),editable:false,
+    payload:{to:'fixture@example.test',subject:'A note',body:'Private unsent draft'}};
+  h.receive({type:'home-drafts',request:listing.request,scope:3,drafts:[{id:original.id,subject:'A note'}],more:false});
+  h.element('home-list').value=original.id;h.element('home-open').onclick();
+  const reading=h.events.at(-1);assert.equal(reading.operation,'read');
+  h.receive({type:'home-drafts',request:reading.request,scope:3,draft:original});
+  assert.equal(h.element('home-save').textContent,'Save a new copy');
+  h.element('home-body').value='A revised note';
+  h.element('home-form').onsubmit({preventDefault(){}});
+  const saving=h.events.at(-1);
+  assert.equal(saving.operation,'copy');assert.equal(saving.id,original.id);
+  assert.equal(saving.version,original.version);assert.equal(saving.payload.body,'A revised note');
+  assert.equal(h.events.some(e=>e.type==='text'),false);
+  report.checks.push('frozen-draft-copy-keeps-source-and-version');
+}

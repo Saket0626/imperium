@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS company_facts (
 CREATE TABLE IF NOT EXISTS home_drafts (
  id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), context TEXT NOT NULL,
  payload TEXT NOT NULL, state TEXT NOT NULL, created REAL NOT NULL, epoch INTEGER NOT NULL,
- review_id TEXT, edit_revision INTEGER NOT NULL DEFAULT 0, last_edit_request TEXT, UNIQUE(account_id,id)
+ review_id TEXT, edit_revision INTEGER NOT NULL DEFAULT 0, last_edit_request TEXT, copy_origin TEXT,
+ UNIQUE(account_id,id)
 );
 CREATE INDEX IF NOT EXISTS home_draft_reviews ON home_drafts(account_id,review_id);
 """
@@ -591,6 +592,7 @@ def browser_home_drafts(store, account_id, command, live):
         "read": {"id"},
         "save": {"payload"},
         "update": {"id", "version", "payload"},
+        "copy": {"id", "version", "payload"},
     }
     if (
         type(operation) is not str
@@ -602,14 +604,15 @@ def browser_home_drafts(store, account_id, command, live):
     ):
         raise ValueError("home-invalid-command")
     draft_id = command.get("id")
-    if operation in {"read", "update"} and (
+    if operation in {"read", "update", "copy"} and (
         type(draft_id) is not str or not re.fullmatch(r"[0-9a-f]{32}", draft_id)
     ):
         raise ValueError("home-invalid-command")
     offset = command.get("offset")
     if operation == "list" and (type(offset) is not int or not 0 <= offset <= 2**31 - 1):
         raise ValueError("home-invalid-command")
-    editing = operation in {"save", "update"}
+    creating = operation in {"save", "copy"}
+    editing = creating or operation == "update"
     payload = encode(_validate_payload(command["payload"])) if editing else None
     with store.db(timeout=0.5) as db:
         db.execute("BEGIN IMMEDIATE" if editing else "BEGIN")
@@ -641,12 +644,25 @@ def browser_home_drafts(store, account_id, command, live):
                 (account_id, context, offset),
             ).fetchall()
             return {"drafts": [dict(row) for row in rows[:20]], "more": len(rows) > 20}
-        if operation == "save":
-            draft_id = identity(account_id, context, "browser-home-draft", request)
+        if creating:
+            origin = None
+            if operation == "copy":
+                source = db.execute(
+                    "SELECT copy_origin,edit_revision FROM home_drafts WHERE id=? AND account_id=? AND context=?",
+                    (draft_id, account_id, context),
+                ).fetchone()
+                if not source:
+                    raise ValueError("home-draft-unavailable")
+                if command["version"] != identity("home-draft-edit", draft_id, source["edit_revision"]):
+                    raise ValueError("home-draft-changed")
+                origin = source["copy_origin"] or draft_id
+                draft_id = identity(account_id, context, "browser-home-draft-copy", draft_id, request)
+            else:
+                draft_id = identity(account_id, context, "browser-home-draft", request)
             db.execute(
-                "INSERT OR IGNORE INTO home_drafts(id,account_id,context,payload,state,created,epoch) "
-                "VALUES(?,?,?,?,'queued-local',?,?)",
-                (draft_id, account_id, context, payload, store.clock(), epoch),
+                "INSERT OR IGNORE INTO home_drafts(id,account_id,context,payload,state,created,epoch,copy_origin) "
+                "VALUES(?,?,?,?,'queued-local',?,?,?)",
+                (draft_id, account_id, context, payload, store.clock(), epoch, origin),
             )
         draft = db.execute(
             "SELECT payload,state,epoch,review_id,edit_revision,last_edit_request FROM home_drafts "
@@ -659,7 +675,7 @@ def browser_home_drafts(store, account_id, command, live):
         saved = draft["payload"]
         revision = draft["edit_revision"]
         version = identity("home-draft-edit", draft_id, revision)
-        if operation == "save" and saved != payload:
+        if creating and saved != payload:
             raise ValueError("home-draft-changed")
         if operation == "update":
             if not editable:
@@ -1034,6 +1050,23 @@ def respond(
                         None,
                     )
             payload = _payload(draft["payload"])
+            # An exact copy can outlive the approval epoch, but must wait for its original send to resolve.
+            origin = draft["copy_origin"] or draft["id"]
+            conflict = db.execute(
+                "SELECT t.state,t.stage FROM home_drafts d JOIN tasks t ON t.id=d.review_id "
+                "AND t.account_id=d.account_id AND t.kind='action' "
+                "WHERE d.account_id=? AND d.context=? AND d.id!=? AND (d.id=? OR d.copy_origin=?) "
+                "AND d.payload=? AND t.state IN ('proposed','waiting','running','uncertain') "
+                "ORDER BY (t.state='uncertain' OR t.stage='issuing') DESC LIMIT 1",
+                (account_id, context, draft["id"], origin, origin, draft["payload"]),
+            ).fetchone()
+            if conflict:
+                if conflict["state"] == "uncertain" or conflict["stage"] == "issuing":
+                    return (
+                        "The matching draft's send is unconfirmed. Check its outcome in activity before reviewing this copy.",
+                        None,
+                    )
+                return "A matching draft already has an active review. Check its status in activity.", None
             key = "home:" + draft["id"]
             if draft["review_id"]:
                 key += ":after:" + draft["review_id"]

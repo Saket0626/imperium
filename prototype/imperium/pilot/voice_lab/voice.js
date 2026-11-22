@@ -618,7 +618,7 @@ el('home-new').onclick=()=>{clearHomeEditor();el('home-status').textContent='New
 el('home-form').onsubmit=e=>{
   e.preventDefault();
   const payload={to:el('home-to').value,subject:el('home-subject').value,body:el('home-body').value};
-  if(homeDraft?.editable)sendHome('update',{id:homeDraft.id,version:homeDraft.version,payload});
+  if(homeDraft)sendHome(homeDraft.editable?'update':'copy',{id:homeDraft.id,version:homeDraft.version,payload});
   else sendHome('save',{payload});
 };
 el('apply-recall').onclick=()=>submitText(`Company recall ${el('recall').value}`);
