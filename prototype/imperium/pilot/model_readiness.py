@@ -15,6 +15,7 @@ from .reasoning import STARTUP_PROBE_SECONDS, Cancellation, ChatReasoner
 
 TTL = 10
 SLOT_WAIT_SECONDS = 15
+RETRY_SLOT_WAIT_SECONDS = 75
 WAIT_REPLY = "The local model is still starting. This request hasn't started any new work."
 STARTUP_PROMPT = "Reply with a brief acknowledgment; propose no action."
 

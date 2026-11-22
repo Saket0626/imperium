@@ -209,11 +209,19 @@ def build(config, *, with_reasoning=True, rbm_role=None):
     reasoning = config.get("reasoning", {})
     reasoner = UnconfiguredReasoner()
     readiness = None
+    slot_idle = None
     if with_reasoning and reasoning.get("endpoint") and reasoning.get("model"):
         from .model_readiness import guard
 
         model_key = secret(reasoning, "api_key_env") if reasoning.get("api_key_env") else None
         readiness = guard(config, model_key) if reasoning.get("local_runtime") else None
+        if readiness is not None:
+            from .model_runtime import model_slot_idle
+
+            def owned_slot_idle():
+                return model_slot_idle(config)
+
+            slot_idle = owned_slot_idle
         reasoner = ChatReasoner(
             reasoning["endpoint"],
             reasoning["model"],
@@ -259,6 +267,7 @@ def build(config, *, with_reasoning=True, rbm_role=None):
         local_token_store=token_store,
         messages=messages,
         stable_model_catalog=readiness is not None,
+        model_slot_idle=slot_idle,
     )
 
 

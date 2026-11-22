@@ -119,6 +119,7 @@ class Pilot:
         local_token_store=None,
         messages=None,
         stable_model_catalog=False,
+        model_slot_idle=None,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
         self.connector = connector
@@ -126,6 +127,7 @@ class Pilot:
         self.daily_model_calls = daily_model_calls
         self.local_token_store = local_token_store
         self.stable_model_catalog = stable_model_catalog
+        self.model_slot_idle = model_slot_idle
         self.messages = dict(messages or {})
         if len({channel.route_key for channel in self.messages.values()}) != len(self.messages):
             raise ValueError("duplicate-imessage-route")
@@ -537,7 +539,15 @@ class Pilot:
         if action is None:
             from .model_readiness import available
 
-            if not available(self.reasoner):
+            model_ready = available(self.reasoner)
+            if task["error"] == "reasoning-deadline-exceeded" and self.model_slot_idle is not None:
+                from .model_readiness import RETRY_SLOT_WAIT_SECONDS
+
+                if not self.store.reasoning_retry_current(task, RETRY_SLOT_WAIT_SECONDS):
+                    raise ProviderError("reasoning-deadline-exceeded")
+                if not model_ready or not self.model_slot_idle():
+                    return self.store.defer_reasoning(task, notify=False)
+            if not model_ready:
                 return self.store.defer_reasoning(task)
             if not self.store.reserve_reasoning(account_id, task["id"], self.daily_model_calls):
                 raise ProviderError("reasoning-usage-limit")
@@ -1149,6 +1159,12 @@ class Pilot:
                 and task["attempts"] < 3
                 and not self.store.cancellation_requested(task["account_id"], task["id"])
             )
+            if retry and task["kind"] == "conversation" and failure.code == "reasoning-deadline-exceeded":
+                retry_at = self.store.clock() + 2 ** task["attempts"]
+                if retry_at < task["expires"]:
+                    self.store.queue_reasoning_retry(task, retry_at)
+                    return
+                retry = False
             state = "uncertain" if failure.uncertain else ("waiting" if retry else "failed")
             if retry or task["kind"] in ("sms", "sms_audit"):
                 message = None

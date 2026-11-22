@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest model-deadline recovery evidence in docs/inference-readiness.md.
+  A route-bound retry notice matches the saved pending turn. Managed
+  recovery waits for an idle slot without spending model allowance.
+  Owner disabled, $0.
+
 - Latest exact Calendar check evidence in docs/calendar-intent-contract.md.
   A complete absolute primary-calendar window reaches the normal
   review without inference. Twelve signed fixtures kept the exact

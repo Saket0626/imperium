@@ -1870,7 +1870,7 @@ class Store:
                 and _action_digest(task["account_id"], task["id"], json.loads(row["args"])) == digest
             )
 
-    def defer_reasoning(self, task):
+    def defer_reasoning(self, task, *, notify=True):
         """Keep current conversation queued without spending retry/model allowance."""
         from .presence import current_db
 
@@ -1887,18 +1887,49 @@ class Store:
             ).rowcount
             if not changed:
                 return False
-            self._enqueue(
-                db,
-                task["account_id"],
-                "sms",
-                {
-                    "body": "Your request is queued while the local model starts.",
-                    "waiting_for_model": task["id"],
-                },
-                task["id"] + ":model-wait",
-                parent=task["id"],
-            )
+            if notify:
+                self._model_wait_notice(
+                    db, task, "Your request is queued while the local model starts.", "model-wait"
+                )
             return True
+
+    def _model_wait_notice(self, db, task, body, kind):
+        self._enqueue(
+            db,
+            task["account_id"],
+            "sms",
+            {"body": body, "waiting_for_model": task["id"]},
+            task["id"] + ":" + kind,
+            parent=task["id"],
+            expires=task["expires"],
+        )
+
+    def queue_reasoning_retry(self, task, retry_at):
+        """Record a retry and its route-bound notice together."""
+        from .profiles import render_event
+
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self.finish(
+                task, "waiting", error="reasoning-deadline-exceeded", retry_at=retry_at, _db=db
+            ):
+                return False
+            preferences = db.execute(
+                "SELECT preferences FROM accounts WHERE id=?", (task["account_id"],)
+            ).fetchone()[0]
+            body = render_event("model_retry_queued", preferences=json.loads(preferences))
+            self._model_wait_notice(db, task, body, "model-retry")
+            return True
+
+    def reasoning_retry_current(self, task, window):
+        """Read the last actual deadline, independent of repeated native-slot polls."""
+        with self.read_db() as db:
+            row = db.execute(
+                "SELECT created FROM activity WHERE account_id=? AND task_id=? AND event='waiting' "
+                "AND json_extract(detail,'$.error')='reasoning-deadline-exceeded' ORDER BY id DESC LIMIT 1",
+                (task["account_id"], task["id"]),
+            ).fetchone()
+        return row is not None and 0 <= self.clock() - row[0] < window
 
     def mark_issuing(self, task):
         with self.db() as db:

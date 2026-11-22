@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock
 from urllib.parse import urlencode
 
 from twilio.request_validator import RequestValidator
@@ -337,6 +338,75 @@ class PilotServiceTests(unittest.TestCase):
         self.drain()
         self.assertEqual(len(self.sends), 1)
         self.assertEqual(len(self.model.contexts), 2)
+
+    def deadline_then_reply(self):
+        return Mock(
+            side_effect=[
+                ProviderError("reasoning-deadline-exceeded", retryable=True),
+                ({"reply": "A reef provides habitat for marine life.", "action": None}, {}),
+            ]
+        )
+
+    def test_model_deadline_queues_one_notice_and_waits_for_idle_without_extra_requests(self):
+        self.model.respond = self.deadline_then_reply()
+        self.assertEqual(self.post("Tell me about reefs", 2), "200 OK")
+        task_id = identity("owner", "conversation", "SM" + f"{2:032x}")
+        self.drain()
+        self.assertEqual(self.store.task(task_id)["error"], "reasoning-deadline-exceeded")
+        self.assertEqual(len(self.sends), 1)
+        self.assertIn("queued another try", self.sends[0]["body"])
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.pilot.model_slot_idle = Mock(side_effect=[False, False, True])
+        for delta in (3, 5):
+            self.now += delta
+            self.drain()
+            self.assertEqual(self.store.task(task_id)["state"], "waiting")
+            self.assertEqual(self.store.task(task_id)["attempts"], 1)
+            self.assertEqual(self.model.respond.call_count, 1)
+            self.assertEqual(len(self.sends), 1)
+        self.now += 5
+        self.drain()
+        self.assertEqual(self.model.respond.call_count, 2)
+        self.assertEqual(self.store.task(task_id)["state"], "verified")
+        self.assertEqual(self.store.task(task_id)["attempts"], 2)
+        self.assertEqual(self.sends[-1]["body"], "A reef provides habitat for marine life.")
+        self.assertEqual(len(self.sends), 2)
+        self.assertEqual(self.connector.calls, [])
+        with self.store.db() as db:
+            charged = db.execute("SELECT COUNT(*) FROM usage WHERE provider='reasoning'").fetchone()[0]
+        self.assertEqual(charged, 2)
+
+    def test_managed_model_deadline_expires_without_one_more_attempt(self):
+        self.model.respond = self.deadline_then_reply()
+        self.pilot.model_slot_idle = Mock(return_value=True)
+        self.assertEqual(self.post("Tell me about reefs", 2), "200 OK")
+        self.drain()
+        self.now += 76
+        self.drain()
+        task_id = identity("owner", "conversation", "SM" + f"{2:032x}")
+        self.assertEqual(self.store.task(task_id)["state"], "failed")
+        self.pilot.model_slot_idle.assert_not_called()
+        self.assertEqual(self.model.respond.call_count, 1)
+        self.assertIn("ran out of time", self.sends[-1]["body"])
+        self.assertEqual(self.connector.calls, [])
+
+    def test_model_retry_notice_is_suppressed_if_the_reply_finishes_during_quiet_time(self):
+        self.model.respond = self.deadline_then_reply()
+        self.pilot.model_slot_idle = Mock(return_value=True)
+        self.store.set_preferences(
+            "owner",
+            {"temporary_restriction": {"until": self.now + 20, "channels": ["sms"], "allow_urgent": False}},
+        )
+        self.assertEqual(self.post("Tell me about reefs", 2), "200 OK")
+        self.drain()
+        self.now += 3
+        self.drain()
+        self.assertEqual(self.model.respond.call_count, 2)
+        self.assertEqual(self.sends, [])
+        self.now += 20
+        self.drain()
+        self.assertEqual([item["body"] for item in self.sends], ["A reef provides habitat for marine life."])
 
     def test_dispatch_policy_suppresses_until_temporary_preference_expires(self):
         self.store.set_preferences(

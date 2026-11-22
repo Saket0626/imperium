@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — show a model retry and wait for its slot
+
+- A timed-out text turn can queue one route-bound retry notice. The
+  managed worker checks for an idle slot without spending inference
+  allowance and uses a saved 75-second recovery window across restarts.
+- The pinned Qwen fixture reported a busy slot after a forced deadline
+  and verified a reply after the idle observation. It used two model
+  requests and made zero actions. Native fixture tests kept the review
+  and matching approval before one exact Gmail fixture send.
+- Source passed 57 focused tests and the exact package passed 309.
+- Owner disabled, $0. Model performance and live handset verification
+  remain open.
+  [Recovery evidence](docs/inference-readiness.md#tell-the-owner-when-a-model-retry-is-queued)
+
 ## Active increment — take an exact Calendar check straight to review
 
 - A standalone absolute date and complete window now take the normal

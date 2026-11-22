@@ -11,6 +11,57 @@ The [full startup check](startup-canary-speech.md) supersedes the original
 three-attempt policy below. It gives startup one complete no-action probe and
 preserves the separate user-turn deadline.
 
+## Tell the owner when a model retry is queued
+
+When a text model request times out and qualifies for another attempt,
+the worker saves the retry and one status text in the same transaction.
+The status uses the account's wording profile and the original route.
+It can dispatch while the parent is still waiting and all contact and
+grant checks pass. A finished, expired or revoked request leaves the
+status out. The notice has its own journal identity and describes only
+queued reasoning.
+
+The managed worker checks its authenticated local slot before counting
+another inference request for the same turn. Busy and unreadable slots
+leave the turn waiting without using an attempt or the daily model
+allowance. The recovery window is 75 seconds from the saved deadline.
+The worker reads the same time after restart and uses the existing
+timeout reply if the window has elapsed. The startup probe, voice
+deadline and external action stage keep their own timing and authority.
+
+An isolated run used the pinned local Qwen3-4B and forced the first
+ordinary request to a one-second deadline. The slot reported busy
+2.34 seconds into the test and idle at 7.52 seconds. The second
+inference took 22.13 seconds and the full fixture turn completed in
+29.77 seconds. The signed Bandwidth fixture saw one retry notice and
+one final answer. It counted two inference requests and zero actions.
+This is one owned local model run with simulated messaging, following
+a separate startup inference.
+
+The previous wheel produced no retry notice in the two matched
+message tests. The updated fixtures exercised restart during recovery,
+bounded waiting, quiet-time suppression, native grant revocation,
+and a resumed exact Gmail draft. The draft stayed proposed until the
+native review was delivered and the owner fixture gave fresh approval,
+then produced one exact fixture send. Source passed 57 focused tests,
+the exact package passed 309 and all 158 runtime paths matched source.
+Owner task disabled and $0.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -u .vance/probe-model-deadline-retry.py model-deadline-retry-repeat --prefill --managed-catalog
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/model-deadline-retry
+$wheel = Get-Item .vance/wheels/model-deadline-retry/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.engine as e; assert '.whl' in e.__file__; unittest.main(module=None)" -q test_pilot_service test_pilot_messages test_pilot_readiness test_pilot_reasoning test_pilot_model_runtime test_pilot_model_gateway test_pilot_calendar_plan test_pilot_bandwidth_integration test_pilot_local_voice test_pilot_rbm_runtime
+```
+
+The private report is
+`.vance/handset-native-model-deadline-retry-source/report.json`.
+The local model wrapper exited 0 and its listening port closed. Next,
+measure ordinary warm and cold model-dependent requests separately from
+slot wait and keep the live handset acceptance gate open.
+
 ## Application behavior
 
 The managed runtime now distinguishes authenticated model transport from one

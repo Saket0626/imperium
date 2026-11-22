@@ -395,6 +395,74 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(len(self.outbox), 1)
         self.assertFalse(self.sms_attempts)
 
+    def test_model_retry_notice_stays_on_the_native_route_and_respects_revocation(self):
+        def deadline(**context):
+            self.model_inputs.append(context)
+            raise ProviderError("reasoning-deadline-exceeded", retryable=True)
+
+        self.pilot.reasoner = SimpleNamespace(respond=deadline)
+        self.pilot.model_slot_idle = lambda: False
+        self.intake("deadline-first", "Tell me about sea grass")
+        self.drain()
+        self.assertEqual(len(self.outbox), 1)
+        notice, body = self.outbox[0]
+        self.assertIn("queued another try", body)
+        self.assertEqual(self.store.task(notice)["args"]["messages_binding"], self.channel.binding())
+        self.intake("deadline-revoked", "Tell me about coral reefs")
+        self.assertTrue(self.pilot.run_once())
+        self.grant = "fixture-grant-replaced"
+        self.drain()
+        self.now += 5
+        self.drain()
+        self.assertEqual(len(self.outbox), 1)
+        self.assertEqual(len(self.model_inputs), 2)
+        self.assertFalse(self.sms_attempts)
+        self.assertEqual(self.http.calls, [])
+
+    def test_model_retry_can_prepare_one_native_review_after_the_slot_recovers(self):
+        self.plan = {"action": {"name": "gmail.send", "arguments": PAYLOAD}, "reply": ""}
+        idle = False
+
+        def first_deadline(**context):
+            if not idle:
+                raise ProviderError("reasoning-deadline-exceeded", retryable=True)
+            return self.model(**context)
+
+        self.pilot.reasoner = SimpleNamespace(respond=first_deadline)
+        self.pilot.model_slot_idle = lambda: idle
+        self.intake(
+            "deadline-draft",
+            'Draft an email to sam@example.test with subject "Practice" and body "Are you free on Thursday?".',
+        )
+        self.drain()
+        self.assertEqual(len(self.outbox), 1)
+        self.assertIn("queued another try", self.outbox[0][1])
+        self.assertEqual(self.http.calls, [])
+        self.now += 3
+        self.drain()
+        self.assertEqual(len(self.outbox), 1)
+        self.assertEqual(self.model_inputs, [])
+        idle = True
+        self.now += 5
+        self.drain()
+        self.assertEqual(len(self.outbox), 2)
+        self.assertEqual(len(self.model_inputs), 1)
+        review, _ = self.outbox[-1]
+        action_id = self.store.task(review)["sms_review_action"]
+        self.assertEqual(self.store.task(action_id)["args"]["arguments"], PAYLOAD)
+        self.assertEqual(self.store.task(action_id)["state"], "proposed")
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
+        self.intake("approve-after-deadline", f"APPROVE {action_id}")
+        self.drain()
+        self.assertEqual(self.store.task(action_id)["state"], "verified")
+        self.assertEqual(self.http.send_count, 1)
+        message = self.http.parsed("sent1")
+        self.assertEqual(str(message["To"]), PAYLOAD["to"])
+        self.assertEqual(message.get_content().rstrip("\r\n"), PAYLOAD["body"])
+        self.assertFalse(self.sms_attempts)
+
     def test_calendar_lookup_preserves_exact_window_and_native_receipt(self):
         self.plan = {
             "action": {

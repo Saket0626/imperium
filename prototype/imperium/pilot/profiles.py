@@ -272,6 +272,11 @@ _EVENTS = {
         "robotic": "Reply timed out.",
         "friend": "I ran out of time before I could answer.",
     },
+    "model_retry_queued": {
+        "butler": "The reply took longer than expected. Your request is queued for another attempt.",
+        "robotic": "Reply timed out. Another attempt is queued.",
+        "friend": "I ran out of time on that reply. I've queued another try.",
+    },
     "model_context_limit": {
         "butler": "There is more detail than I can process at once. Please repeat only the essential details.",
         "robotic": "Too much text to process at once. Repeat the key details.",
