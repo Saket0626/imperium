@@ -21,6 +21,10 @@ class RecognitionGateTests(unittest.TestCase):
             ("ten thirty", "1030", "equivalent-clock-format"),
             ("with the three fifteen", "Was that 3:30?", "other-disagreement"),
             ("three fifteen p m", "315 a m", "other-disagreement"),
+            ("was that three fifteen", "was that 3:30?", "clock-disagreement"),
+            ("did you say 3:15 a.m.", "did you say three fifteen pm", "clock-disagreement"),
+            ("was that three fifteen pm", "was that 3:15 PM?", "other-disagreement"),
+            ("was that three fifteen pm", "was that 3:15?", "other-disagreement"),
             ("please go check room three fifteen", "did you want room 315", "other-disagreement"),
         ):
             with self.subTest(first=first, second=second):

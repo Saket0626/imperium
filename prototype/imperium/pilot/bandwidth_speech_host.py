@@ -1261,7 +1261,7 @@ class _Call:
                 valid = type(value) is str and 1 <= len(value) <= 240 and value.isprintable()
                 outcome, _ = opening_comparison(words(primary), words(value) if valid else [])
             self._start_turn(
-                None if outcome == "opening-disagreement" else primary,
+                None if outcome in {"opening-disagreement", "clock-disagreement"} else primary,
                 check.capture,
                 timing | {"opening_comparison": outcome},
             )
@@ -1354,6 +1354,8 @@ class _Call:
         retry_event = None
         if asr_timing.get("unclear_restatement"):
             retry_event = "transcript_readback_retry"
+        elif asr_timing.get("opening_comparison") == "clock-disagreement":
+            retry_event = "transcript_readback_clock"
         elif asr_timing.get("opening_comparison") == "opening-disagreement" and capture.awaiting_restatement:
             retry_event = "transcript_readback_rephrase"
         self.turns += 1

@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — carry the pending window across a spoken question
+
+- A clear spoken time question now reads back the immediately
+  preceding exact pending Calendar request. A fresh date-only
+  correction carries that window into exact review. A topic change
+  leaves older pending work untouched.
+- Four signed loopback work calls with pinned Qwen and controlled
+  decoder outputs preserved the format-only question and held the
+  garbled opening, minute and AM/PM disagreements. Each call
+  completed one verified Friday 3:15–4:15 p.m. Central fixture
+  write after delivered RCS review and fresh approval.
+- Source 143/143 and exact wheel 313/313 passed. Owner disabled,
+  $0. Next, exercise bare spoken time answers after the clock
+  prompt with real acoustic decoders and check that stale
+  confirmation cannot carry into a different request or caller.
+  Live carrier call and handset acceptance remain open.
+  [Spoken time continuity evidence](docs/speech-pipeline-timing.md#preserve-a-pending-calendar-request-through-a-spoken-time-question)
+
 ## Active increment — protect a spoken time when the opening changes
 
 - The opt-in speech comparison recognizes bounded quarter-hour format

@@ -26,6 +26,12 @@ _FRESH = "wait actually friday of that week"
 _PENDING = "Schedule Radio practice for Thursday, December 3, 2026 from 3:15 PM to 4:15 PM."
 _START = "2026-12-04T15:15:00-06:00"
 _END = "2026-12-04T16:15:00-06:00"
+_TRIALS = {
+    "changed-opening": (_PRIMARY, _ALTERNATE),
+    "same-opening-format-control": ("was that three fifteen", _ALTERNATE),
+    "minute-conflict": ("was that three fifteen pm", "Was that 3:30 PM?"),
+    "period-conflict": ("was that three fifteen am", "Was that 3:15 PM?"),
+}
 
 
 class Decoder(SpeechFixture):
@@ -34,7 +40,7 @@ class Decoder(SpeechFixture):
         return super().flush()
 
 
-def trial(reasoner, synthesize, *, normalize_only=False):
+def trial(reasoner, synthesize, *, mode="changed-opening"):
     fixture = BandwidthVoiceTests()
     fixture.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
     fixture.pilot.reasoner = reasoner
@@ -42,7 +48,7 @@ def trial(reasoner, synthesize, *, normalize_only=False):
     texts = fixture.rcs_review_route()
     calendar = fixture.calendar_fixture()
     frames, spoken = [], []
-    primary = "was that three fifteen" if normalize_only else _PRIMARY
+    primary, alternate = _TRIALS[mode]
 
     def render(reply, token):
         waveform = synthesize(reply, token)
@@ -52,7 +58,7 @@ def trial(reasoner, synthesize, *, normalize_only=False):
 
     def compare(pcm, cancelled):
         assert 0 < len(pcm) <= 6 * 32000
-        return None if cancelled.is_set() else _ALTERNATE
+        return None if cancelled.is_set() else alternate
 
     def hear(client, index, *, partial=False, needs_clear=False):
         received = bytearray()
@@ -154,7 +160,7 @@ def trial(reasoner, synthesize, *, normalize_only=False):
             client.send(json.dumps(stream_event("stop")))
             assert host.done.wait(4) and host.report["outcome"] == "carrier-stop", host.report
         return {
-            "mode": "same-opening-format-control" if normalize_only else "changed-opening",
+            "mode": mode,
             "before_fresh_correction": before,
             "spoken": spoken,
             "fixture_user_history": users(),
@@ -172,6 +178,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
     parser.add_argument("--include-format-control", action="store_true")
+    parser.add_argument("--include-clock-conflicts", action="store_true")
     parser.add_argument("--require-clarification", action="store_true")
     args = parser.parse_args()
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
@@ -192,8 +199,15 @@ def main():
             result = trial(ObservedReasoner(reasoner, stage_metrics=True), synthesize)
             if args.include_format_control:
                 result["format_control"] = trial(
-                    ObservedReasoner(reasoner, stage_metrics=True), synthesize, normalize_only=True
+                    ObservedReasoner(reasoner, stage_metrics=True),
+                    synthesize,
+                    mode="same-opening-format-control",
                 )
+            if args.include_clock_conflicts:
+                result["clock_conflicts"] = [
+                    trial(ObservedReasoner(reasoner, stage_metrics=True), synthesize, mode=mode)
+                    for mode in ("minute-conflict", "period-conflict")
+                ]
     result.update(model_process=model_run, source=args.source, real_provider_calls=0, spending_usd=0)
     (output / "report.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     if args.require_clarification:
@@ -209,10 +223,25 @@ def main():
     if args.include_format_control:
         control = result["format_control"]
         before = control["before_fresh_correction"]
-        assert before["in_history"] and before["model_calls"] == 1 and before["proposals"] == 0, before
+        assert before["in_history"] and before["model_calls"] == before["proposals"] == 0, before
+        assert "Thursday" in before["heard_text"] and "3:15 to 4:15 p.m." in before["heard_text"], before
         assert any(
             row.get("opening_comparison") == "equivalent-clock-format" for row in control["phone_timing"]
         )
+        assert control["verified_review"] and control["calendar_writes"] == 1
+    for trial_result in result.get("clock_conflicts", ()):
+        before = trial_result["before_fresh_correction"]
+        assert before == {
+            "heard_text": render_event("transcript_readback_clock", channel="voice"),
+            "in_history": False,
+            "model_calls": 0,
+            "proposals": 0,
+            "provider_writes": 0,
+        }, before
+        assert any(
+            row.get("opening_comparison") == "clock-disagreement" for row in trial_result["phone_timing"]
+        )
+        assert trial_result["verified_review"] and trial_result["calendar_writes"] == 1
     print(json.dumps({key: result[key] for key in ("mode", "before_fresh_correction", "calendar_writes")}))
 
 

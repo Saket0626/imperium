@@ -17,6 +17,14 @@ _CLOCK_HOURS = {
     )
 }
 _CLOCK_MINUTES = {("fifteen",): "15", ("thirty",): "30", ("forty", "five"): "45"}
+_CLOCK_CUES = (
+    ("was", "that"),
+    ("did", "you", "say"),
+    ("start", "at"),
+    ("starting", "at"),
+    ("move", "it", "to"),
+    ("change", "it", "to"),
+)
 
 
 def words(text):
@@ -41,6 +49,33 @@ def _clock_openings(spoken, numeric):
     return None
 
 
+def _cued_clock(tokens):
+    for cue in _CLOCK_CUES:
+        if tuple(tokens[: len(cue)]) == cue:
+            break
+    else:
+        return None
+    parts = tokens[len(cue) :]
+    period = None
+    if parts[-2:] in (["a", "m"], ["p", "m"]):
+        period, parts = "".join(parts[-2:]), parts[:-2]
+    elif parts[-1:] in (["am"], ["pm"]):
+        period, parts = parts[-1], parts[:-1]
+    if not parts:
+        return None
+    head = parts[0]
+    hour = _CLOCK_HOURS.get(head, head)
+    if len(parts) == 1 and re.fullmatch(r"[0-9]{3,4}", head):
+        hour, minute = head[:-2], head[-2:]
+    elif len(parts) == 2 and re.fullmatch(r"[0-9]{2}", parts[1]):
+        minute = parts[1]
+    else:
+        minute = _CLOCK_MINUTES.get(tuple(parts[1:]), "00" if period and len(parts) == 1 else "")
+    if not re.fullmatch(r"(?:[1-9]|1[0-2])", hour) or not re.fullmatch(r"[0-5][0-9]", minute):
+        return None
+    return cue, (hour, minute), period
+
+
 def opening_comparison(primary, alternate):
     """Find localized disagreement without deciding which decoder is right."""
     shared_suffix = 0
@@ -52,6 +87,8 @@ def opening_comparison(primary, alternate):
         decision = "alternate-empty"
     elif primary == alternate:
         decision = "agree"
+    elif _cued_clock_conflict(primary, alternate):
+        decision = "clock-disagreement"
     elif shared_suffix >= 3 and max(len(primary), len(alternate)) - shared_suffix <= 3:
         decision = "opening-disagreement"
     else:
@@ -64,6 +101,16 @@ def opening_comparison(primary, alternate):
             elif max(len(left), len(right)) <= 3:
                 decision = "opening-disagreement"
     return decision, shared_suffix
+
+
+def _cued_clock_conflict(primary, alternate):
+    left, right = _cued_clock(primary), _cued_clock(alternate)
+    return (
+        left is not None
+        and right is not None
+        and left[0] == right[0]
+        and (left[1] != right[1] or (left[2] is not None and right[2] is not None and left[2] != right[2]))
+    )
 
 
 def echo_prefix(tokens, reference):

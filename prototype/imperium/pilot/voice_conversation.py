@@ -72,6 +72,42 @@ def _propose_review(pilot, account, event_id, name, arguments, current, **detail
     return action, transport
 
 
+def _answer_pending_clock(pilot, account, event_id, text):
+    from zoneinfo import ZoneInfo
+    from .calendar_plan import compile_plan, is_clock_confirmation, pending_clock_context
+    from .receipts import _range
+
+    if not is_clock_confirmation(text):
+        return None
+    owner, zone = account["id"], account["timezone"]
+    with pilot.store.read_db() as db:
+        saved = pending_clock_context(pilot.store, db, owner, account["epoch"], zone, event_id)
+    if saved is None:
+        return None
+    source, plan, anchor = saved
+    try:
+        action, metadata = compile_plan(
+            plan,
+            anchor=anchor,
+            owner_timezone=zone,
+            event_id=source,
+            capabilities=pilot.model_capabilities(owner),
+        )
+    except ProviderError:
+        return None
+    arguments = action["arguments"]
+    if action["name"] == "calendar.create":
+        subject, start, end = f"You asked for {arguments['summary']} on", arguments["start"], arguments["end"]
+    else:
+        subject, start, end = (
+            "You asked me to check your Calendar on",
+            arguments["time_min"],
+            arguments["time_max"],
+        )
+    window = _range(start, end, ZoneInfo(metadata["zone"]), spoken=True)
+    return f"{subject} {window}."
+
+
 _REVIEW_ROUTE_UNAVAILABLE = "I couldn't queue a review on your text thread."
 
 
@@ -172,6 +208,12 @@ def respond(
         return "I'll leave it there. Pending work hasn't been cancelled.", None
     reply = control_reply(text, account, pilot.store.clock)
     if reply is not None:
+        return reply, None
+    if not local_profile and (reply := _answer_pending_clock(pilot, account, event_id, text)) is not None:
+        if not current():
+            raise ProviderError("voice-turn-interrupted")
+        if timings is not None:
+            timings["planning_path"] = "pending-calendar-clock-question"
         return reply, None
     revision = revisions.for_turn(pilot.store, account_id, event_id)
     mail_repair = revisions.preproposal_mail_action(pilot, account_id, event_id, revision, text)

@@ -145,29 +145,40 @@ def latest_target(db, account_id, target, *, before_message_id=None):
     return None
 
 
-def _prepare_unproposed_correction(store, db, account_id, epoch, previous_event, event_id, text):
-    """Retire the immediately preceding connected-work request if it has no proposal yet."""
+def pending_request(store, db, account_id, epoch, source_event):
+    """Read one current owner request whose worker has yet to form a proposal."""
     from .presence import current_db, private_revision_turn
     from .reply_guard import _is_work_request, _normalized_text
 
-    task_id = identity(account_id, "conversation", previous_event)
+    task_id = identity(account_id, "conversation", source_event)
     now = store.clock()
     source = db.execute(
-        "SELECT m.content FROM tasks t JOIN messages m ON m.account_id=t.account_id "
+        "SELECT m.event_id,m.content,m.created,m.intake_timezone FROM tasks t JOIN messages m ON m.account_id=t.account_id "
         "WHERE t.id=? AND t.account_id=? AND t.kind='conversation' AND t.epoch=? "
         "AND t.state IN ('waiting','running') AND t.stage='ready' AND t.expires>? "
         "AND m.event_id=? AND m.role='user' "
         "AND NOT EXISTS(SELECT 1 FROM owner_action_links l WHERE l.account_id=m.account_id AND l.event_id=m.event_id) "
         "AND NOT EXISTS(SELECT 1 FROM company_turns c WHERE c.account_id=m.account_id AND c.event_id=m.event_id)",
-        (task_id, account_id, epoch, now, previous_event),
+        (task_id, account_id, epoch, now, source_event),
     ).fetchone()
     if (
         source is None
         or not _is_work_request(_normalized_text(source["content"]))
         or not current_db(db, account_id, task_id)
+        or not current_db(db, account_id, source_event)
         or private_revision_turn(db, account_id, task_id)
     ):
         return None
+    return source
+
+
+def _prepare_unproposed_correction(store, db, account_id, epoch, previous_event, event_id, text):
+    """Retire the bound connected-work request while it still has no proposal."""
+    source = pending_request(store, db, account_id, epoch, previous_event)
+    if source is None:
+        return None
+    task_id = identity(account_id, "conversation", previous_event)
+    now = store.clock()
     error = "request-superseded-by-correction"
     db.execute("UPDATE tasks SET state='cancelled',lease=NULL,error=? WHERE id=?", (error, task_id))
     db.execute(
@@ -333,6 +344,11 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
     if parsed_control != control_source:
         return None  # Pausing speech or changing style never cancels work.
     conversational = repair[1] if repair else text
+    if channel == "voice" and not explicit and not repair:
+        from .calendar_plan import is_clock_confirmation
+
+        if is_clock_confirmation(text):
+            return None
     if (
         not explicit
         and re.match(
@@ -344,7 +360,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
     ):
         return None  # Ordinary chat can continue beside a held operation.
     previous = db.execute(
-        "SELECT event_id FROM messages WHERE account_id=? AND role='user' AND id<=? AND created>=? "
+        "SELECT event_id,content FROM messages WHERE account_id=? AND role='user' AND id<=? AND created>=? "
         "ORDER BY id DESC LIMIT 6",
         (account_id, boundary, current["created"] - 900),
     ).fetchall()
@@ -376,8 +392,18 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
     cue_repair = REPAIR.fullmatch(cue_text.strip())
     unclear_repair = bool(repair and (not cue_repair or not MATERIAL.search(cue_repair[1])))
     if repair and not explicit and not unclear_repair and previous:
+        source_event = previous[0]["event_id"]
+        if channel == "voice" and len(previous) >= 2:
+            from .calendar_plan import is_clock_confirmation, is_date_only_change, pending_clock_context
+
+            if is_date_only_change(repair[1]) and is_clock_confirmation(previous[0]["content"]):
+                context = pending_clock_context(
+                    store, db, account_id, account["epoch"], account["timezone"], source_event
+                )
+                if context is not None and context[0] == previous[1]["event_id"]:
+                    source_event = context[0]
         retired_revision = _prepare_unproposed_correction(
-            store, db, account_id, account["epoch"], previous[0][0], event_id, text
+            store, db, account_id, account["epoch"], source_event, event_id, text
         )
         if retired_revision:
             clear_focus()

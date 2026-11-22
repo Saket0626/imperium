@@ -196,6 +196,38 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(saved["state"], "waiting")
         self.assertIsNone(revisions.for_turn(self.store, "owner", "chat-correction"))
 
+    def test_voice_clock_question_keeps_the_exact_pending_calendar_window(self):
+        text = "Schedule Practice for Thursday December 3, 2026 from 3:15 PM to 4:15 PM."
+        self.assertEqual(self.store.receive("owner", "pending-practice", text), "accepted")
+        source = identity("owner", "conversation", "pending-practice")
+        reply = self.turn("Was that three fifteen?")
+        self.assertIsNone(reply["action_id"])
+        self.assertIn(
+            "Thursday, December 3rd, 2026 from 3:15 to 4:15 p.m. Central Standard Time", reply["text"]
+        )
+        self.assertEqual(self.store.task(source)["state"], "waiting")
+        repair = self.turn("Actually, Friday of that week.")
+        task = self.store.task(repair["action_id"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertIsNone(task["approved_until"])
+        self.assertEqual(task["args"]["arguments"]["start"], "2026-12-04T15:15:00-06:00")
+        self.assertEqual(task["args"]["arguments"]["end"], "2026-12-04T16:15:00-06:00")
+        self.assertEqual(self.store.task(source)["state"], "cancelled")
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.calendar.writes, [])
+
+    def test_voice_clock_question_does_not_reselect_older_work_after_a_topic_change(self):
+        text = "Schedule Practice for Thursday December 3, 2026 from 3:15 PM to 4:15 PM."
+        self.assertEqual(self.store.receive("owner", "pending-practice", text), "accepted")
+        self.turn("Why are some plants green?")
+        reply = self.turn("Was that three fifteen?")
+        self.assertNotIn("Thursday", reply["text"])
+        self.assertIsNone(self.turn("Actually, Friday of that week.")["action_id"])
+        self.assertEqual(
+            self.store.task(identity("owner", "conversation", "pending-practice"))["state"], "waiting"
+        )
+        self.assertEqual(self.calendar.writes, [])
+
     def test_request_to_pause_does_not_cancel_pending_work(self):
         text = "Schedule Practice for Thursday December 3, 2026 from 2 PM to 2:30 PM."
         self.assertEqual(self.store.receive("owner", "pending-work", text), "accepted")

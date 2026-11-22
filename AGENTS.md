@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest pending clock continuity evidence in docs/speech-pipeline-timing.md.
+  A clear time question preserved the exact pending Calendar window.
+  The opt-in phone comparison held minute and AM/PM disagreements.
+  Four signed work fixtures passed bound RCS review and approval.
+  Owner disabled, $0. Live phone and handset acceptance remain open.
+
 - Latest spoken time evidence in docs/speech-pipeline-timing.md.
   Both signed acoustic replays held a garbled time question. A full
   signed call with local Qwen verified one Friday Calendar fixture

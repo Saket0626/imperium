@@ -94,6 +94,10 @@ _OWNER_RANGE = re.compile(
 )
 _OWNER_POINT = re.compile(rf"\bat\s+(?P<clock>{_OWNER_CLOCK})", re.IGNORECASE)
 _OWNER_PERIOD_SUFFIX = re.compile(rf"({_OWNER_PERIOD})$", re.IGNORECASE)
+_CLOCK_CONFIRMATION = re.compile(
+    rf"(?:(?:was that|did you say)\s+{_OWNER_CLOCK}|what time (?:was that|did i ask for))[?.]?",
+    re.IGNORECASE,
+)
 _PRIMARY_CHECK = re.compile(
     r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?check (?:my |the )?primary calendar\b"
 )
@@ -194,6 +198,16 @@ def _create_requested(text, summary):
 def _clock_response(text):
     text = text.strip()
     return _CLOCK_ANSWER.fullmatch(text) or _CLOCK_FRAGMENT.fullmatch(text)
+
+
+def is_clock_confirmation(text):
+    return _CLOCK_CONFIRMATION.fullmatch(text.strip()) is not None
+
+
+def is_date_only_change(text):
+    return bool(
+        _ABSOLUTE_DATE_CHANGE.fullmatch(text.strip()) or _ANCHORED_WEEKDAY_CHANGE.fullmatch(text.strip())
+    )
 
 
 def clarification(error):
@@ -1347,6 +1361,59 @@ def absolute_availability_action(pilot, account, event_id, text):
     return _absolute_window_plan(match, "calendar.availability")
 
 
+def _absolute_request(text):
+    text = text.strip()
+    match = _ABSOLUTE_AVAILABILITY.fullmatch(text)
+    if match is not None:
+        return "calendar.availability", match
+    match = _ABSOLUTE_BOOKING.fullmatch(text)
+    if match is not None and not _OTHER_SCHEDULE.search(match["title"]):
+        return "calendar.create", match
+    return None
+
+
+def pending_clock_context(store, db, account_id, epoch, owner_timezone, question_event):
+    """Resolve a read-only time question against its immediate pending request."""
+    from .presence import current_db, private_revision_turn
+    from .revisions import pending_request
+
+    question = source_turn(db, account_id, question_event)
+    if (
+        question is None
+        or not is_clock_confirmation(question["content"])
+        or not 0 <= store.clock() - question["created"] <= 900
+        or not current_db(db, account_id, question_event)
+        or private_revision_turn(db, account_id, question_event)
+        or db.execute(
+            "SELECT 1 FROM company_turns WHERE account_id=? AND event_id=?", (account_id, question_event)
+        ).fetchone()
+    ):
+        return None
+    previous = db.execute(
+        "SELECT event_id FROM messages WHERE account_id=? AND role='user' AND id<=? AND id<? "
+        "ORDER BY id DESC LIMIT 1",
+        (account_id, question["prior_message_id"], question["id"]),
+    ).fetchone()
+    if previous is None:
+        return None
+    source = pending_request(store, db, account_id, epoch, previous["event_id"])
+    if source is None or not 0 <= question["created"] - source["created"] <= 900:
+        return None
+    parsed = _absolute_request(source["content"])
+    if parsed is None:
+        return None
+    operation, match = parsed
+    if not match["zone"] and (
+        source["intake_timezone"] != owner_timezone or question["intake_timezone"] != owner_timezone
+    ):
+        return None
+    try:
+        proposal = _absolute_window_plan(match, operation)
+    except ProviderError:
+        return None
+    return source["event_id"], proposal, source["created"]
+
+
 def preproposal_date_plan(db, account_id, event_id, owner_timezone, capabilities):
     """Carry a complete original Calendar window into one explicit date-only repair."""
     from .revisions import REPAIR, preproposal_source
@@ -1364,13 +1431,10 @@ def preproposal_date_plan(db, account_id, event_id, owner_timezone, capabilities
     original = preproposal_source(db, account_id, event_id, correction["content"])
     if original is None:
         return None
-    operation = "calendar.availability"
-    match = _ABSOLUTE_AVAILABILITY.fullmatch(original["content"].strip())
-    if match is None:
-        operation = "calendar.create"
-        match = _ABSOLUTE_BOOKING.fullmatch(original["content"].strip())
-        if match is None or _OTHER_SCHEDULE.search(match["title"]):
-            return None
+    parsed = _absolute_request(original["content"])
+    if parsed is None:
+        return None
+    operation, match = parsed
     if not _supports_window(operation, capabilities):
         return None
     if not match["zone"] and (

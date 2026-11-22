@@ -307,6 +307,11 @@ _EVENTS = {
         "robotic": "Please rephrase your request.",
         "friend": "Could you try saying it a different way?",
     },
+    "transcript_readback_clock": {
+        "butler": "Could you please repeat the time, including AM or PM?",
+        "robotic": "Please repeat the time and include AM or PM.",
+        "friend": "Could you say the time again, with AM or PM?",
+    },
     "transcript_candidate": {
         "butler": "I may have heard ",
         "robotic": "Possible wording ",

@@ -262,6 +262,7 @@ def main():
             render_event("transcript_readback", channel="voice"),
             render_event("transcript_readback_retry", channel="voice"),
             render_event("transcript_readback_rephrase", channel="voice"),
+            render_event("transcript_readback_clock", channel="voice"),
         }
         for case, stimulus, expected, leading, restatement, second, second_expected in fixtures(
             args, synthesize

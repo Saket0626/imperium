@@ -1,5 +1,61 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Preserve a pending Calendar request through a spoken time question
+
+An exact spoken time question can use the immediately preceding pending
+Calendar request in the same account context. VANCE reads back the
+saved title, day, full window and zone as requested details. The
+question leaves the task pending and consumes no inference. When the
+next owner turn is an explicit date-only correction, the existing
+repair path can carry the exact time from the same request into fresh
+review. An intervening topic, a stale request or a missing intake
+boundary prevents that carry.
+
+The opt-in recognition comparison also checks whether two decoders
+heard different minutes or meridiems in the same short clock phrase.
+VANCE asks for the time with AM or PM and holds both interpretations
+out of history and reasoning. The owner must supply fresh words.
+The saved request and review policy decide the payload.
+
+Four signed PCMU work calls ran against the pinned local Qwen3-4B,
+with controlled decoder outputs, real Windows synthesis and local
+RCS/Calendar fixtures. Qwen answered the opening conversational
+question in each call. The later work turns used the shared Calendar
+and review code.
+
+| Case before the fresh Friday correction | Phone result |
+| --- | --- |
+| Different opening, same clock | Asked for a rephrase and held the disputed words |
+| Same opening, different clock notation | Read back the pending Thursday 3:15–4:15 p.m. Central window |
+| Different minutes or different AM/PM | Asked for the time with AM or PM and held the disputed words |
+
+Each test finished with a fresh owner utterance that corrected only
+the day and one verified fixture event after delivered review and
+approval. The exact review and matching receipt showed Friday,
+December 4, 2026, 3:15–4:15 p.m. Central on the primary calendar.
+At the question or disagreement step, all four traces had zero
+model calls, proposals and provider writes. A separate source test
+confirmed that an unrelated conversation leaves older pending work
+untouched. Clock disagreement still requires the opt-in comparison
+and a supported clock phrase. Bare time-only answers after a prompt
+need their own scoped acoustic test.
+
+`143` focused source tests and `313` exact-wheel tests passed.
+Ruff, targeted typing, compilation and dependency checks passed.
+All 158 wheel runtime files matched source. The synthetic Qwen
+startup probe took 76.2 seconds and the listener was closed after
+the test. Wheel SHA-256
+`170a29ecec7cbcccd2f8c9b1337254bc275b69b6c26111256d91eb98459e2384`.
+The owner runtime stayed disabled and spend was $0. Live carrier
+and handset acceptance remain open.
+
+```powershell
+$wheel = Get-Item .vance/wheels/pending-clock-continuity/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_time_review.py --source wheel --require-clarification --include-format-control --include-clock-conflicts --output .vance/NEW-clock-continuity
+./.venv/Scripts/python.exe -m unittest test_pilot_revisions test_pilot_bandwidth_voice test_pilot_calendar_plan test_pilot_messages test_pilot_voice_interruption test_pilot_windows_phone_synth test_pilot_render_grade test_pilot_profiles
+```
+
 ## Clarify a garbled opening before using a spoken time
 
 The opt-in phone comparison can align a bounded spoken quarter-hour
