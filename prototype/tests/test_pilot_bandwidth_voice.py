@@ -301,6 +301,12 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval(self):
         self.stream_calendar_work(delay_clock_tail=True)
 
+    def test_streamed_progress_follows_an_unrelated_question_during_verification(self):
+        self.stream_calendar_work(clock_before_progress=True)
+
+    def test_streamed_listen_request_silences_progress_without_cancelling_work(self):
+        self.stream_calendar_work(listen_during_work=True)
+
     def test_streamed_correction_after_backchannel_keeps_exact_calendar_approval(self):
         self.stream_calendar_work(acknowledged_correction=True)
 
@@ -2815,6 +2821,8 @@ class BandwidthVoiceTests(unittest.TestCase):
         before_review=False,
         status_during_echo=False,
         delay_clock_tail=False,
+        clock_before_progress=False,
+        listen_during_work=False,
     ):
         from websockets.exceptions import ConnectionClosed
 
@@ -2854,7 +2862,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 },
             },
         }
-        clock_question = "What time is it?"
+        clock_question = "Just listen." if listen_during_work else "What time is it?"
         status_question = "Any update on Radio practice?"
         speech, rendered, speeds, wire, starts = [], [], [], [], []
         input_positions = {}
@@ -2896,7 +2904,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             speech.append(reply["text"])
             if len(speech) == 1 and not native:
                 decoder.utterances[decode_mulaw(b"\x85")[0]] = reply["text"]
-            if len(speech) == 3:
+            if not listen_during_work and len(speech) == (4 if clock_before_progress else 3):
                 progress_render.set()
                 if finish_during_synthesis:
                     self.assertTrue(release_render.wait(7))
@@ -2909,13 +2917,18 @@ class BandwidthVoiceTests(unittest.TestCase):
                     first_rendered.set()
                     self.assertTrue(release_first.wait(5))
                 return audio
-            code, chunks = {
+            chunks_by_turn = {
                 1: (b"\xa0", 100),
                 2: (b"\x90", 20),
                 3: (b"\x08", 45),
                 4: (b"\x99", 2),
                 5: (b"\x89", 2),
-            }[len(speech)]
+            }
+            if clock_before_progress:
+                chunks_by_turn[3], chunks_by_turn[4] = chunks_by_turn[4], chunks_by_turn[3]
+            if listen_during_work:
+                chunks_by_turn[3], chunks_by_turn[4] = chunks_by_turn[4], chunks_by_turn[5]
+            code, chunks = chunks_by_turn[len(speech)]
             audio = code * 320 * chunks
             rendered.append(audio)
             return audio
@@ -3001,7 +3014,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             began = time.monotonic()
             verification_started_at = began - recorded
             checking.set()
-            self.assertTrue(release.wait(10))
+            self.assertTrue(release.wait(18 if clock_before_progress else 10))
             verification_ms = (time.monotonic() - began) * 1000
 
         def before_write():
@@ -3128,6 +3141,20 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertTrue(checking.wait(3))
                 if finish_during_synthesis:
                     self.assertTrue(progress_render.wait(5))
+                elif clock_before_progress or listen_during_work:
+                    feed((b"\xff", 22), (b"\x86", 14))
+                    receive_reply(client, 2, b"\x99", complete=True)
+                    if listen_during_work:
+                        self.assertEqual(speech[2], "I'll wait.")
+                        with self.assertRaises(TimeoutError):
+                            client.recv(timeout=3)
+                    else:
+                        self.assertRegex(speech[2], r"\d+:\d+")
+                        self.assertFalse(worker.done())
+                        receive_reply(client, 3, b"\x08", complete=True)
+                        self.assertTrue(busy_read.is_set())
+                        self.assertIn("Calendar request", speech[3])
+                        self.assertIn("verified result", speech[3])
                 else:
                     receive_reply(
                         client, 2, b"\x08", minimum_samples=getattr(native, "progress_audio_samples", 0)
@@ -3157,7 +3184,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 feed((b"\xff", silence_frames), (b"\x84", 14))
                 receive_reply(
                     client,
-                    3 if finish_during_synthesis else 4,
+                    3 if finish_during_synthesis or listen_during_work else 4,
                     b"\x99" if finish_during_synthesis else b"\x89",
                     complete=True,
                 )
@@ -3180,7 +3207,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             transcripts.append(clock_question)
         transcripts.append(status_question)
         self.assertEqual(sum(host.report["clear_reasons"].values()), host.report["clear_submissions"])
-        expected_clears = 1 if finish_during_synthesis else 2
+        expected_clears = 1 if finish_during_synthesis or clock_before_progress or listen_during_work else 2
         if status_during_echo:
             expected_clears += 1
             self.assertEqual(host.report["clear_reasons"], {"caller-interruption": expected_clears})
@@ -3198,6 +3225,8 @@ class BandwidthVoiceTests(unittest.TestCase):
         if finish_during_synthesis:
             self.assertEqual(progress, [])
             self.assertEqual(host.report["withdrawn_progress"], 1)
+        elif listen_during_work:
+            self.assertEqual(progress, [])
         else:
             self.assertEqual(len(progress), 1)
             self.assertGreater(progress[0]["submitted_chunks"], 0)
@@ -3249,6 +3278,8 @@ class BandwidthVoiceTests(unittest.TestCase):
             sources = (
                 (b"\xa0", b"\x90", None, b"\x84")
                 if finish_during_synthesis
+                else (b"\xa0", b"\x90", b"\x86", None, b"\x84")
+                if clock_before_progress
                 else (b"\xa0", b"\x90", None, b"\x86", b"\x84")
             )
             for (begin, index), (end, _) in zip(starts, starts[1:] + [(len(wire), None)], strict=True):

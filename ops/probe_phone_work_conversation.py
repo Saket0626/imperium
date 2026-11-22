@@ -56,6 +56,7 @@ def trial(
     resume_during_reply=False,
     progress_audio_ms=0,
     before_review=False,
+    clock_before_progress=False,
 ):
     case = BandwidthVoiceTests()
     case.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
@@ -78,6 +79,7 @@ def trial(
             acknowledged_correction=acknowledged_correction,
             resume_during_reply=resume_during_reply,
             before_review=before_review,
+            clock_before_progress=clock_before_progress,
             rcs_review=before_review,
             native=SimpleNamespace(
                 analysis=analysis,
@@ -219,7 +221,7 @@ def fixture_signal_end(waveform):
     raise ValueError("expected-a-voiced-fixture-input")
 
 
-def grade_openings(model, result, *, before_review=False):
+def grade_openings(model, result, *, before_review=False, clock_before_progress=False):
     wire = result["wire"]
     starts = result["reply_starts"]
     observations = {}
@@ -230,6 +232,8 @@ def grade_openings(model, result, *, before_review=False):
             ("corrected-review", "here's the proposed action"),
             *_OPENINGS[2:],
         )
+    if clock_before_progress:
+        openings = (*openings[:2], openings[3], openings[2], openings[4])
     ranges = zip(starts, starts[1:] + [len(wire)], result["reply_sources"], openings, strict=True)
     for begin, end, source, (label, expected) in ranges:
         if label == "work-progress":
@@ -278,6 +282,11 @@ def main():
         help="Wait for this much synthetic progress audio at the client before asking the clock question",
     )
     parser.add_argument(
+        "--clock-before-progress",
+        action="store_true",
+        help="Ask the clock question before the first Calendar progress update",
+    )
+    parser.add_argument(
         "--acknowledged-correction",
         type=Path,
         help="Synthetic waveform manifest for a backchannel leading into the correction",
@@ -303,6 +312,8 @@ def main():
         parser.error("--before-review uses its own correction clip and standalone report")
     if not 0 <= args.progress_audio_ms <= 2400:
         parser.error("--progress-audio-ms must be between 0 and 2400")
+    if args.clock_before_progress and args.progress_audio_ms:
+        parser.error("--clock-before-progress cannot wait for progress audio")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
     from vosk import Model, SetLogLevel
 
@@ -348,6 +359,7 @@ def main():
                     resume_during_reply=args.resume_during_reply,
                     progress_audio_ms=args.progress_audio_ms,
                     before_review=args.before_review,
+                    clock_before_progress=args.clock_before_progress,
                 )
                 for label, stimulus in conditions.items()
                 if output or (args.analysis == "off") == (stimulus is None)
@@ -356,7 +368,10 @@ def main():
         if args.grade_openings:
             for label, result in results.items():
                 reports[label]["received_openings"] = grade_openings(
-                    model, result, before_review=args.before_review
+                    model,
+                    result,
+                    before_review=args.before_review,
+                    clock_before_progress=args.clock_before_progress,
                 )
         payload = {
             "source": args.source,
@@ -366,6 +381,7 @@ def main():
             "acknowledged_correction": bool(args.acknowledged_correction),
             "resume_during_reply": args.resume_during_reply,
             "before_review": args.before_review,
+            "clock_before_progress": args.clock_before_progress,
             "progress_audio_ms": args.progress_audio_ms,
             "input_sha256": [sha256(data).hexdigest() for data in inputs.values()],
             "trials": reports,

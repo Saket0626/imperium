@@ -65,6 +65,12 @@ _FAMILIES = {
     "reminder": {"reminder.create"},
     "briefing": {"briefing.schedule"},
 }
+_SPOKEN_PROGRESS_TOPICS = {
+    "gmail": "your email request",
+    "calendar": "your Calendar request",
+    "reminder": "your reminder request",
+    "briefing": "your briefing request",
+}
 _OVERVIEW_STATES = {
     "proposed": "awaiting approval",
     "waiting": "queued",
@@ -466,7 +472,7 @@ def refresh(store, db, account, event_id, target_id, *, channel):
     return _render(task, account, now, channel)
 
 
-def foreground_progress(store, db, account, event_id, task_id):
+def foreground_progress(store, db, account, event_id, task_id, *, earlier=False):
     """Observe one exact normal-context action without changing its lifecycle."""
     _owner_turn(db, account, event_id)
     task = _visible_task(db, account, task_id)
@@ -483,7 +489,12 @@ def foreground_progress(store, db, account, event_id, task_id):
         or task["held_for_revision"]
     ):
         return True, None
-    message = render_event("in_progress", preferences=account["preferences"], channel="voice")
+    if earlier:
+        capability = task["args"]["name"].partition(".")[0]
+        detail = _SPOKEN_PROGRESS_TOPICS.get(capability, "your earlier request")
+        message = render_event("earlier_work_in_progress", detail, account["preferences"], "voice")
+    else:
+        message = render_event("in_progress", preferences=account["preferences"], channel="voice")
     return True, (task["lease"], message, utc(now))
 
 

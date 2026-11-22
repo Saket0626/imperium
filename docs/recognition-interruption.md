@@ -1,5 +1,73 @@
 # Recognition-confirmed local interruption
 
+## Answer a side question before the Calendar update
+
+The existing signed Calendar replay can now ask for the time before
+the first progress update. With the previous wheel, the clock answer
+arrived but the next audio timed out while Google verification was
+held. The prior reply generation had retired the watch on that
+specific action.
+
+The streamed phone call retains one action watch across unrelated
+turns. When verification is still running, the next update identifies
+the Calendar request. The message binds to the original owner turn
+and action and uses the current voice generation for playback. Before
+sending audio it checks the current context, live lease and whether
+the work still needs a result. “Just listen,” leaving the conversation
+and a text handoff retire the spoken watch. The fixture for “just
+listen” verifies silence during the hold, one approved Calendar
+write and the matching follow-up.
+
+The replay applies a Friday correction, sends the exact new review
+for approval, holds a local verification read while the caller asks
+for the time, and reports the Friday result after verification. The
+receipt, exact fixture Calendar event and text all have the same
+window. Measurements below concern packets and local waveform
+recognition. A physical call, actual handset delivery and human
+listening remain open.
+
+Three packaged replays used identical input waveforms, local Vosk
+recognition and Windows synthesis. Analysis was off. For each row,
+n = 3 and the nearest-rank p95 is the largest observed value.
+
+| Measure | Median | p95 |
+| --- | ---: | ---: |
+| Clock input end to first reply packet | 817 ms | 832 ms |
+| Clock input end to packet containing the first recognized word | 1,113 ms | 1,113 ms |
+| Held verification start to first Calendar progress packet | 6,141 ms | 6,172 ms |
+| Held verification start to packet containing the first recognized progress word | 6,500 ms | 6,516 ms |
+| Clock reply synthesis | 11.2 ms | 12.8 ms |
+| Calendar progress synthesis | 25.0 ms | 27.7 ms |
+| Estimated correction onset to clear submission | 638 ms | 643 ms |
+
+All three calls verified the clock, progress and final status
+openings. The first review in each call was interrupted before the
+local grader had enough words. The recognized clock and clear
+observations remain above the initial lab targets. The owner
+runtime stayed disabled, the saved HTTP 403 was preserved, and no
+live provider requests or spending occurred.
+
+All 691 distinct tests passed from the wheel. The three focused
+checks passed on three repeats. Ruff, targeted mypy, compilation and
+dependency checks passed. All 158 packaged runtime files matched
+source.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-work-continuation
+$wheel = (Get-Item .vance/wheels/voice-work-continuation/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --analysis off --grade-openings --clock-before-progress --endpoint-ms 720
+& $python -m unittest -q -k progress_follows_an_unrelated_question -k listen_request_silences_progress -k streamed_progress_is_withdrawn test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_voice_service test_pilot_voice_capture test_pilot_voice_interruption test_pilot_voice_analysis test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_voice_contention test_pilot_voice_intake_time
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_profiles test_pilot_reply_evidence test_pilot_service
+```
+
+The evidence index is `.vance/voice-work-continuation-evidence-index.json`.
+
 ## Compare early phone interruption cues without changing playback
 
 The signed 8 kHz μ-law replays use the five overlapping-speech holdouts,

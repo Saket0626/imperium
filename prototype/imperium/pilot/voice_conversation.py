@@ -119,6 +119,7 @@ def _answer_pending_clock(pilot, account, event_id, text):
 
 
 _REVIEW_ROUTE_UNAVAILABLE = "I couldn't queue a review on your text thread."
+_QUIET_CONTROLS = (revisions.CONTROLS - {"talk slower"}) | {"priority mute", "human channel"}
 
 
 def respond(
@@ -150,6 +151,8 @@ def respond(
     normalized = revisions.control_name(text)
     if timings is not None:
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
+        if normalized in _QUIET_CONTROLS or is_ending(text):
+            timings["suppress_work_progress"] = True
     from .presence import respond as company_respond
 
     company = company_respond(

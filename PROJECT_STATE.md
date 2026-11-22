@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — keep a spoken work update after a side question
+
+- A streamed phone call retains the exact Calendar action while
+  answering an unrelated question. A later progress update names the
+  Calendar request and rechecks its saved running lease.
+- “Just listen” suppresses that update. The already approved work
+  still verifies and the follow-up text matches the fixture event.
+- Three packaged audio replays passed the sequence. All 691 distinct
+  packaged regression tests passed. The clock and interruption times
+  remain above the initial lab targets.
+- This is loopback and synthetic Google evidence. The physical call
+  and handset test remain open. Owner disabled, $0. See
+  docs/recognition-interruption.md.
+
 ## Active increment — stop Bandwidth retries on conflicting delivery receipts
 
 - An authenticated SMS delivery or failure callback can retire a

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest phone tool-wait evidence in docs/recognition-interruption.md.
+  The call can answer a side question before a Calendar progress update.
+  A request to listen quietly stops spoken updates while approved work
+  can finish. Owner disabled, $0.
+
 - Latest Bandwidth delivery conflict evidence in docs/bandwidth-provider.md.
   A delayed SMS delivery or failure callback can stop a rate-limited
   retry before final authorization. Disputed evidence stays separate

@@ -473,20 +473,24 @@ class LocalVoiceSession:
     def work_progress(self, work):
         from .work_status import foreground_progress
 
+        earlier = self._carrier_live is not None and work.generation != self.generation
         with self.store.read_db(timeout=0) as db:
             active = self._active_session(db, preferences=True)
             if (
                 active is None
                 or not db.execute(
                     "SELECT 1 FROM local_voice_turns WHERE session_id=? AND account_id=? "
-                    "AND event_id=? AND action_id=? AND generation=? AND state IN ('ready','played')",
-                    (self.id, self.account_id, work.event_id, work.action_id, work.generation),
+                    "AND event_id=? AND action_id=? AND generation=? "
+                    "AND (state IN ('ready','played') OR (? AND state='interrupted'))",
+                    (self.id, self.account_id, work.event_id, work.action_id, work.generation, earlier),
                 ).fetchone()
             ):
                 return False, None
             account = {"id": self.account_id, "epoch": self.epoch, "preferences": json.loads(active[0])}
             try:
-                return foreground_progress(self.store, db, account, work.event_id, work.action_id)
+                return foreground_progress(
+                    self.store, db, account, work.event_id, work.action_id, earlier=earlier
+                )
             except ProviderError:
                 return False, None
 

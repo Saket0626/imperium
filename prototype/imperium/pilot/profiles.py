@@ -261,6 +261,11 @@ _EVENTS = {
         "robotic": "In progress. The result is unverified.",
         "friend": "I'm still working on it. I don't have a verified result yet.",
     },
+    "earlier_work_in_progress": {
+        "butler": "I am still working on {detail}. I do not yet have a verified result.",
+        "robotic": "Still working on {detail}. The result is unverified.",
+        "friend": "I'm still working on {detail}. I don't have a verified result yet.",
+    },
     "review_ready": {
         "butler": "I have prepared an exact proposal for SMS review. ",
         "robotic": "Proposal saved for SMS review. ",
@@ -433,6 +438,8 @@ def render_event(event, detail="", preferences=None, channel="sms"):
     if event not in _EVENTS or not isinstance(detail, str):
         raise ValueError("invalid-wording-event")
     prefix = _EVENTS[event][effective_profile(preferences or {}, channel)]
+    if event == "earlier_work_in_progress":
+        return prefix.format(detail=detail)
     return prefix + ((" " if detail else "") + detail if event in {"ending", "ack", "approved"} else detail)
 
 

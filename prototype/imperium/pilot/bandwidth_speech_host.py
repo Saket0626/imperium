@@ -315,6 +315,7 @@ class _SpokenReply:
     progress: tuple[_WorkProgress, str, str] | None = field(default=None, repr=False)
     status: _StatusAudio | _HandoffNotice | None = field(default=None, repr=False)
     handoff_event: str | None = field(default=None, repr=False)
+    suppress_work_progress: bool = False
 
 
 @dataclass
@@ -688,13 +689,15 @@ class _Call:
 
     def _clear(self, reason, *, keep_capture_echo=False, force=False):
         self.handoff = None
+        if reason != "caller-interruption":
+            self.work = None
         if not (force or self.future or self.playback or self.reference or self.pending):
             if not keep_capture_echo:
                 self._discard_capture_echo()
             return
         submitted_at = self._clear_carrier(reason)
         self.pending = None
-        self.work = self.progress = None
+        self.progress = None
         self.status = None
         self.playback, self.reference = b"", ""
         self.submitted_reference = ""
@@ -963,6 +966,7 @@ class _Call:
             action=action,
             status=status,
             handoff_event=event if reply["timing"].get("text_handoff") is True else None,
+            suppress_work_progress=reply["timing"].get("suppress_work_progress") is True,
         )
 
     def _read_spoken_status(self, generation, binding):
@@ -1019,7 +1023,9 @@ class _Call:
         _, live = observed
         return live is not None and live[:2] == (lease, message)
 
-    def _generate_progress(self, progress: tuple[_WorkProgress, str, str], carrier_generation, token):
+    def _generate_progress(
+        self, progress: tuple[_WorkProgress, str, str], generation, carrier_generation, token
+    ):
         work, _, message = progress
         current = self.work
         if current is None or work is not current:
@@ -1035,7 +1041,7 @@ class _Call:
             token,
         )
         return _SpokenReply(
-            current.generation,
+            generation,
             carrier_generation,
             reference,
             audio,
@@ -1071,6 +1077,7 @@ class _Call:
         watching, live = observed
         if not watching:
             self.work = None
+            return
         if live is None:
             work.lease = None
             return
@@ -1083,6 +1090,7 @@ class _Call:
             or self.future
             or self.pending
             or self.playback
+            or self.session.event_id is None
             or now < self.echo_until
         ):
             return
@@ -1091,6 +1099,7 @@ class _Call:
         future = self.reasoning.submit(
             self._generate_progress,
             progress,
+            self.session.generation,
             self.stream.generation,
             self.session.token,
         )
@@ -1122,7 +1131,8 @@ class _Call:
                 self.withdrawn_status += 1
                 return
             self.first_audio_origin = timings.pop("end_of_speech_at")
-            self.work = reply.action
+            if reply.action is not None or reply.suppress_work_progress:
+                self.work = reply.action
             self.handoff = (
                 _TextHandoff(reply.handoff_event, time.monotonic() + VOICE_HANDOFF_TTL)
                 if reply.handoff_event is not None
@@ -1483,7 +1493,6 @@ class _Call:
     def _start_turn(self, text, capture, asr_timing, *, candidate=None, clock_answer=None):
         if self.turns >= 100:
             raise BandwidthMediaError("bandwidth-speech-turn-limit")
-        self.work = None
         self.handoff = None
         try:
             if text is None:
