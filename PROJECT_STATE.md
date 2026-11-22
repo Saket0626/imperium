@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — reuse a handoff when the caller repeats it
+
+- A repeat on the same authenticated call or local voice session observes
+  the original text task and delivery receipt. A definite failure can
+  still be retried. The original native binding and deadline stay in place.
+- Signed Gather, streaming loopback and native route-removal fixtures
+  sent one text per handoff. Local tests covered a late receipt and a new
+  session. All 161 targeted packaged tests passed. See
+  docs/voice-text-handoff.md. Owner disabled, saved outbound 403
+  unchanged, $0.
+
 ## Active increment — continue a Calendar draft after a guest question
 
 - A short reply with exact addresses or “no guests” can complete the

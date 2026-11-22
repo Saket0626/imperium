@@ -313,6 +313,10 @@ CREATE TABLE IF NOT EXISTS tasks (
  result TEXT, error TEXT, parent TEXT, urgency TEXT NOT NULL DEFAULT 'routine', category TEXT
 );
 CREATE INDEX IF NOT EXISTS task_queue ON tasks(state,due);
+CREATE TABLE IF NOT EXISTS voice_handoff_reuses (
+ account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
+ task_id TEXT NOT NULL REFERENCES tasks(id), PRIMARY KEY(account_id,event_id)
+);
 CREATE TABLE IF NOT EXISTS schedules (
  id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), kind TEXT NOT NULL,
  args TEXT NOT NULL, local_time TEXT, next_at REAL NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
@@ -1518,7 +1522,9 @@ class Store:
                 ).fetchone()
             )
 
-    def queue_voice_handoff(self, account_id, event_id, current, *, binding, messages_current=None):
+    def queue_voice_handoff(
+        self, account_id, event_id, current, *, binding, messages_current=None, allow_new=True
+    ):
         """Queue a single owner contact from an explicit normal voice turn."""
         from .policy import contact_decision
         from .presence import alias, current_db
@@ -1550,7 +1556,24 @@ class Store:
             if old is not None:
                 return old
             now, preferences = self.clock(), json.loads(account["preferences"])
-            if not contact_decision(preferences, now)["allowed"]:
+            for earlier in self._earlier_voice_handoff_events(db, account_id, event_id):
+                original_id = identity(account_id, "sms", VOICE_HANDOFF_KEY + earlier[0])
+                original = self._voice_handoff_row(db, account_id, original_id)
+                if original is None:
+                    continue
+                state = original["state"]
+                pending = state in {"waiting", "running"} and (
+                    original["stage"] == "issuing" or original["expires"] > now
+                )
+                if (pending or state in {"submitted", "uncertain", "delivered"}) and (
+                    original["current"] and current_db(db, account_id, original_id)
+                ):
+                    db.execute(
+                        "INSERT INTO voice_handoff_reuses VALUES(?,?,?)", (account_id, event_id, original_id)
+                    )
+                    return self._voice_handoff_state(db, account_id, event_id, messages_current)
+                break
+            if not allow_new or not contact_decision(preferences, now)["allowed"]:
                 return None
             args = {"body": render_event("text_handoff", preferences=preferences), "voice_handoff": True}
             if binding is not None:
@@ -1560,30 +1583,63 @@ class Store:
             db.execute("UPDATE tasks SET expires=? WHERE id=?", (now + VOICE_HANDOFF_TTL, task_id))
             return "waiting"
 
+    @staticmethod
+    def _earlier_voice_handoff_events(db, account_id, event_id):
+        if event_id.startswith("local-voice:"):
+            table, scope, order = "local_voice_turns", "session_id", "generation"
+        elif event_id.startswith("voice:"):
+            table, scope, order = "voice_events", "call_sid", "sequence"
+        else:
+            return ()
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            return ()
+        return db.execute(
+            f"SELECT p.event_id FROM {table} t JOIN {table} p ON p.account_id=t.account_id "
+            f"AND p.{scope}=t.{scope} AND p.{order}<t.{order} "
+            "JOIN messages m ON m.account_id=p.account_id AND m.event_id=p.event_id AND m.role='user' "
+            f"WHERE t.account_id=? AND t.event_id=? AND m.content LIKE '%text me instead%' ORDER BY p.{order} DESC",
+            (account_id, event_id),
+        )
+
     def voice_handoff_state(self, account_id, event_id, *, messages_current=None, timeout=None):
         with self.read_db(timeout=timeout) as db:
             return self._voice_handoff_state(db, account_id, event_id, messages_current)
+
+    @staticmethod
+    def _voice_handoff_row(db, account_id, task_id):
+        return db.execute(
+            "SELECT t.state,t.stage,t.expires,a.enabled,a.provisioned,a.preferences,t.epoch=a.epoch AS current,"
+            "json_extract(t.args,'$.messages_binding') AS binding "
+            "FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? AND t.account_id=? "
+            "AND t.kind='sms' AND json_extract(t.args,'$.voice_handoff')=1",
+            (task_id, account_id),
+        ).fetchone()
 
     def _voice_handoff_state(self, db, account_id, event_id, messages_current):
         from .policy import contact_decision
         from .presence import current_db
 
-        task_id = identity(account_id, "sms", VOICE_HANDOFF_KEY + event_id)
-        row = db.execute(
-            "SELECT t.state,t.stage,t.expires,a.enabled,a.provisioned,a.preferences,t.epoch=a.epoch AS current,"
-            "json_extract(t.args,'$.messages_binding') AS binding "
-            "FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? AND t.account_id=?",
-            (task_id, account_id),
+        reuse = db.execute(
+            "SELECT task_id FROM voice_handoff_reuses WHERE account_id=? AND event_id=?",
+            (account_id, event_id),
         ).fetchone()
+        task_id = reuse[0] if reuse else identity(account_id, "sms", VOICE_HANDOFF_KEY + event_id)
+        row = self._voice_handoff_row(db, account_id, task_id)
         if row is None:
             return None
-        if not (row["enabled"] and row["provisioned"] and row["current"]) or not current_db(
-            db, account_id, task_id
+        if (
+            not (row["enabled"] and row["provisioned"] and row["current"])
+            or not current_db(db, account_id, task_id)
+            or (reuse is not None and not current_db(db, account_id, event_id))
         ):
             return "unavailable"
         state, binding = row["state"], row["binding"]
+        now = self.clock()
+        if (state == "submitted" or (state == "running" and row["stage"] == "issuing")) and row[
+            "expires"
+        ] <= now:
+            return "uncertain"
         if state in {"waiting", "running"} and row["stage"] != "issuing":
-            now = self.clock()
             if row["expires"] <= now:
                 return "expired"
             if not contact_decision(json.loads(row["preferences"]), now)["allowed"] or (

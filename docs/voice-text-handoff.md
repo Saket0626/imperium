@@ -20,6 +20,56 @@ Voice confirms queuing. The outbox then records provider submission and matching
 delivery separately. A missing route or denied contact gives a spoken fallback.
 The standalone browser lab has no message adapter.
 
+## Reuse the original text when the caller repeats the request
+
+A second “text me instead” during the same authenticated call or local
+voice session watches the original text while it is queued, issued,
+unconfirmed or delivered. The original route and task ID stay attached.
+The caller can say it again after a definite failure or after an unissued
+request expires. An independent authenticated session starts its own
+handoff. Pending Gmail and Calendar work keep their original state.
+
+The store finds the earlier request through the admitted call or local
+session journal. A distinct repeat records a link to the original text
+task. Existing event-keyed tasks can supply that original. Polling uses
+the same delivery receipt for either event. When a submission is still
+unconfirmed at its original deadline, the new voice turn reports that
+state without queuing another text or extending the send window.
+
+The previous package queued a second text on a local repeat. It also
+prepared a new send on signed Gather, streaming and native-route-removal
+repeats. The updated Gather and loopback streams each submitted one
+fixture text and closed on its matching receipt. The native fixture kept
+the original delivered RCS receipt after the route disappeared and made
+zero SMS attempts. The local fixture reconciled a late receipt after a
+Store reopen. The known-failure fixture accepted a new explicit retry.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/guest-followup/*.whl).FullName
+$focus = '-k','repeated_voice_handoff','-k','voice_handoff_can_retry','test_pilot_service.PilotServiceTests','test_pilot_voice_service.VoiceServiceTests','test_pilot_rbm.RbmTests','test_pilot_bandwidth_voice.BandwidthVoiceTests'
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-repeat-handoff
+$wheel = (Get-Item .vance/wheels/voice-repeat-handoff/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..3 | ForEach-Object { & $python -m unittest -q @focus }
+& $python -m unittest -q test_pilot_service test_pilot_context_handoff test_pilot_rbm.RbmTests
+& $python -m unittest -q test_pilot_voice_service
+& $python -m unittest -q -k handoff -k priority test_pilot_bandwidth_voice.BandwidthVoiceTests
+```
+
+All 161 targeted packaged tests passed. Four regressions failed on
+the previous build, and all five focused cases passed three repeats
+on the update. The 159 runtime files matched source. Formatting, lint,
+compilation and dependency checks passed. Typing reproduced one
+existing engine diagnostic.
+
+Tests used signed fixtures and synthetic loopback audio. A physical call
+and handset delivery remain unverified. Owner runtime disabled, $0.
+
 ## Keep a disconnected phone stream from changing saved work
 
 The Bandwidth media host checks the bound WebSocket as well as carrier

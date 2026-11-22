@@ -248,19 +248,18 @@ class Pilot:
         if saved is not None:
             return saved if current() else None
         route = self.voice_text_route(account)
-        if route is None:
-            return None
-        _, binding = route
-        if binding is None:
+        binding = route[1] if route is not None else None
+        allow_new = route is not None
+        if allow_new and binding is None:
             available = getattr(self.sms_adapter, "handoff_available", None)
-            if not callable(available) or not available(account):
-                return None
+            allow_new = callable(available) and available(account)
         return self.store.queue_voice_handoff(
             account_id,
             event_id,
             current,
             binding=binding,
             messages_current=lambda saved_binding: self.messages_binding_current(account_id, saved_binding),
+            allow_new=allow_new,
         )
 
     def delivery(self, account_id, request):

@@ -1697,6 +1697,9 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_handoff_ends_on_matching_text_delivery(self):
         self.stream_text_handoff()
 
+    def test_repeated_voice_handoff_on_one_stream_waits_for_the_original_receipt(self):
+        self.stream_text_handoff(repeat=True)
+
     def test_streamed_handoff_does_not_close_a_newer_voice_turn(self):
         self.stream_text_handoff(continue_call=True)
 
@@ -1774,7 +1777,14 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(self.payloads, [])
 
     def stream_text_handoff(
-        self, *, continue_call=False, outcome="delivered", during_notice=None, rcs=False, revoked=False
+        self,
+        *,
+        continue_call=False,
+        outcome="delivered",
+        during_notice=None,
+        rcs=False,
+        revoked=False,
+        repeat=False,
     ):
         from websockets.exceptions import ConnectionClosedOK
 
@@ -1783,7 +1793,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         spoken = []
         wait_ends = outcome == "no-receipt"
         command = "Text me instead."
-        next_turn = "Could we keep talking?"
+        next_turn = command if repeat else "Could we keep talking?"
         decoder = SpeechFixture({b"\xa0": command, b"\x92": next_turn})
         notice_rendering, release_notice = threading.Event(), threading.Event()
         next_turn_armed, next_turn_received = threading.Event(), threading.Event()
@@ -1879,6 +1889,11 @@ class BandwidthVoiceTests(unittest.TestCase):
             else:
                 self.assertEqual(self.store.task(payload["tag"])["state"], "submitted")
                 expect_quiet()
+                if repeat:
+                    turn(b"\x92")
+                    self.assertIn("awaiting delivery", spoken[1])
+                    self.drain()
+                    self.assertEqual(len(texts), 1)
                 if continue_call:
                     turn(b"\x92", during_speech=deliver_text)
                 elif rcs and not wait_ends:

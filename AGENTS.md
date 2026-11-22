@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest repeated handoff evidence in docs/voice-text-handoff.md. A
+  second request on the same authenticated voice session observes the
+  original text task. Owner disabled, $0.
+
 - Latest Calendar guest follow-up evidence in docs/batch-a-evidence.md.
   The next verified reply can supply the guest list without changing
   the saved draft. The completed draft needs fresh approval. Owner

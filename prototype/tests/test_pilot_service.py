@@ -709,6 +709,69 @@ class PilotServiceTests(unittest.TestCase):
         self.assertEqual(len(self.sends), 2)
         self.assertEqual(self.store.task(pending)["state"], "proposed")
 
+    def test_repeated_voice_handoff_uses_one_text_until_its_original_receipt_arrives(self):
+        from imperium.pilot.local_voice import LocalVoiceSession
+        from imperium.pilot.store import VOICE_HANDOFF_TTL
+
+        self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        command = "Text me instead."
+        first = session.begin(command)
+        self.assertIn("queued a text", session.generate(command, *first)["text"])
+        second = session.begin(command)
+        self.assertIn("queued a text", session.generate(command, *second)["text"])
+        self.drain()
+        self.assertEqual(len(self.sends), 1)
+        for turn in (first, second):
+            self.assertEqual(self.pilot.voice_handoff_state("owner", turn[1]), "submitted")
+
+        self.now += VOICE_HANDOFF_TTL + 1
+        third = session.begin(command)
+        self.assertIn("couldn't confirm", session.generate(command, *third)["text"])
+        self.drain()
+        self.assertEqual(len(self.sends), 1)
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.app = Application(self.pilot)
+        callback = self.sends[0]["status_callback"].removeprefix(BASE)
+        args = {"path": callback, "sender": NUMBER, "extra": {"To": OWNER, "MessageStatus": "delivered"}}
+        self.assertEqual(self.post("", 1, **args), "204 No Content")
+        self.assertEqual(self.post("", 1, **args), "204 No Content")
+        for turn in (first, second, third):
+            self.assertEqual(self.pilot.voice_handoff_state("owner", turn[1]), "delivered")
+        self.assertEqual(self.model.contexts, [])
+
+        other = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(other.close)
+        self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
+        self.assertIn("queued a text", other.generate(command, *other.begin(command))["text"])
+        self.drain()
+        self.assertEqual(len(self.sends), 2)
+
+    def test_voice_handoff_can_retry_after_a_definite_failure(self):
+        from imperium.pilot.local_voice import LocalVoiceSession
+
+        self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        command = "Text me instead."
+        first = session.begin(command)
+        self.assertIn("queued a text", session.generate(command, *first)["text"])
+        submit = self.adapter.submit
+        self.adapter.submit = Mock(side_effect=ProviderError("fixture-definite-rejection"))
+        self.drain()
+        self.assertEqual(self.pilot.voice_handoff_state("owner", first[1]), "failed")
+        self.assertEqual(self.sends, [])
+
+        self.adapter.submit = submit
+        second = session.begin(command)
+        self.assertIn("queued a text", session.generate(command, *second)["text"])
+        self.drain()
+        self.assertEqual(len(self.sends), 1)
+        self.assertEqual(self.pilot.voice_handoff_state("owner", first[1]), "failed")
+        self.assertEqual(self.pilot.voice_handoff_state("owner", second[1]), "submitted")
+
     def test_voice_handoff_applies_policy_and_does_not_send_after_expiry_or_scope_change(self):
         from imperium.pilot.local_voice import LocalVoiceSession
         from imperium.pilot.store import VOICE_HANDOFF_TTL

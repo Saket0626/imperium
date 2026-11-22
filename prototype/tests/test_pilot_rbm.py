@@ -1176,6 +1176,28 @@ class RbmTests(unittest.TestCase):
         self.assertEqual([item[0] for item in self.requests].count(operation), 1)
         self.assertFalse(self.sms_attempts)
 
+    def test_repeated_voice_handoff_keeps_the_native_receipt_after_route_removal(self):
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        command = "Text me instead."
+        first = voice.begin(command)
+        self.assertIn("queued a text", voice.generate(command, *first)["text"])
+        self.drain()
+        [(operation, _)] = self.requests
+        self.assertEqual(self.delivery(operation), "reconciled")
+        self.assertEqual(self.store.task(operation)["result"]["transport"], "RCS")
+
+        self.grant = None
+        self.pilot.messages.pop("owner")
+        self.pilot.sms_adapter = SimpleNamespace(handoff_available=lambda _: True)
+        second = voice.begin(command)
+        reply = voice.generate(command, *second)["text"]
+        self.assertIn("The text was delivered.", reply)
+        self.assertIn("thread is unavailable", reply)
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(self.sms_attempts, [])
+
     def test_signed_event_fences_owner_agent_content_kind_and_replay(self):
         fields = {
             "agentId": AGENT,

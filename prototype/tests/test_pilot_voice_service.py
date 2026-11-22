@@ -641,6 +641,41 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertIn("579", reply)
         self.assertEqual(len(sends), 1)
 
+    def test_repeated_voice_handoff_on_the_signed_call_watches_the_original_text(self):
+        sends, app = self.fixture_mailbox()
+        self.authenticate()
+        self.turn("Text me instead.")
+        self.assertEqual(self.wait_turn(), "ready")
+        _, queued = self.request(f"/voice/result?call={CALL}&turn=1", application=app)
+        watch = ElementTree.fromstring(queued).find("Gather").attrib["action"].removeprefix(BASE)
+        self.assertTrue(self.pilot.run_once())
+        [send] = sends
+
+        self.assertEqual(
+            self.request(watch, fields={"SpeechResult": "Text me instead."}, application=app)[0], "200 OK"
+        )
+        self.assertEqual(self.wait_turn(sequence=2), "ready")
+        _, waiting = self.request(f"/voice/result?call={CALL}&turn=2", application=app)
+        gather = ElementTree.fromstring(waiting).find("Gather")
+        self.assertIn("awaiting delivery", gather.findtext("Say"))
+        next_watch = gather.attrib["action"].removeprefix(BASE)
+        self.assertTrue(next_watch.endswith("turn=3&handoff=1"))
+        self.assertEqual(len(self.tasks()), 1)
+        self.assertFalse(self.pilot.run_once())
+
+        status, _ = self.request(
+            send["status_callback"].removeprefix(BASE),
+            direction="outbound-api",
+            fields={"MessageSid": "SM" + "0" * 31 + "1", "MessageStatus": "delivered"},
+            application=app,
+        )
+        self.assertEqual(status, "204 No Content")
+        _, done = self.request(next_watch, application=app)
+        self.assertEqual([node.tag for node in ElementTree.fromstring(done)], ["Say", "Hangup"])
+        self.assertIn("delivered", done)
+        self.assertEqual(len(sends), 1)
+        self.assertEqual(self.model.contexts, [])
+
     def test_trial_handoff_saves_the_last_hop_for_speech(self):
         sends, app = self.fixture_mailbox()
         self.runtime.adapter.trial_mode = True
