@@ -163,7 +163,8 @@ def request_in_db(store, db, account_id, context, event_id):
     )
     _collect(db, account_id, context, job_id, {event_id, identity(account_id, "conversation", event_id)})
     db.execute(
-        "UPDATE tasks SET state=CASE WHEN stage='issuing' THEN 'uncertain' ELSE 'cancelled' END,"
+        "UPDATE tasks SET state=CASE WHEN stage='issuing' AND rcs_submit_phase IS NOT 'reserved' "
+        "THEN 'uncertain' ELSE 'cancelled' END,"
         "approved_until=NULL,lease=NULL,error='erasure-requested' WHERE account_id=? AND id IN "
         "(SELECT item_id FROM privacy_items WHERE job_id=? AND kind='task') AND state IN ('proposed','waiting','running')",
         (account_id, job_id),
@@ -262,9 +263,14 @@ def erase_company(
             args = json.loads(task["args"])
             connected = task["kind"] == "action" and args.get("name", "").startswith(("gmail.", "calendar."))
             mutation = args.get("name") in {"gmail.send", "gmail.reply", "calendar.create", "calendar.update"}
-            unknown = (mutation or task["kind"] == "sms") and (
-                task["state"] == "uncertain"
-                or (task["stage"] == "issuing" and task["state"] in {"running", "waiting", "submitted"})
+            rcs_unsent = task["rcs_submit_phase"] == "reserved"
+            unknown = (
+                (mutation or task["kind"] == "sms")
+                and not rcs_unsent
+                and (
+                    task["state"] == "uncertain"
+                    or (task["stage"] == "issuing" and task["state"] in {"running", "waiting", "submitted"})
+                )
             )
             if connected and mutation and (task["stage"] == "issuing" or task["state"] == "verified"):
                 db.execute("INSERT OR IGNORE INTO privacy_provider_items VALUES(?,?)", (job_id, task["id"]))
@@ -283,7 +289,9 @@ def erase_company(
                     (task["id"],),
                 )
                 continue
-            state = "cancelled" if task["state"] in {"proposed", "waiting", "running"} else task["state"]
+            state = task["state"]
+            if state in {"proposed", "waiting", "running"} or (state == "uncertain" and rcs_unsent):
+                state = "cancelled"
             db.execute(
                 "UPDATE tasks SET args=?,result=?,state=?,stage='erased',approved_until=NULL,approval_binding=NULL,"
                 "action_digest=NULL,"
@@ -563,9 +571,10 @@ def disconnect_in_db(store, db, account_id):
         "UPDATE action_revisions SET state='context-cleared' WHERE account_id=? AND state!='replacement-proposed'",
         (account_id,),
     )
-    # Cancel old work/response leases; an already issuing mutation remains uncertain.
+    # Cancel old leases. Operations that could have reached the provider stay uncertain.
     db.execute(
-        "UPDATE tasks SET state=CASE WHEN stage='issuing' THEN 'uncertain' ELSE 'cancelled' END,"
+        "UPDATE tasks SET state=CASE WHEN stage='issuing' AND rcs_submit_phase IS NOT 'reserved' "
+        "THEN 'uncertain' ELSE 'cancelled' END,"
         "approved_until=NULL,lease=NULL,error='google-disconnected' WHERE account_id=? "
         "AND state IN ('proposed','waiting','running')",
         (account_id,),

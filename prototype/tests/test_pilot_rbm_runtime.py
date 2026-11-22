@@ -25,6 +25,7 @@ from imperium.pilot.config import build
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import EncryptedTokenStore
 from imperium.pilot.policy import contact_decision
+from imperium.pilot.privacy import erase_company
 from imperium.pilot.rbm_runtime import RbmSessions, TesterCache, inspect_readiness
 from imperium.pilot.service import Application, WebhookIngress
 from imperium.pilot.store import Store, utc
@@ -1358,12 +1359,124 @@ class RbmRuntimeTests(unittest.TestCase):
         now += 121
         reopened = Store(self.store.path, clock=lambda: now)
         self.assertIsNone(reopened.claim())
-        self.assertEqual(reopened.task(task["id"])["state"], "uncertain")
+        failed = reopened.task(task["id"])
+        self.assertEqual((failed["state"], failed["error"]), ("failed", "rcs-request-not-started"))
         self.sdk_delivery(task["id"])
-        saved = reopened.task(task["id"])
-        self.assertEqual(saved["state"], "uncertain")
-        self.assertIsNone(saved["result"])
+        self.assertEqual(reopened.task(task["id"]), failed)
         self.assertIsNone(reopened.claim())
+
+    def claim_company_reply(self):
+        worker = self.worker()
+        self.assertFalse(worker.run_once())
+        for label, text in (("enter", "Company on habitat"), ("question", "Can we talk?")):
+            incoming = self.text("erase-rcs-" + label, text)
+            self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
+            turn = self.store.claim()
+            self.assertEqual(turn["args"]["text"], text)
+            reply = "There is a private fixture note." if label == "question" else None
+            self.assertTrue(self.store.finish(turn, "verified", reply=reply))
+        task = self.store.claim()
+        self.assertEqual(task["args"]["body"], reply)
+        return worker, task
+
+    def test_rcs_erasure_during_request_setup_clears_unsent_reply(self):
+        worker, task = self.claim_company_reply()
+        operation = task["id"]
+
+        def erase_during_setup(url, **kwargs):
+            self.assertEqual(self.store.task(operation)["rcs_submit_phase"], "reserved")
+            erase = self.text("erase-before-rcs-request", "Company erase")
+            self.assertEqual(self.request(erase.body, signature=erase.signature)[0], "200 OK")
+            return self.provider.post(url, **kwargs)
+
+        with patch.object(self.provider.messages, "post", side_effect=erase_during_setup):
+            worker._run_task(task)
+        self.assertEqual(self.store.task(operation)["state"], "cancelled")
+        self.assertEqual(self.provider.posts, [])
+        erase = self.store.claim()
+        self.assertEqual(erase["args"]["text"], "Company erase")
+        worker._run_task(erase)
+        self.assertIn("local content was erased", self.store.task(erase["id"])["result"]["reply"])
+        self.assertEqual(self.store.status("owner")["privacy"][0]["state"], "complete")
+        self.assertEqual(self.store.task(operation)["args"], {"content_erased": True})
+        self.assertNotIn(task["args"]["body"].encode(), Path(self.store.path).read_bytes())
+        self.assertEqual(self.provider.posts, [])
+
+    def test_rcs_erasure_of_legacy_uncertain_reservation_clears_without_receipt(self):
+        worker, task = self.claim_company_reply()
+        with (
+            patch.object(self.provider.messages, "post", side_effect=SystemExit(23)),
+            self.assertRaises(SystemExit),
+        ):
+            worker._run_task(task)
+        # Earlier workers classified these interrupted reservations as uncertain.
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='uncertain',error='worker-interrupted',lease=NULL WHERE id=?",
+                (task["id"],),
+            )
+        result = erase_company(self.store, "owner", "habitat")
+        self.assertTrue(result["local_content_erased"])
+        saved = self.store.task(task["id"])
+        self.assertEqual((saved["state"], saved["stage"]), ("cancelled", "erased"))
+        self.assertEqual(saved["args"], {"content_erased": True})
+        self.assertEqual(self.provider.posts, [])
+
+    def test_rcs_erasure_after_submission_preserves_exact_receipt_path(self):
+        worker, task = self.claim_company_reply()
+        operation = task["id"]
+        worker._run_task(task)
+        accepted = self.store.task(operation)
+        self.assertEqual((accepted["state"], accepted["rcs_submit_phase"]), ("submitted", "authorized"))
+        job = erase_company(self.store, "owner", "habitat")
+        self.assertEqual(job["unresolved_tasks"], [operation])
+        self.assertEqual(self.store.task(operation)["state"], "uncertain")
+        self.sdk_delivery(operation)
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
+        complete = erase_company(self.store, "owner", None, resume_job=job["job_id"])
+        self.assertTrue(complete["local_content_erased"])
+        self.assertEqual(self.store.task(operation)["args"], {"content_erased": True})
+        self.assertEqual(len(self.provider.posts), 1)
+
+    def test_rcs_failure_before_final_request_check_reports_unsent(self):
+        worker, task = self.claim_company_reply()
+        with patch.object(self.provider.messages, "post", side_effect=requests.Timeout):
+            worker._run_task(task)
+        failed = self.store.task(task["id"])
+        self.assertEqual((failed["state"], failed["error"]), ("failed", "rcs-request-not-started"))
+        self.sdk_delivery(task["id"])
+        self.assertEqual(self.store.task(task["id"]), failed)
+        self.assertEqual(self.provider.posts, [])
+
+    def test_rcs_disconnect_before_final_request_check_cancels_unsent_reply(self):
+        worker, task = self.claim_company_reply()
+
+        def disconnect_during_setup(url, **kwargs):
+            self.assertTrue(self.store.revoke("owner", "google"))
+            return self.provider.post(url, **kwargs)
+
+        with patch.object(self.provider.messages, "post", side_effect=disconnect_during_setup):
+            worker._run_task(task)
+        saved = self.store.task(task["id"])
+        self.assertEqual((saved["state"], saved["error"]), ("cancelled", "google-disconnected"))
+        self.sdk_delivery(task["id"])
+        self.assertEqual(self.store.task(task["id"]), saved)
+        self.assertEqual(self.provider.posts, [])
+
+    def test_rcs_timeout_after_final_request_check_keeps_original_receipt_path(self):
+        worker, task = self.claim_company_reply()
+
+        def timeout_after_post(url, **kwargs):
+            self.provider.post(url, **kwargs)
+            raise requests.Timeout
+
+        with patch.object(self.provider.messages, "post", side_effect=timeout_after_post):
+            worker._run_task(task)
+        saved = self.store.task(task["id"])
+        self.assertEqual((saved["state"], saved["rcs_submit_phase"]), ("uncertain", "authorized"))
+        self.sdk_delivery(task["id"])
+        self.assertEqual(self.store.task(task["id"])["state"], "delivered")
+        self.assertEqual(len(self.provider.posts), 1)
 
     def test_signed_checkin_opt_out_after_reservation_blocks_provider_post(self):
         worker = self.worker()

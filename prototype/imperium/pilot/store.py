@@ -1829,8 +1829,10 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             expired = db.execute(
-                "UPDATE tasks SET state=CASE WHEN stage='issuing' THEN 'uncertain' "
-                "WHEN attempts>=3 THEN 'failed' ELSE 'waiting' END,error='worker-interrupted',lease=NULL "
+                "UPDATE tasks SET state=CASE WHEN stage='issuing' AND rcs_submit_phase='reserved' THEN 'failed' "
+                "WHEN stage='issuing' THEN 'uncertain' WHEN attempts>=3 THEN 'failed' ELSE 'waiting' END,"
+                "error=CASE WHEN stage='issuing' AND rcs_submit_phase='reserved' THEN 'rcs-request-not-started' "
+                "ELSE 'worker-interrupted' END,lease=NULL "
                 "WHERE state='running' AND lease_until<=? RETURNING id,account_id,kind,stage,attempts",
                 (now,),
             ).fetchall()
@@ -2472,15 +2474,17 @@ class Store:
                 and task["args"].get("messages_binding")
                 and state in {"submitted", "uncertain", "waiting"}
             ):
-                held = db.execute(
-                    "SELECT result FROM tasks WHERE id=? AND state='running' AND lease=? "
-                    "AND json_type(result,'$.rcs_revocation_unconfirmed_at')='text'",
+                submission = db.execute(
+                    "SELECT result,rcs_submit_phase,json_type(result,'$.rcs_revocation_unconfirmed_at') AS revocation "
+                    "FROM tasks WHERE id=? AND state='running' AND lease=?",
                     (task["id"], task["lease"]),
                 ).fetchone()
-                if held:
+                if submission and submission["rcs_submit_phase"] == "reserved" and state != "waiting":
+                    state, result, error, retry_at = "failed", None, "rcs-request-not-started", None
+                elif submission and submission["revocation"] == "text":
                     # A signed expiry event cannot replace a definite failure.
                     # Keep uncertainty across acceptance, timeouts or retry suggestions.
-                    result = (result or {}) | json.loads(held["result"])
+                    result = (result or {}) | json.loads(submission["result"])
                     state, error, retry_at = "uncertain", "rcs-revocation-unconfirmed", None
             updated = db.execute(
                 "UPDATE tasks SET state=?,result=?,error=?,due=COALESCE(?,due),lease=NULL,"

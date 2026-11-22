@@ -11,6 +11,11 @@ unlock its review. The flag survives a worker crash and journal reopen.
 The existing receipt behavior remains available for older rows and
 directly injected transports without this request check.
 
+Current recovery uses the saved check to record pre-request failures
+and allow local erasure without receipt reconciliation for an unsent
+reservation. The fixture comparison below describes the initial
+receipt-check increment. [Recovery and erasure evidence](privacy-lifecycle.md#erase-an-rcs-reply-that-never-reached-the-send-check).
+
 The prior wheel accepted a signed receipt during OAuth, marked
 the unsent review delivered and queued the fixture Gmail action from
 an early approval. It also marked a message delivered after a crash

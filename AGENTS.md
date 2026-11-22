@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest unsent RCS recovery evidence in docs/privacy-lifecycle.md.
+  Reserved replies interrupted before the send check can fail or
+  erase without a delivery receipt. Submitted replies keep the
+  original reconciliation path. Owner disabled, $0.
+
 - Latest RCS receipt evidence in docs/messaging-channels.md.
   A configured RCS reservation must pass the final request check
   before delivery can settle it. The check survives journal reopen

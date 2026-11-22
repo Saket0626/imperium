@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Active increment — recover and erase unsent RCS
+
+- A configured RCS reservation that never reached the final send
+  check now records a pre-send failure after interruption. Erasure
+  and Google disconnect can cancel the unsent reservation directly.
+- The prior package saved a blocked erasure job with zero fixture
+  POSTs. The current package reopened and completed it without
+  replay. Post-send uncertainty still reconciled on the original ID.
+  Owner disabled, $0. Live RCS and the Bandwidth 403 remain open.
+
 ## Active increment — require RCS request authority for delivery receipts
 
 - The configured RCS worker records final request authorization after

@@ -1,5 +1,50 @@
 # Local privacy lifecycle increment
 
+## Erase an RCS reply that never reached the send check
+
+A configured RCS message keeps its reserved state until the final
+request check commits. A timeout or expired worker lease while the
+message is still reserved records a failure to start the send. If
+Company erasure or Google disconnect arrives during reservation, it
+cancels the send. Local erasure can remove reserved content without
+waiting for a receipt. A request that passed the final check and has
+an unresolved outcome still needs reconciliation on its original
+message ID.
+
+The previous build left five fixture cases uncertain even though the
+RCS request never reached the network. The updated build handled the
+worker interruption, setup timeout, Google disconnection, signed
+erasure during request preparation, and a saved uncertain reservation.
+An upgrade replay used the prior package to save a blocked erasure job.
+The current package completed that same job, verified that the private
+reply bytes were gone from VANCE's journal, and found no task to replay.
+When a fixture POST had occurred, a timeout still left the outcome
+uncertain and erasure waited for the matching signed receipt. Both
+post-send cases made one original fixture POST each.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/rcs-unsent-recovery
+$wheel = (Get-Item .vance/wheels/rcs-unsent-recovery/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -v -k rcs_erasure -k failure_before_final_request -k disconnect_before_final_request -k timeout_after_final_request -k crash_before_request_authority test_pilot_rbm_runtime
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_company_controls test_pilot_revisions test_pilot_service
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_context_handoff test_pilot_sms_parts test_pilot_google test_pilot_google_review
+& $python -m unittest -q -k handoff -k private -k rcs test_pilot_bandwidth_voice
+```
+
+The wheel passed 490 distinct tests, including 36 phone cases. All
+seven focused cases passed four packaged runs. All 158 packaged
+runtime files matched source. Lint, formatting, targeted typing,
+compilation and dependency checks passed.
+
+These are local transport and journal fixtures. The owner runtime
+stayed disabled and spending was $0. Live RCS still needs an approved
+agent, an accepted tester and iPhone delivery evidence. Local evidence
+is indexed in `.vance/rcs-unsent-recovery-evidence-index.json`.
+
 ## Complete local erasure after a bound iMessage delivery
 
 When Company erasure starts with an accepted iMessage still awaiting
