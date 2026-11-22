@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Active increment — retire reserved Company text before provider submission
+
+- The final Bandwidth and configured RCS checks compare the reserved
+  text's context generation with current Company state.
+- A signed switch to dry crew during OAuth withheld a fixture private
+  reply. Signed offline and online controls withheld a reserved RCS
+  check-in during the same slot. Reopening and ticking did not replay it.
+  The future schedule stayed in place. Owner disabled, $0. Physical
+  crew acceptance and Bandwidth outbound authorization remain open.
+
 ## Active increment — check authority at Google submission
 
 - Google rechecks action authority after reading the token revision

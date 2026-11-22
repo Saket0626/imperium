@@ -417,6 +417,10 @@ def require_google_reply_current(db, tokens, account_id):
 def reserved_sms_retired(db, store, tokens, task):
     """Recheck contact and work state in the transaction for a reserved text."""
     from .policy import contact_decision
+    from .presence import current_db
+
+    if not current_db(db, task["account_id"], task["id"]):
+        raise ProviderError("contact-revoked")
 
     now = store.clock()
     row = db.execute(

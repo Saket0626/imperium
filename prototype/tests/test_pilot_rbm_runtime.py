@@ -1315,6 +1315,58 @@ class RbmRuntimeTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(tuple(task), ("failed", "contact-revoked"))
 
+    def test_reserved_company_checkin_cannot_leave_old_context_after_rcs_reconnect(self):
+        now = 1_794_959_990.0  # Ten seconds before the first daily slot in Chicago.
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
+        worker = self.worker()
+        worker.store.clock = lambda: now
+        self.assertFalse(worker.run_once())
+        _, rcs = self.timed_text_routes()
+        for identifier, wording in (
+            ("company-start", "Company on habitat"),
+            ("company-consent", "Company check-ins daily at 18:00 America/Chicago"),
+        ):
+            now += 1
+            rcs(identifier, wording, now)
+            self.assertTrue(self.store.finish(self.store.claim(), "verified"))
+        original = settings(self.store, "owner", "habitat")
+        now = original["next_at"]
+        worker.tick_schedules()
+        checkin = self.store.claim()
+        self.assertIn("company_checkin", checkin["args"])
+
+        def reconnect_after_reservation(url, **kwargs):
+            nonlocal now
+            self.assertEqual(self.store.task(checkin["id"])["stage"], "issuing")
+            for identifier, wording in (
+                ("company-disconnected", "Company offline"),
+                ("company-reconnected", "Company online"),
+            ):
+                now += 1
+                rcs(identifier, wording, now)
+            return self.provider.post(url, **kwargs)
+
+        with patch.object(self.provider.messages, "post", side_effect=reconnect_after_reservation):
+            worker._run_task(checkin)
+        self.assertEqual(self.provider.posts, [])
+        reopened = Store(self.store.path, clock=lambda: now)
+        saved = reopened.task(checkin["id"])
+        self.assertEqual((saved["state"], saved["error"]), ("failed", "contact-revoked"))
+        self.assertIsNone(saved["result"])
+        with reopened.db() as db:
+            self.assertEqual(db.execute("SELECT link FROM company_state").fetchone()[0], "online")
+        current = settings(reopened, "owner", "habitat")
+        self.assertEqual(current["revision"], original["revision"])
+        self.assertGreater(current["next_at"], original["next_at"])
+        transitions = {}
+        while task := reopened.claim():
+            self.assertEqual(task["kind"], "conversation")
+            reopened.finish(task, "verified")
+            transitions[task["args"]["text"]] = reopened.task(task["id"])["state"]
+        self.assertEqual(transitions, {"Company offline": "cancelled", "Company online": "verified"})
+        self.assertFalse(worker.run_once())
+        self.assertEqual(self.provider.posts, [])
+
     def test_sdk_401_does_not_replay_the_reserved_rcs_reply(self):
         operation, posts = self.sdk_dispatch(post_status=401)
         task = self.store.task(operation)

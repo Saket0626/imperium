@@ -321,6 +321,10 @@ active before its check-ins can dispatch.
   rechecks current settings revision, account permission epoch, active context,
   mute/link state and ordinary contact preferences. Changed rules drop the slot;
   it is not delayed into a later conversation.
+- The Bandwidth and configured RCS submission guards also recheck the
+  queued message's context generation after reservation. Reconnecting
+  in time for the same slot does not make an old check-in eligible again.
+  [Reconnect fixture evidence](company-offline-analogs.md#recheck-company-context-before-submitting-a-reserved-text).
 - `Company check-ins off` stops all the owner's contexts at intake, before a
   worker wait. `Company off` stops the selected context's check-ins. STOP pauses
   account contact and disables them. Fresh opt-in is required to restart.

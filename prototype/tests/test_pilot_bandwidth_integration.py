@@ -1437,6 +1437,29 @@ class BandwidthIntegrationTests(unittest.TestCase):
             adapters("owner")
         return Pilot(self.store, reasoner=None, sms_adapter=adapters), session
 
+    def test_reserved_company_reply_cannot_leave_old_context_after_bandwidth_oauth(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.assertEqual(self.post([self.event("Company on personal", "private-context")]), "200 OK")
+        self.assertTrue(self.store.finish(self.store.claim(), "verified"))
+        self.assertEqual(self.post([self.event("Tell me about my keepsake", "private-request")]), "200 OK")
+        private_reply = "Your keepsake is the blue lantern."
+        self.assertTrue(self.store.finish(self.store.claim(), "verified", reply=private_reply))
+        message = self.store.claim()
+        self.assertEqual(message["args"]["body"], private_reply)
+
+        def switch_to_crew():
+            self.assertEqual(self.store.task(message["id"])["stage"], "issuing")
+            self.now += 1
+            self.assertEqual(self.post([self.event("Company on drycrew", "crew-context")]), "200 OK")
+
+        pilot, session = self.configured_status_transport(switch_to_crew)
+        pilot._run_task(message)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        saved = Store(self.path, clock=lambda: self.now).task(message["id"])
+        self.assertEqual((saved["state"], saved["error"]), ("failed", "contact-revoked"))
+        self.assertIsNone(saved["result"])
+
     def test_configured_queued_notice_rechecks_the_grant_after_oauth(self):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")

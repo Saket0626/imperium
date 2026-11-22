@@ -1,5 +1,49 @@
 # Company and offline analog increment
 
+## Recheck Company context before submitting a reserved text
+
+Bandwidth SMS and configured RCS recheck the saved conversation scope
+in the final provider submission guard. A text reserved for an
+earlier context loses authority when the owner switches contexts.
+Going offline and back online also makes a check-in reserved before
+that transition ineligible. The original schedule keeps its next slot
+and policy. An already accepted carrier message still follows its
+delivery receipt path.
+
+The prior wheel submitted a private-context reply in a Bandwidth
+fixture after a signed change to dry crew arrived during OAuth. It
+also submitted a check-in in a configured RCS fixture after signed
+offline and online controls arrived inside the send boundary. The
+new wheel made zero message POSTs for these operations. Both tasks
+recorded the refusal with no provider receipt. Reopening the RCS
+journal and ticking the worker again produced no new send for that
+slot. The saved cadence and its next occurrence were preserved.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/reserved-company-context
+$wheel = (Get-Item .vance/wheels/reserved-company-context/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -v -k cannot_leave_old_context test_pilot_bandwidth_integration test_pilot_rbm_runtime
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_context_handoff test_pilot_company_controls
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_service test_pilot_revisions test_pilot_voice_service test_pilot_local_voice
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_calendar_plan test_pilot_policy
+& $python -m unittest -q -k handoff -k private test_pilot_bandwidth_voice
+```
+
+The exact wheel passed 591 distinct tests, including 16 phone handoff
+and privacy cases. The two regressions passed four packaged runs. All
+158 packaged runtime files matched source. Lint, formatting, targeted
+typing, compilation and dependency checks passed.
+
+The owner runtime stayed disabled and spending was $0. The fixture
+results establish the reserved-text boundary locally. The next crew
+acceptance evidence needs separate participants, a private session,
+physical audio and an independent human channel. The live handset
+still needs the existing Bandwidth Build outbound authorization.
+Local evidence is indexed in
+`.vance/reserved-company-context-evidence-index.json`.
+
 The [worker restart rehearsal](home-link-recovery.md#worker-restart-with-a-saved-online-link)
 verifies that an old online state cannot authorize a home send after
 the worker stops. Saved drafts survive and remain available for fresh

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest reserved Company text evidence in docs/company-offline-analogs.md.
+  Bandwidth and configured RCS recheck context generation after
+  reserving the text. Offline/online controls cannot revive the old
+  slot. Owner disabled, $0.
+
 - Latest Google authorization evidence in docs/action-corrections.md.
   Permission is checked after credentials and request setup. The
   worker's final lease check fences owner cancellation and revisions.
