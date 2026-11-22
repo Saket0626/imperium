@@ -730,6 +730,79 @@ class RecipientReviewTests(unittest.TestCase):
         self.assertEqual(replacement["state"], "proposed")
         self.assertEqual(self.http.calls, [])
 
+    def test_recipient_recovery_reconfirms_an_expired_address_with_fresh_signed_review(self):
+        contacts.save(self.store, "owner", "Riley", self.arguments["to"], hours=0.001)
+        self.store.revoke("owner", "gmail.send")
+        original = self.propose("Email Riley saying the slides are ready.", 2)
+        self.drain()
+        self.now += 4
+        self.assertEqual(self.post(f"APPROVE {original['id']}", 3), "200 OK")
+        self.drain()
+        parent = self.store.task(identity("owner", "conversation", "SM" + f"{3:032x}"))
+        prompt = f"REVISE {original['id']}: change the recipient to "
+        self.assertEqual(self.http.calls, [])
+        self.pilot.reasoner = None
+        self.store.grant("owner", "gmail.send", {"to": self.arguments["to"]}, self.now + 1000)
+        self.assertEqual(self.post(prompt + self.arguments["to"], 4), "200 OK")
+        self.drain()
+        turn = self.store.task(identity("owner", "conversation", "SM" + f"{4:032x}"))
+        self.assertIn("action", turn["result"] or {})
+        self.assertIn(prompt + "<address>", parent["result"]["reply"])
+        replacement = self.store.task(turn["result"]["action"])
+        self.assertEqual(replacement["state"], "proposed")
+        self.assertNotIn("mail_contact", replacement["args"])
+        self.assertIn("recipient_revision_id", replacement["args"]["mail_literal"])
+        self.assertEqual(replacement["args"]["arguments"], self.arguments)
+        self.assertEqual(self.store.task(original["id"])["state"], "cancelled")
+        self.assertEqual(self.http.calls, [])
+
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.connector = self.google
+        self.app = Application(self.pilot)
+        self.assertEqual(self.post(f"APPROVE {original['id']}", 5), "200 OK")
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        for _ in range(2):
+            self.assertEqual(self.post(f"APPROVE {replacement['id']}", 6), "200 OK")
+            self.drain()
+        self.assert_one_exact_send()
+        self.assertEqual(self.store.task(replacement["id"])["state"], "verified")
+
+    def test_recipient_recovery_voice_survives_model_loss_and_rechecks_its_source(self):
+        original = self.propose("Draft an email to Riley about the slides.", 2)
+        self.drain()
+        self.pilot.reasoner = None
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        text = "Mm-hm. Actually, please send it to robin@example.test instead."
+        speech = voice.generate(text, *voice.begin(text))
+        self.assertEqual(speech["timing"].get("planning_path"), "mail-recipient-correction")
+        replacement = self.store.task(speech["action_id"])
+        self.assertEqual(replacement["args"]["arguments"], dict(self.arguments, to="robin@example.test"))
+        self.assertEqual(self.store.task(original["id"])["state"], "cancelled")
+        self.assertTrue(self.store.approve("owner", replacement["id"]))
+        with self.store.db() as db:
+            db.execute("DELETE FROM messages WHERE account_id='owner' AND role='user' AND content=?", (text,))
+        self.drain()
+        self.assertEqual(self.store.task(replacement["id"])["state"], "failed")
+        self.assertEqual(self.http.calls, [])
+
+    def test_multi_field_edit_preserves_the_requested_subject_and_recipient(self):
+        self.propose("Draft an email to Riley about the slides.", 2)
+        self.drain()
+        expected = dict(self.arguments, to="robin@example.test", subject="Friday workshop")
+        text = (
+            "Actually, change the recipient to robin@example.test. Keep the body. "
+            'Change the subject exactly: "Friday workshop".'
+        )
+        replacement = self.propose(text, 3, arguments=expected)
+        self.assertEqual(replacement["args"]["arguments"], expected)
+        self.assertNotIn("mail_literal", replacement["args"])
+        self.assertEqual(replacement["state"], "proposed")
+        self.assertEqual(self.http.calls, [])
+
     def test_contact_replaced_during_inference_cannot_bind_a_stale_draft(self):
         contacts.save(self.store, "owner", "Riley", self.arguments["to"])
         plan = {"action": {"name": "gmail.send", "arguments": self.arguments}, "reply": ""}

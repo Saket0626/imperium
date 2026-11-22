@@ -1699,6 +1699,82 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertIn("contact changed or expired", " ".join(posts))
         self.assertNotIn("waiting for exact approval", " ".join(posts))
 
+    def test_recipient_recovery_requires_fresh_bandwidth_delivery_before_gmail_dispatch(self):
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        mailbox = GoogleHTTP()
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, tokens, session=mailbox, clock=lambda: self.now
+        )
+        original = self.saved_contact_review()
+
+        def drain(*, deliver):
+            for _ in range(40):
+                before = len(self.payloads)
+                if not self.pilot.run_once():
+                    return
+                self.now += 11
+                for payload in self.payloads[before:]:
+                    part = self.store.task(payload["tag"])
+                    if deliver or part["sms_review_action"] is None:
+                        receipt = self.terminal(part["id"], part["result"]["external_id"])
+                        self.assertEqual(self.post([receipt, receipt]), "200 OK")
+            self.fail("fixture worker did not quiesce")
+
+        def text(event_id, body):
+            self.now += 1
+            callback = self.event(body, event_id)
+            self.assertEqual(self.post([callback, callback]), "200 OK")
+
+        drain(deliver=True)
+        old_payload = self.store.task(original)["args"]["arguments"]
+        new_address = "sam-new@example.test"
+        contacts.save(self.store, "owner", "Sam", new_address)
+        text("recovery-after-contact-change", f"REVISE {original}: change the recipient to {new_address}.")
+        drain(deliver=False)
+        turn = self.store.task(identity("owner", "conversation", "recovery-after-contact-change"))
+        self.assertIn("action", turn["result"] or {})
+        action_id = turn["result"]["action"]
+        action = self.store.task(action_id)
+        self.assertEqual(action["args"]["arguments"], old_payload | {"to": new_address})
+        self.assertEqual(action["state"], "proposed")
+        self.assertEqual(self.store.task(original)["state"], "cancelled")
+        self.assertEqual(mailbox.calls, [])
+
+        text("recovery-early-approval", f"APPROVE {action_id}")
+        drain(deliver=True)
+        self.assertEqual(self.store.task(action_id)["state"], "proposed")
+        self.assertEqual(mailbox.calls, [])
+        with self.store.read_db() as db:
+            parts = [
+                row[0] for row in db.execute("SELECT id FROM tasks WHERE sms_review_action=?", (action_id,))
+            ]
+        self.assertGreater(len(parts), 1)
+        for part_id in parts:
+            part = self.store.task(part_id)
+            receipt = self.terminal(part_id, part["result"]["external_id"])
+            self.assertEqual(self.post([receipt, receipt]), "200 OK")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        text("recovery-exact-approval", f"APPROVE {action_id}")
+        drain(deliver=True)
+        self.assertEqual(self.store.task(action_id)["state"], "verified")
+        self.assertEqual(mailbox.send_count, 1)
+        message = mailbox.parsed("sent1")
+        self.assertEqual(str(message["To"]), new_address)
+        self.assertEqual(str(message["Subject"]), old_payload["subject"])
+        self.assertEqual(message.get_content().rstrip("\r\n"), old_payload["body"])
+
     def test_lead_briefing_rechecks_gmail_scope_after_bandwidth_oauth(self):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")

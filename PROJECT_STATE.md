@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — recover a pending draft with an exact recipient edit
+
+- The stale-contact refusal gives the draft ID. An exact edit recovers
+  that draft with the model offline and requires its own review. Only
+  the recipient changes. The review is bound to the saved draft and edit.
+- Signed Bandwidth fixtures withheld approval until the replacement
+  review was delivered. The complete flow wrote one exact fixture email
+  after reopen. Local voice held dispatch after source removal. All 190
+  targeted packaged tests passed. See docs/batch-a-evidence.md. Owner
+  disabled, saved outbound 403 unchanged, $0.
+
 ## Active increment — withhold a review after its saved contact changes
 
 - An unsent review or queue notice rechecks its contact revision before

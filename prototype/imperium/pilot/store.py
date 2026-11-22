@@ -118,6 +118,11 @@ def _action_digest(account_id, task_id, arguments):
     return hashlib.sha256(encode((account_id, task_id, arguments)).encode()).hexdigest()
 
 
+def _has_recipient_revision(args):
+    proof = args.get("mail_literal")
+    return isinstance(proof, dict) and isinstance(proof.get("recipient_revision_id"), str)
+
+
 def _record_provider_time(db, account_id, event_id, column, sent_at):
     if column is not None:
         db.execute(
@@ -1619,11 +1624,17 @@ class Store:
                 return None
             from .contacts import bind
 
-            contact = bind(
-                db, account_id, event_id, name, args, mail_contact, self.clock(), revision_id=revision_id
+            mail_literal = self._mail_literal(
+                db, account_id, event_id, name, args, repaired=mail_repair, revision_id=revision_id
+            )
+            contact = (
+                {}
+                if _has_recipient_revision(mail_literal)
+                else bind(
+                    db, account_id, event_id, name, args, mail_contact, self.clock(), revision_id=revision_id
+                )
             )
             self._calendar_proof(db, account_id, event_id, name, args, calendar_plan)
-            mail_literal = self._mail_literal(db, account_id, event_id, name, args, repaired=mail_repair)
             action_id = self._enqueue(
                 db,
                 account_id,
@@ -1688,7 +1699,37 @@ class Store:
             return action_id
 
     @staticmethod
-    def _mail_literal(db, account_id, event_id, name, args, *, repaired=False):
+    def _recipient_revision_fields(db, account_id, event_id, revision_id, address, replacement_id):
+        from .contracts import ProviderError
+        from .privacy import blocked
+
+        original = db.execute(
+            "SELECT t.id,t.args,t.action_digest,r.state,r.replacement_id FROM action_revisions r "
+            "JOIN revision_turns v ON v.revision_id=r.id AND v.account_id=r.account_id "
+            "JOIN tasks t ON t.id=r.target_id AND t.account_id=r.account_id AND t.epoch=r.epoch "
+            "JOIN accounts a ON a.id=r.account_id AND a.epoch=r.epoch AND a.enabled=1 "
+            "WHERE r.account_id=? AND r.id=? AND v.event_id=? AND t.kind='action' "
+            "AND t.state='cancelled' AND t.stage='ready'",
+            (account_id, revision_id, event_id),
+        ).fetchone()
+        states = {"ready", "awaiting-details"} if replacement_id is None else {"replacement-proposed"}
+        if (
+            original is None
+            or original["state"] not in states
+            or original["replacement_id"] != replacement_id
+            or blocked(db, account_id, original["id"])
+        ):
+            raise ProviderError("mail-literal-payload-changed")
+        previous = json.loads(original["args"])
+        digest = _action_digest(account_id, original["id"], previous)
+        if previous.get("name") != "gmail.send" or original["action_digest"] not in (None, digest):
+            raise ProviderError("mail-literal-payload-changed")
+        return {**previous["arguments"], "to": address}, digest
+
+    @staticmethod
+    def _mail_literal(
+        db, account_id, event_id, name, args, *, repaired=False, revision_id=None, replacement_id=None
+    ):
         from .contracts import ProviderError
 
         if name != "gmail.send" or event_id is None:
@@ -1703,6 +1744,11 @@ class Store:
             (account_id, event_id),
         ).fetchone()
         provenance = {}
+        address = None
+        if source is not None and revision_id is not None:
+            from .revisions import recipient_only_address
+
+            address = recipient_only_address(source[0])
         if repaired:
             from .revisions import preproposal_mail_fields
 
@@ -1711,6 +1757,13 @@ class Store:
                 raise ProviderError("mail-literal-payload-changed")
             fields, previous_digest = correction
             provenance = {"original_source_digest": previous_digest}
+        elif address is not None:
+            fields, digest = Store._recipient_revision_fields(
+                db, account_id, event_id, revision_id, address, replacement_id
+            )
+            if fields != args:
+                raise ProviderError("mail-literal-payload-changed")
+            provenance = {"recipient_revision_id": revision_id, "original_action_digest": digest}
         else:
             fields = owner_mail_literals(source[0]) if source else {}
         if not fields:
@@ -1745,8 +1798,18 @@ class Store:
             event_id = rows[0]["legacy_event_id"]
         saved = args.get("mail_literal")
         repaired = type(saved) is dict and "original_source_digest" in saved
+        revision_id = saved.get("recipient_revision_id") if _has_recipient_revision(args) else None
         try:
-            proof = self._mail_literal(db, account_id, event_id, name, args["arguments"], repaired=repaired)
+            proof = self._mail_literal(
+                db,
+                account_id,
+                event_id,
+                name,
+                args["arguments"],
+                repaired=repaired,
+                revision_id=revision_id,
+                replacement_id=task_id if revision_id is not None else None,
+            )
         except ProviderError:
             return False
         # Older linked actions still have to agree with their original quoted fields.
@@ -1916,18 +1979,28 @@ class Store:
             from .contacts import bind
 
             source = json.loads(active[0])
-            contact = bind(
+            mail_literal = self._mail_literal(
                 db,
                 task["account_id"],
                 source["event_id"],
                 name,
                 args,
-                mail_contact,
-                self.clock(),
+                repaired=mail_repair,
                 revision_id=revision_id,
             )
-            mail_literal = self._mail_literal(
-                db, task["account_id"], source["event_id"], name, args, repaired=mail_repair
+            contact = (
+                {}
+                if _has_recipient_revision(mail_literal)
+                else bind(
+                    db,
+                    task["account_id"],
+                    source["event_id"],
+                    name,
+                    args,
+                    mail_contact,
+                    self.clock(),
+                    revision_id=revision_id,
+                )
             )
             review_policy = self._conversation_review_policy(
                 db, task["account_id"], name, args, source, confirmed_contact=bool(contact)
@@ -2361,6 +2434,10 @@ class Store:
             return "work-notice-stale"
         args = json.loads(proposal["args"])
         if proposal["action_digest"] not in (None, _action_digest(account_id, review_action, args)):
+            return "work-notice-stale"
+        if _has_recipient_revision(args) and not self._mail_literal_valid(
+            db, account_id, review_action, args
+        ):
             return "work-notice-stale"
         if not contact_current(db, account_id, args, now):
             return REVIEW_CONTACT_STALE

@@ -296,8 +296,9 @@ def respond(
         if quick is not None:
             record_timing(timings, quick)
             return quick.text, None
+    recipient_plan = revisions.recipient_only_plan(revision, text)
     try:
-        fast_plan = revisions.date_only_plan(revision, text)
+        fast_plan = recipient_plan or revisions.date_only_plan(revision, text)
     except ProviderError as error:
         revisions.awaiting_details(pilot.store, revision)
         return revisions.clarification_reply(
@@ -309,7 +310,9 @@ def respond(
             revisions.awaiting_details(pilot.store, revision)
             return revisions.clarification_reply(
                 revision,
-                "Please shorten the title or description so the corrected payload fits an exact text review.",
+                "Please shorten the corrected draft so it fits an exact text review."
+                if recipient_plan
+                else "Please shorten the title or description so the corrected payload fits an exact text review.",
                 trusted=True,
             ), None
         validate_arguments(pilot.capabilities[action["name"]]["parameters"], action["arguments"])
@@ -329,6 +332,8 @@ def respond(
             raise ProviderError("voice-turn-interrupted")
         if timings is not None:
             timings["proposal_ms"] = (time.monotonic() - began) * 1000
+            if recipient_plan:
+                timings["planning_path"] = "mail-recipient-correction"
         return revision_reply(preferences, transport, revision), action_id
     from .calendar_plan import (
         absolute_availability_action,

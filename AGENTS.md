@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest recipient review recovery evidence in docs/batch-a-evidence.md.
+  An exact edit can recover a pending email with the model offline.
+  The replacement still needs its own review and approval. Owner disabled, $0.
+
 - Latest contact review evidence in docs/batch-a-evidence.md. The final
   outbox check withholds approval prompts and queue notices when their
   saved contact no longer matches. Issued parts keep their receipts.

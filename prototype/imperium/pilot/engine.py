@@ -451,9 +451,12 @@ class Pilot:
                 presentation = (
                     {"approval_for": target} if decision == "approved" else {"approval_refusal": decision}
                 )
+                reply = render_event(decision, preferences=account["preferences"])
+                if decision == REVIEW_CONTACT_STALE:
+                    reply += f"\nREVISE {target}: change the recipient to <address>"
                 return self._reply(
                     task,
-                    render_event(decision, preferences=account["preferences"]),
+                    reply,
                     presentation=presentation,
                 )
             changed = task["args"].get("cancel_result")
@@ -535,7 +538,9 @@ class Pilot:
                     reply=quick.text,
                 )
         try:
-            fast_plan = revisions.date_only_plan(revision, text)
+            fast_plan = revisions.recipient_only_plan(revision, text) or revisions.date_only_plan(
+                revision, text
+            )
         except ProviderError as error:
             revisions.awaiting_details(self.store, revision)
             return self._reply(
@@ -550,7 +555,9 @@ class Pilot:
                     task,
                     revisions.clarification_reply(
                         revision,
-                        "Please shorten the title or description so the corrected payload fits an exact SMS review.",
+                        "Please shorten the corrected draft so it fits an exact SMS review."
+                        if action["name"] == "gmail.send"
+                        else "Please shorten the title or description so the corrected payload fits an exact SMS review.",
                         trusted=True,
                     ),
                 )

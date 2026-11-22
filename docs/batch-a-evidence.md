@@ -5,6 +5,59 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Recover a pending draft with an exact recipient edit
+
+After a stale-contact approval is refused, the reply supplies the draft's
+task ID and the exact recipient-edit syntax. An authenticated, unambiguous
+edit can rebuild a pending Gmail draft with the reasoning model offline.
+It changes the `To` field and carries forward the saved subject and body.
+Explicitly re-entering the same address also works after an old contact
+expires. The new action treats that address as a literal for this draft.
+It does not update the saved contact. Additional edits and conditions use
+the existing planning path.
+
+The replacement carries evidence tying the exact correction to its saved
+draft. The review dispatcher, approval check and action worker check the
+evidence against the journal. The old approval cannot apply to the new
+action. Receiving a signed approval before delivery of the full new
+review still leaves it proposed.
+
+The signed Bandwidth fixture submitted a new multipart review with the
+model unavailable. Approval before its full delivery caused zero Gmail
+requests. Duplicate delivery callbacks and a reopened worker preceded
+fresh approval. One verified fixture email preserved the exact recipient,
+subject and body. In the signed Twilio fixture, an expired saved contact
+could be explicitly re-entered without relying on the standing grant.
+The local voice fixture proposed the same kind of edit with the model
+unavailable and made zero Gmail requests after its source was removed.
+A combined recipient and subject edit still used the existing planner.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/contact-review/*.whl).FullName
+$focus = '-k','recipient_recovery','test_pilot_draft_review','test_pilot_bandwidth_integration'
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/recipient-recovery
+$wheel = (Get-Item .vance/wheels/recipient-recovery/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..3 | ForEach-Object { & $python -m unittest -q @focus }
+& $python -m unittest -q test_pilot_draft_review test_pilot_revisions test_pilot_reply_evidence test_pilot_google_review
+& $python -m unittest -q -k review -k handset -k correction test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_service test_pilot_messages
+& $python -m unittest -q -k correction -k recipient -k revision test_pilot_local_voice test_pilot_bandwidth_voice test_pilot_voice_service
+```
+
+All 190 targeted packaged tests passed. Three recovery cases failed
+on the previous wheel and passed three repeated runs on the update.
+Formatting, lint, compilation and dependency checks passed. All 159
+packaged runtime files matched source. Typing reproduced one existing
+engine diagnostic.
+
+These are fixture results. The saved outbound Bandwidth HTTP 403 still
+gates physical handset verification. Owner runtime disabled, $0.
+
 ## Withhold a review when its saved contact changes
 
 A draft with a saved contact revision rechecks that revision when its

@@ -36,6 +36,12 @@ _MAIL_RECIPIENT_CHANGE = re.compile(
 _MAIL_RECIPIENT_REMAINDER = re.compile(
     r"(?:\s+instead)?(?:\s*[.!]\s*(?:keep\b.*)?|\s+and\s+keep\b.*)?\s*$", re.IGNORECASE | re.DOTALL
 )
+_MAIL_RECIPIENT_ONLY_REMAINDER = re.compile(
+    r"(?:\s+instead)?(?:(?:[.!]\s*|\s+and\s+)keep\s+(?:the\s+)?"
+    r"(?:subject(?: and (?:the )?body)?|body(?: and (?:the )?subject)?|everything else|all other details)"
+    r"(?:\s+(?:exactly the same|unchanged|the same))?)?[.!]?\s*$",
+    re.IGNORECASE,
+)
 _DIRECT_MAIL_PREFIX = (
     r"^\s*(?:(?:please|can you|could you|would you)\s+){0,2}"
     r"(?:(?:draft (?:and|then) )?send (?:(?:an?|the) )?(?:e-?mail|message|note) to|e-?mail)\s+"
@@ -85,15 +91,16 @@ def mentioned_addresses(instructions: str) -> list[str]:
     return _ADDRESS_IN_TEXT.findall(instructions)
 
 
-def mail_recipient_change(instructions: str) -> tuple[bool, str | None]:
+def mail_recipient_change(instructions: str, *, recipient_only: bool = False) -> tuple[bool, str | None]:
     """Recognize a direct recipient edit. An incomplete edit still needs clarification."""
     request = _MAIL_RECIPIENT_CHANGE.match(instructions)
     if request is None:
         return False, None
     recipient = _ADDRESS_IN_TEXT.match(instructions, request.end())
+    remainder = _MAIL_RECIPIENT_ONLY_REMAINDER if recipient_only else _MAIL_RECIPIENT_REMAINDER
     if (
         recipient is None
-        or _MAIL_RECIPIENT_REMAINDER.fullmatch(instructions[recipient.end() :]) is None
+        or remainder.fullmatch(instructions[recipient.end() :]) is None
         or any(address != recipient[0] for address in mentioned_addresses(instructions))
     ):
         return True, None

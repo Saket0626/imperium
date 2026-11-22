@@ -921,6 +921,32 @@ def clarification_before_model(revision, text):
     return None
 
 
+def recipient_only_address(text):
+    """An exact destination with no additional edit or condition."""
+    wording = text.strip()
+    explicit = EXPLICIT.fullmatch(wording)
+    repair = REPAIR.fullmatch(_VOICE_ACKNOWLEDGMENT.sub("", wording, count=1))
+    return mail_recipient_change(
+        explicit[2] if explicit else repair[1] if repair else wording, recipient_only=True
+    )[1]
+
+
+def recipient_only_plan(revision, text):
+    if not revision or revision["state"] not in {"ready", "awaiting-details"}:
+        return None
+    original = revision["original"]
+    if (
+        original["state"] != "cancelled"
+        or original["stage"] != "ready"
+        or original["args"]["name"] != "gmail.send"
+    ):
+        return None
+    recipient = recipient_only_address(text)
+    if recipient is None:
+        return None
+    return {"action": {"name": "gmail.send", "arguments": {**base_arguments(revision), "to": recipient}}}
+
+
 def canonical_replacement(revision, name, arguments, text):
     """Carry forward unchanged facts; only clear, owner-requested fields may change."""
     original = revision["original"]
