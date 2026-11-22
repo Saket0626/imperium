@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest contact review evidence in docs/batch-a-evidence.md. The final
+  outbox check withholds approval prompts and queue notices when their
+  saved contact no longer matches. Issued parts keep their receipts.
+  Owner disabled, $0.
+
 - Latest recipient correction evidence in docs/batch-a-evidence.md.
   An explicit recipient edit uses the owner's address. A replacement
   with the same contact rechecks that contact through dispatch.

@@ -37,6 +37,7 @@ VOICE_HANDOFF_KEY = "voice-handoff:"
 VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE = "delivered-route-unavailable"
 APPROVAL_SECONDS = 600
 ACTION_EXPIRED_BEFORE_DISPATCH = "action-expired-before-dispatch"
+REVIEW_CONTACT_STALE = "review-contact-stale"
 # A prior build could queue approvals that would expire before an unissued lead task was due.
 _APPROVAL_CANDIDATE = (
     "(t.state='proposed' OR (t.state='waiting' AND t.stage='ready' AND t.attempts=0 "
@@ -1358,9 +1359,9 @@ class Store:
                 return "unavailable"
             from .contacts import current as contact_current
 
-            if not contact_current(db, account_id, arguments, now) or not self._mail_literal_valid(
-                db, account_id, task_id, arguments
-            ):
+            if not contact_current(db, account_id, arguments, now):
+                return REVIEW_CONTACT_STALE
+            if not self._mail_literal_valid(db, account_id, task_id, arguments):
                 return "unavailable"
             if arguments.get("calendar_plan") is not None:
                 from .calendar_plan import review_valid, validate_dispatch
@@ -2306,6 +2307,7 @@ class Store:
         notice_for = approval_for or args.get("queued_action")
         if not notice_for:
             return True
+        from .contacts import current as contact_current
         from .privacy import blocked
         from .revisions import held
 
@@ -2331,8 +2333,12 @@ class Store:
         ):
             return False
         action = json.loads(pending["args"])
-        return pending["action_digest"] in (None, _action_digest(account_id, notice_for, action)) and (
-            bool(approval_for) or self.permitted(account_id, action["name"], action["arguments"], _db=db)
+        return (
+            pending["action_digest"] in (None, _action_digest(account_id, notice_for, action))
+            and contact_current(db, account_id, action, now)
+            and (
+                bool(approval_for) or self.permitted(account_id, action["name"], action["arguments"], _db=db)
+            )
         )
 
     def review_notice_problem(self, db, task, review_action):
@@ -2340,20 +2346,24 @@ class Store:
             review_action = _legacy_review_action(db, task)
         if review_action is None:
             return None
+        from .contacts import current as contact_current
         from .privacy import blocked
         from .revisions import held
 
         account_id = task["account_id"]
+        now = self.clock()
         proposal = db.execute(
             "SELECT args,action_digest FROM tasks WHERE id=? AND account_id=? AND epoch=? "
             "AND kind='action' AND state='proposed' AND expires>?",
-            (review_action, account_id, task["epoch"], self.clock()),
+            (review_action, account_id, task["epoch"], now),
         ).fetchone()
         if proposal is None or blocked(db, account_id, review_action):
             return "work-notice-stale"
         args = json.loads(proposal["args"])
         if proposal["action_digest"] not in (None, _action_digest(account_id, review_action, args)):
             return "work-notice-stale"
+        if not contact_current(db, account_id, args, now):
+            return REVIEW_CONTACT_STALE
         return "review-held-for-correction" if held(db, review_action) else None
 
     def prepare_sms(
@@ -2950,6 +2960,13 @@ class Store:
             ).rowcount
             if not updated:
                 return False
+            if task["kind"] == "sms" and error == REVIEW_CONTACT_STALE and task.get("sms_review_action"):
+                # A submitted part keeps its original receipt and can still receive callbacks.
+                db.execute(
+                    "UPDATE tasks SET state='cancelled',error=? WHERE account_id=? AND epoch=? "
+                    "AND kind='sms' AND sms_review_action=? AND state='waiting' AND stage='ready'",
+                    (error, task["account_id"], task["epoch"], task["sms_review_action"]),
+                )
             db.execute(
                 "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
                 (task["account_id"], task["id"], state, encode({"error": error}), self.clock()),

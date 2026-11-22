@@ -11,7 +11,7 @@ import time
 
 from .contracts import Evidence, ProviderError
 from .messages import approval_matches_review
-from .store import ACTION_EXPIRED_BEFORE_DISPATCH, encode, identity, utc
+from .store import ACTION_EXPIRED_BEFORE_DISPATCH, REVIEW_CONTACT_STALE, encode, identity, utc
 from .policy import (
     briefing_categories,
     calendar_briefing_source,
@@ -1044,7 +1044,7 @@ class Pilot:
                 "scheduled-reply-retired",
             }:
                 return
-            if decision["reason"] in {"contact-revoked", "work-notice-stale"}:
+            if decision["reason"] in {"contact-revoked", "work-notice-stale", REVIEW_CONTACT_STALE}:
                 raise ProviderError(decision["reason"])
             return self.store.finish(
                 task,
@@ -1116,7 +1116,7 @@ class Pilot:
                 "scheduled-reply-retired",
             }:
                 return
-            if decision["reason"] in {"contact-revoked", "work-notice-stale"}:
+            if decision["reason"] in {"contact-revoked", "work-notice-stale", REVIEW_CONTACT_STALE}:
                 raise ProviderError(decision["reason"])
             return self.store.finish(
                 task,

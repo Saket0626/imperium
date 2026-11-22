@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 import requests
 
+from imperium.pilot import contacts
 from imperium.pilot.bandwidth import BandwidthAdapter
 from imperium.pilot.company_controls import configure, settings
 from imperium.pilot.cli import main
@@ -1149,6 +1150,7 @@ class RbmRuntimeTests(unittest.TestCase):
         config = self.config | {"google": {"encryption_key_env": "VANCE_FIXTURE_GOOGLE_KEY"}}
         token_scopes, posts = [], []
         epoch = self.store.account("owner")["epoch"]
+        review_modes = {"review-corrected", "review-early-receipt", "review-contact"}
 
         def send(_adapter, request, **kwargs):
             response = requests.Response()
@@ -1181,6 +1183,8 @@ class RbmRuntimeTests(unittest.TestCase):
                             self.request(correction.body, signature=correction.signature)[0], "200 OK"
                         )
                         self.assertEqual(self.store.task(action)["state"], "cancelled")
+                    elif during_oauth == "review-contact":
+                        contacts.save(self.store, "owner", "Sam", "updated-sam@example.test")
                     elif during_oauth == "review-early-receipt":
                         self.sdk_delivery(operation)
                         incoming = self.text("sdk-premature-approval", f"APPROVE {action}")
@@ -1235,8 +1239,14 @@ class RbmRuntimeTests(unittest.TestCase):
                 operation = stale["id"]
                 worker._run_task(stale, status_only=True)
                 worker.run_once()  # A refreshed reply can be ready after the transport check.
-            elif during_oauth in {"review-corrected", "review-early-receipt"} or rejected_review:
-                incoming = self.text("fixture-sdk-review", "Draft an email to Sam")
+            elif during_oauth in review_modes or rejected_review:
+                text = "Draft an email to Sam"
+                binding = None
+                if during_oauth == "review-contact":
+                    text = "Email Sam saying we can meet."
+                    contacts.save(self.store, "owner", "Sam", "sam@example.test")
+                    binding = contacts.for_turn(self.store, "owner", text)
+                incoming = self.text("fixture-sdk-review", text)
                 self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
                 turn = self.store.claim()
                 self.assertTrue(
@@ -1249,13 +1259,14 @@ class RbmRuntimeTests(unittest.TestCase):
                             "body": "Can you come?",
                         },
                         False,
+                        mail_contact=binding,
                     )
                 )
                 review = self.store.claim()
                 operation, action = review["id"], review["sms_review_action"]
                 self.assertIsNotNone(action)
                 worker._run_task(review)
-                if during_oauth == "review-corrected":
+                if during_oauth in {"review-corrected", "review-contact"}:
                     self.assertFalse(self.store.approve("owner", action))
                 else:
                     early = self.store.claim()
@@ -1268,7 +1279,7 @@ class RbmRuntimeTests(unittest.TestCase):
                 with self.store.db() as db:
                     operation = db.execute("SELECT id FROM tasks WHERE kind='sms'").fetchone()[0]
                 self.assertTrue(worker.run_once())
-            if during_oauth not in {"review-corrected", "review-early-receipt"} and not rejected_review:
+            if during_oauth not in review_modes and not rejected_review:
                 self.assertFalse(worker.run_once())
         self.assertEqual(token_scopes, ["businesscommunications", "rcsbusinessmessaging"])
         return operation, posts
@@ -1311,6 +1322,14 @@ class RbmRuntimeTests(unittest.TestCase):
         self.assertEqual(posts, [])
         task = self.store.task(operation)
         self.assertEqual((task["state"], task["error"]), ("failed", "work-notice-stale"))
+
+    def test_contact_review_stops_before_rcs_post_after_oauth_change(self):
+        operation, posts = self.sdk_dispatch("review-contact")
+        self.assertEqual(posts, [])
+        review = self.store.task(operation)
+        self.assertEqual((review["state"], review["error"]), ("failed", "review-contact-stale"))
+        self.assertEqual(review["rcs_submit_phase"], "reserved")
+        self.assertIsNone(self.store.task(review["sms_review_action"])["approved_until"])
 
     def test_signed_delivery_during_sdk_oauth_cannot_unlock_unsent_review(self):
         operation, posts = self.sdk_dispatch("review-early-receipt")

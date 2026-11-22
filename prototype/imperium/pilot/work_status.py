@@ -4,16 +4,17 @@ from datetime import datetime, timezone
 import json
 import re
 
+from .contacts import current as contact_current
 from .google import CAPABILITIES as GOOGLE_CAPABILITIES
 from .profiles import effective_profile, render_event, validate_communication
 from .policy import schedule_status
 from .provider_time import parse_provider_time
 from .receipts import render_receipt
-from .store import ACTION_EXPIRED_BEFORE_DISPATCH, review_delivery_parts, utc
+from .store import ACTION_EXPIRED_BEFORE_DISPATCH, REVIEW_CONTACT_STALE, review_delivery_parts, utc
 from .contracts import ProviderError
 
 
-VERSION = "vance-work-status-v7"
+VERSION = "vance-work-status-v8"
 UNCONFIRMED_WRITE_DETAIL = (
     "An attempt may have reached the provider. Check the activity and reconcile before retrying."
 )
@@ -185,6 +186,14 @@ def _review_delivery(db, task, now):
     return "unconfirmed"
 
 
+def _contact_blocks_pending(db, task, now):
+    return (
+        task["stage"] == "ready"
+        and task["state"] in {"proposed", "waiting", "running"}
+        and not contact_current(db, task["account_id"], task["args"] or {}, now)
+    )
+
+
 def _render(db, task, account, now, channel):
     preferences = account["preferences"]
     state, stage = task["state"], task["stage"]
@@ -257,6 +266,11 @@ def _render(db, task, account, now, channel):
     if _expired_before_dispatch(task, now):
         evidence.update(resolution="expired-before-dispatch", expires_at=utc(task["expires"]))
         return render_event("status_request_expired", preferences=preferences, channel=channel), evidence
+    if _contact_blocks_pending(db, task, now):
+        evidence["resolution"] = REVIEW_CONTACT_STALE
+        if state == "proposed" and (delivery := _review_delivery(db, task, now)) is not None:
+            evidence["review_delivery"] = delivery
+        return render_event(REVIEW_CONTACT_STALE, preferences=preferences, channel=channel), evidence
     if dispatch := _failed_google_dispatch(task):
         if dispatch == "not dispatched":
             evidence["resolution"] = "not-dispatched"
@@ -348,6 +362,8 @@ def _overview(db, account, current, now):
             state = "expired"
         elif _held_before_dispatch(task, now):
             state = "on hold for a correction"
+        elif _contact_blocks_pending(db, task, now):
+            state = "on hold because the saved contact changed or expired"
         elif dispatch := _failed_google_dispatch(task):
             state = dispatch
         elif state == "awaiting approval" and (delivery := _review_delivery(db, task, now)) in {

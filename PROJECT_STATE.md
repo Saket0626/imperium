@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — withhold a review after its saved contact changes
+
+- An unsent review or queue notice rechecks its contact revision before
+  dispatch, including after OAuth. Submitted parts keep their receipts.
+  Approval refusal and work status ask for the current address.
+- Signed Bandwidth and RCS fixtures withheld stale reviews. A reopened
+  Bandwidth worker preserved the issued part of a multipart review and
+  stopped the unsent suffix. All 306 targeted packaged tests passed.
+  See docs/batch-a-evidence.md. Owner disabled, saved outbound 403
+  unchanged, $0.
+
 ## Active increment — preserve recipient identity through a correction
 
 - A recipient edit uses the exact unquoted owner address. Unclear requests

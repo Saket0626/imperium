@@ -274,6 +274,11 @@ _EVENTS = {
         "robotic": "Full review delivered. Request is waiting for exact approval.",
         "friend": "The full review went through. The request is waiting for exact approval.",
     },
+    "review-contact-stale": {
+        "butler": "The saved contact changed or expired. Please confirm the current address for a fresh review.",
+        "robotic": "Saved contact changed or expired. Confirm the current address for a fresh review.",
+        "friend": "The saved contact changed or expired. Give me the current address when you ask for a fresh review.",
+    },
     "status_correction_hold": {
         "butler": "I have placed this request on hold while the correction is unresolved.",
         "robotic": "Request on hold while the correction is unresolved.",

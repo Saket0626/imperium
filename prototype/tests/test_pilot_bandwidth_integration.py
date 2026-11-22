@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
+from imperium.pilot import contacts
 from imperium.pilot.bandwidth import BUILD_URL, TOKEN_URL, BandwidthAdapter, BandwidthClient, TRIAL_PREFIX
 from imperium.pilot.cli import main
 from imperium.pilot.engine import Pilot
@@ -1592,6 +1593,111 @@ class BandwidthIntegrationTests(unittest.TestCase):
         saved = self.store.task(notice["id"])
         self.assertEqual((saved["state"], saved["error"]), ("failed", "work-notice-stale"))
         self.assertEqual(self.store.task(action)["state"], "waiting")
+
+    def saved_contact_review(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        contacts.save(self.store, "owner", "Sam", "sam@example.test")
+        text = "Email Sam saying the materials are ready."
+        self.assertEqual(self.post([self.event(text, "saved-contact-review")]), "200 OK")
+        turn = self.store.claim()
+        payload = {"to": "sam@example.test", "subject": "Review", "body": "Materials ready. " * 18}
+        binding = contacts.for_turn(self.store, "owner", text)
+        self.assertTrue(self.store.propose(turn, "gmail.send", payload, False, mail_contact=binding))
+        return self.store.task(turn["id"])["result"]["action"]
+
+    def test_contact_review_stops_before_bandwidth_post_after_oauth_change(self):
+        action = self.saved_contact_review()
+        review = self.store.claim()
+        self.assertEqual(review["sms_review_action"], action)
+
+        def change_contact():
+            self.assertEqual(self.store.task(review["id"])["stage"], "issuing")
+            contacts.save(self.store, "owner", "Sam", "new-sam@example.test")
+
+        worker, session = self.configured_status_transport(change_contact)
+        worker._run_task(review)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        self.assertEqual(self.store.task(review["id"])["error"], "review-contact-stale")
+        self.assertFalse(self.store.approve("owner", action))
+
+    def test_contact_review_retires_only_unsent_parts_and_explains_status(self):
+        from imperium.pilot.local_voice import LocalVoiceSession
+
+        action = self.saved_contact_review()
+        first = self.store.claim()
+        self.pilot._run_task(first)
+        submitted = self.store.task(first["id"])
+        self.assertEqual(submitted["state"], "submitted")
+        contacts.remove(self.store, "owner", "Sam")
+        self.now += 1
+        reopened = Store(self.path, clock=lambda: self.now)
+        worker = Pilot(reopened, reasoner=None, sms_adapter=lambda _: self.adapter)
+        self.assertTrue(worker.run_once())
+        self.assertEqual(len(self.payloads), 1)
+        event = self.terminal(first["id"], submitted["result"]["external_id"])
+        self.assertEqual(self.post([event, event]), "200 OK")
+        self.assertEqual(reopened.task(first["id"])["state"], "delivered")
+        with reopened.read_db() as db:
+            parts = db.execute(
+                "SELECT state,attempts FROM tasks WHERE sms_review_action=? AND id!=? ORDER BY rowid",
+                (action, first["id"]),
+            ).fetchall()
+        self.assertGreater(len(parts), 1)
+        self.assertEqual(
+            [tuple(part) for part in parts], [("failed", 1)] + [("cancelled", 0)] * (len(parts) - 1)
+        )
+        self.assertFalse(reopened.approve("owner", action))
+        self.assertIsNone(reopened.claim())
+        self.assertEqual(self.post([self.event("STATUS " + action, "saved-contact-status")]), "200 OK")
+        turn = reopened.claim()
+        worker._run_task(turn)
+        saved = reopened.task(turn["id"])["result"]
+        self.assertIn("contact changed or expired", saved["reply"])
+        self.assertEqual(saved["presentation"]["work_status"]["review_delivery"], "failed")
+
+        voice = LocalVoiceSession(worker, "owner")
+        self.addCleanup(voice.close)
+        text = "STATUS " + action
+        spoken = voice.generate(text, *voice.begin(text))
+        self.assertIn("contact changed or expired", spoken["text"])
+        self.assertEqual(spoken["timing"]["work_status"]["resolution"], "review-contact-stale")
+        self.assertEqual(len(self.payloads), 1)
+
+    def test_contact_review_refreshes_a_delivered_status_after_oauth_change(self):
+        action = self.saved_contact_review()
+        while (review := self.store.claim()) is not None:
+            self.assertEqual(review["sms_review_action"], action)
+            self.pilot._run_task(review)
+            receipt = self.store.task(review["id"])["result"]["external_id"]
+            self.assertEqual(self.post([self.terminal(review["id"], receipt)]), "200 OK")
+            self.now += 11
+        self.assertEqual(self.post([self.event("STATUS " + action, "contact-status-before-oauth")]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        stale = self.store.claim()
+        self.assertIn("waiting for exact approval", stale["args"]["body"])
+
+        worker, session = self.configured_status_transport(
+            lambda: contacts.save(self.store, "owner", "Sam", "updated-sam@example.test")
+        )
+        worker._run_task(stale)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        self.assertEqual(self.store.task(stale["id"])["error"], "status-replaced")
+        self.assertEqual(self.store.approve_with_result("owner", action), "review-contact-stale")
+        with self.store.read_db() as db:
+            self.assertEqual(
+                {
+                    row[0]
+                    for row in db.execute("SELECT state FROM tasks WHERE sms_review_action=?", (action,))
+                },
+                {"delivered"},
+            )
+        while worker.run_once():
+            self.now += 11
+        posts = [kwargs["json"]["text"] for url, kwargs in session.calls if url != TOKEN_URL]
+        self.assertTrue(posts)
+        self.assertIn("contact changed or expired", " ".join(posts))
+        self.assertNotIn("waiting for exact approval", " ".join(posts))
 
     def test_lead_briefing_rechecks_gmail_scope_after_bandwidth_oauth(self):
         with self.store.db() as db:

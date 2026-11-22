@@ -627,6 +627,17 @@ class RecipientReviewTests(unittest.TestCase):
         self.assertEqual(self.store.task(task["id"])["state"], "failed")
         self.assertEqual(self.store.task(task["id"])["stage"], "ready")
 
+    def test_contact_review_suppresses_the_queue_notice_after_contact_expires(self):
+        contacts.save(self.store, "owner", "Riley", self.arguments["to"], hours=0.001)
+        task = self.propose("Email Riley saying the slides are ready.", 2)
+        self.assertEqual(task["state"], "waiting")
+        queued = self.store.task(task["parent"])["result"]["reply"]
+        self.now += 4
+        self.drain()
+        self.assertTrue(all(out["body"] != queued for out in self.sends))
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.store.task(task["id"])["state"], "failed")
+
     def test_correction_does_not_treat_a_body_address_as_an_instruction(self):
         contacts.save(self.store, "owner", "Riley", self.arguments["to"])
         self.store.revoke("owner", "gmail.send")

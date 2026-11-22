@@ -5,6 +5,51 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Withhold a review when its saved contact changes
+
+A draft with a saved contact revision rechecks that revision when its
+review or queue acknowledgment is about to leave. The check also runs
+after OAuth and before Bandwidth or RCS submits the text. If the contact
+changed, was removed or expired, the remaining review parts stop. An
+already submitted part keeps its original delivery receipt. Approval
+refusal and saved status ask for the current address and a fresh review.
+An earlier delivery receipt remains visible in activity.
+
+Five regressions reproduced the gap on the previous package. The updated
+fixture made only the token request when the contact changed during
+configured Bandwidth OAuth. Configured RCS made no message POST. The
+multipart run preserved the first part and accepted its duplicate callback
+after reopening the worker. It made no further review submissions. A
+queued acknowledgment expired with its contact. A separate status test
+replaced a fully delivered review's outdated approval prompt before
+submission. Signed text and local voice showed the current refusal.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/corrected-recipient-ship/*.whl).FullName
+$focus = '-k','test_contact_review','test_pilot_bandwidth_integration','test_pilot_draft_review','test_pilot_rbm_runtime'
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/contact-review
+$wheel = (Get-Item .vance/wheels/contact-review/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..3 | ForEach-Object { & $python -m unittest -q @focus }
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_messages test_pilot_service
+& $python -m unittest -q test_pilot_draft_review test_pilot_reply_evidence test_pilot_profiles test_pilot_profile_threads
+& $python -m unittest -q -k status -k exact_review test_pilot_bandwidth_voice
+```
+
+All 306 targeted packaged tests passed. The five regressions passed
+three repeated runs on the updated package. Formatting, lint,
+compilation and dependency checks passed. All 159 packaged runtime
+files matched source. Typing reproduced one existing engine diagnostic.
+
+These runs used test credentials, signed fixture traffic, local voice
+and no live provider requests. The existing Bandwidth HTTP 403 still
+gates physical handset verification. Owner runtime disabled, $0.
+
 ## Keep recipient identity through a correction
 
 An email address inside a quoted body supplies message content. A change
