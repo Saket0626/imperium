@@ -1124,11 +1124,11 @@ class Store:
 
     def forget(self, account_id, name):
         with self.db() as db:
-            from .calendar_plan import GUEST_QUESTION
+            from .calendar_plan import clear_handoff_questions
 
             db.execute("PRAGMA secure_delete=ON")
             db.execute("DELETE FROM memories WHERE account_id=? AND name=?", (account_id, name))
-            db.execute("DELETE FROM activity WHERE account_id=? AND event=?", (account_id, GUEST_QUESTION))
+            clear_handoff_questions(db, account_id)
             # Remove copies from context; backups still need their retention policy.
             db.execute("DELETE FROM messages WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM owner_action_links WHERE account_id=?", (account_id,))
@@ -1526,7 +1526,7 @@ class Store:
         self, account_id, event_id, current, *, binding, messages_current=None, allow_new=True
     ):
         """Queue a single owner contact from an explicit normal voice turn."""
-        from .calendar_plan import guest_handoff_draft
+        from .calendar_plan import CALENDAR_HANDOFF_EVENTS, GUEST_QUESTION, calendar_handoff_draft
         from .policy import contact_decision
         from .presence import alias, current_db
         from .profiles import render_event
@@ -1557,11 +1557,13 @@ class Store:
             if old is not None:
                 return old
             now, preferences = self.clock(), json.loads(account["preferences"])
-            guest = guest_handoff_draft(db, account_id, event_id)
-            if guest and not any(
-                self._earlier_voice_handoff_events(db, account_id, event_id, question_event=guest["event_id"])
+            question = calendar_handoff_draft(db, account_id, event_id)
+            if question and not any(
+                self._earlier_voice_handoff_events(
+                    db, account_id, event_id, question_event=question["event_id"]
+                )
             ):
-                guest = None
+                question = None
             for earlier in self._earlier_voice_handoff_events(db, account_id, event_id):
                 original_id = identity(account_id, "sms", VOICE_HANDOFF_KEY + earlier[0])
                 original = self._voice_handoff_row(db, account_id, original_id)
@@ -1574,7 +1576,7 @@ class Store:
                 if (pending or state in {"submitted", "uncertain", "delivered"}) and (
                     original["current"] and current_db(db, account_id, original_id)
                 ):
-                    if json.loads(original["guest_handoff"] or "null") != guest:
+                    if json.loads(original["calendar_handoff"] or "null") != question:
                         if state != "delivered":
                             return None
                         break
@@ -1585,10 +1587,14 @@ class Store:
                 break
             if not allow_new or not contact_decision(preferences, now)["allowed"]:
                 return None
-            event = "text_handoff_calendar_guests" if guest else "text_handoff"
+            event = (
+                CALENDAR_HANDOFF_EVENTS[question.get("question", GUEST_QUESTION)]
+                if question
+                else "text_handoff"
+            )
             args = {"body": render_event(event, preferences=preferences), "voice_handoff": True}
-            if guest:
-                args["calendar_guest_handoff"] = guest
+            if question:
+                args["calendar_handoff"] = question
             if binding is not None:
                 args["messages_binding"] = binding
             task_id = self._enqueue(db, account_id, "sms", args, key)
@@ -1624,7 +1630,8 @@ class Store:
         return db.execute(
             "SELECT t.id,t.state,t.stage,t.expires,a.enabled,a.provisioned,a.preferences,t.epoch=a.epoch AS current,"
             "json_extract(t.args,'$.messages_binding') AS binding,"
-            "json_extract(t.args,'$.calendar_guest_handoff') AS guest_handoff,"
+            "COALESCE(json_extract(t.args,'$.calendar_handoff'),"
+            "json_extract(t.args,'$.calendar_guest_handoff')) AS calendar_handoff,"
             "CASE WHEN json_extract(t.result,'$.delivery')='delivered' "
             "THEN json_extract(t.result,'$.retrieved_at') END AS retrieved "
             "FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? AND t.account_id=? "
@@ -1642,13 +1649,13 @@ class Store:
         return Store._voice_handoff_row(db, account_id, task_id), reuse is not None
 
     @staticmethod
-    def guest_handoff_task(db, account_id, event_id):
+    def calendar_handoff_task(db, account_id, event_id):
         if not event_id.startswith(("local-voice:", "voice:")):
             return None
         from .presence import current_db
 
         row, _ = Store._voice_handoff_for_event(db, account_id, event_id)
-        if row and row["guest_handoff"] and row["current"] and current_db(db, account_id, event_id):
+        if row and row["calendar_handoff"] and row["current"] and current_db(db, account_id, event_id):
             return row
         return None
 
@@ -2356,10 +2363,11 @@ class Store:
             if row is None:
                 return False
             if task["kind"] == "sms":
-                if guest := json.loads(row["args"]).get("calendar_guest_handoff"):
-                    from .calendar_plan import guest_handoff_current
+                arguments = json.loads(row["args"])
+                if handoff := arguments.get("calendar_handoff", arguments.get("calendar_guest_handoff")):
+                    from .calendar_plan import calendar_handoff_current
 
-                    if not guest_handoff_current(db, task["account_id"], guest):
+                    if not calendar_handoff_current(db, task["account_id"], handoff):
                         return False
                 return self._repair_review_current(db, task["account_id"], row)
             if task["kind"] != "action":
@@ -2572,7 +2580,8 @@ class Store:
                 "t.sms_previous,t.stage,t.sms_review_action,t.expires,t.epoch,"
                 "json_extract(t.args,'$.mail_repair_review') AS mail_repair_review,"
                 "json_extract(t.args,'$.calendar_repair_review') AS calendar_repair_review,"
-                "json_extract(t.args,'$.calendar_guest_handoff') AS guest_handoff "
+                "COALESCE(json_extract(t.args,'$.calendar_handoff'),"
+                "json_extract(t.args,'$.calendar_guest_handoff')) AS calendar_handoff "
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.lease=? AND t.state='running' AND t.lease_until>? "
                 "AND a.enabled=1 AND a.epoch=t.epoch",
@@ -2588,10 +2597,10 @@ class Store:
             handoff = task["args"].get("voice_handoff")
             if handoff and not row["provisioned"]:
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
-            if row["guest_handoff"]:
-                from .calendar_plan import guest_handoff_current
+            if row["calendar_handoff"]:
+                from .calendar_plan import calendar_handoff_current
 
-                if not guest_handoff_current(db, task["account_id"], json.loads(row["guest_handoff"])):
+                if not calendar_handoff_current(db, task["account_id"], json.loads(row["calendar_handoff"])):
                     return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
             from .privacy import blocked
 

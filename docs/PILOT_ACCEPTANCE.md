@@ -22,7 +22,10 @@ preserves the original uncertain SMS and the later distinct rejection.
 [offline analogs](company-offline-analogs.md) record their respective boundaries.
 The [Calendar guest handoff](voice-text-handoff.md#carry-a-calendar-guest-question-into-the-text-thread)
 adds signed phone-to-text evidence for carrying an exact draft through a
-fresh review and verified fixture booking. All three batches remain open.
+fresh review and verified fixture booking. The
+[Calendar time handoff](voice-text-handoff.md#carry-a-calendar-time-question-into-the-text-thread)
+also verifies a short time answer against its delivered text and the
+original request date. All three batches remain open.
 
 ## November 16 handoff record
 

@@ -664,7 +664,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             for code in (b"\xa0", b"\x84"):
                 send(b"\xff" * (160 * 23) + code * (160 * 22))
                 self.assertEqual(json.loads(client.recv(timeout=5))["eventType"], "playAudio")
-            self.assertIn("Please repeat the full request with the time.", spoken[0])
+            self.assertIn("repeat the full request with the time and AM or PM", spoken[0])
             self.assertIn("day and full time", spoken[1])
             stop_media()
             client.send(json.dumps(stream_event("stop")))
@@ -2965,7 +2965,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             "from 2 PM to 2:30 PM America/Chicago and invite Joe."
         )
 
-    def gather_calendar_guest_handoff(self, request):
+    def gather_calendar_handoff(self, request):
         entry = self.authenticate()
         status, pending = self.follow(entry, text=request)
         self.assertEqual(status, "200 OK")
@@ -2979,8 +2979,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         status, _ = self.follow(ET.fromstring(pending).find("Redirect"))
         self.assertEqual(status, "200 OK")
 
-    def test_stream_calendar_guest_handoff_preserves_the_draft_and_requires_approval(self):
-        http, request = self.calendar_guest_voice_request()
+    def stream_calendar_question_to_text(self, request):
         decoder = SpeechFixture({b"\xa0": request, b"\x92": "Text me instead."})
         spoken = []
 
@@ -3017,6 +3016,10 @@ class BandwidthVoiceTests(unittest.TestCase):
                 ).fetchone()[0],
                 0,
             )
+
+    def test_stream_calendar_guest_handoff_preserves_the_draft_and_requires_approval(self):
+        http, request = self.calendar_guest_voice_request()
+        self.stream_calendar_question_to_text(request)
         self.drain()
         [handoff] = self.payloads
         self.assertEqual(
@@ -3061,7 +3064,7 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_gather_calendar_guest_handoff_asks_again_after_an_early_answer(self):
         http, request = self.calendar_guest_voice_request()
-        self.gather_calendar_guest_handoff(request)
+        self.gather_calendar_handoff(request)
         self.drain()
         [handoff] = self.payloads
         self.pilot.reasoner = None
@@ -3087,7 +3090,13 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_gather_calendar_guest_handoff_continues_on_the_bound_rcs_thread(self):
         http, request = self.calendar_guest_voice_request()
         texts = self.rcs_review_route()
-        self.gather_calendar_guest_handoff(request)
+        self.gather_calendar_handoff(request)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET args=json_set(json_remove(args,'$.calendar_handoff'),"
+                "'$.calendar_guest_handoff',json_extract(args,'$.calendar_handoff')) "
+                "WHERE json_type(args,'$.calendar_handoff')='object'"
+            )
         self.drain()
         [handoff] = texts
         self.assertIn("each guest's email address", handoff["text"])
@@ -3112,7 +3121,7 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_gather_calendar_guest_handoff_rejects_an_answer_on_sms_to_an_rcs_question(self):
         http, request = self.calendar_guest_voice_request()
         texts = self.rcs_review_route()
-        self.gather_calendar_guest_handoff(request)
+        self.gather_calendar_handoff(request)
         self.drain()
         self.now += 1
         self.rcs_review_delivery(texts, 0)
@@ -3126,7 +3135,7 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_gather_calendar_guest_handoff_holds_its_queued_question_after_disconnect(self):
         http, request = self.calendar_guest_voice_request()
-        self.gather_calendar_guest_handoff(request)
+        self.gather_calendar_handoff(request)
         self.pilot.local_token_store.revoke("owner")
         self.pilot.sync_google_disconnect("owner")
         self.drain()
@@ -3164,6 +3173,117 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.sms("joe@example.test", "guest-after-unrelated-handoff")
         self.drain()
         self.assertEqual((self.actions(), http.create_count), ([], 0))
+
+    def test_stream_calendar_time_handoff_keeps_the_original_booking_date(self):
+        self.now = datetime.fromisoformat("2026-12-31T23:59:00-06:00").timestamp()
+        self.store.grant("owner", "voice.inbound", {}, self.now + 3600)
+        http = self.calendar_fixture()
+        self.pilot.reasoner = None
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        self.stream_calendar_question_to_text("Schedule Rehearsal tomorrow at three for one hour.")
+        self.drain()
+        [handoff] = self.payloads
+        self.assertEqual(handoff["text"], "Did you mean AM or PM for that Calendar request?")
+        self.assertNotIn("Rehearsal", handoff["text"])
+        self.assertEqual((self.actions(), http.create_count), ([], 0))
+        self.now += 1
+        self.deliver(0)
+        self.now += 70
+        self.pilot.store = self.store = Store(self.directory / "pilot.sqlite3", clock=lambda: self.now)
+
+        self.sms("PM", "after-midnight-period")
+        self.sms("PM", "after-midnight-period")
+        self.drain()
+        [action] = self.actions()
+        proposal = self.store.task(action["id"])
+        self.assertEqual(proposal["state"], "proposed")
+        self.assertEqual(
+            proposal["args"]["calendar_plan"]["clock_question"]["handoff_task_id"], handoff["tag"]
+        )
+        self.assertEqual(http.create_count, 0)
+        self.now += 1
+        self.deliver(1)
+        self.now += 1
+        self.sms("APPROVE " + action["id"], "approve-time-handoff")
+        self.drain()
+        self.assertEqual(self.store.task(action["id"])["state"], "verified")
+        [event] = http.events.values()
+        self.assertEqual(event["summary"], "Rehearsal")
+        self.assertEqual(event["start"]["dateTime"], "2027-01-01T15:00:00-06:00")
+        self.assertEqual(event["end"]["dateTime"], "2027-01-01T16:00:00-06:00")
+        self.assertEqual((http.create_count, self.model.contexts), (1, []))
+
+    def test_gather_calendar_time_handoff_requires_a_fresh_rcs_answer_before_a_calendar_read(self):
+        self.now = datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp()
+        self.store.grant("owner", "voice.inbound", {}, self.now + 3600)
+        http = self.calendar_fixture()
+        texts = self.rcs_review_route()
+        self.pilot.reasoner = None
+        self.gather_calendar_handoff(
+            "Check my primary calendar this Thursday from 10 AM to 11 AM, actually Friday at four."
+        )
+        self.drain()
+        [handoff] = texts
+        reply = "From 2 PM to 2:30 PM."
+        self.assertIn("start and end", handoff["text"])
+        self.assertNotIn("Friday", handoff["text"])
+        self.now += 1
+        self.rcs_text("early-time-handoff", reply)
+        self.now += 1
+        self.rcs_review_delivery(texts, 0)
+        self.drain()
+        self.assertIn("before I could confirm", texts[-1]["text"])
+        self.assertEqual((self.actions(), http.calls), ([], []))
+        self.now += 1
+        self.rcs_text("fresh-time-handoff", reply)
+        self.drain()
+        [action] = self.actions()
+        notice = self.store.task(action["id"])
+        self.assertEqual(notice["state"], "proposed")
+        self.assertEqual(notice["args"]["calendar_plan"]["clock_question"]["handoff_task_id"], handoff["tag"])
+        self.assertEqual(http.calls, [])
+        self.rcs_review_delivery(texts, 2)
+        self.now += 1
+        self.rcs_approve("approve-rcs-time-handoff", action["id"])
+        self.drain()
+        task = self.store.task(action["id"])
+        self.assertEqual(task["state"], "verified")
+        window = task["args"]["arguments"]
+        self.assertEqual(window["time_min"], "2026-12-04T14:00:00-06:00")
+        self.assertEqual(window["time_max"], "2026-12-04T14:30:00-06:00")
+        self.assertEqual(len(http.calls), 1)
+        self.assertTrue(http.calls[0][1].endswith("/freeBusy"))
+        self.assertEqual((http.create_count, self.payloads), (0, []))
+
+    def test_gather_calendar_time_handoff_rejects_an_answer_on_a_different_route(self):
+        http = self.calendar_fixture()
+        texts = self.rcs_review_route()
+        self.pilot.reasoner = None
+        self.gather_calendar_handoff("Schedule Rehearsal on 2026-12-04 at three for one hour.")
+        self.drain()
+        [handoff] = texts
+        self.assertIn("AM or PM", handoff["text"])
+        self.now += 1
+        self.rcs_review_delivery(texts, 0)
+        self.now += 1
+        self.sms("PM", "period-on-wrong-route")
+        self.drain()
+        result = self.store.task(identity("owner", "conversation", "period-on-wrong-route"))["result"]
+        self.assertIn("day and full time", result["reply"])
+        self.assertEqual((self.actions(), http.calls), ([], []))
+
+    def test_gather_calendar_time_handoff_discards_an_unsent_question_after_forget(self):
+        http = self.calendar_fixture()
+        self.pilot.reasoner = None
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        self.gather_calendar_handoff("Schedule Rehearsal on 2026-12-04 at three for one hour.")
+        self.store.forget("owner", "old-context")
+        with self.store.read_db() as db:
+            self.assertFalse(
+                db.execute("SELECT 1 FROM activity WHERE event='calendar-period-question'").fetchone()
+            )
+        self.drain()
+        self.assertEqual((self.actions(), http.calls, self.payloads), ([], [], []))
 
     def stream_calendar_work(
         self,

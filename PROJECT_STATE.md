@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — carry the Calendar time question to text
+
+- A caller can move a Calendar AM/PM or start-and-end-time question to
+  the verified text thread. The short answer keeps the original date
+  and needs the exact text delivery receipt. The result requires a
+  fresh review and approval.
+- Signed fixtures exercised midnight and journal reopen, an early
+  response followed by an approved RCS availability check, a different
+  message route and an erased question. The prior guest handoff record
+  still works. All 716 distinct packaged tests passed, and the 12
+  focused tests passed three runs. See docs/voice-text-handoff.md.
+- Bandwidth again allowed the number assignment and product reads and
+  denied the Messaging settings reads. The original outbound HTTP 403
+  remains saved. Owner disabled, $0.
+
 ## Active increment — move a Calendar guest question from phone to text
 
 - The owner can say “text me instead” after a phone Calendar guest

@@ -561,7 +561,7 @@ class VoiceRuntime:
                 fast=True,
                 timings=presentation_evidence,
                 pronunciation_playback=self.provider == "bandwidth",
-                carrier_playback_unconfirmed=True,
+                carrier_provider=self.provider,
             )
             with self.store.db() as db:
                 db.execute("BEGIN IMMEDIATE")

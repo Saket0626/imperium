@@ -453,6 +453,16 @@ _EVENTS = {
         "robotic": "Calendar draft: reply with each guest's email address or say no guests.",
         "friend": "For the Calendar draft, send me each guest's email address or say no guests.",
     },
+    "text_handoff_calendar_clock": {
+        "butler": "For the Calendar request, may I have the start and end times, with AM or PM?",
+        "robotic": "Calendar request: reply with the start and end times, including AM or PM.",
+        "friend": "What are the start and end times for that Calendar request? Include AM or PM.",
+    },
+    "text_handoff_calendar_period": {
+        "butler": "For the Calendar request, would you please confirm AM or PM?",
+        "robotic": "Calendar request: confirm AM or PM.",
+        "friend": "Did you mean AM or PM for that Calendar request?",
+    },
     "text_handoff_queued": {
         "butler": "I have queued a text so we can continue there.",
         "robotic": "Text queued.",

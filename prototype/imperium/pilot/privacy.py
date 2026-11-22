@@ -582,10 +582,10 @@ def disconnect_in_db(store, db, account_id):
     The existing account epoch fences pending/running requests and speech. Encrypted
     mutation journals remain for duplicate prevention, not fresh fact retrieval.
     """
-    from .calendar_plan import GUEST_QUESTION
+    from .calendar_plan import clear_handoff_questions
 
     db.execute("PRAGMA secure_delete=ON")
-    db.execute("DELETE FROM activity WHERE account_id=? AND event=?", (account_id, GUEST_QUESTION))
+    clear_handoff_questions(db, account_id)
     db.execute(
         "DELETE FROM messages WHERE account_id=? AND NOT EXISTS "
         "(SELECT 1 FROM company_turns c WHERE c.account_id=messages.account_id AND c.event_id=messages.event_id)",

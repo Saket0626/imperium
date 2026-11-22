@@ -134,7 +134,7 @@ def respond(
     fast=False,
     timings=None,
     pronunciation_playback=False,
-    carrier_playback_unconfirmed=False,
+    carrier_provider=None,
 ):
     """Return verified presentation or an exact saved proposal, not model claims.
 
@@ -337,6 +337,7 @@ def respond(
                 timings["planning_path"] = "mail-recipient-correction"
         return revision_reply(preferences, transport, revision), action_id
     from .calendar_plan import (
+        CARRIER_TIME_QUESTIONS,
         GUEST_HANDOFF_VOICE,
         GuestListQuestion,
         absolute_availability_action,
@@ -356,6 +357,8 @@ def respond(
             raise ProviderError("voice-turn-interrupted")
         if timings is not None:
             timings["planning_path"] = "calendar-clock-question"
+        if carrier_provider == "bandwidth":
+            question = CARRIER_TIME_QUESTIONS.get(question, question)
         return question, None
 
     try:
@@ -491,8 +494,11 @@ def respond(
                     timings["apply_pronunciations"] = True
                 return response.text, None
         question = record_calendar_question(pilot.store, account, event_id, action, error, channel="voice")
-        if question and isinstance(error, GuestListQuestion) and carrier_playback_unconfirmed:
-            return GUEST_HANDOFF_VOICE, None
+        if question and carrier_provider:
+            if isinstance(error, GuestListQuestion):
+                question = GUEST_HANDOFF_VOICE
+            elif carrier_provider == "bandwidth":
+                question = CARRIER_TIME_QUESTIONS.get(question, question)
         return question or clarification(error, preferences=preferences, channel="voice"), None
     name, args = action["name"], action["arguments"]
     if name not in pilot.capabilities:

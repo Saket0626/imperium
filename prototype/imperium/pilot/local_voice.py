@@ -373,7 +373,7 @@ class LocalVoiceSession:
                     fast=True,
                     timings=timings,
                     pronunciation_playback=True,
-                    carrier_playback_unconfirmed=self._carrier_live is not None,
+                    carrier_provider="bandwidth" if self._carrier_live is not None else None,
                 )
             with self.lock:
                 if not self.current(generation):
@@ -417,14 +417,6 @@ class LocalVoiceSession:
                     value.update(analysis_delivery(communication))
                 # The carrier cannot acknowledge playback and owns its transient audio.
                 self.reply = reply if self._carrier_live is None else None
-                if (
-                    self._carrier_live is not None
-                    and timings.get("planning_path") == "calendar-clock-question"
-                ):
-                    from .calendar_plan import CLOCK_QUESTION_REPLY, PERIOD_QUESTION_REPLY
-
-                    if reply in {CLOCK_QUESTION_REPLY, PERIOD_QUESTION_REPLY}:
-                        reply = reply.split(" No ", 1)[0] + " Please repeat the full request with the time."
                 return value | {"text": reply}
         except Exception:
             self.reply = None

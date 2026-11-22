@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest Calendar clock handoff evidence in docs/voice-text-handoff.md.
+  A short time answer continues the saved request after the matching text
+  delivers. The Calendar review still needs approval. Owner disabled, $0.
+
 - Latest Calendar guest handoff evidence in docs/voice-text-handoff.md.
   The owner can move a phone question to their text thread. The collected
   guest list needs the matching delivery receipt and a new approval.

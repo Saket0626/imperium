@@ -20,6 +20,62 @@ Voice confirms queuing. The outbox then records provider submission and matching
 delivery separately. A missing route or denied contact gives a spoken fallback.
 The standalone browser lab has no message adapter.
 
+## Carry a Calendar time question into the text thread
+
+When a supported Calendar request is missing AM or PM or needs the
+final start and end times, a phone caller can say “text me instead.”
+The SMS, RCS or iMessage prompt asks only for the missing detail.
+It leaves the title, date and original spoken text in the saved
+context. The same handoff delivery and reply checks now cover time
+questions and the existing guest question.
+
+The Bandwidth streaming fixture booked January 1 after a short `PM`
+reply came in after midnight and the journal reopened. The request's
+original date and one-hour duration survived. The fixture approved one
+write after the Calendar review was delivered. A signed Gather and RCS
+fixture rejected a start-and-end answer sent before delivery, then
+approved a fresh answer and verified the exact Friday availability
+window. SMS could not answer an RCS question. Forgetting the old
+context retired an unsent prompt.
+
+A previously saved guest-question task uses its original metadata and
+delivery receipt. Bandwidth's spoken prompt gives the text route and
+the full-request fallback. The signed Twilio Gather baseline still
+supports an in-call answer, and the local browser still uses its own
+playback acknowledgment.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/calendar-guest-handoff-release/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q -k calendar_time_handoff test_pilot_bandwidth_voice.BandwidthVoiceTests
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-time-handoff-release
+$wheel = (Get-Item .vance/wheels/calendar-time-handoff-release/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..3 | ForEach-Object {
+    & $python -m unittest -q -k calendar_time_handoff -k calendar_guest_handoff -k phone_submitted_question -k continues_a_clock_question test_pilot_bandwidth_voice.BandwidthVoiceTests test_pilot_voice_service.VoiceServiceTests
+    if ($LASTEXITCODE) { throw 'The focused handoff tests failed' }
+}
+& $python -m unittest -v test_pilot_bandwidth_voice.BandwidthVoiceTests
+& $python -m unittest -q test_pilot_calendar_plan test_pilot_bandwidth_integration test_pilot_service test_pilot_voice_service test_pilot_context_handoff test_pilot_rbm.RbmTests test_pilot_profiles test_pilot_profile_threads test_pilot_privacy test_pilot_google test_pilot_google_review test_pilot_revisions test_pilot_rbm_runtime test_pilot_receipts
+```
+
+The four new cases reproduced gaps in the preceding package. The first
+combined run caught the spoken prompt changing the Twilio baseline.
+The release preserves that baseline. All 143 Bandwidth voice tests and
+573 related tests passed, for 716 distinct tests. The 12 focused tests
+passed three runs. The 159 packaged runtime files match source.
+Lint, formatting, targeted typing, compilation and dependency checks
+passed.
+
+These runs used loopback voice and signed transport fixtures. Google
+Calendar used its real connector with a fixture service. Physical
+handset and carrier-call acceptance remain open. Bandwidth needs to
+confirm outbound eligibility and the minimum grant for the existing
+number. Owner runtime disabled, $0.
+
 ## Carry a Calendar guest question into the text thread
 
 When a phone caller needs to clarify a meeting's guests, VANCE explains
