@@ -29,6 +29,10 @@ CLOCK_QUESTION_REPLY = "What are the final start and end times, including AM or 
 PERIOD_QUESTION = "calendar-period-question"
 PERIOD_QUESTION_REPLY = "Did you mean AM or PM for that calendar window? No calendar action was queued."
 GUEST_QUESTION = "calendar-guest-question"
+GUEST_HANDOFF_VOICE = (
+    'Say "text me instead" to answer the guest question in your text thread. '
+    "Or repeat the full meeting request and include each guest's email address or specify no guests."
+)
 NAME = "calendar.plan"
 OPERATIONS = {"calendar.availability", "calendar.list", "calendar.create", "calendar.update"}
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -1371,11 +1375,15 @@ def record_calendar_question(store, account, event_id, action, error, *, channel
     return None
 
 
-def _clock_sources(db, account_id, source, question):
-    previous = db.execute(
+def _prior_owner_turn(db, account_id, source):
+    return db.execute(
         _TURN_SOURCE + " AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT 1",
         (account_id, source["prior_message_id"], source["id"]),
     ).fetchone()
+
+
+def _clock_sources(db, account_id, source, question):
+    previous = _prior_owner_turn(db, account_id, source)
     recent = db.execute(
         "SELECT task_id,detail,created FROM activity WHERE account_id=? AND event=? AND created BETWEEN ? AND ? "
         "ORDER BY id DESC LIMIT 1",
@@ -1394,7 +1402,7 @@ class ClockAnswerBeforeDelivery(ProviderError):
         self.proof, self.expires = proof, expires
 
 
-def _can_retry_from(db, account_id, previous, question):
+def _can_retry_from(db, account_id, previous, question, *, handoff_task_id=None):
     from .presence import current_db
     from .store import identity
 
@@ -1406,16 +1414,18 @@ def _can_retry_from(db, account_id, previous, question):
         "AND json_type(t.result,'$.presentation.calendar_clock_retry')='object'",
         (account_id, response),
     ).fetchone()
+    expected = {
+        "event_id": question["event_id"],
+        "source_digest": hashlib.sha256(question["content"].encode()).hexdigest(),
+    }
+    if handoff_task_id is not None:
+        expected["handoff_task_id"] = handoff_task_id
     return bool(
         proof
         and proof[0]
         and current_db(db, account_id, previous["event_id"])
         and current_db(db, account_id, response)
-        and json.loads(proof[0])
-        == {
-            "event_id": question["event_id"],
-            "source_digest": hashlib.sha256(question["content"].encode()).hexdigest(),
-        }
+        and json.loads(proof[0]) == expected
     )
 
 
@@ -1621,36 +1631,142 @@ def is_date_answer(text):
     return _DATE_ANSWER.fullmatch(text.strip()) is not None
 
 
+def _guest_draft(db, account_id, original, recent):
+    from .presence import current_db
+
+    if not original or not recent or original["event_id"] != recent["task_id"]:
+        return None
+    epoch = db.execute("SELECT epoch FROM accounts WHERE id=? AND enabled=1", (account_id,)).fetchone()
+    detail = json.loads(recent["detail"])
+    fields, reply = detail.get("fields"), detail.get("reply")
+    source_digest = hashlib.sha256(original["content"].encode()).hexdigest()
+    if (
+        not epoch
+        or detail.get("epoch") != epoch[0]
+        or detail.get("digest") != source_digest
+        or type(fields) is not dict
+        or fields.get("operation") != "calendar.create"
+        or "attendees" in fields
+        or not isinstance(reply, str)
+        or not current_db(db, account_id, original["event_id"])
+    ):
+        return None
+    proof = {"event_id": original["event_id"], "source_digest": source_digest}
+    return fields, reply, {**proof, "draft_digest": digest(GUEST_QUESTION, fields)}
+
+
+def guest_handoff_draft(db, account_id, event_id):
+    """Find the question on the preceding owner turn or its explicit handoff."""
+    from .store import Store
+
+    source = source_turn(db, account_id, event_id)
+    if source is None:
+        return None
+    previous, recent = _clock_sources(db, account_id, source, GUEST_QUESTION)
+    if not previous or not recent:
+        return None
+    handoff = Store.guest_handoff_task(db, account_id, previous["event_id"])
+    if handoff is not None:
+        previous = source_turn(db, account_id, recent["task_id"])
+    if not previous or not 0 <= source["created"] - previous["created"] < 900:
+        return None
+    draft = _guest_draft(db, account_id, previous, recent)
+    if not draft or (handoff is not None and json.loads(handoff["guest_handoff"]) != draft[2]):
+        return None
+    return draft[2]
+
+
+def guest_handoff_current(db, account_id, proof):
+    original = source_turn(db, account_id, proof["event_id"])
+    recent = db.execute(
+        "SELECT task_id,detail FROM activity WHERE account_id=? AND event=? AND task_id=? "
+        "ORDER BY id DESC LIMIT 1",
+        (account_id, GUEST_QUESTION, proof["event_id"]),
+    ).fetchone()
+    draft = _guest_draft(db, account_id, original, recent)
+    return bool(draft and draft[2] == proof)
+
+
+def _guest_handoff_for_answer(db, account_id, source, previous, recent):
+    from .store import Store, identity
+
+    if not previous:
+        return None
+    handoff = Store.guest_handoff_task(db, account_id, previous["event_id"])
+    if handoff is None and recent and _answer_uses_delivery(source):
+        # A single early text can ask for a fresh answer after delivery.
+        earlier = _prior_owner_turn(db, account_id, previous)
+        original = source_turn(db, account_id, recent["task_id"])
+        candidate = Store.guest_handoff_task(db, account_id, earlier["event_id"]) if earlier else None
+        if (
+            candidate
+            and original
+            and _can_retry_from(db, account_id, previous, original, handoff_task_id=candidate["id"])
+        ):
+            handoff = candidate
+    if handoff is None:
+        return None
+    inbound = db.execute(
+        "SELECT json_extract(t.args,'$.messages_binding') AS binding FROM tasks t "
+        "JOIN accounts a ON a.id=t.account_id AND a.epoch=t.epoch AND a.enabled=1 "
+        "WHERE t.account_id=? AND t.id=? AND t.kind='conversation'",
+        (account_id, identity(account_id, "conversation", source["event_id"])),
+    ).fetchone()
+    if not inbound or inbound["binding"] != handoff["binding"]:
+        raise ProviderError("calendar-guest-question-unavailable")
+    return handoff
+
+
 def _guest_followup(db, account_id, event_id, owner_timezone):
+    from .presence import current_db
+    from .provider_time import parse_provider_time
+
     source = source_turn(db, account_id, event_id)
     guests = _guest_answer(source["content"]) if source else None
     if guests is None:
         return None
     previous, recent = _clock_sources(db, account_id, source, GUEST_QUESTION)
+    handoff = _guest_handoff_for_answer(db, account_id, source, previous, recent)
+    if handoff is not None:
+        previous = source_turn(db, account_id, json.loads(handoff["guest_handoff"])["event_id"])
     if not previous or not recent or recent["task_id"] != previous["event_id"]:
+        if handoff is not None:
+            raise ProviderError("calendar-guest-question-unavailable")
         return None
-    saved = json.loads(recent["detail"])
-    fields, reply = saved.get("fields"), saved.get("reply")
-    if (
-        type(fields) is not dict
-        or fields.get("operation") != "calendar.create"
-        or "attendees" in fields
-        or not isinstance(reply, str)
-        or (
-            "timezone" not in fields
-            and (source["intake_timezone"] != owner_timezone or previous["intake_timezone"] != owner_timezone)
-        )
+    draft = _guest_draft(db, account_id, previous, recent)
+    if draft is None:
+        raise ProviderError("calendar-guest-question-unavailable")
+    fields, reply, proof = draft
+    if "timezone" not in fields and (
+        source["intake_timezone"] != owner_timezone or previous["intake_timezone"] != owner_timezone
     ):
         raise ProviderError("calendar-guest-question-unavailable")
-    proof = _question_proof(
-        db, account_id, source, previous, recent, reply, detail={"fields": fields, "reply": reply}
-    )
-    if proof is None:
+    if handoff is not None:
+        if (
+            json.loads(handoff["guest_handoff"]) != proof
+            or not 0 <= source["created"] - previous["created"] < 900
+            or not current_db(db, account_id, event_id)
+            or not current_db(db, account_id, handoff["id"])
+        ):
+            raise ProviderError("calendar-guest-question-unavailable")
+        delivered_at = parse_provider_time(handoff["retrieved"])
+        proof["handoff_task_id"] = handoff["id"]
+        if handoff["state"] != "delivered" or delivered_at is None or delivered_at > _answer_at(source):
+            if handoff["state"] in {"waiting", "running", "submitted", "uncertain", "delivered"}:
+                retry = {key: value for key, value in proof.items() if key != "draft_digest"}
+                raise ClockAnswerBeforeDelivery(retry, previous["created"] + 900)
+            raise ProviderError("calendar-guest-question-unavailable")
+    elif (
+        _question_proof(
+            db, account_id, source, previous, recent, reply, detail={"fields": fields, "reply": reply}
+        )
+        is None
+    ):
         raise ProviderError("calendar-guest-question-unavailable")
     result = {**fields, "attendees": guests}
     if not guests:
         result["send_updates"] = "none"
-    return result, {**proof, "draft_digest": digest(GUEST_QUESTION, fields)}
+    return result, proof
 
 
 def _question_version(text) -> int | None:

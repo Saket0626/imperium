@@ -20,7 +20,9 @@ preserves the original uncertain SMS and the later distinct rejection.
 [voice listening](voice-listening-evaluation.md),
 [Hume access](hume-integration.md) and
 [offline analogs](company-offline-analogs.md) record their respective boundaries.
-All three batches remain open.
+The [Calendar guest handoff](voice-text-handoff.md#carry-a-calendar-guest-question-into-the-text-thread)
+adds signed phone-to-text evidence for carrying an exact draft through a
+fresh review and verified fixture booking. All three batches remain open.
 
 ## November 16 handoff record
 

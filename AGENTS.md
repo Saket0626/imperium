@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest Calendar guest handoff evidence in docs/voice-text-handoff.md.
+  The owner can move a phone question to their text thread. The collected
+  guest list needs the matching delivery receipt and a new approval.
+  A priority mute after phone packet admission clears submitted audio.
+  Owner disabled, $0.
+
 - Latest repeated handoff evidence in docs/voice-text-handoff.md. A
   second request on the same authenticated voice session observes the
   original text task. Owner disabled, $0.

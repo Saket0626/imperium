@@ -15,6 +15,16 @@ audio, the host sends one terminal `clear` on that same open stream
 before closing. The terminal control has no audio payload. The closed
 grant continues to fence capture and new playback.
 
+A later loopback found the capture-policy read could observe mute after
+the same packet had passed the stream check. The capture fence now uses
+the same terminal clear before closing. The synchronized test sends an
+authenticated mute at that boundary and waits for the control packet,
+then socket closure. It reproduced a close without clear on the
+previous package and passed after the fix. Reproduce it with
+`-k mute_lands_after_packet_admission test_pilot_bandwidth_voice.BandwidthVoiceTests`
+using the packaged test environment in
+[the handoff commands](voice-text-handoff.md#reproduce-the-calendar-handoff-checks).
+
 In six paired loopback trials with synthetic audio, the prior package
 closed before `clear` on all three fresh mutes and sent no control within
 650 ms on the three delayed mutes. The updated package sent `clear` and

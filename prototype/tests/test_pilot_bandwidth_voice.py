@@ -2402,6 +2402,38 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(host.report["reason"], "bandwidth-media-session-unavailable")
         self.assertEqual((self.model.contexts, self.actions(), self.payloads), ([], [], []))
 
+    def test_priority_control_clears_audio_if_mute_lands_after_packet_admission(self):
+        from websockets.exceptions import ConnectionClosed
+
+        armed, muted = threading.Event(), threading.Event()
+        context_frame = _Call.context_frame
+
+        def mute_before_context_check(call, frame):
+            if armed.is_set() and not muted.is_set():
+                self.sms("Priority mute", "mute-after-packet-admission")
+                muted.set()
+            return context_frame(call, frame)
+
+        with (
+            patch.object(_Call, "context_frame", mute_before_context_check),
+            self.stream_speech(
+                lambda: SpeechFixture({b"\xa0": "What time is it?"}), lambda *_: b"\x89" * 320
+            ) as (host, client),
+        ):
+            for sequence in range(1, 64):
+                client.send(media_frame(sequence, (b"\xa0" if sequence < 17 else b"\xff") * 160))
+                time.sleep(0.02)
+            self.assertEqual(json.loads(client.recv(timeout=3))["eventType"], "playAudio")
+            armed.set()
+            client.send(media_frame(64))
+            self.assertTrue(muted.wait(3))
+            self.assertEqual(json.loads(client.recv(timeout=1)), {"eventType": "clear"})
+            with self.assertRaises(ConnectionClosed):
+                client.recv(timeout=1)
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(host.report["outcome"], "call-ended-by-fence")
+        self.assertEqual((self.model.contexts, self.actions(), self.payloads), ([], [], []))
+
     def test_streamed_progress_is_withdrawn_if_work_finishes_during_synthesis(self):
         self.stream_calendar_work(finish_during_synthesis=True)
 
@@ -2907,6 +2939,231 @@ class BandwidthVoiceTests(unittest.TestCase):
         )
         self.pilot.local_token_store = tokens
         return http
+
+    def calendar_guest_voice_request(self):
+        http = self.calendar_fixture()
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        self.model.plan = {
+            "reply": "",
+            "action": {
+                "name": "calendar.plan",
+                "arguments": {
+                    "operation": "calendar.create",
+                    "day": {"kind": "date", "value": "2026-12-03"},
+                    "start_time": "14:00",
+                    "end_time": "14:30",
+                    "timezone": "America/Chicago",
+                    "calendar_id": "primary",
+                    "summary": "Radio practice",
+                    "attendees": ["guess@example.test"],
+                    "send_updates": "all",
+                },
+            },
+        }
+        return http, (
+            "Schedule Radio practice on Thursday December 3, 2026, "
+            "from 2 PM to 2:30 PM America/Chicago and invite Joe."
+        )
+
+    def gather_calendar_guest_handoff(self, request):
+        entry = self.authenticate()
+        status, pending = self.follow(entry, text=request)
+        self.assertEqual(status, "200 OK")
+        self.wait(1)
+        status, question = self.follow(ET.fromstring(pending).find("Redirect"))
+        self.assertEqual(status, "200 OK")
+        self.assertEqual((self.actions(), self.payloads), ([], []))
+        status, pending = self.follow(ET.fromstring(question).find("Gather"), text="Text me instead.")
+        self.assertEqual(status, "200 OK")
+        self.wait(2)
+        status, _ = self.follow(ET.fromstring(pending).find("Redirect"))
+        self.assertEqual(status, "200 OK")
+
+    def test_stream_calendar_guest_handoff_preserves_the_draft_and_requires_approval(self):
+        http, request = self.calendar_guest_voice_request()
+        decoder = SpeechFixture({b"\xa0": request, b"\x92": "Text me instead."})
+        spoken = []
+
+        def synthesize(reply, _token):
+            spoken.append(reply["text"])
+            return b"\x17" * 960
+
+        with (
+            self.stream_speech(lambda: decoder, synthesize, simulated_source=True) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+            for code in (b"\xa0", b"\x92"):
+                send(code * 2240 + b"\xff" * 7360)
+                received = 0
+                while received < 3:
+                    try:
+                        packet = json.loads(client.recv(timeout=5))
+                    except TimeoutError:
+                        self.fail(f"No playback for fixture turn {code!r}: {host.report}, {spoken}")
+                    self.assertIn(packet["eventType"], {"clear", "playAudio"})
+                    received += packet["eventType"] == "playAudio"
+                if code == b"\xa0":
+                    self.assertIn("text me instead", spoken[0])
+                    self.assertEqual((self.actions(), self.payloads), ([], []))
+                    send(b"\xff" * 4800)
+            self.assertIn("queued a text", spoken[-1])
+            stop_media()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+        with self.store.read_db() as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM messages WHERE role='assistant' AND event_id LIKE 'local-voice:%'"
+                ).fetchone()[0],
+                0,
+            )
+        self.drain()
+        [handoff] = self.payloads
+        self.assertEqual(
+            handoff["text"], "For the Calendar draft, send me each guest's email address or say no guests."
+        )
+        self.assertEqual(self.store.task(handoff["tag"])["state"], "submitted")
+        self.now += 1
+        self.deliver(0)
+        self.now += 1
+        self.pilot.reasoner = None
+        answer = "Use joe@example.test and lee@example.test."
+        self.sms(answer, "guest-after-stream")
+        self.sms(answer, "guest-after-stream")
+        self.drain()
+        [action] = self.actions()
+        operation = self.store.task(action["id"])
+        self.assertEqual(operation["state"], "proposed")
+        self.assertEqual(
+            operation["args"]["calendar_plan"]["guest_question"]["handoff_task_id"], handoff["tag"]
+        )
+        self.assertEqual(http.create_count, 0)
+        self.assertEqual(len(self.model.contexts), 1)
+
+        self.now += 1
+        self.sms("APPROVE " + action["id"], "guest-stream-early-approval")
+        self.drain()
+        self.assertEqual(self.store.task(action["id"])["state"], "proposed")
+        self.assertEqual(http.create_count, 0)
+        self.deliver(1)
+        self.now += 1
+        self.sms("APPROVE " + action["id"], "guest-stream-approval")
+        self.drain()
+        self.assertEqual(self.store.task(action["id"])["state"], "verified")
+        [event] = http.events.values()
+        self.assertEqual(event["summary"], "Radio practice")
+        self.assertEqual(event["start"]["dateTime"], "2026-12-03T14:00:00-06:00")
+        self.assertEqual(event["end"]["dateTime"], "2026-12-03T14:30:00-06:00")
+        self.assertEqual(
+            [attendee["email"] for attendee in event["attendees"]], ["joe@example.test", "lee@example.test"]
+        )
+        self.assertEqual(http.create_count, 1)
+
+    def test_gather_calendar_guest_handoff_asks_again_after_an_early_answer(self):
+        http, request = self.calendar_guest_voice_request()
+        self.gather_calendar_guest_handoff(request)
+        self.drain()
+        [handoff] = self.payloads
+        self.pilot.reasoner = None
+        self.now += 1
+        self.sms("joe@example.test", "handoff-early-answer")
+        self.now += 1
+        self.deliver(0)
+        self.drain()
+        result = self.store.task(identity("owner", "conversation", "handoff-early-answer"))["result"]
+        self.assertIn("before I could confirm", result["reply"])
+        self.assertEqual(self.actions(), [])
+        self.now += 1
+        self.sms("No guests.", "handoff-fresh-answer")
+        self.drain()
+        [action] = self.actions()
+        task = self.store.task(action["id"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["arguments"]["attendees"], [])
+        self.assertEqual(task["args"]["arguments"]["send_updates"], "none")
+        self.assertEqual(task["args"]["calendar_plan"]["guest_question"]["handoff_task_id"], handoff["tag"])
+        self.assertEqual((len(self.model.contexts), http.create_count), (1, 0))
+
+    def test_gather_calendar_guest_handoff_continues_on_the_bound_rcs_thread(self):
+        http, request = self.calendar_guest_voice_request()
+        texts = self.rcs_review_route()
+        self.gather_calendar_guest_handoff(request)
+        self.drain()
+        [handoff] = texts
+        self.assertIn("each guest's email address", handoff["text"])
+        self.now += 1
+        self.rcs_review_delivery(texts, 0)
+        self.now += 1
+        self.pilot.reasoner = None
+        self.rcs_text("guest-rcs-answer", "joe@example.test")
+        self.drain()
+        [action] = self.actions()
+        self.assertEqual(self.store.task(action["id"])["state"], "proposed")
+        self.assertEqual((len(self.model.contexts), http.create_count, self.payloads), (1, 0, []))
+        self.rcs_review_delivery(texts, 1)
+        self.now += 1
+        self.rcs_approve("guest-rcs-approval", action["id"])
+        self.drain()
+        self.assertEqual(self.store.task(action["id"])["state"], "verified")
+        [event] = http.events.values()
+        self.assertEqual(event["attendees"], [{"email": "joe@example.test"}])
+        self.assertEqual((http.create_count, self.payloads), (1, []))
+
+    def test_gather_calendar_guest_handoff_rejects_an_answer_on_sms_to_an_rcs_question(self):
+        http, request = self.calendar_guest_voice_request()
+        texts = self.rcs_review_route()
+        self.gather_calendar_guest_handoff(request)
+        self.drain()
+        self.now += 1
+        self.rcs_review_delivery(texts, 0)
+        self.now += 1
+        self.pilot.reasoner = None
+        self.sms("joe@example.test", "handoff-wrong-route")
+        self.drain()
+        result = self.store.task(identity("owner", "conversation", "handoff-wrong-route"))["result"]
+        self.assertIn("couldn't match", result["reply"])
+        self.assertEqual((self.actions(), http.create_count), ([], 0))
+
+    def test_gather_calendar_guest_handoff_holds_its_queued_question_after_disconnect(self):
+        http, request = self.calendar_guest_voice_request()
+        self.gather_calendar_guest_handoff(request)
+        self.pilot.local_token_store.revoke("owner")
+        self.pilot.sync_google_disconnect("owner")
+        self.drain()
+        self.assertEqual((self.payloads, self.actions(), http.create_count), ([], [], 0))
+
+    def test_calendar_guest_handoff_reuses_a_repeat_but_stays_with_its_topic(self):
+        http, request = self.calendar_guest_voice_request()
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+
+        def speak(text):
+            reply = voice.generate(text, *voice.begin(text))
+            self.assertIsNone(reply["action_id"])
+            return reply["text"]
+
+        self.assertIn("each exact email address", speak(request))
+        self.assertIn("queued a text", speak("Text me instead."))
+        self.drain()
+        self.assertIn("awaiting delivery", speak("Text me instead."))
+        self.drain()
+        [handoff] = self.payloads
+        self.assertIn("Calendar draft", handoff["text"])
+        self.now += 1
+        self.deliver(0)
+
+        self.assertIn("579", speak("123 + 456"))
+        self.assertIn("queued a text", speak("Text me instead."))
+        self.drain()
+        self.assertEqual(len(self.payloads), 2)
+        self.assertEqual(self.payloads[1]["text"], "We can pick up here by text.")
+        self.now += 1
+        self.deliver(1)
+        self.pilot.reasoner = None
+        self.now += 1
+        self.sms("joe@example.test", "guest-after-unrelated-handoff")
+        self.drain()
+        self.assertEqual((self.actions(), http.create_count), ([], 0))
 
     def stream_calendar_work(
         self,

@@ -373,6 +373,7 @@ class LocalVoiceSession:
                     fast=True,
                     timings=timings,
                     pronunciation_playback=True,
+                    carrier_playback_unconfirmed=self._carrier_live is not None,
                 )
             with self.lock:
                 if not self.current(generation):

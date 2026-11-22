@@ -20,6 +20,75 @@ Voice confirms queuing. The outbox then records provider submission and matching
 delivery separately. A missing route or denied contact gives a spoken fallback.
 The standalone browser lab has no message adapter.
 
+## Carry a Calendar guest question into the text thread
+
+When a phone caller needs to clarify a meeting's guests, VANCE explains
+how to request the text handoff or repeat the complete meeting request
+on the call. The explicit handoff sends a short guest question without
+the event fields, names, guessed addresses or approval code. The saved
+draft stays bound to the authenticated call and current working context.
+A browser session with acknowledged playback can still take a spoken
+answer to its original question.
+
+A short text answer uses the saved date, time and meeting fields only
+when the matching handoff was delivered on that route before the answer.
+A guest answer has a 15-minute window from the original request. The
+handoff uses the existing two-minute dispatch window.
+A reply sent before the receipt prompts for a fresh answer. Another
+route, a different topic or retired context cannot complete that
+draft. Repeating the same handoff while it is pending observes its
+original task. A separate topic after delivery can start a neutral
+handoff. The guest list still needs a fresh Calendar review and owner
+approval before Google dispatch.
+
+A signed Bandwidth streaming loopback kept unacknowledged call audio
+out of heard history. The matching signed SMS fixture produced a
+review with the model offline, held an early approval and verified
+one booking with the two exact guests after the delivered review and
+new approval. Signed Gather and RCS fixtures exercised an early answer,
+a short no-guests retry, the native route, a route mismatch and Google
+disconnect. The local-session fixture observed one handoff for a repeat
+and kept the old draft out of a later topic's neutral text.
+
+### Reproduce the Calendar handoff checks
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/voice-repeat-handoff/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q -k calendar_guest_handoff test_pilot_bandwidth_voice.BandwidthVoiceTests
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-guest-handoff-release
+$wheel = (Get-Item .vance/wheels/calendar-guest-handoff-release/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..3 | ForEach-Object {
+    & $python -m unittest -q -k calendar_guest_handoff -k priority_control test_pilot_bandwidth_voice.BandwidthVoiceTests
+    if ($LASTEXITCODE) { throw 'The focused handoff tests failed' }
+}
+& $python -m unittest -v test_pilot_bandwidth_voice.BandwidthVoiceTests
+& $python -m unittest -q test_pilot_calendar_plan test_pilot_bandwidth_integration test_pilot_service test_pilot_voice_service test_pilot_context_handoff test_pilot_rbm.RbmTests test_pilot_profiles test_pilot_profile_threads test_pilot_privacy test_pilot_google test_pilot_google_review
+```
+
+The prior package sent a neutral text, lost the guest question at the
+channel switch, and offered a short spoken answer on the call.
+An intermediate build reused a guest question
+for a later topic. Its matching fixture caught this before the final
+build. The broad voice regression also found a priority-mute clear
+ordering failure. A synchronized loopback reproduced the failure after
+packet admission and before the capture-policy read. See the paired
+[mute fixture](drycrew-contact-loss.md#retire-queued-phone-audio-on-a-timed-priority-mute).
+The release passed all 139 phone-voice tests and 450 related tests,
+for 589 distinct tests. The ten focused cases passed three runs.
+The 159 packaged runtime files match source. Lint, formatting,
+targeted typing, compilation and dependency checks passed.
+
+These runs use signed fixtures, loopback audio and the Calendar connector
+against a fixture service. A physical call and handset delivery remain
+open. Bandwidth still needs to confirm outbound SMS eligibility and the
+minimum grant for the existing trial number using the saved refusal
+correlation. Owner runtime disabled, $0.
+
 ## Reuse the original text when the caller repeats the request
 
 A second “text me instead” during the same authenticated call or local

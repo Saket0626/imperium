@@ -429,6 +429,7 @@ class _Call:
     def _refresh_context(self, now):
         context, muted, review_required = voice_capture_policy(self.session.store, self.session.account_id)
         if muted or review_required:
+            self.stream.retire()
             raise BandwidthMediaError("bandwidth-media-session-unavailable")
         self._change_context(context, now)
 

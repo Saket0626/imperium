@@ -448,6 +448,11 @@ _EVENTS = {
         "robotic": "You can continue here by text.",
         "friend": "We can pick up here by text.",
     },
+    "text_handoff_calendar_guests": {
+        "butler": "For the Calendar draft, please reply with each guest's email address, or say no guests.",
+        "robotic": "Calendar draft: reply with each guest's email address or say no guests.",
+        "friend": "For the Calendar draft, send me each guest's email address or say no guests.",
+    },
     "text_handoff_queued": {
         "butler": "I have queued a text so we can continue there.",
         "robotic": "Text queued.",

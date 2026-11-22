@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — move a Calendar guest question from phone to text
+
+- The owner can say “text me instead” after a phone Calendar guest
+  question. The explicit handoff sends a short question on the existing
+  verified route and keeps the meeting and guest guesses out of the text.
+  A matching receipt and fresh reply complete the saved draft for review.
+- Signed Gather, streaming loopback, SMS and RCS fixtures cover the
+  approval boundary, delivery ordering, exact guests, no guests, a
+  different route, Google disconnect, repeats and a change of topic.
+- A signed priority mute between phone packet admission and capture now
+  clears submitted audio before ending the stream. A synchronized
+  loopback fixture reproduced the missing clear and verified the repair.
+- All 589 distinct packaged tests passed. The ten focused handoff and
+  mute tests passed on three runs. See docs/voice-text-handoff.md. Owner
+  disabled, saved outbound 403 unchanged, $0.
+
 ## Active increment — reuse a handoff when the caller repeats it
 
 - A repeat on the same authenticated call or local voice session observes

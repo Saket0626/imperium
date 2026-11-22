@@ -134,6 +134,7 @@ def respond(
     fast=False,
     timings=None,
     pronunciation_playback=False,
+    carrier_playback_unconfirmed=False,
 ):
     """Return verified presentation or an exact saved proposal, not model claims.
 
@@ -336,6 +337,8 @@ def respond(
                 timings["planning_path"] = "mail-recipient-correction"
         return revision_reply(preferences, transport, revision), action_id
     from .calendar_plan import (
+        GUEST_HANDOFF_VOICE,
+        GuestListQuestion,
         absolute_availability_action,
         acknowledge_unlinked_create,
         clarification,
@@ -488,6 +491,8 @@ def respond(
                     timings["apply_pronunciations"] = True
                 return response.text, None
         question = record_calendar_question(pilot.store, account, event_id, action, error, channel="voice")
+        if question and isinstance(error, GuestListQuestion) and carrier_playback_unconfirmed:
+            return GUEST_HANDOFF_VOICE, None
         return question or clarification(error, preferences=preferences, channel="voice"), None
     name, args = action["name"], action["arguments"]
     if name not in pilot.capabilities:

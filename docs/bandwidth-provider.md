@@ -586,6 +586,14 @@ and live outbound and handset acceptance remain open. This read changed
 no provider configuration. The owner runtime stayed disabled and spending
 was $0.
 
+The 20:30 UTC recheck on November 22 reproduced four HTTP 200 and four
+HTTP 403 results. The Messaging Application, its location link, the
+number assignment at that location, and the account product catalog could
+be read. The general number details, account Messaging settings, location
+SMS settings, and account HTTP Messaging settings were denied. The
+private support draft records the read-only correlations separately from
+the original outbound rejection. There was no submission to retry.
+
 ## Read the local submission and callback trace
 
 Use the exact outbound task ID to collect evidence from the local journal.
