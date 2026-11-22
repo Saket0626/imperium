@@ -7,6 +7,60 @@ handset → correction → approved Google action → verified handset reply pat
 still unaccepted because outbound Build SMS returns HTTP 403. No new live Google writes,
 carrier call, public ingress, paid resource or Hume audio were used.
 
+## Send one text outcome for a completed Calendar refresh
+
+The original correction turn and its Calendar read can become runnable
+together. When the read completes first, VANCE uses the already queued
+outcome or exact review on the same route. It records that association
+without sending a second status text. A definitely failed outbox reply
+leaves the ordinary fallback available. Later owner questions can still
+ask what happened.
+
+A read waiting to retry can produce a short acknowledgment. The outbox
+rechecks that the same read is still pending immediately before
+submission. If the read finishes or another correction supersedes it,
+the unsent acknowledgment stays out of the thread. A sent acknowledgment
+can still be followed by the outcome. Model history treats the status as
+working activity. Exact Calendar approval continues to require the
+delivered review.
+
+Signed RCS fixtures compared fast successful and failed reads, a
+rate-limit retry, and a definite terminal send failure. A contact pause
+held the progress text while the read settled. A separate signed
+correction superseded the read after the progress text was reserved.
+Both fixtures withheld the stale message. The approved calendar update
+still used one conditional PATCH in the success case.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/stale-guest-calendar/*.whl).FullName
+$focus = '-k','stale_guest_calendar_refresh','test_pilot_bandwidth_voice.BandwidthVoiceTests'
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-refresh-notice
+$wheel = (Get-Item .vance/wheels/calendar-refresh-notice/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..3 | ForEach-Object {
+    & $python -m unittest -q @focus
+    if ($LASTEXITCODE) { throw 'The focused Calendar tests failed' }
+}
+& $python -m unittest -q test_pilot_google test_pilot_receipts test_pilot_revisions test_pilot_google_review test_pilot_calendar_plan test_pilot_bandwidth_integration test_pilot_rbm.RbmTests test_pilot_profiles test_pilot_profile_threads test_pilot_privacy test_pilot_service test_pilot_context_handoff test_pilot_presence test_pilot_rbm_runtime test_pilot_sms_parts
+& $python -m unittest -v -k calendar -k stale_event test_pilot_bandwidth_voice.BandwidthVoiceTests test_pilot_voice_service.VoiceServiceTests
+```
+
+All 591 related tests and 39 Calendar call tests passed, for 630
+distinct packaged tests. The seven focused cases passed three runs.
+Five of those cases reproduced failures on the previous package. All
+159 packaged runtime files match source. Formatting, lint, compilation,
+dependencies, and typing for revisions and the store passed. The known
+engine type diagnostic reproduced.
+
+The test service recorded provider requests and inspectable event
+state. The saved Bandwidth outbound 403 still gates handset verification.
+Owner runtime disabled, $0.
+
 ## Recover a stale Calendar reschedule after an RSVP
 
 When a date-only update fails because the event changed, a fresh read

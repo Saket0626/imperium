@@ -1039,7 +1039,8 @@ class Store:
                 "OR m.content GLOB 'Last saved result:*' OR EXISTS("
                 "SELECT 1 FROM tasks t WHERE t.id=m.event_id AND t.account_id=m.account_id AND ("
                 "t.kind IN ('action','briefing') OR (t.kind='conversation' AND json_valid(t.result) "
-                "AND json_type(t.result,'$.presentation.work_status')='object')))) "
+                "AND (json_type(t.result,'$.presentation.work_status')='object' "
+                "OR json_type(t.result,'$.presentation.calendar_refresh_job')='text'))))) "
                 "THEN CASE WHEN c.event_id IS NOT NULL THEN ? ELSE ? END ELSE m.content END AS content,m.created,m.event_id,"
                 "CASE WHEN ? AND m.role='assistant' THEN COALESCE("
                 "(SELECT source.content FROM messages source WHERE source.account_id=m.account_id "
@@ -2477,6 +2478,19 @@ class Store:
 
     def work_notice_current(self, db, task):
         account_id, args = task["account_id"], task["args"]
+        if refresh := args.get("calendar_refresh_job"):
+            return (
+                db.execute(
+                    "SELECT 1 FROM tasks j JOIN revision_focus f ON f.account_id=j.account_id "
+                    "AND f.revision_id=json_extract(j.args,'$.revision_id') "
+                    "WHERE j.id=? AND j.account_id=? AND j.epoch=? AND j.kind='revision_reconcile' "
+                    "AND json_extract(j.args,'$.calendar_refresh')=1 "
+                    "AND json_extract(j.args,'$.messages_binding') IS ? "
+                    "AND j.state IN ('waiting','running') AND j.expires>?",
+                    (refresh, account_id, task["epoch"], args.get("messages_binding"), self.clock()),
+                ).fetchone()
+                is not None
+            )
         approval_for = args.get("approval_for")
         if not approval_for and args.get("body") in LEGACY_APPROVAL_NOTICES:
             parent = db.execute(
@@ -3196,6 +3210,8 @@ class Store:
                 metadata = {}
                 if task["kind"] == "conversation" and "approval_for" in presentation:
                     metadata["approval_for"] = presentation["approval_for"]
+                if task["kind"] == "conversation" and "calendar_refresh_job" in presentation:
+                    metadata["calendar_refresh_job"] = presentation["calendar_refresh_job"]
                 if task["kind"] == "conversation" and "work_status" in presentation:
                     metadata["status_reply_digest"] = _reply_digest(reply)
                     target = task["args"].get("status_target")

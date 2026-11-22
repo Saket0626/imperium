@@ -657,6 +657,80 @@ def for_turn(store, account_id, event_id):
     return result
 
 
+def finish_calendar_refresh_turn(store, task, revision, preferences):
+    """Coordinate the first text acknowledgment with its durable read and review."""
+    if (
+        not revision
+        or revision.get("event_id") != task["args"]["event_id"]
+        or not revision.get("original")
+        or not stale_calendar_update(revision["original"])
+    ):
+        return False
+    from .presence import current_db
+
+    account_id = task["account_id"]
+    route = task["args"].get("messages_binding")
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        job = db.execute(
+            "SELECT j.id,j.state,j.expires,r.state AS revision_state,"
+            "json_extract(j.result,'$.replacement_id') AS replacement_id "
+            "FROM tasks j JOIN action_revisions r ON r.id=? AND r.account_id=j.account_id AND r.epoch=j.epoch "
+            "WHERE j.id=? AND j.kind='revision_reconcile' AND j.account_id=? AND j.epoch=? "
+            "AND json_extract(j.args,'$.calendar_refresh')=1 "
+            "AND json_extract(j.args,'$.messages_binding') IS ?",
+            (
+                revision["id"],
+                identity(account_id, "revision_reconcile", "revision-reconcile:" + revision["id"]),
+                account_id,
+                task["epoch"],
+                route,
+            ),
+        ).fetchone()
+        if job is None:
+            return False
+        now = store.clock()
+        parent = job["replacement_id"] or job["id"]
+        parts = db.execute(
+            "SELECT id,state,expires,json_extract(args,'$.messages_binding') AS binding "
+            "FROM tasks WHERE account_id=? AND epoch=? AND kind='sms' AND parent=?",
+            (account_id, task["epoch"], parent),
+        ).fetchall()
+        covered = (
+            job["state"] in {"verified", "failed", "uncertain"}
+            and bool(parts)
+            and all(
+                part["binding"] == route
+                and current_db(db, account_id, part["id"])
+                and (
+                    part["state"] in {"submitted", "delivered", "uncertain"}
+                    or (part["state"] in {"waiting", "running"} and part["expires"] > now)
+                )
+                for part in parts
+            )
+        )
+        refreshed = revision | {
+            "state": job["revision_state"],
+            "reconciliation_job_state": job["state"] if job["expires"] > now else None,
+        }
+        if covered:
+            store.finish(
+                task, "verified", result={"presentation": {"calendar_refresh_notice": parent}}, _db=db
+            )
+            return True
+        reply = reply_before_model(refreshed, preferences=preferences)
+        if reply is None:
+            return False
+        result = {"reply": reply}
+        if job["revision_state"] == "reconcile-required" and refreshed["reconciliation_job_state"] in {
+            "waiting",
+            "running",
+        }:
+            result["presentation"] = {"calendar_refresh_job": job["id"]}
+        store.finish(task, "verified", result=result, reply=reply, _db=db)
+        return True
+
+
 def reply_before_model(revision, *, preferences=None, channel="sms"):
     if not revision:
         return None

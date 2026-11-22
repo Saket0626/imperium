@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — send one outcome for a completed Calendar refresh
+
+- If the Calendar read has already produced a reply or a fresh review
+  on the same text route, the initial turn records that outcome without
+  a second text. A definite send failure leaves the ordinary fallback
+  available.
+- Signed RCS fixtures confirmed the brief acknowledgment while a read
+  waited to retry. Completion withheld an unsent acknowledgment.
+  A newer owner correction withheld one after dispatch reservation.
+  The Calendar review and approval gate stayed in force.
+- All 630 distinct packaged tests passed. See docs/action-corrections.md.
+  Owner disabled, saved Bandwidth outbound 403 preserved, $0.
+
 ## Active increment — recover a stale Calendar reschedule after an RSVP
 
 - A fresh read of the same event can recover a date-only reschedule when

@@ -58,7 +58,7 @@ from imperium.pilot.rbm import RbmChannel, RbmTesterGrant
 from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, identity, utc
 from imperium.pilot.voice_service import build_voice_services
 from imperium.pilot.voice_analysis import FixtureTransport
-from test_pilot_google import GoogleHTTP
+from test_pilot_google import GoogleHTTP, Response
 from test_pilot_rbm import AGENT, TOKEN, RbmTests
 from test_pilot_voice_service import BASE, OWNER, SERVICE, Model
 
@@ -716,7 +716,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             "period", "before", correct=True, race="stale-review", refresh_stale="disconnect-after-review"
         )
 
-    def stale_calendar_guest_review(self, attendee_read):
+    def stale_calendar_guest_review(self, attendee_read, *, notice_order=None):
         http, request = self.calendar_guest_voice_request()
         texts = self.rcs_review_route()
         self.model.plan["action"]["arguments"]["attendees"] = ["joe@example.test"]
@@ -766,13 +766,69 @@ class BandwidthVoiceTests(unittest.TestCase):
         first_reply = len(texts)
         self.now += 1
         self.rcs_text("refresh-guest-reschedule", f"REVISE {stale['id']}: Friday of that week, same time.")
+        if notice_order is not None:
+            self.finish_stale_guest_review_in_order(notice_order, http, texts, first_reply, stale["id"])
         self.drain()
-        self.assertEqual([method for method, _, _ in http.calls[before:]], ["GET"])
+        expected_reads = 1 if notice_order in {None, "failed-outbox"} else 2
+        self.assertEqual([method for method, _, _ in http.calls[before:]], ["GET"] * expected_reads)
         self.assertEqual((http.create_count, http.patch_count, len(self.model.contexts)), (1, 0, 1))
         return http, texts, first_reply
 
+    def finish_stale_guest_review_in_order(self, notice_order, http, texts, first_reply, stale_id):
+        from imperium.pilot.privacy import require_sms_submission
+
+        refresh = self.store.claim()
+        self.assertEqual(refresh["kind"], "revision_reconcile")
+        if notice_order == "failed-outbox":
+            self.pilot._run_task(refresh)
+            with self.store.db() as db:
+                changed = db.execute(
+                    "UPDATE tasks SET state='failed',error='fixture-terminal-send-failure' "
+                    "WHERE parent=? AND kind='sms' AND state='waiting'",
+                    (refresh["id"],),
+                ).rowcount
+                self.assertEqual(changed, 1)
+            return
+
+        # This account's worker is serial. A retry delay allows the owner turn
+        # to observe a genuinely pending read using the regular scheduler.
+        http.override = lambda *_: Response(status=429)
+        self.pilot._run_task(refresh)
+        retry = self.store.task(refresh["id"])
+        self.assertEqual(retry["state"], "waiting")
+        paused_until = self.now + 30
+        if notice_order == "queued":
+            self.store.set_preferences(
+                "owner", {"temporary_restriction": {"channels": ["sms"], "until": paused_until}}
+            )
+        self.assertTrue(self.pilot.run_once())
+        if notice_order == "sent":
+            self.assertTrue(self.pilot.run_once())
+            [progress] = texts[first_reply:]
+            self.assertIn("I'm checking the current booking", progress["text"])
+        if notice_order == "reserved":
+            progress = self.store.claim()
+            self.assertEqual(progress["kind"], "sms")
+            self.assertTrue(self.store.prepare_sms(progress)["allowed"])
+            self.now += 1
+            self.rcs_text(
+                "replace-pending-refresh", f"REVISE {stale_id}: Friday December 4, 2026, same time."
+            )
+            self.assertEqual(self.store.task(refresh["id"])["state"], "cancelled")
+            with self.assertRaisesRegex(ProviderError, "work-notice-stale"):
+                require_sms_submission(self.store, self.pilot.local_token_store, progress)
+            self.store.finish(progress, "failed", error="work-notice-stale")
+        else:
+            self.now = retry["due"]
+            self.assertTrue(self.pilot.run_once())
+            self.assertEqual(self.store.task(refresh["id"])["state"], "failed")
+            if notice_order == "queued":
+                self.assertEqual(texts[first_reply:], [])
+                self.now = paused_until + 1
+
     def test_stale_guest_calendar_refresh_preserves_rsvp_with_a_fresh_approval(self):
         http, texts, first_reply = self.stale_calendar_guest_review("same")
+        self.assertEqual(len(texts[first_reply:]), 1)
         _, _, fresh = self.actions()
         proposal = self.store.task(fresh["id"])
         self.assertEqual(proposal["state"], "proposed")
@@ -814,6 +870,7 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_stale_guest_calendar_refresh_holds_changed_guests_for_confirmation(self):
         http, texts, first_reply = self.stale_calendar_guest_review("changed")
         self.assertEqual(len(self.actions()), 2)
+        self.assertEqual(len(texts[first_reply:]), 1)
         reply = "".join(item["text"] for item in texts[first_reply:])
         self.assertIn("guest list changed", reply)
         self.assertNotIn("unreviewed@example.test", reply)
@@ -823,7 +880,37 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_stale_guest_calendar_refresh_holds_an_incomplete_guest_read(self):
         http, texts, first_reply = self.stale_calendar_guest_review("incomplete")
         self.assertEqual(len(self.actions()), 2)
+        self.assertEqual(len(texts[first_reply:]), 1)
         self.assertNotIn("APPROVE ", "".join(item["text"] for item in texts[first_reply:]))
+        self.assertEqual(http.patch_count, 0)
+
+    def test_stale_guest_calendar_refresh_acknowledges_a_pending_read(self):
+        http, texts, first_reply = self.stale_calendar_guest_review("changed", notice_order="sent")
+        progress, outcome = [item["text"] for item in texts[first_reply:]]
+        self.assertIn("I'm checking the current booking", progress)
+        self.assertIn("guest list changed", outcome)
+        self.assertEqual(http.patch_count, 0)
+
+    def test_stale_guest_calendar_refresh_withholds_a_queued_progress_reply(self):
+        http, texts, first_reply = self.stale_calendar_guest_review("incomplete", notice_order="queued")
+        [outcome] = texts[first_reply:]
+        self.assertIn("change is on hold", outcome["text"])
+        history = self.store.history("owner", for_reasoning=True)
+        self.assertFalse(any("I'm checking the current booking" in item["content"] for item in history))
+        self.assertEqual(http.patch_count, 0)
+
+    def test_stale_guest_calendar_refresh_withholds_a_reserved_progress_reply(self):
+        http, texts, first_reply = self.stale_calendar_guest_review("changed", notice_order="reserved")
+        [outcome] = texts[first_reply:]
+        self.assertIn("guest list changed", outcome["text"])
+        self.assertEqual(http.patch_count, 0)
+
+    def test_stale_guest_calendar_refresh_replies_when_the_outbox_has_definitely_failed(self):
+        http, texts, first_reply = self.stale_calendar_guest_review(
+            "incomplete", notice_order="failed-outbox"
+        )
+        [fallback] = texts[first_reply:]
+        self.assertIn("change is on hold", fallback["text"])
         self.assertEqual(http.patch_count, 0)
 
     def finish_refreshed_clock_review(self, texts, http, stale_id, scenario):

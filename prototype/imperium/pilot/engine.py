@@ -511,6 +511,8 @@ class Pilot:
                     source_current=messages_current,
                     calendar_plan=metadata,
                 )
+        if revisions.finish_calendar_refresh_turn(self.store, task, revision, account["preferences"]):
+            return
         preflight = revisions.reply_before_model(revision, preferences=account["preferences"])
         if preflight is not None:
             return self._reply(task, preflight)
