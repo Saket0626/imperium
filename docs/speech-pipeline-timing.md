@@ -1,5 +1,71 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Grade admission after an echo packet shifts
+
+In the shifted quiet fixture, the first frame at the packet skip
+arrives about 160 ms into the stimulus. At its old position the two
+half-frame correlations explain about 0.2% and 0% of the energy.
+One packet ahead, those fits explain 93% and 92%. Around 300 ms,
+the original alignment has aged out, while both halves again have
+strong fits at the expected position.
+
+The first prototype moved the active alignment after a strong
+one-frame fit. The second only subtracted that isolated frame at
+the established gain. It left formal realignment to the existing
+second-frame check. Both versions required a recent same-stream
+match, two consistent halves, and already submitted playback. The
+original package failed the synthetic regression on a skipped
+packet, a repeated packet and a recently expired alignment. The
+isolated-frame prototype passed all three.
+
+On the signed quiet-speech replay, the isolated-frame prototype
+reduced the decoder-input RMS error in 160–320 ms from 1,084 to
+182 sample units. Vosk admitted “you stay for a short conversation”
+with every reported word at confidence 1.0. The shipping filter
+requests a repeat and admits the exact phrase when the clean
+restatement arrives. The prototype stays in the lab because it
+admitted an incomplete request.
+
+The probe now grades the admitted turn separately from the waveform
+and confidence scores. Its optional admission check fails if the
+caller text enters the journal with missing or substituted words,
+appears twice, or never arrives after a repeat. The JSONL report
+still records the outcome on failure.
+
+| Matched case | Current package | Isolated-frame prototype |
+| --- | --- | --- |
+| Shifted return, quiet speech | Exact after repeat | Incomplete turn admitted |
+| Shifted return, Friday correction | Exact first capture | Exact first capture |
+| Steady return, quiet speech | Exact first capture | Exact first capture |
+| Steady return, Friday correction | Exact first capture | Exact first capture |
+
+The packaged runs matched by caller, mixed stimulus, returned
+prefix and rendered reply hashes. The new check exited with failure
+on the prototype's shifted quiet case and passed the current
+package. The prototype completed the backchannel, returned speech
+and noise controls without a false clear. Its full Calendar replay
+and isolated retry both timed out while waiting for audio before
+the review. The current package's verified Calendar review and
+approval are recorded in the previous checkpoint.
+
+The source and shipping wheel each passed 77 focused tests. The
+private evidence retains both prototype traces, the isolated-frame
+patch and wheel, and the matched admission reports. The owner
+runtime stayed disabled at $0. The read-only handset check still
+shows SMS permission denial and an unconfigured RCS route.
+[Provider recheck](bandwidth-provider.md#read-the-build-account-product-catalog)
+
+```powershell
+$model = '.vance/vosk-acoustic-window/6'
+foreach ($arm in @('pending-phone-restatement','quiet-frame-bridge')) {
+    $wheel = Get-Item .vance/wheels/$arm/vance_pilot-0.1.0-py3-none-any.whl
+    $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+    foreach ($echo in @('shifted','steady')) {
+        ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py --source wheel --model $model --waveforms .vance/interruption-baseline-waveforms.json --echo $echo --require-accurate-admission --output .vance/NEW-$arm-$echo.jsonl
+    }
+}
+```
+
 ## Locate the quiet words lost during a shifted return
 
 The signed local probe records the exact decoder packet boundaries,

@@ -111,6 +111,17 @@ def compare(model, stimulus, expected, stimulus_start, capture_start, chunks, fr
     }
 
 
+def grade_admission(result, expected):
+    turns = [words(text) for text in result["fixture_transcripts"][1:]]
+    if any(turn != expected for turn in turns):
+        return "inexact-admitted"
+    if len(turns) > 1:
+        return "duplicate-admitted"
+    if result["transcript_readbacks"]:
+        return "exact-after-repeat" if turns and result["restatement_sent"] else "repeat-needed"
+    return "exact-first-capture" if turns else "missed"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
@@ -118,12 +129,14 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
     parser.add_argument("--echo", choices=tuple(_ECHO), required=True)
+    parser.add_argument("--require-accurate-admission", action="store_true")
     args = parser.parse_args()
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
     from vosk import Model, SetLogLevel
 
     SetLogLevel(-1)
     model = Model(str(args.model))
+    failed = False
     with WindowsPhoneSynthesizer() as synthesize, args.output.open("x", encoding="utf-8") as output:
         synthesize.prepare()
         opening = synthesize({"text": "How are you today?", "voice": {}}, Cancellation())
@@ -144,8 +157,15 @@ def main():
                 inspect_capture=lambda *capture: compare(model, stimulus, expected, *capture),
                 should_restate=lambda reply: reply == render_event("transcript_readback", channel="voice"),
             )
-            output.write(json.dumps({"source": args.source, "echo": args.echo, **result}) + "\n")
+            admission = grade_admission(result, expected)
+            failed |= admission not in {"exact-first-capture", "exact-after-repeat"}
+            output.write(
+                json.dumps({"source": args.source, "echo": args.echo, "admission": admission, **result})
+                + "\n"
+            )
             output.flush()
+    if args.require_accurate_admission and failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

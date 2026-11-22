@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — grade speech after echo alignment shifts
+
+- The synthetic trace shows where two unfiltered frames enter the
+  decoder. A bounded same-stream candidate reduced RMS error in
+  160–320 ms from 1,084 to 182. It still admitted the quiet request
+  with “could” missing and confidence 1.0. The candidate stays in
+  the lab. The new grade catches incomplete and duplicate turns.
+- The current filter obtains exact quiet words on a fresh repeat.
+  Both builds retained the steady cases and exact Friday correction.
+  Source and the current wheel passed 77 focused tests each.
+- Read-only SMS settings and the location SMS feature still return
+  403, and the owner's RCS route is unconfigured. Owner disabled,
+  $0. Next, use held-out quiet phrases to test recovery without
+  accepting dropped leading words. Live handset and call remain open.
+  [Echo admission evidence](docs/speech-pipeline-timing.md#grade-admission-after-an-echo-packet-shifts)
+
 ## Active increment — isolate quiet words lost during a shifted return
 
 - Native decoder input and aligned caller-only audio show that a
@@ -11,8 +27,8 @@
   kept the exact date correction with the first “wait” masked. Each
   verified one event after delivery of the bound RCS review and
   fresh approval.
-- Source and package each passed 77 tests. Next, evaluate a filter
-  that reacquires around the delay change with matched controls.
+- Source and package each passed 77 tests. The later echo
+  reacquisition experiment is recorded above.
   Owner disabled, $0. Actual handset and call remain open.
   [Quiet speech evidence](docs/speech-pipeline-timing.md#locate-the-quiet-words-lost-during-a-shifted-return)
 

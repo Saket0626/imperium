@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest echo admission evidence in docs/speech-pipeline-timing.md.
+  A candidate lowered residual error and admitted a quiet turn with
+  a missing opening word. It stays in the lab. The grade checks the
+  exact admitted words. SMS permissions still return 403 on read.
+  Owner disabled, $0.
+
 - Latest quiet speech evidence in docs/speech-pipeline-timing.md.
   An offline substitution isolated the shifted-return opening error
   to 160–320 ms. A clean restatement passed and the matched Calendar

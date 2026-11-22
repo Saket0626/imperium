@@ -33,6 +33,15 @@ evidence. The dashboard control is an independent trial check if a
 separate owner test is approved. The RCS readiness check still
 reports an unconfigured route and unverified handset delivery.
 
+A later read-only recheck returned the same application, scoped
+number and product catalog HTTP 200 responses. Messaging settings,
+general number details and the location SMS feature still returned
+403. The token reported an application role hint and no SMS role
+hint. Bandwidth still needs to identify the exact grant for a free
+trial send. The read-only check preserved the saved verified inbound
+receipt.
+The RCS route is still unconfigured. [Echo admission checkpoint](speech-pipeline-timing.md#grade-admission-after-an-echo-packet-shifts)
+
 The final source and exact wheel each passed 88 focused tests. All
 156 packaged runtime paths matched source. Formatting, lint,
 targeted typing, compilation and dependency checks passed.
