@@ -32,7 +32,7 @@ from imperium.pilot.service import Application
 from imperium.pilot.store import Store, encode, identity, review_text, utc
 from imperium.pilot.policy import contact_decision
 from test_pilot_bandwidth import Response, Session, token
-from test_pilot_google import CALENDAR_URL, GoogleHTTP
+from test_pilot_google import CALENDAR_URL, GoogleHTTP, Response as GoogleResponse
 
 
 class BandwidthIntegrationTests(unittest.TestCase):
@@ -346,6 +346,38 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 )
             ],
         )
+
+        partial = intake("handset-partial-lookup", "Check my calendar November 20, 2026 from 10 AM to 11 AM.")
+        partial_id = partial["result"]["action"]
+        self.assertEqual(len(provider.calls), 1)
+        provider.override = lambda *_args, **_kwargs: GoogleResponse(
+            {
+                "timeMin": "2026-11-20T16:00:00Z",
+                "timeMax": "2026-11-20T16:30:00Z",
+                "calendars": {"primary": {"busy": []}},
+            }
+        )
+        first_partial_result = len(self.payloads)
+        intake("handset-partial-approve", f"APPROVE {partial_id}")
+        rejected = self.store.task(partial_id)
+        self.assertEqual(rejected["state"], "failed")
+        self.assertEqual(rejected["error"], "calendar-coverage-incomplete")
+        self.assertIsNone(rejected["result"])
+        failure_text = handset_text(partial_id, since=first_partial_result)
+        self.assertIn("verify availability for the full time window", failure_text)
+        self.assertNotIn("No busy time", failure_text)
+
+        from imperium.pilot.local_voice import LocalVoiceSession
+
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        query = f"status {partial_id}"
+        spoken = voice.generate(query, *voice.begin(query))
+        self.assertIn("full time window", spoken["text"])
+        self.assertIsNone(spoken["action_id"])
+        self.assertEqual(spoken["timing"]["work_status"]["state"], "failed")
+        intake("handset-partial-repeat-approve", f"APPROVE {partial_id}")
+        self.assertEqual(len(provider.calls), 2)
 
         payload = {"to": "sam@example.test", "subject": "Lantern workshop", "body": "Can you come Thursday?"}
         plan["action"] = {"name": "gmail.send", "arguments": payload}

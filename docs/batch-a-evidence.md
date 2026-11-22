@@ -5,6 +5,54 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Verify the time window in a Calendar availability response
+
+The Google connector now requires the response start and end to match the
+reviewed request as instants. This accepts Google's equivalent UTC spelling
+for a local request with an offset. Missing, invalid, shorter, shifted or
+wider bounds leave the task failed with `calendar-coverage-incomplete`.
+VANCE explains that it couldn't verify the full time window. The saved
+status uses the same explanation on text and voice. Google's Freebusy
+response specifies both bounds. [Freebusy response reference](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query#response)
+
+The previous wheel verified a one-hour fixture request from a provider result
+that covered only half an hour and returned an empty busy list. It also
+accepted all eight alternate or unproven boundary cases. The updated
+authenticated Bandwidth fixture retains the full accepted review, rejects
+the partial read without a verified receipt, and sends a failure reply
+through fixture delivery. A later voice status lookup confirms the failure.
+Repeating the approval makes no additional Calendar request.
+
+The packaged live check used the isolated read-only Calendar rehearsal and
+the existing owner grant. One OAuth refresh and one live Freebusy request
+returned HTTP 200. Google's echoed bounds matched the exact reviewed window,
+the saved calendar data matched Google's response and fixture SMS carried
+the result in two parts. The temporary token copy was removed and the
+original token store matched its preflight hash. The run made zero Calendar
+event changes and zero carrier SMS submissions. The owner runtime remained
+disabled and spending was $0.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/freebusy-window
+$wheel = (Get-Item .vance/wheels/freebusy-window/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& ./.vance/rehearse-sms-calendar-window.ps1 -Mode fixture -Record freebusy-window-fixture-replay -WheelDirectory freebusy-window
+& ./.vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_bandwidth_integration test_pilot_google test_pilot_google_review test_pilot_calendar_plan test_pilot_profiles test_pilot_profile_threads test_pilot_receipts test_pilot_reply_evidence test_pilot_leads test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_service test_pilot_voice_service test_pilot_voice_worker_storage test_pilot_privacy
+& ./.vance/activity-env/Scripts/python.exe -m unittest -q -k calendar -k availability -k clock_answer test_pilot_bandwidth_voice
+```
+
+All 606 packaged regression tests and 41 related phone tests passed. Three
+focused checks passed three times each. All 160 runtime files matched the
+wheel. Lint, formatting, compilation and dependency checks passed. The
+targeted type check still reports the existing `isinstance` argument
+diagnostic in `engine.py`.
+
+The live run used the same private launcher with a fresh record name and
+the DPAPI-protected connection. Its report and the wheel hashes are in
+`.vance/freebusy-window-evidence-index.json`. Real handset acceptance still
+depends on authorization for the existing Bandwidth number.
+
 ## Rehearse authenticated SMS against live Calendar availability
 
 On November 22, 2026 at 23:20 UTC, the packaged pilot processed a challenge,

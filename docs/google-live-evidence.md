@@ -9,6 +9,8 @@ The [November 22 rehearsal](batch-a-evidence.md#rehearse-authenticated-sms-again
 also reached live Calendar from an authenticated SMS fixture and matched
 the saved result to Google's response. That run used a read-only Calendar
 request after separate fixture approval and delivered two fixture SMS parts.
+The [coverage follow-up](batch-a-evidence.md#verify-the-time-window-in-a-calendar-availability-response)
+also compared Google's returned bounds with the reviewed time window.
 
 ## Connection
 

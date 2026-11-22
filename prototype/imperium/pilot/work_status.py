@@ -304,6 +304,14 @@ def _render(db, task, account, now, channel):
     if state == "failed":
         if task.get("error") == "calendar-version-changed" and task["args"]["name"] == "calendar.update":
             return render_event("calendar_review_stale", preferences=preferences, channel=channel), evidence
+        if (
+            task.get("error") == "calendar-coverage-incomplete"
+            and task["args"]["name"] == "calendar.availability"
+        ):
+            evidence["resolution"] = "calendar-coverage-incomplete"
+            return render_event(
+                "calendar_coverage_incomplete", preferences=preferences, channel=channel
+            ), evidence
         return render_event(
             "failed",
             "A completed effect wasn't verified. Review activity before retrying.",

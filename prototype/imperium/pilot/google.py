@@ -1450,6 +1450,13 @@ class GoogleConnector:
                 "calendarExpansionMax": 10,
             },
         )
+        try:
+            covered = (self._instant(result.get("timeMin")), self._instant(result.get("timeMax")))
+        except ProviderError:
+            raise ProviderError("calendar-coverage-incomplete") from None
+        requested = (self._instant(args["time_min"]), self._instant(args["time_max"]))
+        if covered != requested:
+            raise ProviderError("calendar-coverage-incomplete")
         rows = result.get("calendars")
         if type(rows) is not dict or any(item not in rows for item in calendars):
             raise ProviderError("calendar-coverage-incomplete")

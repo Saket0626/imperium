@@ -132,12 +132,14 @@ class GoogleHTTP:
             items = kwargs["json"]["items"]
             return Response(
                 {
+                    "timeMin": kwargs["json"]["timeMin"],
+                    "timeMax": kwargs["json"]["timeMax"],
                     "calendars": {
                         item["id"]: {"errors": [{"reason": "notFound"}]}
                         if self.busy_error
                         else {"busy": [{"start": "2026-11-17T15:00:00Z", "end": "2026-11-17T16:00:00Z"}]}
                         for item in items
-                    }
+                    },
                 }
             )
         if "/calendars/" in url and "/events" in url:
@@ -1000,6 +1002,36 @@ class GoogleTests(unittest.TestCase):
         self.http.busy_error = True
         with self.assertRaisesRegex(ProviderError, "calendar-coverage-incomplete"):
             self.execute("calendar.availability", args)
+
+    def test_freebusy_response_must_cover_the_exact_reviewed_window(self):
+        args = {"time_min": "2026-11-20T09:00:00-06:00", "time_max": "2026-11-20T10:00:00-06:00"}
+        valid = {
+            "timeMin": "2026-11-20T15:00:00.000Z",
+            "timeMax": "2026-11-20T16:00:00.000Z",
+            "calendars": {"primary": {"busy": []}},
+        }
+        self.http.override = lambda *_args, **_kwargs: Response(valid)
+        receipt = self.execute("calendar.availability", args)
+        self.assertTrue(receipt.verified)
+        self.assertEqual(receipt.data["time_min"], args["time_min"])
+        self.assertEqual(receipt.data["time_max"], args["time_max"])
+        for change in (
+            {"timeMax": "2026-11-20T15:30:00Z"},
+            {"timeMin": "2026-11-20T15:30:00Z"},
+            {"timeMin": "2026-11-20T14:00:00Z", "timeMax": "2026-11-20T15:00:00Z"},
+            {"timeMin": "2026-11-20T14:59:00Z", "timeMax": "2026-11-20T16:01:00Z"},
+            {"timeMin": "2026-11-20T15:00:00"},
+            {"timeMax": "unknown"},
+            {"timeMin": None},
+            {"timeMax": None},
+        ):
+            with self.subTest(change=change):
+                response = {key: value for key, value in (valid | change).items() if value is not None}
+                self.http.override = lambda *_args, **_kwargs: Response(response)
+                with self.assertRaisesRegex(ProviderError, "^calendar-coverage-incomplete$") as error:
+                    self.execute("calendar.availability", args)
+                self.assertFalse(error.exception.uncertain)
+                self.assertFalse(error.exception.retryable)
 
     def test_invalid_inputs_do_not_reach_provider(self):
         cases = [

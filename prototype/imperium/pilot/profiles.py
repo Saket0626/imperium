@@ -335,6 +335,11 @@ _EVENTS = {
         "robotic": "Request failed. ",
         "friend": "I couldn't complete that request. ",
     },
+    "calendar_coverage_incomplete": {
+        "butler": "I could not verify availability for the full time window.",
+        "robotic": "Availability for the full time window is unverified.",
+        "friend": "I couldn't verify the full time window on your calendar.",
+    },
     "model_timeout": {
         "butler": "I could not prepare a reply in time.",
         "robotic": "Reply timed out.",

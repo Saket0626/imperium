@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — verify the returned Calendar availability window
+
+- The connector compares the approved time range with the returned bounds
+  by instant. Incomplete or mismatched results save a failure rather than
+  availability. Text and voice status explain the coverage gap.
+- The previous wheel verified a half-hour result for an hour-long fixture
+  request. The updated fixture rejects it, delivers the failure text and
+  prevents repeat approval from issuing a new read. Live Google confirmed
+  the exact bounds in one read after one OAuth refresh, both HTTP 200.
+- All 647 related packaged tests passed. Three focused checks passed three
+  times each. The engine type check retains its existing diagnostic.
+- The original connection and SMS evidence were preserved. Actual handset
+  testing still requires Bandwidth outbound access. Owner disabled, $0.
+  See docs/batch-a-evidence.md.
+
 ## Verification increment — exercise the real Calendar read from an SMS fixture
 
 - The packaged worker used the owner's existing Google grant in a temporary

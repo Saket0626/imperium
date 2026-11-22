@@ -1346,6 +1346,11 @@ class Pilot:
                 message = render_event(
                     "calendar_review_stale", preferences=self.store.account(task["account_id"])["preferences"]
                 )
+            elif failure.code == "calendar-coverage-incomplete" and task["kind"] == "action":
+                message = render_event(
+                    "calendar_coverage_incomplete",
+                    preferences=self.store.account(task["account_id"])["preferences"],
+                )
             elif task["kind"] == "revision_reconcile" and task["args"].get("calendar_refresh"):
                 message = render_event(
                     "calendar_refresh_guests_changed"

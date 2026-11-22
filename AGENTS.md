@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest Calendar availability coverage evidence in docs/batch-a-evidence.md.
+  The connector verifies the exact returned window and reports partial
+  coverage plainly. Live read and fixture delivery passed. Owner disabled, $0.
+
 - Latest Batch A live Calendar evidence in docs/batch-a-evidence.md. One
   exact read used an isolated copy of the owner connection after authenticated
   fixture review and approval. Carrier 403 still open, owner disabled, $0.
