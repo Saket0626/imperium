@@ -11,6 +11,7 @@ from datetime import datetime, date, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .contracts import ProviderError
+from .policy import mail_recipient_change, mentioned_addresses, unquoted_instructions
 from .presence import private_action
 from .store import encode, identity, utc
 
@@ -927,6 +928,16 @@ def canonical_replacement(revision, name, arguments, text):
     result = {**before, **arguments}
     literals = literal_fields(text)
     result.update(literals)
+    request = EXPLICIT.fullmatch(text.strip())
+    repair = REPAIR.fullmatch(text.strip())
+    instructions = unquoted_instructions(request[2] if request else repair[1] if repair else text)
+    recipient = None
+    if name in {"gmail.send", "gmail.reply"}:
+        requested, recipient = mail_recipient_change(instructions)
+        if requested and recipient is None:
+            raise ProviderError("revision-recipient-needs-clarification")
+        if recipient is not None:
+            result["to"] = recipient
     protected = {
         "to",
         "attendees",
@@ -941,7 +952,8 @@ def canonical_replacement(revision, name, arguments, text):
         "start",
         "end",
     }
-    cues = re.sub(r'"(?:[^"\\]|\\.)*"', '""', text).lower()
+    cues = instructions.lower()
+    addresses_in_request = set(mentioned_addresses(cues))
     for key in protected:
         if key not in result or (key in before and result.get(key) == before[key]) or key in literals:
             continue
@@ -949,13 +961,15 @@ def canonical_replacement(revision, name, arguments, text):
             result.pop(key)
             continue
         permitted = False
-        if key in {"to", "attendees"}:
-            addresses = [result[key]] if key == "to" else result[key]
+        if key == "to":
+            permitted = recipient is not None and result[key] == recipient
+        elif key == "attendees":
+            addresses = result[key]
             permitted = (
                 type(addresses) is list
                 and bool(re.search(r"recipient|attendee|send|email|with|instead", cues))
                 and (
-                    all(type(a) is str and a.lower() in text.lower() for a in addresses)
+                    all(type(a) is str and a.lower() in addresses_in_request for a in addresses)
                     if addresses
                     else bool(re.search(r"remove|clear|no attendees|without (?:guests|attendees)", cues))
                 )
@@ -1050,6 +1064,15 @@ def awaiting_details(store, revision):
             "UPDATE action_revisions SET state='awaiting-details' WHERE id=? AND state IN ('ready','awaiting-details','effect-verified')",
             (revision["id"],),
         )
+
+
+def replacement_clarification(revision, error):
+    question = (
+        'Which email address should I use instead? Say or text "change the recipient to" followed by the address.'
+        if error.code == "revision-recipient-needs-clarification"
+        else "What exact change should I use?"
+    )
+    return clarification_reply(revision, question, trusted=True)
 
 
 def clarification_reply(revision, reply, *, trusted=False):

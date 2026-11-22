@@ -1618,7 +1618,9 @@ class Store:
                 return None
             from .contacts import bind
 
-            contact = bind(db, account_id, event_id, name, args, mail_contact, self.clock())
+            contact = bind(
+                db, account_id, event_id, name, args, mail_contact, self.clock(), revision_id=revision_id
+            )
             self._calendar_proof(db, account_id, event_id, name, args, calendar_plan)
             mail_literal = self._mail_literal(db, account_id, event_id, name, args, repaired=mail_repair)
             action_id = self._enqueue(
@@ -1913,7 +1915,16 @@ class Store:
             from .contacts import bind
 
             source = json.loads(active[0])
-            contact = bind(db, task["account_id"], source["event_id"], name, args, mail_contact, self.clock())
+            contact = bind(
+                db,
+                task["account_id"],
+                source["event_id"],
+                name,
+                args,
+                mail_contact,
+                self.clock(),
+                revision_id=revision_id,
+            )
             mail_literal = self._mail_literal(
                 db, task["account_id"], source["event_id"], name, args, repaired=mail_repair
             )

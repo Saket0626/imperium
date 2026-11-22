@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest recipient correction evidence in docs/batch-a-evidence.md.
+  An explicit recipient edit uses the owner's address. A replacement
+  with the same contact rechecks that contact through dispatch.
+  Owner disabled, $0.
+
 - Latest timed priority mute evidence in docs/drycrew-contact-loss.md.
   A valid reordered mute retires the call. Bandwidth clears previously
   submitted audio on the same stream. Six paired loopback trials.

@@ -1,5 +1,6 @@
 """Owner-confirmed local contacts. A contact supplies identity, never permission."""
 
+import json
 import math
 import re
 import secrets
@@ -100,10 +101,28 @@ def context(contact):
     }
 
 
-def bind(db, account_id, event_id, operation, arguments, contact, now):
+def bind(db, account_id, event_id, operation, arguments, contact, now, *, revision_id=None):
     """Freeze the observed contact revision into the action before queueing."""
-    if contact is None or operation != "gmail.send":
+    if operation != "gmail.send":
         return {}
+    if contact is None:
+        if revision_id is None:
+            return {}
+        target = db.execute(
+            "SELECT t.args FROM action_revisions r JOIN tasks t ON t.id=r.target_id AND t.account_id=r.account_id "
+            "WHERE r.account_id=? AND r.id=? AND t.kind='action'",
+            (account_id, revision_id),
+        ).fetchone()
+        previous = json.loads(target[0]) if target is not None else {}
+        if (
+            "mail_contact" not in previous
+            or previous.get("name") != operation
+            or previous["arguments"].get("to") != arguments.get("to")
+        ):
+            return {}
+        if not current(db, account_id, previous, now):
+            raise ProviderError(CONFIRMATION_NEEDED)
+        return {"mail_contact": previous["mail_contact"]}
     source = db.execute(
         "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
         (account_id, event_id),

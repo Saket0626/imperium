@@ -28,6 +28,14 @@ _MAX_AGE = {"news": 4 * 3600, "markets": 30 * 60, "meetings": 12 * 3600, "busine
 _QUOTED_DATA = re.compile(r'"(?:[^"\\]|\\.)*"|`[^`]*`|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\'\n]*\'(?!\w)')
 _MAIL_ADDRESS = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:[a-z0-9-]+\.)+[a-z]{2,63}"
 _ADDRESS_IN_TEXT = re.compile(_MAIL_ADDRESS, re.IGNORECASE)
+_MAIL_RECIPIENT_CHANGE = re.compile(
+    r"^\s*(?:please\s+)?(?:(?:change|switch|set|update)\s+(?:the\s+)?(?:e-?mail\s+)?recipient\s+to|"
+    r"(?:send|address)\s+(?:it|(?:the\s+)?(?:e-?mail|message|draft))\s+to|(?:send|e-?mail)\s+to)\s+",
+    re.IGNORECASE,
+)
+_MAIL_RECIPIENT_REMAINDER = re.compile(
+    r"(?:\s+instead)?(?:\s*[.!]\s*(?:keep\b.*)?|\s+and\s+keep\b.*)?\s*$", re.IGNORECASE | re.DOTALL
+)
 _DIRECT_MAIL_PREFIX = (
     r"^\s*(?:(?:please|can you|could you|would you)\s+){0,2}"
     r"(?:(?:draft (?:and|then) )?send (?:(?:an?|the) )?(?:e-?mail|message|note) to|e-?mail)\s+"
@@ -64,9 +72,32 @@ def owner_mail_alias(text):
     """Return a named destination only when no unquoted address competes with it."""
     text = text.strip()
     match = _DIRECT_MAIL_ALIAS.match(text)
-    if match is not None and not _ADDRESS_IN_TEXT.search(_QUOTED_DATA.sub(" ", text[match.end() :])):
+    if match is not None and not _ADDRESS_IN_TEXT.search(unquoted_instructions(text[match.end() :])):
         return match["alias"]
     return None
+
+
+def unquoted_instructions(text: str) -> str:
+    return _QUOTED_DATA.sub(" ", text)
+
+
+def mentioned_addresses(instructions: str) -> list[str]:
+    return _ADDRESS_IN_TEXT.findall(instructions)
+
+
+def mail_recipient_change(instructions: str) -> tuple[bool, str | None]:
+    """Recognize a direct recipient edit. An incomplete edit still needs clarification."""
+    request = _MAIL_RECIPIENT_CHANGE.match(instructions)
+    if request is None:
+        return False, None
+    recipient = _ADDRESS_IN_TEXT.match(instructions, request.end())
+    if (
+        recipient is None
+        or _MAIL_RECIPIENT_REMAINDER.fullmatch(instructions[recipient.end() :]) is None
+        or any(address != recipient[0] for address in mentioned_addresses(instructions))
+    ):
+        return True, None
+    return True, recipient[0]
 
 
 def owner_names_mail_destination(text, recipient):
@@ -77,7 +108,7 @@ def owner_names_mail_destination(text, recipient):
     match = _DIRECT_MAIL_RECIPIENT.match(text)
     if match is None or match["address"] != recipient:
         return False
-    suffix = _QUOTED_DATA.sub(" ", text[match.end() :])
+    suffix = unquoted_instructions(text[match.end() :])
     return all(other[0] == recipient for other in _ADDRESS_IN_TEXT.finditer(suffix))
 
 
@@ -102,7 +133,7 @@ def explicit_review_only(text):
     """
     if type(text) is not str:
         return True
-    instructions = _QUOTED_DATA.sub(" ", text).casefold()
+    instructions = unquoted_instructions(text).casefold()
     if re.search(
         r"\b(?:do not|don't|don’t|never)\s+send\b|\b(?:for|pending|awaiting)\s+(?:(?:my|your|owner|explicit)\s+)?(?:review|approval|confirmation)\b|\blet me (?:review|approve)\b|\bshow me (?:before|first)\b",
         instructions,

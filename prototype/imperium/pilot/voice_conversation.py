@@ -512,9 +512,9 @@ def respond(
         try:
             args = revisions.canonical_replacement(revision, name, args, text)
             validate_arguments(pilot.capabilities[name]["parameters"], args)
-        except ProviderError:
+        except ProviderError as error:
             revisions.awaiting_details(pilot.store, revision)
-            return revisions.clarification_reply(revision, "What exact change should I use?"), None
+            return revisions.replacement_clarification(revision, error), None
     if len(name + encode(args)) > 1000:
         return "That action is too long for the exact text review. Please shorten the request.", None
     proposal_started = time.monotonic()

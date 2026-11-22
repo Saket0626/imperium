@@ -729,11 +729,9 @@ class Pilot:
             try:
                 args = revisions.canonical_replacement(revision, name, args, text)
                 validate_arguments(self.capabilities[name]["parameters"], args)
-            except ProviderError:
+            except ProviderError as error:
                 revisions.awaiting_details(self.store, revision)
-                return self._reply(
-                    task, revisions.clarification_reply(revision, "What exact change should I use?")
-                )
+                return self._reply(task, revisions.replacement_clarification(revision, error))
         allowed = self.store.permitted(account_id, name, args)
         proposal = name + " " + encode(args)
         if len(proposal) > 1000:

@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Active increment — preserve recipient identity through a correction
+
+- A recipient edit uses the exact unquoted owner address. Unclear requests
+  ask for one address. The replacement retains its saved contact revision
+  when the recipient is unchanged and rechecks it at review and dispatch.
+- Signed text and local voice fixtures exercised the corrected recipient,
+  quoted message data, fresh approval, and a contact edit before restart.
+  All 654 targeted packaged tests passed. See docs/batch-a-evidence.md.
+  Owner disabled, saved outbound 403 unchanged, $0.
+
 ## Active increment — preserve priority mute and clear queued phone audio
 
 - A reordered authenticated mute can take effect within the existing

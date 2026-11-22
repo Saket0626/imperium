@@ -5,6 +5,57 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Keep recipient identity through a correction
+
+An email address inside a quoted body supplies message content. A change
+to the `To` field needs an explicit instruction with one exact address.
+The host uses that address even if the model carries forward the old one.
+An ambiguous recipient edit asks for the exact address in text or voice.
+Calendar attendee changes also check full addresses outside quoted text.
+The previous operation and any replacement keep separate review states.
+
+When the recipient still comes from the original saved contact, the
+replacement carries the contact revision forward. Review and dispatch
+recheck it. Editing the body or subject does not let the draft keep an
+address that was changed or removed from the contact list.
+
+Three signed SMS scenarios and a cross-channel local voice scenario
+reproduced gaps on the previous wheel. The updated fixtures withheld a
+model-selected address found only in the message body, queued the exact
+new address only after approval, blocked a changed contact after approval
+and journal reopen, and recovered from an ambiguous spoken correction
+with a fresh review. Duplicate approval produced one verified fixture
+message with the expected header and body. The other scenarios made zero
+Gmail requests. These runs use signed fixture webhooks, local voice and a
+fixture mailbox. The saved outbound HTTP 403 still gates the handset run.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/timed-priority-mute/*.whl).FullName
+$focus = '-k','correction_does_not_treat','-k','correction_uses_the_explicit','-k','correction_keeps_contact','-k','correction_asks_for_one','test_pilot_draft_review'
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/corrected-recipient-ship
+$wheel = (Get-Item .vance/wheels/corrected-recipient-ship/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..4 | ForEach-Object { & $python -m unittest -q @focus }
+& $python -m unittest -q test_pilot_draft_review test_pilot_google test_pilot_google_review test_pilot_reply_evidence
+& $python -m unittest -q test_pilot_revisions test_pilot_calendar_plan test_pilot_context_handoff test_pilot_privacy
+& $python -m unittest -q test_pilot_service test_pilot_bandwidth_integration test_pilot_messages test_pilot_rbm_runtime
+& $python -m unittest -q test_pilot_voice_service test_pilot_local_voice
+& $python -m unittest -q -k correction -k review -k handoff test_pilot_bandwidth_voice
+```
+
+All 654 targeted packaged tests passed. The four regressions failed
+on the previous package and passed four repeated runs on the update.
+The paired mailbox trace confirmed one write to the old contact on
+the previous wheel and zero requests after the fix. Formatting, lint,
+compilation and dependency checks passed, and 159 packaged files
+matched source. Targeted typing reproduced one existing diagnostic
+in the engine, with no new diagnostics. Owner runtime disabled, $0.
+
 ## Keep queued review texts inside the proposal deadline
 
 The outbox saves a proposal link for ordinary Twilio approval prompts
