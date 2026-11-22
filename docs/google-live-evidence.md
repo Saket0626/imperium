@@ -79,3 +79,60 @@ automated tests is synthetic; the workflows above used the real Google APIs.
 
 Dedicated SMS provisioning, authorized HTTPS ingress, actual owner-phone
 conversation, live scheduled SMS and calls remain separate open criteria.
+
+## Recover a timed-out Gmail send using both identifiers
+
+If the connector has a saved Gmail API message ID, it still verifies
+that exact message directly. When a write was reserved but the API ID
+never reached the journal, both explicit reconciliation and reopening
+the same operation search Sent for the submitted RFC Message-ID or the
+unique VANCE operation marker in one bounded list request. Google
+documents both search operators and the API's shared query syntax.
+[Gmail search operators](https://support.google.com/mail/answer/7190?hl=en)
+· [Gmail messages.list](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list)
+
+The lookup requires one candidate and a complete returned page, then
+verifies the raw message. It checks the exact sender, recipient, subject,
+body, digest and reply thread. A rewritten RFC ID needs the exact operation
+marker. A legacy message without the marker can still use its original
+RFC ID. Empty, ambiguous, incomplete or mismatched evidence leaves the
+operation unconfirmed. Recovery makes no second Gmail write. A Sent
+receipt still leaves recipient delivery unconfirmed.
+
+The prior package left a rewritten message unresolved on reopening. It
+also accepted an RFC match while a separate message matched the operation
+marker. The updated fixtures recovered the exact original after a timeout
+and a journal failure, verified a reply in its original thread, and held
+the conflicting pair without fetching either raw candidate. These results
+use the real connector against synthetic Gmail. The combined query has no
+new live validation. The earlier legacy probe with a rewritten RFC ID and
+no operation marker remains uncertain.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/reconciled-action-notice/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v -k rewritten_send_timeout -k reconciliation_holds_when -k accepted_id_survives -k unknown_send_without test_pilot_google
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/gmail-recovery-candidates
+$wheel = (Get-Item .vance/wheels/gmail-recovery-candidates/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k rewritten_send_timeout -k reconciliation_holds_when -k read_only_recovery_rejects -k journal_failure_after_acceptance -k legacy_missing_operation_marker -k reply_preserves_thread -k accepted_id_survives -k unknown_send_without test_pilot_google
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_leads test_pilot_calendar_plan test_pilot_receipts
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_service test_pilot_sms_parts test_pilot_profiles test_pilot_profile_threads test_pilot_draft_review test_pilot_reply_evidence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_messages test_pilot_rbm_runtime test_pilot_rbm
+& $python -m unittest -q test_pilot_voice_service test_pilot_local_voice test_pilot_voice_worker_storage
+& $python -m unittest -q -k status -k exact_review -k google_disconnect test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_adversarial test_pilot_number_verification test_pilot_readiness
+```
+
+All 834 distinct packaged tests passed, including 165 Google and
+related workflow cases. The eight focused cases passed four packaged
+runs. All 158 packaged runtime files matched source. Ruff, targeted
+typing, compilation and dependency checks passed.
+
+The owner runtime stayed disabled and spending was $0. The saved
+Bandwidth HTTP 403 still needs a provider determination on outbound
+SMS access for the existing trial before another live send.

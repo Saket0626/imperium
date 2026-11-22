@@ -927,7 +927,6 @@ class GoogleConnector:
                 args,
                 thread_id,
                 authorized,
-                search_marker=True,
             )
         return self._reconcile_calendar(operation, args, operation_id, digest, authorized)
 
@@ -1324,7 +1323,7 @@ class GoogleConnector:
             actual_message_id = str(message["Message-ID"]).strip()
             if (
                 not re.fullmatch(r"<[^<>\s]{1,500}>", actual_message_id)
-                or (not require_operation_marker and actual_message_id != message_id)
+                or (not markers and actual_message_id != message_id)
                 or str(message.get("X-Vance-Operation", "")).strip() != digest
                 or str(message.get("Subject", "")) != args["subject"]
                 or type(body) is not str
@@ -1348,9 +1347,7 @@ class GoogleConnector:
             },
         )
 
-    def _reconcile_mail(
-        self, operation, operation_id, digest, message_id, args, thread_id, authorized, *, search_marker=False
-    ):
+    def _reconcile_mail(self, operation, operation_id, digest, message_id, args, thread_id, authorized):
         operation_hash = _digest([self.account_id, operation_id])
         saved = self.tokens.operation(self.account_id, operation_id, digest)
         if saved is None:
@@ -1371,30 +1368,20 @@ class GoogleConnector:
                 raise ProviderError("gmail-outcome-unknown", uncertain=True)
             sent_id = receipt["message_id"]
         else:
-            # Search only for identities bound to this operation. Subject or
-            # content alone cannot distinguish legitimate identical sends.
-            params = {"q": "rfc822msgid:" + message_id[1:-1], "labelIds": "SENT", "maxResults": 2}
-            result = self._call(
-                [GMAIL_READ],
-                authorized,
-                "GET",
-                GMAIL_URL + "/messages",
-                params=params,
-            )
+            # Check the union so a retained RFC ID cannot hide a different
+            # matching copy with a rewritten ID. Subject/content are not keys.
+            query = f"rfc822msgid:{message_id[1:-1]} OR header:X-Vance-Id:{operation_hash}"
+            try:
+                result = self._call(
+                    [GMAIL_READ],
+                    authorized,
+                    "GET",
+                    GMAIL_URL + "/messages",
+                    params={"q": query, "labelIds": "SENT", "maxResults": 2},
+                )
+            except ProviderError:
+                raise ProviderError("gmail-outcome-unknown", uncertain=True) from None
             rows = result.get("messages", [])
-            if search_marker and rows == [] and result.get("nextPageToken") in (None, ""):
-                try:
-                    result = self._call(
-                        [GMAIL_READ],
-                        authorized,
-                        "GET",
-                        GMAIL_URL + "/messages",
-                        params=params | {"q": f"header:X-Vance-Id:{operation_hash}"},
-                    )
-                except ProviderError:
-                    raise ProviderError("gmail-outcome-unknown", uncertain=True) from None
-                rows = result.get("messages", [])
-                require_operation_marker = True
             if (
                 type(rows) is not list
                 or len(rows) != 1

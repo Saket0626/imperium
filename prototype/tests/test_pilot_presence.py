@@ -1091,9 +1091,11 @@ os._exit(23)
                 self.assertEqual(mailbox.calls[before:], [])
                 self.assertEqual(receipt, saved_receipt)
             else:
-                self.assertEqual([call[0] for call in mailbox.calls[before:]], ["GET"] * 3)
+                self.assertEqual([call[0] for call in mailbox.calls[before:]], ["GET"] * 2)
+                marker = str(message["X-Vance-Id"])
                 self.assertEqual(
-                    mailbox.calls[before + 1][2]["params"]["q"], "header:X-Vance-Id:" + message["X-Vance-Id"]
+                    mailbox.calls[before][2]["params"]["q"],
+                    f"rfc822msgid:{marker}@vance.invalid OR header:X-Vance-Id:{marker}",
                 )
             self.assertEqual(self.store.task(original)["state"], "verified")
             self.assertEqual(self.store.task(original)["result"], receipt)

@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — reconcile Gmail writes using both message identifiers
+
+- Reopening an operation without a saved Gmail API ID can now recover
+  its exact rewritten message through the same bounded Sent query as
+  owner reconciliation. A second candidate leaves the action unconfirmed.
+- Fixture recovery used Gmail reads only and preserved the original
+  send, exact recipient and reply thread. All 834 packaged tests passed.
+  The old legacy probe remains uncertain. See docs/google-live-evidence.md.
+  Owner disabled, $0. The saved Bandwidth 403 still gates physical handset
+  verification.
+
 ## Active increment — refresh pending action notices when reconciliation verifies a result
 
 - An unsent uncertainty notice is replaced by the current saved receipt.

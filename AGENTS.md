@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Gmail candidate evidence in docs/google-live-evidence.md.
+  A bounded Sent lookup compares both saved identities before raw
+  verification. Reopening the same operation makes no fresh write.
+  Owner disabled, $0.
+
 - Latest reconciled notice evidence in docs/model-selected-status.md.
   A wholly unsent notice can use the new receipt. An already-submitted
   part keeps its delivery tracking while the stale remainder is retired.
