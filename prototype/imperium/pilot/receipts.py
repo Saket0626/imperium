@@ -110,13 +110,13 @@ def _instant(value):
     return parsed
 
 
-def _range(start, end, zone, *, spoken=False):
+def _range(start, end, zone, *, spoken=False, reference=None):
     low, high = _instant(start), _instant(end)
     if high <= low:
         raise ValueError()
     low, high = low.astimezone(zone), high.astimezone(zone)
     if spoken:
-        return _spoken_range(low, high, zone)
+        return _spoken_range(low, high, zone, reference=reference)
 
     def clock(value):
         return (
@@ -134,11 +134,23 @@ def _range(start, end, zone, *, spoken=False):
     return f"{first} to {last} ({zone.key})"
 
 
-def _spoken_range(low, high, zone):
-    def day(value):
-        suffix = "th" if 11 <= value.day <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(value.day % 10, "th")
-        return f"{value:%A, %B} {value.day}{suffix}, {value.year}"
+def _spoken_day(value):
+    suffix = "th" if 11 <= value.day <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(value.day % 10, "th")
+    return f"{value:%A, %B} {value.day}{suffix}, {value.year}"
 
+
+def _spoken_context(low, high, zone):
+    low, high = low.astimezone(zone), high.astimezone(zone)
+    if (
+        low.date() == high.date()
+        and low.utcoffset() == high.utcoffset()
+        and timezone_label(low, zone.key) == timezone_label(high, zone.key)
+    ):
+        return low
+    return None
+
+
+def _spoken_range(low, high, zone, *, reference=None):
     def clock(value, *, meridiem=True):
         hour = str(value.hour % 12 or 12)
         if value.minute or value.second or value.microsecond:
@@ -162,21 +174,33 @@ def _spoken_range(low, high, zone):
     first = clock(low, meridiem=not shared_meridiem)
     if not shared_zone:
         first += f" {first_zone}"
-    last = clock(high) if same_day else f"{day(high)} at {clock(high)}"
-    return f"{day(low)} from {first} to {last} {last_zone}"
+    last = clock(high) if same_day else f"{_spoken_day(high)} at {clock(high)}"
+    if (
+        reference is not None
+        and same_day
+        and shared_zone
+        and low.date() == reference.date()
+        and low.utcoffset() == reference.utcoffset()
+        and first_zone == timezone_label(reference, zone.key)
+    ):
+        return f"from {first} to {last}"
+    return f"{_spoken_day(low)} from {first} to {last} {last_zone}"
 
 
-def _event_time(event, zone, *, spoken=False):
+def _event_time(event, zone, *, spoken=False, reference=None):
     start, end = event["start"], event["end"]
     if type(start) is not dict or type(end) is not dict:
         raise ValueError()
     if "dateTime" in start or "dateTime" in end:
-        return _range(start["dateTime"], end["dateTime"], zone, spoken=spoken)
+        return _range(start["dateTime"], end["dateTime"], zone, spoken=spoken, reference=reference)
     low, high = date.fromisoformat(start["date"]), date.fromisoformat(end["date"])
     if high <= low:
         raise ValueError()
     # Google all-day end dates are exclusive; never display an extra day.
     last = high - timedelta(days=1)
+    if spoken:
+        dates = _spoken_day(low) if last == low else f"{_spoken_day(low)} through {_spoken_day(last)}"
+        return f"all day on {dates}"
     dates = low.isoformat() if last == low else f"{low.isoformat()} through {last.isoformat()}"
     return f"all day on {dates} (calendar dates)"
 
@@ -276,7 +300,7 @@ def _mail_read(data, args, evidence, profile):
     return reply
 
 
-def _availability(data, args, zone, profile):
+def _availability(data, args, zone, profile, *, spoken_status, spoken_preview_limit):
     low, high = _instant(data["time_min"]), _instant(data["time_max"])
     requested_low, requested_high = _instant(args["time_min"]), _instant(args["time_max"])
     calendars, requested = data["calendars"], args.get("calendar_ids", ["primary"])
@@ -304,13 +328,22 @@ def _availability(data, args, zone, profile):
                 raise ValueError()
             if start < requested_high and end > requested_low:
                 intervals.append((max(start, requested_low), min(end, requested_high)))
-    lead = _voice(
-        profile,
-        "I checked your selected calendars for",
-        "Checked selected calendars:",
-        "I checked your selected calendars:",
-    )
-    reply = f"{lead} {_range(args['time_min'], args['time_max'], zone)}."
+    if spoken_status:
+        lead = _voice(
+            profile,
+            "The last saved availability check covered",
+            "Saved availability check for",
+            "Here's the last availability check I saved for",
+        )
+    else:
+        lead = _voice(
+            profile,
+            "I checked your selected calendars for",
+            "Checked selected calendars:",
+            "I checked your selected calendars:",
+        )
+    window = _range(args["time_min"], args["time_max"], zone, spoken=spoken_status)
+    reply = f"{lead} {window}."
     # Merge overlapping conflicts across calendars, without inventing free slots.
     merged: list[tuple[datetime, datetime]] = []
     for start, end in sorted(intervals):
@@ -320,13 +353,25 @@ def _availability(data, args, zone, profile):
             merged.append((start, end))
     if not merged:
         return reply + " No busy time was returned for that window. This covers only the selected calendars."
-    reply += "\nBusy: " + "; ".join(_range(a.isoformat(), b.isoformat(), zone) for a, b in merged[:5]) + "."
-    if len(merged) > 5:
-        reply += f" Showing 5 of {len(merged)} busy periods; the rest are in activity."
+    limit = spoken_preview_limit if spoken_status else 5
+    reference = _spoken_context(requested_low, requested_high, zone) if spoken_status else None
+    periods = [
+        _range(a.isoformat(), b.isoformat(), zone, spoken=spoken_status, reference=reference)
+        for a, b in merged[:limit]
+    ]
+    if spoken_status:
+        reply += "\n" + "\n".join(f"Busy {period.rstrip('.')}." for period in periods)
+    else:
+        reply += "\nBusy: " + "; ".join(periods) + "."
+    if len(merged) > limit:
+        if spoken_status:
+            reply += f" That's {limit} of {len(merged)} busy periods. The rest are in activity."
+        else:
+            reply += f" Showing {limit} of {len(merged)} busy periods; the rest are in activity."
     return reply + " This covers only the selected calendars."
 
 
-def _calendar_list(data, args, evidence, zone, profile):
+def _calendar_list(data, args, evidence, zone, profile, *, spoken_status, spoken_preview_limit):
     events = _rows(data["events"], 50)
     if (
         type(data.get("complete")) is not bool
@@ -334,22 +379,47 @@ def _calendar_list(data, args, evidence, zone, profile):
         or evidence.external_id != args.get("calendar_id", "primary")
     ):
         raise ValueError()
-    lead = _voice(
-        profile, "Here are the calendar results for", "Calendar results:", "Here's your calendar for"
+    if spoken_status:
+        lead = _voice(
+            profile,
+            "The last saved calendar results cover",
+            "Saved calendar results for",
+            "Here are the last calendar results I saved for",
+        )
+    else:
+        lead = _voice(
+            profile, "Here are the calendar results for", "Calendar results:", "Here's your calendar for"
+        )
+    window = _range(args["time_min"], args["time_max"], zone, spoken=spoken_status)
+    reply = f"{lead} {window}."
+    limit = spoken_preview_limit if spoken_status else 5
+    reference = (
+        _spoken_context(_instant(args["time_min"]), _instant(args["time_max"]), zone)
+        if spoken_status
+        else None
     )
-    reply = f"{lead} {_range(args['time_min'], args['time_max'], zone)}."
     lines = []
-    for event in events[:5]:
-        title = _quote(event.get("summary", "Untitled event"))
-        line = f"{title}: {_event_time(event, zone)}"
-        if event.get("status") == "cancelled":
-            line += " (cancelled)"
+    for event in events[:limit]:
+        title = _quote(event.get("summary", "Untitled event"), 80 if spoken_status else 180)
+        when = _event_time(event, zone, spoken=spoken_status, reference=reference)
+        cancelled = event.get("status") == "cancelled"
+        if spoken_status:
+            line = f"{title}, {when.rstrip('.')}."
+            if cancelled:
+                line += " It was marked cancelled."
+        else:
+            line = f"{title}: {when}" + (" (cancelled)" if cancelled else "")
         lines.append(line)
     reply += "\n" + ("\n".join(lines) if lines else "No events were returned.")
     if not data["complete"]:
         reply += " More events may be available."
-    if len(events) > 5:
-        reply += f" Showing 5 of {len(events)} returned events; the rest are in activity."
+    if len(events) > limit:
+        if spoken_status:
+            reply += f" That's {limit} of {len(events)} returned events. The rest are in activity."
+        else:
+            reply += f" Showing {limit} of {len(events)} returned events; the rest are in activity."
+    if spoken_status:
+        return reply + " This covers only the selected calendar. It doesn't say when you're free."
     return reply + " This covers only the selected calendar; it doesn't establish your availability."
 
 
@@ -395,7 +465,14 @@ def _calendar_write(capability, data, args, evidence, zone, profile, *, spoken_s
 
 
 def render_receipt(
-    capability, evidence, args, *, profile="friend", timezone="America/Chicago", spoken_status=False
+    capability,
+    evidence,
+    args,
+    *,
+    profile="friend",
+    timezone="America/Chicago",
+    spoken_status=False,
+    spoken_preview_limit=3,
 ):
     """Render connector evidence, or an honest bounded fallback when incomplete.
 
@@ -425,9 +502,24 @@ def render_receipt(
         if capability == "gmail.read":
             return _mail_read(data, args, evidence, profile)
         if capability == "calendar.availability":
-            return _availability(data, args, zone, profile)
+            return _availability(
+                data,
+                args,
+                zone,
+                profile,
+                spoken_status=spoken_status,
+                spoken_preview_limit=spoken_preview_limit,
+            )
         if capability == "calendar.list":
-            return _calendar_list(data, args, evidence, zone, profile)
+            return _calendar_list(
+                data,
+                args,
+                evidence,
+                zone,
+                profile,
+                spoken_status=spoken_status,
+                spoken_preview_limit=spoken_preview_limit,
+            )
         if capability in ("calendar.create", "calendar.update"):
             return _calendar_write(
                 capability, data, args, evidence, zone, profile, spoken_status=spoken_status

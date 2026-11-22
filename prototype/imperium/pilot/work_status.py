@@ -5,7 +5,7 @@ import json
 import re
 
 from .google import CAPABILITIES as GOOGLE_CAPABILITIES
-from .profiles import effective_profile, render_event
+from .profiles import effective_profile, render_event, validate_communication
 from .policy import schedule_status
 from .provider_time import parse_provider_time
 from .receipts import render_receipt
@@ -194,7 +194,19 @@ def _render(db, task, account, now, channel):
             if retrieved.tzinfo is None or retrieved.timestamp() > now + 1:
                 raise ValueError()
             name = task["args"]["name"]
-            spoken_calendar = channel == "voice" and name in {"calendar.create", "calendar.update"}
+            spoken_calendar = channel == "voice" and name in {
+                "calendar.availability",
+                "calendar.list",
+                "calendar.create",
+                "calendar.update",
+            }
+            # Keep a saved slow voice setting without asking the same synth to fit
+            # a three-item preview into its normal utterance budget.
+            spoken_preview_limit = 3
+            if spoken_calendar and name in {"calendar.availability", "calendar.list"}:
+                speed = validate_communication(preferences.get("communication", {}))["voice"]["speed"]
+                if speed < 0.75:
+                    spoken_preview_limit = 1
             reply = render_receipt(
                 name,
                 receipt,
@@ -202,6 +214,7 @@ def _render(db, task, account, now, channel):
                 profile=effective_profile(preferences, channel),
                 timezone=account["timezone"],
                 spoken_status=spoken_calendar,
+                spoken_preview_limit=spoken_preview_limit,
             )
             evidence["receipt_retrieved_at"] = retrieved.astimezone(timezone.utc).isoformat()
             if spoken_calendar:

@@ -35,6 +35,71 @@ the call continue while Calendar verification is pending. The signed phone
 result also [refreshes that exact selection](signed-call-correction.md#status-refreshed-at-phone-result)
 before generating speech.
 
+## Speak saved Calendar availability and event lists
+
+Voice status now distinguishes a saved availability result from a new
+Calendar check. It speaks the date, meridiem and local time zone. Event
+times can reuse the spoken day and zone when both endpoints match that
+context. A repeated daylight-saving hour keeps both zone names. An
+all-day event uses its original calendar dates and excludes Google's
+end date. A partial event list still says more events may be available.
+An event list does not establish availability.
+
+The voice preview reads up to three events or busy periods. Below
+0.75× saved speed it reads one, so the slower voice can finish dense
+results within the local phone synthesizer's audio limit in the measured
+fixtures. The reply gives the count of returned events or merged busy
+periods when it previews fewer items. Full receipts and text formatting
+are preserved. The browser rechecks the selected receipt and saved speed before
+playback. The signed phone result uses the same renderer without a provider
+check or an inference call.
+
+The paired probe uses signed fixture phone callbacks and the same Windows
+SAPI voice. Each value is the median duration of three successful renders
+of synthetic 8 kHz phone audio. Failed cells had three render failures.
+
+| Fixture | Previous at 1× | Updated at 1× | Updated at 0.5× |
+| --- | ---: | ---: | ---: |
+| One busy period | 29.24 s | 15.93 s | 27.16 s |
+| Repeated daylight-saving hour | 21.50 s | 16.92 s | 28.85 s |
+| Partial all-day event list | 28.04 s | 23.42 s | 39.96 s |
+| Five-event result | Failed | 31.27 s | 40.68 s |
+
+The first candidate also failed the five-event result at 1×. Limiting the
+preview to three events fixed the default-speed case. It still failed at
+0.5× until the preview began honoring the saved speed. Browser and phone
+fixtures verify the coverage limits and retain all original receipt fields.
+Thirty saved-status benchmark turns across all three profiles and both
+channels retain the exact busy interval while verified and withhold it
+when the journal changes to uncertain. The audio probe
+does not measure carrier transport, intelligibility or human listening.
+The owner runtime stayed disabled and spending was $0.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/briefing-completion/*.whl).FullName
+$focus = '-k','spoken_calendar_read','test_pilot_receipts','test_pilot_local_voice','test_pilot_voice_service'
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/spoken-calendar-read-paced
+$wheel = (Get-Item .vance/wheels/spoken-calendar-read-paced/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..4 | ForEach-Object { & $python -m unittest -q @focus }
+& $python -m unittest -q test_pilot_local_voice test_pilot_voice_service test_pilot_context_handoff
+& $python -m unittest -q test_pilot_receipts test_pilot_reply_evidence test_pilot_profiles test_pilot_profile_threads test_pilot_status_benchmark test_pilot_quick_replies
+& $python -m unittest -q test_pilot_service test_pilot_google test_pilot_google_review test_pilot_privacy
+& $python -m unittest -q -k status -k stream_calendar test_pilot_bandwidth_voice
+& $python .vance/probe-spoken-calendar-read-paced-sapi.py
+& $python .vance/probe-spoken-calendar-read-paced-slow-sapi.py
+```
+
+All 345 targeted packaged tests passed. The five new cases passed four
+focused runs and failed against the previous wheel. All 159 packaged
+runtime files matched source and compiled. Lint, dependency and targeted
+typing checks passed.
+
 ## Reuse read connections during signed phone calls
 
 The native Calendar replay uses the same pinned PCMU inputs, Vosk and

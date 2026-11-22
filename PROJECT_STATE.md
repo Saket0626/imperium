@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — speak saved Calendar availability and event lists
+
+- Voice status speaks local Calendar times, retains coverage limits and
+  distinguishes the repeated hour at daylight-saving changes. Long results
+  get a counted preview sized for the saved speaking speed. The full
+  receipt stays in activity.
+- Paired signed phone fixtures with local Windows synthesis reduced a
+  one-period availability reply from 29.24 to 15.93 seconds. The five-event
+  case previously failed to render. It now finishes a preview in 31.27
+  seconds at 1× and 40.68 seconds at 0.5×. All 345 targeted packaged tests
+  passed. See docs/current-work-status.md. Owner disabled, saved outbound
+  403 unchanged, $0.
+
 ## Active increment — keep private and retired activity out of briefings
 
 - Ordinary completed-work briefings exclude Company actions and their

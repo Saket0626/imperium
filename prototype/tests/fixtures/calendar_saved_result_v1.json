@@ -6,8 +6,8 @@
       "id": "calendar-receipt-then-uncertain",
       "seeds": ["availability-verified"],
       "turns": [
-        {"text": "What did the calendar check find?", "target": 0, "state": "verified", "contains": ["Busy:", "9:00 AM", "10:00 AM", "No new provider check"]},
-        {"text": "Can I still trust that availability result?", "set_state": {"target": 0, "state": "uncertain"}, "target": 0, "state": "uncertain", "contains": ["may have reached", "reconcile before retrying"], "absent": ["Busy:", "9:00 AM", "10:00 AM"]}
+        {"text": "What did the calendar check find?", "target": 0, "state": "verified", "contains": ["Busy:", "9:00 AM", "10:00 AM", "No new provider check"], "contains_by_channel": {"voice": ["availability check", "Busy from 9 to 10 a.m.", "Central Standard Time", "only the selected calendars"]}},
+        {"text": "Can I still trust that availability result?", "set_state": {"target": 0, "state": "uncertain"}, "target": 0, "state": "uncertain", "contains": ["may have reached", "reconcile before retrying"], "absent": ["Busy:", "Busy from 9 to 10 a.m.", "9:00 AM", "10:00 AM"]}
       ]
     }
   ]

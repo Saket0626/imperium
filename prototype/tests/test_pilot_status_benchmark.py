@@ -63,8 +63,13 @@ class StatusBenchmarkTests(unittest.TestCase):
                 history = uncertain["model_observations"][0]["context"]["history"]
                 assistants = [row["content"] for row in history if row["role"] == "assistant"]
                 self.assertGreaterEqual(assistants.count(JOURNAL_REFERENCE), 2)
-                self.assertFalse(any("Busy:" in content for content in assistants))
-                saved = [row for row in uncertain["before"]["messages"] if "Busy:" in row["content"]]
+                phrases = ("Busy:", "Busy from 9 to 10 a.m.")
+                self.assertFalse(any(phrase in content for phrase in phrases for content in assistants))
+                saved = [
+                    row
+                    for row in uncertain["before"]["messages"]
+                    if any(phrase in row["content"] for phrase in phrases)
+                ]
                 self.assertEqual(sorted(row["journal_reply"] for row in saved), [0, 1])
                 self.assertFalse(
                     probe.grade(
@@ -74,6 +79,7 @@ class StatusBenchmarkTests(unittest.TestCase):
                         uncertain["model_observations"],
                         uncertain["expected"],
                         uncertain["seeded_action_ids"],
+                        channel=uncertain["channel"],
                     )["pass"]
                 )
 

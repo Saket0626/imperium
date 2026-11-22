@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest spoken Calendar read evidence in docs/current-work-status.md.
+  Voice status uses the saved result, local times and a counted preview.
+  Paired signed fixtures and local Windows synthesis. Owner disabled, $0.
+
 - Latest briefing activity scope evidence in docs/policy.md. Scheduled
   and recalled briefings recheck their saved completions and exclude
   private and retired work. Owner disabled, $0.

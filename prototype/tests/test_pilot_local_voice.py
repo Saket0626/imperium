@@ -178,6 +178,48 @@ class LocalVoiceTests(unittest.TestCase):
             any("Completed work" in row["content"] for row in self.store.history("owner", for_reasoning=True))
         )
 
+    def test_spoken_calendar_read_refreshes_busy_period_at_browser_playback(self):
+        self.store.set_preferences("owner", {"communication": {"channel_profiles": {"voice": "robotic"}}})
+        args = {"time_min": "2026-11-17T14:00:00Z", "time_max": "2026-11-17T18:00:00Z"}
+        target = self.store.enqueue(
+            "owner", "action", {"name": "calendar.availability", "arguments": args}, "fixture-availability"
+        )
+        receipt = {
+            "provider": "google",
+            "operation": "calendar.availability",
+            "external_id": None,
+            "verified": True,
+            "retrieved_at": utc(self.now),
+            "data": {**args, "calendars": {"primary": {"busy": []}}, "coverage": "selected-calendars-only"},
+        }
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(receipt), target))
+        text = "STATUS " + target
+        generation, event_id, token = self.session.begin(text)
+        pending = self.session.generate(text, generation, event_id, token, defer_status_playback=True)
+        self.assertEqual(pending["type"], "playback-pending")
+        receipt["data"]["calendars"]["primary"]["busy"].extend(
+            {"start": f"2026-11-17T{hour}:00:00Z", "end": f"2026-11-17T{hour}:30:00Z"}
+            for hour in (15, 16, 17)
+        )
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET result=? WHERE id=?", (encode(receipt), target))
+        self.store.set_preferences(
+            "owner", {"communication": {"voice": {"speed": 0.5, "speed_explicit": True}}}
+        )
+        playback = self.session.prepare_playback(generation, None, monitor_browser=True)
+        self.assertTrue(playback["text"].startswith("Saved availability check for Tuesday, November 17th"))
+        self.assertIn("Busy from 9 to 9:30 a.m.", playback["text"])
+        self.assertIn("That's 1 of 3 busy periods. The rest are in activity.", playback["text"])
+        self.assertEqual(playback["voice"]["speed"], 0.5)
+        self.assertEqual(playback["text"].count("Central Standard Time"), 1)
+        self.assertNotIn("No busy time", playback["text"])
+        self.assertNotIn("CST", playback["text"])
+        self.assertIsNone(playback["action_id"])
+        self.assertEqual(playback["timing"]["work_status"]["task_id"], target)
+        self.assertEqual(self.store.task(target)["result"], receipt)
+        self.assertEqual(self.model.contexts, [])
+
     def test_priority_mute_before_company_blocks_capture_until_explicit_resume(self):
         from imperium.pilot.company_controls import view, voice_capture_policy
 

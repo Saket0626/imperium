@@ -210,6 +210,96 @@ class ReceiptTests(unittest.TestCase):
         result = render_receipt("calendar.availability", evidence, args, timezone="Europe/London")
         self.assertIn("6:00 AM GMT to 7:30 AM GMT", result)
 
+    def test_spoken_calendar_read_keeps_repeated_hour_and_clips_busy_time(self):
+        args = {"time_min": "2026-11-01T06:00:00Z", "time_max": "2026-11-01T07:30:00Z"}
+        evidence = Evidence(
+            "google",
+            "calendar.availability",
+            None,
+            "2026-11-01T05:00:00Z",
+            {
+                **args,
+                "calendars": {
+                    "primary": {"busy": [{"start": "2026-11-01T05:55:00Z", "end": "2026-11-01T07:12:00Z"}]}
+                },
+                "coverage": "selected-calendars-only",
+            },
+        )
+        spoken = [
+            render_receipt("calendar.availability", evidence, args, spoken_status=True, profile=profile)
+            for profile in PROFILES
+        ]
+        self.assertEqual(len(set(spoken)), 3)
+        for reply in spoken:
+            self.assertIn("saved", reply.lower())
+            self.assertIn("Sunday, November 1st, 2026", reply)
+            self.assertIn("1 a.m. Central Daylight Time to 1:30 a.m. Central Standard Time", reply)
+            self.assertIn("1 a.m. Central Daylight Time to 1:12 a.m. Central Standard Time", reply)
+            self.assertIn("only the selected calendars", reply)
+            self.assertNotIn("12:55", reply)
+            self.assertNotIn("free", reply)
+        text = render_receipt("calendar.availability", evidence, args)
+        self.assertIn("1:00 AM CDT to 1:12 AM CST", text)
+
+    def test_spoken_calendar_read_keeps_exclusive_all_day_end_and_incomplete_list(self):
+        evidence = Evidence(
+            "google",
+            "calendar.list",
+            "primary",
+            "2026-11-16T12:00:00Z",
+            {
+                "events": [
+                    {"summary": "Away", "start": {"date": "2026-11-17"}, "end": {"date": "2026-11-19"}},
+                    {
+                        "summary": "Practice",
+                        "start": {"dateTime": "2026-11-17T15:00:00Z"},
+                        "end": {"dateTime": "2026-11-17T15:30:00Z"},
+                        "status": "cancelled",
+                    },
+                ],
+                "complete": False,
+                "coverage": "selected-owned-calendar-only",
+            },
+        )
+        spoken = render_receipt("calendar.list", evidence, WINDOW, spoken_status=True)
+        self.assertIn("calendar results I saved", spoken)
+        self.assertIn("all day on Tuesday, November 17th, 2026 through Wednesday, November 18th", spoken)
+        self.assertNotIn("November 19th", spoken)
+        self.assertIn('"Practice", from 9 to 9:30 a.m. It was marked cancelled.', spoken)
+        self.assertIn("Central Standard Time", spoken)
+        self.assertIn("More events may be available", spoken)
+        self.assertIn("It doesn't say when you're free", spoken)
+        text = render_receipt("calendar.list", evidence, WINDOW)
+        self.assertIn("all day on 2026-11-17 through 2026-11-18", text)
+
+    def test_spoken_calendar_read_bounds_event_preview_and_keeps_full_receipt(self):
+        evidence = Evidence(
+            "google",
+            "calendar.list",
+            "primary",
+            "2026-11-16T12:00:00Z",
+            {
+                "events": [
+                    {
+                        "summary": f"Fixture Event {number}",
+                        "start": {"dateTime": "2026-11-17T15:00:00Z"},
+                        "end": {"dateTime": "2026-11-17T15:30:00Z"},
+                    }
+                    for number in range(1, 6)
+                ],
+                "complete": True,
+                "coverage": "selected-owned-calendar-only",
+            },
+        )
+        before = copy.deepcopy(evidence.data)
+        spoken = render_receipt("calendar.list", evidence, WINDOW, spoken_status=True)
+        self.assertIn('"Fixture Event 3", from 9 to 9:30 a.m.', spoken)
+        self.assertIn("That's 3 of 5 returned events. The rest are in activity.", spoken)
+        self.assertEqual(spoken.count("Central Standard Time"), 1)
+        self.assertNotIn("Fixture Event 4", spoken)
+        self.assertIn("Fixture Event 5", render_receipt("calendar.list", evidence, WINDOW))
+        self.assertEqual(evidence.data, before)
+
     def test_unverified_mismatched_unknown_and_malformed_evidence_fail_closed(self):
         evidence = self.execute("gmail.send", self.mail_args)
         for patch in (

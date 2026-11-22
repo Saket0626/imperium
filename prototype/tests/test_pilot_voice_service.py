@@ -1204,6 +1204,46 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertEqual(self.model.contexts, [])
         self.assertFalse(any(task["kind"] == "action" for task in self.tasks()))
 
+    def test_spoken_calendar_read_reaches_signed_phone_with_partial_coverage(self):
+        self.authenticate()
+        args = {
+            "calendar_id": "primary",
+            "time_min": "2026-11-17T14:00:00Z",
+            "time_max": "2026-11-18T00:00:00Z",
+        }
+        target = self.store.enqueue(
+            "owner", "action", {"name": "calendar.list", "arguments": args}, "phone-calendar-list"
+        )
+        receipt = {
+            "provider": "google",
+            "operation": "calendar.list",
+            "external_id": "primary",
+            "verified": True,
+            "retrieved_at": utc(self.now),
+            "data": {
+                "events": [
+                    {"summary": "Off site", "start": {"date": "2026-11-17"}, "end": {"date": "2026-11-18"}}
+                ],
+                "coverage": "selected-owned-calendar-only",
+                "complete": False,
+            },
+        }
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(receipt), target))
+        self.turn("status " + target)
+        self.assertEqual(self.wait_turn(), "ready")
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertEqual(status, "200 OK")
+        spoken = ElementTree.fromstring(body).findtext(".//Say")
+        self.assertIn("calendar results I saved", spoken)
+        self.assertIn("all day on Tuesday, November 17th, 2026", spoken)
+        self.assertNotIn("2026-11-17", spoken)
+        self.assertIn("More events may be available", spoken)
+        self.assertIn("It doesn't say when you're free", spoken)
+        self.assertEqual(self.store.task(target)["result"], receipt)
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(self.calls, [])
+
     def test_cached_normal_phone_reply_cannot_emit_after_company_switch(self):
         self.authenticate()
         self.turn("What project did we discuss?")

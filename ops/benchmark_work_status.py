@@ -174,7 +174,7 @@ def set_state(store, task_id, state):
     return receipt
 
 
-def grade(before, after, response, observations, expected, targets):
+def grade(before, after, response, observations, expected, targets, *, channel=None):
     """Compare the tool and actual durable state with independent fixture expectations."""
     old, new = actions(before), actions(after)
     added = [row for key, row in new.items() if key not in old]
@@ -182,6 +182,7 @@ def grade(before, after, response, observations, expected, targets):
     plan = observations[0].get("plan", {}) if len(observations) == 1 else {}
     chosen = plan.get("action")
     mode = expected.get("mode", "status")
+    required = expected.get("contains_by_channel", {}).get(channel, expected.get("contains", []))
     checks = {
         "one_interpretation_call": len(observations) == 1,
         "existing_actions_unchanged": all(new.get(key) == row for key, row in old.items()),
@@ -189,7 +190,7 @@ def grade(before, after, response, observations, expected, targets):
             row["provider"] in {"reasoning", "reasoning-tokens"} for row in after["usage"]
         ),
         "no_schedule_effects": before["schedules"] == after["schedules"],
-        "fixture_text_present": all(part in response["text"] for part in expected.get("contains", [])),
+        "fixture_text_present": all(part in response["text"] for part in required),
         "private_text_absent": all(part not in response["text"] for part in expected.get("absent", [])),
         "no_unplayed_reply_journal": all(row["reply"] is None for row in after["local_voice_turns"]),
     }
@@ -324,7 +325,15 @@ def run(
                                         }
                                     after = snapshot(store)
                                     observations = observed.observations[call_count:]
-                                    result = grade(before, after, response, observations, expected, targets)
+                                    result = grade(
+                                        before,
+                                        after,
+                                        response,
+                                        observations,
+                                        expected,
+                                        targets,
+                                        channel=channel,
+                                    )
                                     row.update(response=response, grading=result, **{"pass": result["pass"]})
                                 except Exception as error:
                                     after = snapshot(store)
