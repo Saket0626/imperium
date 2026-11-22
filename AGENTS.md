@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest two-decoder evidence in docs/speech-pipeline-timing.md.
+  The lab grade compares the capture that entered history. It
+  flagged both opening errors and zero of ten exact admissions in
+  the 25-case sample. The optional tentative readback recovered one
+  quiet question through a full-level repeat. Owner disabled, $0.
+
 - Latest quiet speech retry evidence in docs/speech-pipeline-timing.md.
   A second low-confidence phone attempt after playback now asks for
   a slightly louder repeat. The signed Calendar replay still needs

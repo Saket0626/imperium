@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — compare opening words on the admitted capture
+
+- The shadow comparison tracks the first capture and fresh
+  restatement independently. It flagged both inexact openings in
+  25 signed synthetic calls and zero of ten exact admissions. All
+  six controls finished without a clear. Literal time formatting
+  differed on two exact admissions and was graded separately.
+- A separate signed test played one local tentative readback for
+  the shifted studio question. A fresh full-level recording entered
+  the exact words once. Offline Whisper median/p95 was 161/234 ms
+  over 35 decodes. Source and the exact wheel passed 77 tests each.
+- Next, exercise the opt-in opening comparison in an isolated phone
+  host with a time budget, stale results and a complete signed work
+  review. Owner disabled, $0. Live handset and call remain open.
+  [Opening comparison evidence](docs/speech-pipeline-timing.md#compare-leading-words-on-the-capture-that-entered-history)
+
 ## Active increment — guide a second unclear quiet phone turn
 
 - Five held-out phrases exposed both low confidence on dry speech
@@ -12,9 +28,8 @@
   to the original repeat prompt. The packaged Calendar replay
   verified one Friday event after the bound review and fresh RCS
   approval.
-- Source passed 88 checks and the exact wheel passed 267. Next,
-  compare leading-word agreement on the held-out and control clips
-  before changing first-capture admission. Owner disabled, $0.
+- Source passed 88 checks and the exact wheel passed 267. The
+  agreement comparison is recorded above. Owner disabled, $0.
   Live handset and carrier-call evidence remain open.
   [Quiet phrase evidence](docs/speech-pipeline-timing.md#test-fresh-quiet-phrases-and-guide-an-unclear-repeat)
 

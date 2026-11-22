@@ -130,6 +130,19 @@ def final_replay(decode, pcm, expected):
     }
 
 
+def final_comparison(pcm, text, expected, decoders):
+    return {
+        "pcm_sha256": sha256(pcm).hexdigest() if pcm else None,
+        "samples": len(pcm) // 2,
+        "capture_finished": text is not None,
+        "primary_transcript": text,
+        "primary_exact": words(text) == expected if text is not None and expected is not None else None,
+        "alternates": {name: final_replay(decode, pcm, expected) for name, decode in decoders}
+        if text is not None and 0 < len(pcm) <= 12 * 32000
+        else {},
+    }
+
+
 def trace_call(
     model,
     synthesize,
@@ -142,6 +155,7 @@ def trace_call(
     attenuation=True,
     provisional_decoders=(),
     final_decoders=(),
+    restatement_decoders=(),
     readback_decoder=None,
     restatement=None,
     return_readback_ms=None,
@@ -161,6 +175,9 @@ def trace_call(
     primary_cue = None
     captured_final = None
     playback_pcm = bytearray()
+    fresh_capture = None
+    fresh_pcm = bytearray()
+    fresh_final = None
     raw_frames = []
     decoder_chunks = []
     stimulus_start = None
@@ -185,13 +202,20 @@ def trace_call(
             filtered_tail_frames += call.echo.snapshot()["frames"] - filtered_before
 
     def send(call, capture, frame, size):
-        nonlocal provisional_capture
+        nonlocal provisional_capture, fresh_capture
         collect = (
             capture.watch
             and capture.reference
             and (provisional_capture is None or capture is provisional_capture)
         )
         submitted = bytes(capture.buffer[:size]) if collect else None
+        if (
+            restatement_decoders
+            and capture.awaiting_restatement
+            and (fresh_capture is None or capture is fresh_capture)
+        ):
+            fresh_capture = capture
+            fresh_pcm.extend(capture.buffer[:size])
         send_to_decoder(call, capture, frame, size)
         if submitted is not None:
             provisional_capture = capture
@@ -208,10 +232,13 @@ def trace_call(
         return original_frame(sequence, packet)
 
     def decode(call, result):
-        nonlocal primary_cue, captured_final
+        nonlocal primary_cue, captured_final, fresh_final
         capture = call.capture
-        watched = capture is not None and capture.watch and call.recognition.current(result)
+        current = capture is not None and call.recognition.current(result)
+        watched = current and capture.watch
         original_decode(call, result)
+        if current and capture is fresh_capture and result.kind == "flush":
+            fresh_final = " ".join(capture.segments)
         if capture is None or not watched or not (result.text or result.kind == "flush" or result.error):
             return
         row = {
@@ -262,7 +289,7 @@ def trace_call(
         patch.object(bandwidth_speech_host._Call, "_decode", decode),
         nullcontext() if attenuation else patch.object(PhoneEcho, "reduce", lambda _, frame, now: frame),
         patch.object(bandwidth_speech_host._Call, "_send_to_decoder", send)
-        if provisional_decoders or final_decoders or inspect_capture is not None
+        if provisional_decoders or final_decoders or restatement_decoders or inspect_capture is not None
         else nullcontext(),
     ):
         began = perf_counter()
@@ -313,20 +340,11 @@ def trace_call(
         }
     if final_decoders:
         # Compare only complete synthetic captures, after the signed call ends.
-        result["final_comparison"] = {
-            "pcm_sha256": sha256(playback_pcm).hexdigest() if playback_pcm else None,
-            "samples": len(playback_pcm) // 2,
-            "capture_finished": captured_final is not None,
-            "primary_transcript": captured_final,
-            "primary_exact": words(captured_final) == expected
-            if captured_final is not None and expected is not None
-            else None,
-            "alternates": {
-                name: final_replay(decode, playback_pcm, expected) for name, decode in final_decoders
-            }
-            if captured_final is not None and 0 < len(playback_pcm) <= 12 * 32000
-            else {},
-        }
+        result["final_comparison"] = final_comparison(playback_pcm, captured_final, expected, final_decoders)
+    if restatement_decoders:
+        result["restatement_comparison"] = final_comparison(
+            fresh_pcm, fresh_final, expected, restatement_decoders
+        )
     if inspect_capture is not None:
         result["capture_comparison"] = (
             inspect_capture(

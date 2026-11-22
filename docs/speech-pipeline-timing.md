@@ -1,5 +1,63 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Compare leading words on the capture that entered history
+
+The local Whisper comparison now records the first capture and the
+fresh restatement separately. It replays the actual PCM submitted
+to the Vosk worker after the signed synthetic call ends. The grade
+uses the capture whose recorded Vosk words match the single user
+turn in the phone journal. Controls and unresolved repeat requests
+remain visible in their own grades.
+
+The shadow check flags leading disagreement when the two decoders
+share at least three words at the end and disagree in no more than
+three words at the beginning of either transcript. The rule checks
+ordinary words and preserves both decoders' wording in the lab
+report. The live host retains the existing admission decisions.
+
+The earlier first-capture-only grade skipped the shifted studio
+case because the host had already asked for a repeat. The actual
+restatement dropped “could.” The new comparison links that turn
+to its own decoder input and finds the missing word. It also finds
+the steady return's garbled “please do” in the first capture.
+
+Across 15 held-out calls, six produced one exact admitted turn and
+two produced an inexact turn. The shadow comparison flagged the
+opening in both inexact turns. It flagged zero of the six exact
+turns. There were six unresolved repeats and one missed turn. A
+whole-utterance disagreement check would also flag two exact time
+questions because Whisper rendered the spoken “three” as “3.”
+
+Ten matched reference calls added four exact admissions and six
+backchannel, echo and noise controls. The shadow comparison flagged
+zero of the four exact admissions. All six controls finished the
+original reply without a clear. Across the held-out and reference
+captures, Whisper's local offline decode took 161 ms median and
+234 ms nearest-rank p95 over 35 completed decodes.
+
+A separate signed studio-question replay used the existing optional
+tentative readback. It played one tentative response, took about
+188 ms from the check start to the result, and admitted the exact
+words after a fresh full-level recording. The two-decoder admission
+comparison stays in the lab pending a trial of its timing and
+behavior in an isolated phone host. Source and the exact wheel each
+passed 77 focused checks, including the signed Calendar review and
+restatement regressions. Ruff, formatting and compilation passed.
+Owner runtime stayed disabled and spend was $0. Actual handset and
+carrier-call verification remain open.
+
+```powershell
+$wheel = Get-Item .vance/wheels/quiet-phrase-retry/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+$models = @('--model','.vance/vosk-acoustic-window/6','--shadow-whisper','.vance/whisper-tiny-en-d026532')
+foreach ($echo in @('shifted','steady','dry')) {
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py --source wheel @models --held-out --echo $echo --output .vance/NEW-agreement-held-$echo.jsonl
+}
+foreach ($echo in @('shifted','steady')) {
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py --source wheel @models --waveforms .vance/interruption-baseline-waveforms.json --include-controls --echo $echo --output .vance/NEW-agreement-control-$echo.jsonl
+}
+```
+
 ## Test fresh quiet phrases and guide an unclear repeat
 
 The quiet corpus adds five new Windows synthetic utterances using

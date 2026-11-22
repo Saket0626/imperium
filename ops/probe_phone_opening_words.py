@@ -14,8 +14,9 @@ from imperium.pilot.reasoning import Cancellation
 from imperium.pilot.voice_interruption import uncertain_transcript, words
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
 from probe_bandwidth_interruptions import voiced_extent
+from probe_phone_date_corrections import whisper_decoder
 from probe_phone_echo import mixed
-from probe_phone_recognition_repeats import _EXPECTED, trace_call
+from probe_phone_recognition_repeats import _CONTROLS, _EXPECTED, trace_call
 from probe_voice_faults import phone
 from probe_voice_interruptions import load_cases
 
@@ -120,6 +121,8 @@ def compare(model, stimulus, expected, stimulus_start, capture_start, chunks, fr
 
 
 def grade_admission(result, expected):
+    if expected is None:
+        return "control-preserved" if result["control_complete"] else "control-interrupted"
     turns = [words(text) for text in result["fixture_transcripts"][1:]]
     if any(turn != expected for turn in turns):
         return "inexact-admitted"
@@ -128,6 +131,42 @@ def grade_admission(result, expected):
     if result["transcript_readbacks"]:
         return "exact-after-repeat" if turns and result["restatement_sent"] else "repeat-needed"
     return "exact-first-capture" if turns else "missed"
+
+
+def compare_openings(result, expected, leading):
+    if expected is None:
+        return {"decision": "control"}
+    if len(result["fixture_transcripts"]) == 1:
+        return {"decision": "no-admission"}
+    capture = "restatement" if result["restatement_sent"] else "initial"
+    values = result["restatement_comparison" if capture == "restatement" else "final_comparison"]
+    alternate = values["alternates"].get("whisper")
+    turns = [words(text) for text in result["fixture_transcripts"][1:]]
+    if not alternate or len(turns) != 1 or words(values["primary_transcript"] or "") != turns[0]:
+        return {"decision": "capture-unavailable", "capture": capture}
+    primary = turns[0]
+    second = words(alternate["final_transcript"] or "")
+    if not second:
+        return {"decision": "alternate-empty", "capture": capture}
+    shared_suffix = 0
+    for original, other in zip(reversed(primary), reversed(second)):
+        if original != other:
+            break
+        shared_suffix += 1
+    if primary == second:
+        decision = "agree"
+    elif shared_suffix >= 3 and max(len(primary), len(second)) - shared_suffix <= 3:
+        decision = "opening-disagreement"
+    else:
+        decision = "other-disagreement"
+    return {
+        "decision": decision,
+        "capture": capture,
+        "shared_suffix_words": shared_suffix,
+        "primary_exact": primary == expected,
+        "alternate_exact": second == expected,
+        "alternate_leading_words_preserved": second[: len(leading)] == leading if leading else None,
+    }
 
 
 def fixtures(args, synthesize):
@@ -150,12 +189,12 @@ def fixtures(args, synthesize):
             yield case, quiet, words(text), words(leading), repeat
     else:
         for case, wave in load_cases(args.waveforms):
-            if case["case"] in _EXPECTED:
+            if case["case"] in _EXPECTED or (args.include_controls and case["case"] in _CONTROLS):
                 stimulus = phone(wave)
                 yield (
                     case,
                     stimulus,
-                    _EXPECTED[case["case"]],
+                    _EXPECTED.get(case["case"]),
                     None,
                     stimulus if case["case"] == "quiet" else None,
                 )
@@ -171,15 +210,20 @@ def main():
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
     parser.add_argument("--echo", choices=("dry", *_ECHO), required=True)
     parser.add_argument("--repeat-level", choices=("same", "full"), default="same")
+    parser.add_argument("--shadow-whisper", type=Path, help="Compare existing local Whisper offline")
+    parser.add_argument("--include-controls", action="store_true")
     parser.add_argument("--require-accurate-admission", action="store_true")
     args = parser.parse_args()
     if args.repeat_level != "same" and not args.held_out:
         parser.error("--repeat-level full requires --held-out")
+    if args.include_controls and args.held_out:
+        parser.error("--include-controls uses the original waveform manifest")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
     from vosk import Model, SetLogLevel
 
     SetLogLevel(-1)
     model = Model(str(args.model))
+    alternate = whisper_decoder(args.shadow_whisper) if args.shadow_whisper else None
     failed = False
     with WindowsPhoneSynthesizer() as synthesize, args.output.open("x", encoding="utf-8") as output:
         synthesize.prepare()
@@ -194,13 +238,17 @@ def main():
                 return_echo=False,
                 fixed_echo=_ECHO.get(args.echo),
                 restatement=restatement,
+                final_decoders=(("whisper", alternate),) if alternate else (),
+                restatement_decoders=(("whisper", alternate),) if alternate else (),
                 inspect_capture=None
-                if args.held_out
+                if args.held_out or alternate or expected is None
                 else lambda *capture: compare(model, stimulus, expected, *capture),
                 should_restate=lambda reply: reply == render_event("transcript_readback", channel="voice"),
             )
             admission = grade_admission(result, expected)
-            failed |= admission not in {"exact-first-capture", "exact-after-repeat"}
+            failed |= admission not in {"exact-first-capture", "exact-after-repeat", "control-preserved"}
+            if alternate:
+                result["opening_agreement"] = compare_openings(result, expected, leading)
             if leading:
                 turns = [words(text) for text in result["fixture_transcripts"][1:]]
                 result["expected_leading_words"] = leading
