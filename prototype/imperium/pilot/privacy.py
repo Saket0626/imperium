@@ -479,7 +479,7 @@ def reserved_sms_retired(db, store, tokens, task):
     return store._retire_stale_status(db, task, row, before_post=True)
 
 
-def require_sms_submission(store, tokens, task):
+def require_sms_submission(store, tokens, task, *, bandwidth_request=False):
     """Recheck an already reserved SMS before giving its payload to a transport."""
     try:
         with store.db(timeout=0.5) as db:
@@ -487,6 +487,8 @@ def require_sms_submission(store, tokens, task):
             if not store.current(task, _db=db):
                 raise ProviderError("contact-revoked")
             retired = reserved_sms_retired(db, store, tokens, task)
+            if bandwidth_request and not retired:
+                store.authorize_bandwidth_request(db, task)
     except sqlite3.OperationalError:
         raise ProviderError("sms-dispatch-unavailable", retryable=True) from None
     if retired:

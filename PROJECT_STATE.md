@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — fence a Bandwidth retry at the final dispatch check
+
+- A handoff for a rate-limited SMS can still stop the retry after a
+  worker claims it or while it obtains an OAuth token. Each fixture
+  made one SMS POST total and made no further write after reopening.
+- Once authorized, a new request keeps its own ledger entry. A stale
+  receipt could not settle the new request. Its exact native ID was
+  required for delivery.
+- All 584 distinct packaged tests passed across messaging, native
+  channels, privacy and phone fixtures.
+- The saved owner send is still HTTP 403. Bandwidth must confirm
+  outbound access for the existing trial number. Owner disabled, $0.
+  See docs/bandwidth-provider.md.
+
 ## Active increment — distinguish Bandwidth handoff from delivery
 
 - The SMS trace records the downstream handoff for an authenticated

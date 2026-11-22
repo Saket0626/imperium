@@ -2907,6 +2907,107 @@ class BandwidthIntegrationTests(unittest.TestCase):
                     [url for url, _ in session.calls], [TOKEN_URL, BUILD_URL.format(account="1234567")]
                 )
 
+    def test_late_bandwidth_handoff_respects_retry_request_boundary(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        message_url = BUILD_URL.format(account="1234567")
+        for timing, retry_calls in (
+            ("claimed", []),
+            ("during-oauth", [TOKEN_URL]),
+            ("after-request-authorized", [TOKEN_URL, message_url]),
+        ):
+            with self.subTest(timing=timing):
+                self.now += 61
+                operation = self.store.enqueue("owner", "sms", {"body": "Test"}, timing)
+                pilot, first = self.configured_status_transport(lambda: None)
+                first_post = first.post
+
+                def throttle(url, **kwargs):
+                    response = first_post(url, **kwargs)
+                    if url == TOKEN_URL:
+                        return response
+                    response.close()
+                    refused = Response(429, {})
+                    refused.headers = {"X-Request-Id": "first-attempt-correlation"}
+                    return refused
+
+                first.post = throttle
+                self.assertTrue(pilot.run_once())
+                self.assertEqual(self.store.task(operation)["state"], "waiting")
+                self.assertEqual([url for url, _ in first.calls], [TOKEN_URL, message_url])
+                self.now += 11
+                retry = self.store.claim()
+                self.assertEqual((retry["id"], retry["attempts"], retry["stage"]), (operation, 2, "ready"))
+                sent = self.terminal(operation, "prior-handoff", "message-sent") | {
+                    "time": utc(self.now - 11)
+                }
+
+                def callback():
+                    self.assertEqual(self.post([sent, sent]), "200 OK")
+
+                def during_oauth():
+                    if timing == "during-oauth":
+                        self.assertEqual(self.store.task(operation)["stage"], "issuing")
+                        callback()
+
+                pilot, second = self.configured_status_transport(during_oauth)
+                second_post = second.post
+
+                def inside_transport(url, **kwargs):
+                    if timing == "after-request-authorized" and url == message_url:
+                        callback()
+                    return second_post(url, **kwargs)
+
+                second.post = inside_transport
+                if timing == "claimed":
+                    callback()
+                pilot._run_task(retry)
+                self.assertEqual([url for url, _ in second.calls], retry_calls)
+                trace = self.read_sms_trace(operation)
+                self.assertEqual(trace["attempt"], 2)
+                self.assertIsNone(trace["callback"])
+                self.assertFalse(trace["handset_verified"])
+                self.assertNotIn("transport_handoff", trace)
+                with self.store.db() as db:
+                    requests = db.execute(
+                        "SELECT json_extract(detail,'$.attempt') FROM activity WHERE task_id=? "
+                        "AND event='provider-boundary' AND json_extract(detail,'$.phase')='request-authorized' "
+                        "ORDER BY id",
+                        (operation,),
+                    ).fetchall()
+                self.assertEqual(
+                    [row[0] for row in requests], [1, 2] if timing == "after-request-authorized" else [1]
+                )
+                if timing == "after-request-authorized":
+                    self.assertEqual(trace["provider_message_id"], "configured-1")
+                    self.assertEqual(trace["submission"]["http_status"], 202)
+                    self.assertEqual(trace["local_state"], "submitted")
+                else:
+                    self.assertEqual(trace["local_state"], "uncertain")
+                    self.assertTrue(trace.get("unconfirmed_transport_handoff"))
+                    self.assertEqual(trace.get("submission_attempt"), 1)
+                    self.assertEqual(trace["submission"]["http_status"], 429)
+                    self.assertEqual(
+                        trace["submission"]["correlations"], {"x-request-id": "first-attempt-correlation"}
+                    )
+                    self.assertIsNone(trace["provider_message_id"])
+                    self.assertEqual(self.post([self.terminal(operation, "prior-handoff")]), "403 Forbidden")
+                    with self.store.db() as db:
+                        count = db.execute(
+                            "SELECT count(*) FROM usage WHERE task_id=? AND provider='bandwidth-attempt'",
+                            (operation,),
+                        ).fetchone()[0]
+                    self.assertEqual(count, 1)
+                self.assertEqual(self.post([sent]), "200 OK")
+                self.assertEqual(self.read_sms_trace(operation), trace)
+                if timing == "after-request-authorized":
+                    self.assertEqual(self.post([self.terminal(operation, "prior-handoff")]), "403 Forbidden")
+                    self.assertEqual(self.post([self.terminal(operation, "configured-1")]), "200 OK")
+                    self.assertEqual(self.store.task(operation)["state"], "delivered")
+                self.now += 121
+                reopened = Store(self.path, clock=lambda: self.now)
+                self.assertIsNone(reopened.claim())
+
     def test_voice_check_reads_the_configured_number_without_opening_a_mutable_store(self):
         config = self.bandwidth_check_config()
         original = self.path.read_bytes()

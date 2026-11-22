@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Bandwidth retry evidence in docs/bandwidth-provider.md.
+  A signed single-segment handoff after a retry claim or during OAuth
+  can stop the new SMS request. The final dispatch check is journaled
+  with the attempt. Owner disabled, $0.
+
 - Latest Bandwidth handoff evidence in docs/bandwidth-provider.md.
   An authenticated single-segment handoff stays separate from delivery.
   A conflicting HTTP 429 retires a pending retry. Exact reviews still

@@ -175,9 +175,20 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
         "(:attempt=1 AND json_type(detail,'$.attempt') IS NULL)) "
     )
     keys = {"account": account_id, "task": task_id, "attempt": row["attempts"]}
+    conflicting_handoff = row["state"] == "uncertain" and row["error"] == "bandwidth-conflicting-handoff"
+    submission_attempt = row["attempts"]
+    if conflicting_handoff:
+        conflict = db.execute(
+            "SELECT json_extract(detail,'$.submission_attempt') FROM activity "
+            "WHERE account_id=:account AND task_id=:task AND event='uncertain' "
+            "AND json_extract(detail,'$.error')='bandwidth-conflicting-handoff' ORDER BY id DESC LIMIT 1",
+            keys,
+        ).fetchone()
+        if conflict and type(conflict[0]) is int and 1 <= conflict[0] <= row["attempts"]:
+            submission_attempt = conflict[0]
     http = db.execute(
         scoped + scoped_attempt + "AND json_extract(detail,'$.phase')='http-response' LIMIT 2",
-        keys,
+        keys | {"attempt": submission_attempt},
     ).fetchall()
     submission = None
     if len(http) == 1:
@@ -228,8 +239,10 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
         "callback": callback,
         "handset_verified": False,
     }
-    if row["state"] == "uncertain" and row["error"] == "bandwidth-conflicting-handoff":
+    if conflicting_handoff:
         report["unconfirmed_transport_handoff"] = True
+        if submission is not None and submission_attempt != row["attempts"]:
+            report["submission_attempt"] = submission_attempt
     if valid_message_id(message_id) and row["state"] in {
         "submitted",
         "uncertain",

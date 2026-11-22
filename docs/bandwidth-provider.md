@@ -1,5 +1,55 @@
 # Bandwidth Build pilot
 
+## Fence a retry after the worker claims it
+
+After a Bandwidth SMS receives HTTP 429, a signed single-segment
+handoff can stop the retry even after a worker claims it or starts
+OAuth. The handoff transaction looks for the last journaled request
+attempt and its exact 429. If the current lease has yet to pass the
+final dispatch check, the transaction clears that lease, releases any
+unused SMS quota reservation and leaves the operation uncertain. A
+duplicate handoff or a terminal callback cannot turn this conflicting
+evidence into an accepted message or unlock a reviewed action.
+
+The final dispatch check records `request-authorized` in the same
+transaction as the permission check, after OAuth and before the SMS
+transport call. Once that transaction commits, the new request may
+already have left. It keeps its own acceptance and receipt handling.
+In the control fixture, the new request was delivered only after the
+callback matched the new accepted ID.
+
+The read-only trace keeps the worker claim in `attempt` and points
+to the earlier HTTP 429 and its correlation with `submission_attempt`.
+The two regression cases each made one SMS POST total and no further
+POST after reopening. The prior wheel made a second POST in both.
+The control made one POST for each authorized attempt.
+
+The owner journal matched the saved 403 exactly. No live provider
+requests were made. The owner task stayed disabled and the cost was
+$0. Bandwidth still needs to confirm outbound access and SMS
+eligibility for the existing trial number using the 403 correlation.
+
+All 584 distinct packaged tests passed across the four groups below.
+The six focused checks passed on four repeats. Ruff and mypy passed for
+the changed runtime modules. All 158 packaged runtime files matched
+source. Compilation and the dependency check passed.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-retry-boundary
+$wheel = (Get-Item .vance/wheels/bandwidth-retry-boundary/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k bandwidth_handoff -k bandwidth_transport_handoff -k configured_dispatch_rechecks -k local_sms_journal test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_number_verification test_pilot_service
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q test_pilot_privacy test_pilot_revisions test_pilot_presence test_pilot_company_controls test_pilot_context_handoff
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m imperium.pilot.cli --config pilot.local.json bandwidth-sms-check aarav --outbound-task $taskId --journal-only
+```
+
+Evidence is indexed in `.vance/bandwidth-retry-boundary-evidence-index.json`.
+
 ## Distinguish downstream handoff from delivery
 
 Bandwidth's `message-sent` reports that Bandwidth passed a message downstream.
