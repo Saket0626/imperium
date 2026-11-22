@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — honor home link loss after leaving Company
+
+- Explicit link loss retires an unissued home approval even if Company
+  is off. A previously issued operation stays available for verification.
+  A newer online confirmation restores the analog link without launching
+  a review or send. Normal conversation keeps its context.
+- The paired crash rehearsal held the former lease after a separate
+  intake process exited. The prior package wrote once to the fixture
+  mailbox. The updated package wrote only after a fresh review and
+  approval following a 72-hour simulated delay. All 457 targeted packaged
+  tests passed. See docs/home-link-recovery.md. Owner disabled, saved
+  outbound 403 unchanged, $0.
+
 ## Active increment — keep follow-up status tied to its original turn
 
 - An implicit work status request uses owner links from the current

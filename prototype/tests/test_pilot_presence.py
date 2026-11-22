@@ -1354,6 +1354,49 @@ os._exit(23)
         self.assertEqual(self.mailbox.messages, {replacement: PAYLOAD})
         self.assertEqual(self.mailbox.send_attempts, [replacement])
 
+    def test_link_loss_after_company_off_keeps_issuing_home_operation_for_verification(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        original = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+        self.assertTrue(self.store.approve("owner", original))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='send',lease_until=? WHERE id=?",
+                (self.now + 120, original),
+            )
+        task = self.store.task(original)
+        self.assertTrue(self.store.mark_issuing(task))
+        # The connector accepted the write before its worker could save the receipt.
+        self.mailbox.execute("gmail.send", PAYLOAD, original, lambda: self.pilot._action_authorized(task))
+        self.sms("Company off")
+        self.assertTrue(self.pilot._action_authorized(task))
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        text = "Company offline"
+        reply = voice.generate(text, *voice.begin(text))["text"]
+        state = presence._state(self.store, "owner")
+        self.assertEqual((state["enabled"], state["link"]), (0, "offline"))
+        self.assertIn("Analog link is offline", reply)
+        self.assertTrue(self.store.cancellation_requested("owner", original))
+        self.assertFalse(self.pilot._action_authorized(task))
+        self.assertEqual(self.store.task(original)["stage"], "issuing")
+
+        self.now += 121
+        self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
+        presence.recover_home_link(self.store)
+        self.assertEqual(self.store.task(original)["state"], "uncertain")
+        self.sms("Company online")
+        restored = presence._state(self.store, "owner")
+        self.assertEqual((restored["enabled"], restored["link"]), (0, "online"))
+        self.sms("Company on habitat")
+        review = self.sms("HOME REVIEW " + draft["id"])["result"]
+        self.assertIn(original, review["reply"])
+        self.assertIsNone(review["action"])
+        self.assertEqual(len(self.actions()), 1)
+        self.assertEqual(self.mailbox.send_attempts, [original])
+        self.assertEqual(self.mailbox.messages, {original: PAYLOAD})
+
     def test_offline_during_issuing_fences_other_attempts_without_replacing_message(self):
         self.sms("Company on habitat")
         self.sms("Company online")

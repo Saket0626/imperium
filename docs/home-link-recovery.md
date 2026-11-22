@@ -1,5 +1,59 @@
 # Messages home across link loss
 
+## Honor link loss after leaving Company
+
+`Company off` exits the private companion context. An already approved
+home send can still be pending. A later explicit `Company offline` now
+closes the home link even in that state. A reordered authenticated
+offline report within the accepted time window can apply across a
+context change. Duplicate, unauthenticated and expired inputs still go
+through the existing transport checks. Normal conversation keeps its
+current context when Company is off.
+
+An unissued approval is retired at intake. An issuing attempt keeps its
+original operation ID and stays available for verification. An earlier
+online confirmation cannot undo the loss. A newer confirmation restores
+the simulated link while leaving Company off, and queues zero reviews or
+sends. The next home review still needs its own exact approval.
+
+In the paired rehearsal, the process handling the offline report exited
+before the reply worker ran. The previous package left the
+link online and wrote one message to the fixture mailbox using the old
+lease. The updated package saved the offline state and made zero writes
+on that lease. After a 72-hour simulated delay and reconnect, the exact
+same draft produced one verified fixture message under fresh approval.
+The Bandwidth callback fixture checks the reordered report and preserved
+review receipts. The local voice fixture keeps an already accepted send
+uncertain after reopening. No replacement sends for that issued attempt.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/status-lineage/*.whl).FullName
+$focus = '-k','link_loss_after_company_off','test_pilot_presence','test_pilot_bandwidth_integration'
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/disabled-company-link
+$wheel = (Get-Item .vance/wheels/disabled-company-link/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..4 | ForEach-Object { & $python -m unittest -q @focus }
+& $python -m unittest -q test_pilot_presence test_pilot_company_controls test_pilot_privacy test_pilot_context_handoff
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_service test_pilot_rbm_runtime test_pilot_messages
+& $python -m unittest -q test_pilot_local_voice test_pilot_voice_service test_pilot_voice_worker_storage
+& $python -m unittest -q -k private -k company -k handoff test_pilot_bandwidth_voice
+& $python .vance/probe-disabled-company-link-crash.py
+```
+
+All 457 targeted packaged tests passed, including 22 streaming phone
+fixtures. Both focused cases failed on the previous package and passed
+four runs on the update. All 159 packaged runtime files matched source.
+Lint, targeted typing, compilation and dependency checks passed.
+
+These are fixture transports and a simulated analog link. The physical
+handset and staffed dry-crew rehearsals remain open. Owner runtime
+disabled, saved outbound Bandwidth 403 unchanged, $0.
+
 ## Hold matching copies after an unresolved send failure
 
 An exact linked copy now checks for failed attempts that reached the

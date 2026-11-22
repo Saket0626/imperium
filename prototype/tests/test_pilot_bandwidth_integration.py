@@ -1738,6 +1738,93 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(any("waiting for exact approval" in text for text in messages))
         self.assertEqual({self.store.task(review["id"])["state"] for review in reviews}, {"delivered"})
 
+    def test_link_loss_after_company_off_retires_timed_home_approval_without_replay(self):
+        from imperium.pilot import presence
+
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.pilot.capabilities["gmail.send"] = CAPABILITIES["gmail.send"]
+        payload = {"to": "home@example.test", "subject": "Fixture", "body": "Quiet evening."}
+
+        def drain():
+            for _ in range(20):
+                if not self.pilot.run_once():
+                    return
+                self.now += 11
+            self.fail("Fixture worker did not drain")
+
+        for key, text in (
+            ("start", "Company on habitat"),
+            ("up", "Company online"),
+            ("draft", "HOME QUEUE " + json.dumps(payload)),
+        ):
+            self.assertEqual(self.post([self.event(text, key)]), "200 OK")
+            drain()
+        [saved] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        review = "HOME REVIEW " + saved["id"]
+        self.assertEqual(self.post([self.event(review, "review-original")]), "200 OK")
+        drain()
+        [saved] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        original = saved["review_id"]
+        with self.store.read_db() as db:
+            parts = db.execute("SELECT id FROM tasks WHERE sms_review_action=?", (original,)).fetchall()
+        reviews = [self.store.task(part["id"]) for part in parts]
+        self.assertTrue(reviews)
+        for part in reviews:
+            event = self.terminal(part["id"], receipt=part["result"]["external_id"])
+            self.assertEqual(self.post([event]), "200 OK")
+        self.now += 1
+        self.assertTrue(self.store.approve("owner", original))
+        self.assertEqual(self.store.task(original)["state"], "waiting")
+
+        sent_before_selection = self.now
+        self.now += 10
+        self.assertEqual(self.post([self.event("Company off", "company-off")]), "200 OK")
+        self.assertEqual(self.post([self.event("What time is it?", "ordinary")]), "200 OK")
+        before = presence._state(self.store, "owner")
+        self.assertEqual((before["enabled"], before["link"]), (0, "online"))
+        self.assertEqual(self.store.task(original)["state"], "waiting")
+
+        self.now += 10
+        delayed = self.event("Company offline", "late-offline", created=sent_before_selection)
+        self.assertEqual(self.post([delayed], auth=False), "403 Forbidden")
+        self.assertEqual(presence._state(self.store, "owner")["link"], "online")
+        self.assertEqual(self.post([delayed]), "200 OK")
+        after = presence._state(self.store, "owner")
+        self.assertEqual(
+            (after["enabled"], after["link"], after["generation"]), (0, "offline", before["generation"])
+        )
+        self.assertTrue(presence.current(self.store, "owner", "ordinary"))
+        self.assertEqual(self.store.task(original)["state"], "cancelled")
+        self.assertIsNone(self.store.task(original)["approved_until"])
+
+        self.now += 1
+        stale = self.event("Company online", "old-confirmation", created=self.now - 5)
+        self.assertEqual(self.post([stale]), "200 OK")
+        self.assertEqual(presence._state(self.store, "owner")["link"], "offline")
+        self.now += 1
+        self.assertEqual(self.post([self.event("Company online", "new-confirmation")]), "200 OK")
+        self.assertEqual(presence._state(self.store, "owner")["enabled"], 0)
+        self.assertEqual(presence._state(self.store, "owner")["link"], "online")
+        self.assertEqual(self.post([delayed]), "200 OK")
+        outside_window = self.event("Company offline", "invalid-old-offline", created=self.now - 301)
+        self.assertEqual(self.post([outside_window]), "200 OK")
+        self.assertEqual(presence._state(self.store, "owner")["link"], "online")
+        self.assertFalse(self.store.approve("owner", original))
+        drain()
+        self.now += 1
+        self.assertEqual(self.post([self.event("Company on habitat", "return")]), "200 OK")
+        self.now += 1
+        self.assertEqual(self.post([self.event(review, "review-fresh")]), "200 OK")
+        drain()
+        [saved] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        replacement = self.store.task(saved["review_id"])
+        self.assertNotEqual(replacement["id"], original)
+        self.assertEqual(replacement["args"]["arguments"], payload)
+        self.assertEqual(replacement["state"], "proposed")
+        self.assertIsNone(replacement["approved_until"])
+        self.assertEqual({self.store.task(part["id"])["state"] for part in reviews}, {"delivered"})
+
     def test_configured_status_rechecks_work_that_finishes_during_oauth(self):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")

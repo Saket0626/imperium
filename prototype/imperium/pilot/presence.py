@@ -17,6 +17,7 @@ from .store import encode, expire_carrier_sessions, identity, utc
 VERSION = "vance-presence-2026-11-20-v4"
 _HOME_QUEUE = "HOME QUEUE "
 _HOME_REVIEW = re.compile(r"home review ([a-f0-9]{32})", re.IGNORECASE)
+_LINK_CONTROLS = {"company offline", "company online"}
 _HUMAN_CONTACT_REQUEST = re.compile(
     r"(?:(?:i (?:want|need|would like) to|i'd (?:rather|like to)|(?:can|could|may) i|"
     r"(?:can|could) you (?:please )?help me|help me|please|let me) )?"
@@ -292,7 +293,7 @@ def _crosses_company_selection(text, sent_at, timezone, selected_at):
 
     if selected_at is None or sent_at >= selected_at:
         return False
-    # These explicit controls already preserve the stop or reject an older selection/opt-in.
+    # A link-loss report is account-wide and can fence a send after a context switch.
     if is_stop_text(text) or _COMPANY_ON.fullmatch(text.strip()):
         return False
     command = parse(text, timezone)
@@ -443,12 +444,12 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
                 "ON CONFLICT(account_id) DO UPDATE SET generation=excluded.generation,muted=excluded.muted,updated=excluded.updated",
                 (account_id, context, generation, int(command == "mute"), store.clock()),
             )
-    elif state and state["enabled"]:
+    elif state and (state["enabled"] or normalized in _LINK_CONTROLS):
         context, generation, command = state["context"], state["generation"], None
         link_boundary = state["link_changed_at"]
         if link_boundary is None and state["link"] != "unknown":
             link_boundary = state["updated"]  # Journals written before link ordering was stored separately.
-        if normalized in {"company offline", "company online"}:
+        if normalized in _LINK_CONTROLS:
             link = normalized.split()[1]
             checked_at = (
                 signed_text_time(db, account_id, event_id) if link == "online" and channel == "sms" else None
@@ -463,7 +464,7 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
                 command = "link-confirmation-superseded"
             elif link == "offline" or changed:
                 _fence_home_reviews(store, db, account_id)
-                generation += int(changed)
+                generation += int(changed and state["enabled"])
                 now = store.clock()
                 db.execute(
                     "UPDATE company_state SET generation=?,link=?,updated=?,link_changed_at=? WHERE account_id=?",
@@ -901,7 +902,7 @@ def respond(
             if muted
             else "Company resumed. Human communication still takes priority."
         ), None
-    if normalized in {"company offline", "company online"}:
+    if normalized in _LINK_CONTROLS:
         return (
             f"Analog link is {state['link']} in the simulation. "
             "Home drafts interrupted before dispatch need a fresh exact review. "
