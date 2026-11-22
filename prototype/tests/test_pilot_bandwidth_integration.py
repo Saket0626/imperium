@@ -1552,6 +1552,37 @@ class BandwidthIntegrationTests(unittest.TestCase):
         )
         self.assertIsNone(notice["result"])
 
+    def test_configured_review_crossing_deadline_during_oauth_cannot_issue(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.assertEqual(self.post([self.event("Draft an email to Sam", "review-before-expiry")]), "200 OK")
+        turn = self.store.claim()
+        args = {"to": "sam@example.test", "subject": "Expiry fixture", "body": "Meet on Thursday?"}
+        self.assertTrue(self.store.propose(turn, "gmail.send", args, False))
+        action = self.store.task(self.store.task(turn["id"])["result"]["action"])
+        self.now = action["expires"] - 1
+        notice = self.store.claim()
+        self.assertEqual(notice["sms_review_action"], action["id"])
+
+        def expire_review():
+            self.assertEqual(self.store.task(notice["id"])["stage"], "issuing")
+            self.now = action["expires"]
+            self.assertGreater(notice["lease_until"], self.now)
+
+        pilot, session = self.configured_status_transport(expire_review)
+        pilot._run_task(notice)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        self.assertEqual(self.store.task(notice["id"])["state"], "failed")
+        self.assertIsNone(self.store.task(notice["id"])["result"])
+        self.assertFalse(self.store.approve("owner", action["id"]))
+        self.assertFalse(pilot.run_once())
+        with self.store.db() as db:
+            self.assertIsNone(
+                db.execute(
+                    "SELECT 1 FROM activity WHERE task_id=? AND event='provider-boundary'", (notice["id"],)
+                ).fetchone()
+            )
+
     def test_configured_status_rechecks_work_that_finishes_during_oauth(self):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
@@ -1708,6 +1739,46 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertTrue(all(message["tag"] not in parts for message in self.payloads[len(parts) :]))
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 1)
+
+    def test_expired_review_retires_unsent_parts_while_preserving_first_receipt(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            self.now += 11
+        self.payloads.clear()
+        self.store.set_preferences("owner", {"quiet_start": "00:00", "quiet_end": "00:00"})
+        action = self.store.propose_from_channel(
+            "owner",
+            "short-lived-review",
+            "gmail.send",
+            {"to": "exact@example.test", "subject": "Fixture", "body": "Private " * 32},
+            current=lambda: True,
+        )
+        self.store.set_preferences("owner", {"quiet_start": None, "quiet_end": None})
+        deadline = self.store.task(action)["expires"]
+        with self.store.db() as db:
+            parts = [
+                row[0]
+                for row in db.execute(
+                    "SELECT id FROM tasks WHERE sms_review_action=? ORDER BY rowid", (action,)
+                )
+            ]
+        self.assertGreaterEqual(len(parts), 2)
+        self.assertTrue(all(self.store.task(part)["expires"] == deadline for part in parts))
+        self.now = deadline - 1
+        self.assertTrue(self.pilot.run_once())
+        first = self.store.task(parts[0])
+        self.assertEqual(first["state"], "submitted")
+        self.now = deadline
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual([message["tag"] for message in self.payloads], parts[:1])
+        for part in parts[1:]:
+            saved = self.store.task(part)
+            self.assertEqual((saved["state"], saved["error"], saved["attempts"]), ("failed", "expired", 0))
+        event = self.terminal(parts[0], receipt=first["result"]["external_id"])
+        self.assertEqual(self.post([event]), "200 OK")
+        self.assertEqual(self.store.task(parts[0])["state"], "delivered")
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertFalse(self.pilot.run_once())
 
     def test_403_during_an_exact_review_cannot_reconcile_as_delivered(self):
         from imperium.pilot.local_voice import LocalVoiceSession

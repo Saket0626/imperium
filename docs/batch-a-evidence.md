@@ -5,6 +5,64 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Keep queued review texts inside the proposal deadline
+
+The outbox saves a proposal link for ordinary Twilio approval prompts
+as well as protected SMS and native reviews. A new review part expires
+at the earlier of its own deadline and the exact proposal deadline.
+Quiet hours can defer a review without extending the approval window.
+Linked voice, home and lead reviews use the same queue rule. Ordinary
+conversation replies, results and notices for already queued work use
+their existing route and lifetime.
+
+The dispatcher recognizes earlier approval prompts from their saved
+conversation result or their original action parent and review evidence.
+The link lets the before-send check reject a stale proposal. The original
+SMS deduplication key and parent are preserved. This check supplies no
+approval authority.
+
+The prior wheel failed three targeted cases. It left new Twilio
+reviews unlinked, let a legacy approval prompt leave the adapter after
+expiry, and gave quiet-hours Bandwidth review parts a deadline later
+than the proposal. The updated Twilio cases made zero sends. The
+multipart Bandwidth case sent the first part before the deadline,
+expired the unsent suffix with zero attempts, and accepted the first
+part's late receipt without reviving approval. The configured OAuth
+case reached the exact deadline while its lease was still live. It
+made one fixture token request and no SMS POST or authorized request
+marker. Already queued work continued to use its own current grant.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/work-review-status-final/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v -k expires_at_the_proposal -k legacy_proposal_review_rechecks -k expired_review_retires test_pilot_service test_pilot_bandwidth_integration
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/deadline-review-send
+$wheel = (Get-Item .vance/wheels/deadline-review-send/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k expires_at_the_proposal -k legacy_proposal_review_rechecks -k expired_review_retires -k crossing_deadline_during_oauth -k queued_notice_uses -k delivery_days_later test_pilot_service test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_service test_pilot_sms_parts test_pilot_profiles test_pilot_profile_threads test_pilot_draft_review test_pilot_reply_evidence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_messages test_pilot_rbm_runtime test_pilot_rbm
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_voice_service test_pilot_local_voice test_pilot_voice_worker_storage
+& $python -m unittest -q -k status -k exact_review -k google_disconnect test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_leads
+& $python -m unittest -q test_pilot_adversarial test_pilot_number_verification
+```
+
+All 706 distinct packaged tests passed, including 13 filtered phone
+cases. The six focused cases passed four additional packaged runs. All
+158 packaged runtime paths matched source. Formatting, lint, Store typing,
+compilation and dependency checks passed. Evidence is indexed in
+`.vance/deadline-review-send-evidence-index.json`.
+
+These checks used fixture traffic. The owner journal and runtime stayed
+unchanged, and spending was $0. Before repeating a review on the physical
+handset, Bandwidth still needs to confirm outbound SMS on the existing
+trial using the saved 403 correlation.
+
 ## Verify older proposals against their saved reviews
 
 An older proposal without a payload digest can be approved after its

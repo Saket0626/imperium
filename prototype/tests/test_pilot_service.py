@@ -152,6 +152,65 @@ class PilotServiceTests(unittest.TestCase):
         self.assertIn("cancelled", message["body"].lower())
         self.assertEqual(self.connector.calls, [])
 
+    def test_proposal_review_expires_at_the_proposal_deadline(self):
+        self.store.set_preferences("owner", {"quiet_start": "00:00", "quiet_end": "00:00"})
+        self.assertEqual(self.post("Draft the message for review", 90), "200 OK")
+        turn = self.store.claim()
+        self.assertTrue(
+            self.store.propose(turn, "gmail.send", {"to": "exact@example.test", "body": "Fixture"}, False)
+        )
+        action = self.store.task(self.store.task(turn["id"])["result"]["action"])
+        review_id = identity("owner", "sms", turn["id"] + ":reply")
+        review = self.store.task(review_id)
+        self.assertEqual(review["sms_review_action"], action["id"])
+        self.assertEqual(review["expires"], action["expires"])
+        self.assertIn("APPROVE " + action["id"], review["args"]["body"])
+        self.store.set_preferences("owner", {"quiet_start": None, "quiet_end": None})
+        self.now = action["expires"]
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.app = Application(self.pilot)
+        self.drain()
+        self.assertEqual(self.store.task(review_id)["error"], "expired")
+        self.assertEqual(self.store.task(review_id)["attempts"], 0)
+        self.assertEqual(self.store.task(action["id"])["error"], "expired")
+        self.assertFalse(self.store.approve("owner", action["id"]))
+        self.assertEqual(self.sends, [])
+        self.assertEqual(self.connector.calls, [])
+
+    def test_legacy_proposal_review_rechecks_deadline_during_adapter_setup(self):
+        self.assertEqual(self.post("Draft the message for review", 91), "200 OK")
+        turn = self.store.claim()
+        self.assertTrue(
+            self.store.propose(turn, "gmail.send", {"to": "exact@example.test", "body": "Fixture"}, False)
+        )
+        action_id = self.store.task(turn["id"])["result"]["action"]
+        review_id = identity("owner", "sms", turn["id"] + ":reply")
+        cutoff = self.now + 10
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET expires=? WHERE id=?", (cutoff, action_id))
+            db.execute(
+                "UPDATE tasks SET sms_review_action=NULL,expires=? WHERE id=?",
+                (self.now + 86400, review_id),
+            )
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.app = Application(self.pilot)
+
+        def setup(_):
+            self.assertEqual(self.store.task(review_id)["stage"], "issuing")
+            self.now = cutoff
+            return self.adapter
+
+        self.pilot.sms_adapter = setup
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(review_id)["error"], "work-notice-stale")
+        self.assertEqual(self.store.task(review_id)["state"], "failed")
+        self.assertFalse(self.store.approve("owner", action_id))
+        self.drain()
+        self.assertEqual(self.sends, [])
+        self.assertEqual(self.connector.calls, [])
+
     def make_pilot(self, store):
         return Pilot(
             store,

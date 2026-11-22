@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest review dispatch evidence in docs/batch-a-evidence.md.
+  Queued approval prompts honor the proposal deadline. Legacy exact
+  prompts recheck their saved proposal before transport. A late receipt
+  can still settle an issued review part. Owner disabled, $0.
+
 - Latest saved status evidence in docs/model-selected-status.md.
   Protected review status follows every part's delivery evidence.
   A task that expires before dispatch is distinct from an uncertain

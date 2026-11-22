@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — stop approval prompts when the proposal expires
+
+- SMS and native review tasks bind to the exact proposal. Each part's
+  deadline is the earlier of its own deadline and the proposal's.
+  Twilio's conversation reply keeps its existing parent and operation ID.
+- The previous wheel sent a legacy Twilio prompt after the proposal
+  expired during adapter setup. The updated dispatcher found the saved
+  proposal and withheld the prompt. A quiet-hours fixture expired the
+  new review at pickup with zero attempts.
+- A partially submitted Bandwidth review expired its unsent parts.
+  The first part's late delivery receipt remained valid and could not
+  reopen approval. An OAuth delay at expiry made no SMS POST.
+- All 706 distinct packaged tests passed. See docs/batch-a-evidence.md.
+  Owner disabled, $0. The saved outbound Bandwidth 403 still gates the
+  physical handset check.
+
 ## Active increment — explain review delivery and task expiry in status
 
 - Shared SMS, native Messages and voice status use the saved review

@@ -70,6 +70,36 @@ def review_delivery_parts(db, account_id, task_id):
     ).fetchall()
 
 
+def _legacy_review_action(db, task):
+    """Recover the proposal for queued reviews saved before SMS carried the link."""
+    parent = task["parent"]
+    if parent is None or task["args"].get("queued_action"):
+        return None
+    account_id, epoch = task["account_id"], task["epoch"]
+    body = task["args"].get("body")
+    if not isinstance(body, str):
+        return None
+    if task["id"] == identity(account_id, "sms", parent + ":review"):
+        return parent  # The exact review issued from voice uses this key.
+    if task["id"] == identity(account_id, "sms", parent + ":reply"):
+        source = db.execute(
+            "SELECT json_extract(result,'$.action') FROM tasks WHERE id=? AND account_id=? "
+            "AND epoch=? AND kind='conversation' AND state='verified' AND json_valid(result)",
+            (parent, account_id, epoch),
+        ).fetchone()
+        if source and isinstance(source[0], str) and re.fullmatch(r"[a-f0-9]{32}", source[0]):
+            return source[0] if f"Reply APPROVE {source[0]} " in body else None
+    elif (
+        f"Reply APPROVE {parent} " in body
+        and db.execute(
+            "SELECT 1 FROM tasks WHERE id=? AND account_id=? AND epoch=? AND kind='action'",
+            (parent, account_id, epoch),
+        ).fetchone()
+    ):
+        return parent  # Older home and lead approval prompts keep the action as their parent.
+    return None
+
+
 def expire_carrier_sessions(db, account_id):
     """Retire existing call IDs without allowing old callbacks to reopen them."""
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='voice_sessions'").fetchone():
@@ -553,6 +583,7 @@ class Store:
         urgency="routine",
         category=None,
         expires=None,
+        review_action=None,
     ):
         account = db.execute(
             "SELECT epoch,preferences,sms_provider FROM accounts WHERE id=?", (account_id,)
@@ -595,17 +626,22 @@ class Store:
             )
             if not decision["allowed"]:
                 due = max(due, decision["next_at"] or now + 300)
+        expires = max(due, now) + 86400 if expires is None else expires
         parts = [args]
-        review_action = None
         if kind == "sms" and (account["sms_provider"] == "bandwidth" or "messages_binding" in args):
             if "messages_binding" not in args:
                 parts = [args | {"body": body} for body in bandwidth_sms_parts(args["body"])]
-            if parent:
-                review = db.execute(
-                    "SELECT id FROM tasks WHERE id=? AND account_id=? AND kind='action' AND state='proposed'",
-                    (parent, account_id),
-                ).fetchone()
-                review_action = review[0] if review else None
+        if kind == "sms" and (proposal := review_action or parent):
+            review = db.execute(
+                "SELECT id,expires FROM tasks WHERE id=? AND account_id=? AND epoch=? "
+                "AND kind='action' AND state='proposed'",
+                (proposal, account_id, account["epoch"]),
+            ).fetchone()
+            if review_action is not None and review is None:
+                raise ValueError("review-proposal-unavailable")
+            if review:
+                review_action = review["id"]
+                expires = min(expires, review["expires"])
         previous = None
         for index, part in enumerate(parts):
             part_id = task_id if index == 0 else identity(account_id, kind, key, "part", index)
@@ -621,7 +657,7 @@ class Store:
                     state,
                     due,
                     now,
-                    max(due, now) + 86400 if expires is None else expires,
+                    expires,
                     account["epoch"],
                     parent,
                     approved_until,
@@ -1973,6 +2009,7 @@ class Store:
                     == "bandwidth"
                 )
                 else task["id"],
+                review_action=action_id if not queued else None,
             )
             return True
 
@@ -2260,6 +2297,8 @@ class Store:
         )
 
     def review_notice_problem(self, db, task, review_action):
+        if review_action is None:
+            review_action = _legacy_review_action(db, task)
         if review_action is None:
             return None
         from .privacy import blocked
