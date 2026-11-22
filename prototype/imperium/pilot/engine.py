@@ -11,7 +11,7 @@ import time
 
 from .contracts import Evidence, ProviderError
 from .messages import approval_matches_review
-from .store import encode, identity, utc
+from .store import ACTION_EXPIRED_BEFORE_DISPATCH, encode, identity, utc
 from .policy import (
     calendar_briefing_source,
     next_occurrence,
@@ -786,6 +786,7 @@ class Pilot:
             raise ProviderError("calendar-plan-not-dispatchable")
         from .calendar_plan import validate_dispatch
 
+        self.store.require_action_deadline(task)
         validate_dispatch(self.store, task)
         if not self._action_authorized(task):
             raise ProviderError("permission-missing-or-revoked")
@@ -808,6 +809,9 @@ class Pilot:
                 if isinstance(connector, GoogleConnector):
                     # Keep credential and read-only preparation cancellable.
                     dispatch["before_write"] = mark_issuing
+                    dispatch["before_submit"] = lambda: self.store.require_action_deadline(
+                        task, after_reservation=True
+                    )
                 else:
                     mark_issuing()
             evidence = connector.execute(
@@ -847,6 +851,7 @@ class Pilot:
             db.execute("BEGIN IMMEDIATE")
             if not self._action_authorized(task):
                 raise ProviderError("permission-missing-or-revoked")
+            self.store.require_action_deadline(task, _db=db)
             now = self.store.clock()
             zone = db.execute("SELECT timezone FROM accounts WHERE id=?", (task["account_id"],)).fetchone()[0]
             saved = db.execute("SELECT * FROM schedules WHERE id=?", (task["id"],)).fetchone()
@@ -1251,6 +1256,14 @@ class Pilot:
             state = "uncertain" if failure.uncertain else ("waiting" if retry else "failed")
             if retry or task["kind"] in ("sms", "sms_audit"):
                 message = None
+            elif task["kind"] == "action" and (
+                failure.code == ACTION_EXPIRED_BEFORE_DISPATCH
+                or (failure.code == "expired" and live["stage"] == "ready")
+            ):
+                message = render_event(
+                    "status_request_expired",
+                    preferences=self.store.account(task["account_id"])["preferences"],
+                )
             elif (
                 task["kind"] == "conversation"
                 and failure.code in MODEL_FAILURE_EVENTS

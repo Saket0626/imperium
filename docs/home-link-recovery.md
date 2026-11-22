@@ -1,5 +1,60 @@
 # Messages home across link loss
 
+## Enforce the saved task deadline before Google writes
+
+The worker checks the action deadline when it starts and again inside
+the transaction that marks the action issuing. A managed Google write
+checks the saved deadline once more after reservation and before calling
+the transport. These checks use the current task and lease. An approval
+and lease that are still live cannot extend the task deadline.
+
+Gmail OAuth and Calendar preflight each crossed the deadline with no
+business write and no issuance marker. When Gmail crossed the deadline
+after reservation, the connector saved its exact `not-submitted` proof.
+Both journals were reopened. The original operation refused execution
+and reconciliation without a provider call, and status reported that
+the request expired before dispatch.
+
+In a control, the clock crossed the deadline after Gmail transport had
+already admitted the write. The worker verified the exact recipient,
+subject and body in the fixture mailbox. A later saved-result read
+returned the receipt without issuing another write. The new deadline
+check sits before the mutation. The existing checks still govern
+receipt verification. The previous package made a business write in
+all three pre-dispatch cases and passed the admitted-write control.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/deadline-review-send/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v -k google_deadline test_pilot_privacy
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-dispatch-expiry
+$wheel = (Get-Item .vance/wheels/google-dispatch-expiry/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k google_deadline -k provably_unsent -k transport_timeout test_pilot_privacy
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_leads test_pilot_calendar_plan test_pilot_receipts
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_service test_pilot_sms_parts test_pilot_profiles test_pilot_profile_threads test_pilot_draft_review test_pilot_reply_evidence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_messages test_pilot_rbm_runtime test_pilot_rbm
+& $python -m unittest -q test_pilot_voice_service test_pilot_local_voice test_pilot_voice_worker_storage
+& $python -m unittest -q -k status -k exact_review -k google_disconnect test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_adversarial test_pilot_number_verification test_pilot_readiness
+```
+
+All 818 distinct packaged tests passed, including 13 filtered phone
+cases. The six focused cases passed four additional packaged runs. All
+158 runtime paths matched source. Formatting, lint, compilation and
+dependency checks passed. The four-module mypy comparison retained the
+one existing engine diagnostic. Evidence is indexed in
+`.vance/google-dispatch-expiry-evidence-index.json`.
+
+These are fixture HTTP requests and actual local journal transactions.
+The owner runtime stayed disabled and spending was $0. A handset
+round trip still needs Bandwidth to confirm outbound access on the
+existing free trial after the saved HTTP 403.
+
 ## Simulate a torn database write during a crew restart
 
 The storage fault fixture uses the private crew browser protocol and

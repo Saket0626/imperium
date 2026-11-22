@@ -178,6 +178,7 @@ class _GoogleAuthority:
     permitted: Callable[[], bool]
     revision: int
     before_write: Callable[[], None] | None = None
+    before_submit: Callable[[], None] | None = None
 
     def __call__(self):
         return self.permitted()
@@ -828,8 +829,10 @@ class GoogleConnector:
             if self.tokens.revision(self.account_id) != record["_revision"]:
                 raise ProviderError("connection-changed")
             _require_authorized(authorized)
+            if mutation and authorized.before_submit is not None:
+                authorized.before_submit()
         except ProviderError as error:
-            if mutation and authorized.before_write is not None:
+            if mutation and (authorized.before_write is not None or authorized.before_submit is not None):
                 raise _GoogleWriteNotStarted(error.code, retryable=error.retryable) from None
             raise
         try:
@@ -859,6 +862,7 @@ class GoogleConnector:
         authorized: Callable[[], bool],
         *,
         before_write: Callable[[], None] | None = None,
+        before_submit: Callable[[], None] | None = None,
     ):
         if operation not in CAPABILITIES:
             raise ProviderError("unsupported-capability")
@@ -866,7 +870,9 @@ class GoogleConnector:
         if CAPABILITIES[operation]["mutation"] and self.tokens.erased(self.account_id, operation_id):
             raise ProviderError("operation-content-erased")
         _require_authorized(authorized)
-        authorized = _GoogleAuthority(authorized, self.tokens.revision(self.account_id), before_write)
+        authorized = _GoogleAuthority(
+            authorized, self.tokens.revision(self.account_id), before_write, before_submit
+        )
         identity = self._credentials(CAPABILITIES[operation]["scopes"], authorized)
         digest = _digest({"operation": operation, "args": args, "subject": identity["subject"]})
         if CAPABILITIES[operation]["mutation"]:

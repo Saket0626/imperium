@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — enforce task expiry at the Google write boundary
+
+- An action now checks its saved deadline at entry and before it records
+  issuing. The managed Google connector also checks immediately before
+  the write. A live lease and approval cannot extend the task deadline.
+- Gmail token refresh and Calendar preflight crossed the deadline with
+  zero business writes. Gmail expiry after reservation preserved exact
+  `not-submitted` proof after reopening both journals. Status accurately
+  reported expiry before dispatch.
+- A Gmail fixture already in transport kept its verification after the
+  deadline and recorded one exact mailbox message. All 818 packaged
+  regressions passed. See docs/home-link-recovery.md.
+- Owner disabled, $0. The saved outbound Bandwidth 403 still gates the
+  physical handset check.
+
 ## Active increment — stop approval prompts when the proposal expires
 
 - SMS and native review tasks bind to the exact proposal. Each part's

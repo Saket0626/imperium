@@ -36,6 +36,7 @@ VOICE_HANDOFF_TTL = 120
 VOICE_HANDOFF_KEY = "voice-handoff:"
 VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE = "delivered-route-unavailable"
 APPROVAL_SECONDS = 600
+ACTION_EXPIRED_BEFORE_DISPATCH = "action-expired-before-dispatch"
 # A prior build could queue approvals that would expire before an unissued lead task was due.
 _APPROVAL_CANDIDATE = (
     "(t.state='proposed' OR (t.state='waiting' AND t.stage='ready' AND t.attempts=0 "
@@ -2244,11 +2245,36 @@ class Store:
             ).fetchone()
         return row is not None and 0 <= self.clock() - row[0] < window
 
+    def require_action_deadline(self, task, *, _db=None, after_reservation=False):
+        """Check the saved task cutoff before the action enters transport."""
+        from .contracts import ProviderError
+
+        connection = (
+            self.read_db(timeout=0 if after_reservation else None) if _db is None else nullcontext(_db)
+        )
+        try:
+            with connection as db:
+                row = db.execute(
+                    "SELECT t.expires,t.lease_until FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                    "WHERE t.id=? AND t.account_id=? AND t.kind='action' AND t.state='running' AND t.lease=? "
+                    "AND a.enabled=1 AND a.epoch=t.epoch AND t.epoch=?",
+                    (task["id"], task["account_id"], task["lease"], task["epoch"]),
+                ).fetchone()
+                now = self.clock()
+                if row is None or row["lease_until"] is None or row["lease_until"] <= now:
+                    raise ProviderError("permission-expired")
+                if row["expires"] <= now:
+                    raise ProviderError(ACTION_EXPIRED_BEFORE_DISPATCH if after_reservation else "expired")
+        except sqlite3.OperationalError:
+            raise ProviderError("action-deadline-unavailable") from None
+
     def mark_issuing(self, task):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             if not self.current(task, _db=db):
                 return False
+            if task["kind"] == "action":
+                self.require_action_deadline(task, _db=db)
             return bool(db.execute("UPDATE tasks SET stage='issuing' WHERE id=?", (task["id"],)).rowcount)
 
     def work_notice_current(self, db, task):

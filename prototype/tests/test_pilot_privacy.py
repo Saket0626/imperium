@@ -275,6 +275,92 @@ class PrivacyTests(unittest.TestCase):
     def test_home_review_keeps_the_original_after_transport_timeout(self):
         self.exercise_home_reservation_recovery(link_loss=False)
 
+    def claim_action_near_deadline(self, name, arguments, key):
+        deadline = self.now + 2
+        action = self.store.enqueue(
+            "owner", "action", {"name": name, "arguments": arguments}, key, state="proposed", expires=deadline
+        )
+        self.assertTrue(self.store.approve("owner", action))
+        task = self.store.claim()
+        self.assertEqual(task["id"], action)
+        self.assertGreater(task["approved_until"], deadline)
+        self.assertGreater(task["lease_until"], deadline)
+        return task
+
+    def test_google_deadline_during_gmail_oauth_blocks_submission(self):
+        token = self.tokens.load("owner")
+        self.tokens.save("owner", token | {"client_id": "fixture", "expires_at": self.now + 1})
+        task = self.claim_action_near_deadline("gmail.send", MAIL, "deadline-oauth")
+        self.http.refresh_callback = lambda: setattr(self, "now", task["expires"])
+        self.pilot._run_task(task)
+        saved = self.store.task(task["id"])
+        self.assertEqual((saved["state"], saved["stage"], saved["error"]), ("failed", "ready", "expired"))
+        self.assertEqual([(method, url) for method, url, _ in self.http.calls], [("POST", TOKEN_URL)])
+        self.assertEqual(self.http.messages, {})
+        with self.assertRaisesRegex(ProviderError, "operation-not-recorded"):
+            self.connector.reconcile("gmail.send", MAIL, task["id"], lambda: True)
+        self.assertEqual(len(self.http.calls), 1)
+
+    def test_google_deadline_during_calendar_preflight_blocks_submission(self):
+        args = {"start": utc(self.now + 3600), "end": utc(self.now + 5400), "summary": "Fixture Calendar"}
+        task = self.claim_action_near_deadline("calendar.create", args, "deadline-calendar")
+        self.http.before = lambda: setattr(self, "now", task["expires"])
+        self.pilot._run_task(task)
+        saved = self.store.task(task["id"])
+        self.assertEqual((saved["state"], saved["stage"], saved["error"]), ("failed", "ready", "expired"))
+        self.assertEqual([method for method, _, _ in self.http.calls], ["GET"])
+        self.assertEqual(self.http.events, {})
+
+    def test_google_deadline_after_reservation_records_no_gmail_submission(self):
+        task = self.claim_action_near_deadline("gmail.send", MAIL, "deadline-reserved")
+        operation = self.tokens.operation
+
+        def reserve(account_id, operation_id, digest, **options):
+            record = operation(account_id, operation_id, digest, **options)
+            if operation_id == task["id"] and options.get("reserve"):
+                self.assertEqual(record["state"], "new")
+                self.assertEqual(self.store.task(task["id"])["stage"], "issuing")
+                self.now = task["expires"]
+            return record
+
+        with patch.object(self.tokens, "operation", side_effect=reserve):
+            self.pilot._run_task(task)
+        saved = self.store.task(task["id"])
+        self.assertEqual(
+            (saved["state"], saved["stage"], saved["error"]),
+            ("failed", "issuing", "action-expired-before-dispatch"),
+        )
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.http.messages, {})
+        self.tokens = self.pilot.local_token_store = EncryptedTokenStore(self.root / "google", self.key)
+        self.connector.tokens = self.tokens
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        self.assertTrue(
+            self.tokens.write_not_submitted("owner", task["id"], "gmail.send", MAIL, "synthetic-subject")
+        )
+        for decide in (self.connector.execute, self.connector.reconcile):
+            with self.assertRaisesRegex(ProviderError, "operation-not-submitted"):
+                decide("gmail.send", MAIL, task["id"], lambda: True)
+        status = self.sms("STATUS " + task["id"])["result"]
+        self.assertIn("expired before it was dispatched", status["reply"])
+        self.assertEqual(status["presentation"]["work_status"]["resolution"], "expired-before-dispatch")
+        self.assertEqual(self.http.calls, [])
+
+    def test_google_deadline_does_not_invalidate_an_admitted_gmail_write(self):
+        task = self.claim_action_near_deadline("gmail.send", MAIL, "deadline-after-submit")
+        self.http.before = lambda: setattr(self, "now", task["expires"])
+        self.pilot._run_task(task)
+        saved = self.store.task(task["id"])
+        self.assertEqual(saved["state"], "verified")
+        self.assertEqual([method for method, _, _ in self.http.calls], ["POST", "GET"])
+        self.assertEqual(self.http.send_count, 1)
+        sent = self.http.parsed("sent1")
+        self.assertEqual((str(sent["To"]), str(sent["Subject"])), (MAIL["to"], MAIL["subject"]))
+        self.assertEqual(sent.get_body().get_content().rstrip(), MAIL["body"])
+        receipt = self.connector.reconcile("gmail.send", MAIL, task["id"], lambda: True)
+        self.assertEqual(receipt.as_dict(), saved["result"])
+        self.assertEqual(len(self.http.calls), 2)
+
     def exercise_home_reservation_recovery(self, *, link_loss):
         self.sms("Company on habitat")
         self.sms("Company online")

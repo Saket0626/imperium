@@ -8,11 +8,11 @@ from .profiles import effective_profile, render_event
 from .policy import schedule_status
 from .provider_time import parse_provider_time
 from .receipts import render_receipt
-from .store import review_delivery_parts, utc
+from .store import ACTION_EXPIRED_BEFORE_DISPATCH, review_delivery_parts, utc
 from .contracts import ProviderError
 
 
-VERSION = "vance-work-status-v5"
+VERSION = "vance-work-status-v6"
 _EXPLICIT = re.compile(
     r"(?:(?:work )?status|what(?: is|'s|’s) the status of)\s+([a-f0-9]{32})", re.IGNORECASE
 )
@@ -116,6 +116,8 @@ def _task(row):
 
 
 def _expired_before_dispatch(task, now):
+    if task["state"] == "failed" and task["error"] == ACTION_EXPIRED_BEFORE_DISPATCH:
+        return True
     return task["stage"] == "ready" and (
         (task["state"] in {"proposed", "waiting"} and task["expires"] <= now)
         or (task["state"] == "failed" and task["error"] == "expired")

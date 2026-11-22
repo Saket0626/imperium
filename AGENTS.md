@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Google deadline evidence in docs/home-link-recovery.md.
+  Expiry during preparation or after reservation stops a new write.
+  The exact reserved refusal can be reported as unsent. An admitted
+  Gmail write retained its verification after the cutoff. Owner disabled, $0.
+
 - Latest review dispatch evidence in docs/batch-a-evidence.md.
   Queued approval prompts honor the proposal deadline. Legacy exact
   prompts recheck their saved proposal before transport. A late receipt
