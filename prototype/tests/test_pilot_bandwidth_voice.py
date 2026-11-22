@@ -5,6 +5,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import replace
 from datetime import datetime
+from hashlib import sha256
 from http.client import HTTPConnection
 from io import BytesIO
 import json
@@ -311,6 +312,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         clipped = native is not None and native.clipped
         repeat = render_event("transcript_readback", channel="voice")
         spoken, rendered, received = [], [], []
+        preview_received = bytearray()
         repeat_inputs = (b"\x90", b"\x85") if native else (b"\x90", b"\x85", b"\x86")
         if clipped:
             repeat_inputs = ()
@@ -354,12 +356,17 @@ class BandwidthVoiceTests(unittest.TestCase):
                 if message["eventType"] == "clear":
                     chunks.clear()
                     clears += 1
-                elif index != 1 or clears:
-                    chunks.extend(base64.b64decode(message["media"]["payload"], validate=True))
-                    if not done or (len(rendered) > index and len(chunks) >= len(rendered[index])):
-                        self.assertTrue(rendered[index].startswith(chunks), spoken)
-                        received.append(len(chunks))
-                        return clears
+                    continue
+                packet = base64.b64decode(message["media"]["payload"], validate=True)
+                if index == 0 or (index == 1 and not clears):
+                    preview_received.extend(packet)
+                if index == 1 and not clears:
+                    continue
+                chunks.extend(packet)
+                if not done or (len(rendered) > index and len(chunks) >= len(rendered[index])):
+                    self.assertTrue(rendered[index].startswith(chunks), spoken)
+                    received.append(len(chunks))
+                    return clears
             self.fail("Expected a complete reply")
 
         with (
@@ -459,12 +466,17 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertIn("Fri, Dec 4, 2026 at 3:00 PM CST to 4:00 PM CST", followup)
         self.rcs_review_delivery(texts, 1)
         self.assertEqual(self.payloads, [])
+        self.assertTrue(rendered[0].startswith(preview_received))
+        self.assertLess(len(preview_received), len(rendered[0]))
         return host.report | {
             "received_samples": received,
             "fixture_calendar_writes": http.create_count,
             "model_fixture_requests": len(self.model.contexts),
             "resolution": "full-request" if clipped else "carried-window",
             "repeated_restatement": repeated_restatement,
+            "preview_render_sha256": sha256(rendered[0]).hexdigest(),
+            "preview_received_sha256": sha256(preview_received).hexdigest(),
+            "preview_received_samples": len(preview_received),
         }
 
     def rcs_review_route(self):

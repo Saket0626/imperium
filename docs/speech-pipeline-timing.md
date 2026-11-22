@@ -1,5 +1,68 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Compare early pauses before a Calendar restatement
+
+The signed replay compares shadow activity with a 240 ms hold on
+unsent first-reply packets. The short trigger requires three
+consecutive 32 ms Silero windows at or above 0.65. The sustained trigger
+requires eight. The probe observes post-filter audio for the same
+first reply. It leaves clear and transcript admission with the
+existing recognizer. The hold never queues or authorizes work.
+
+The negative controls return a matched prefix of the actual reply
+with a prescribed delay change. The replay checks that an uncleared
+reply reaches the client byte-for-byte. A separate signed replay
+starts the same experiment on the style preview while a Thursday
+Calendar request waits. It checks the received preview prefix and
+grades the split correction, exact RCS review and Calendar fixture
+outcome after fresh approval. The package under test is the existing
+restatement wheel.
+
+The three arms used matching phone input and rendered reply hashes.
+Each contained two intended interruptions and three controls. Every
+control eventually received the complete original reply. Both holds
+introduced a gap on the acknowledgment and on returned speech.
+
+| Hold trigger | Unwanted holds | Backchannel packet gap | Echo packet gap |
+| --- | ---: | ---: | ---: |
+| Shadow | 0/3 | 78 ms | 63 ms |
+| Three consecutive windows | 2/3 | 250 ms | 312 ms |
+| Eight consecutive windows | 2/3 | 250 ms | 281 ms |
+
+Both intended inputs cleared in every arm. The Friday correction
+remained exact. The quiet request needed a repeat each time. Local
+clear submission for the correction was 619–620 ms across the arms.
+The longer trigger moved its intervention from about 151 to 291 ms
+and still paused on both controls. Both triggers stay in the lab.
+These packet timings describe the local host and client. Playing
+queued samples on a handset can shift the audible gap and stop.
+
+All three matched Calendar calls verified exactly one Friday fixture
+event after the exact RCS review was delivered and freshly approved.
+The client received an exact prefix of the original preview before
+the single clear in each run. The largest preview submission gaps
+were 62 ms in shadow mode, 250 ms with three windows and 281 ms
+with eight. The corresponding clears were 619, 627 and 631 ms.
+Shadow and the three-window run needed the additional recording.
+Each arm has one sample, so the difference in restatements cannot
+establish a benefit. Next, grade how well the quiet caller's words
+survive returned playback and verify the readback path separately.
+
+Source and the exact wheel each passed 77 focused checks. All 158
+packaged runtime files matched source. Ruff lint and format and
+compilation passed. The owner runtime stayed disabled and spending
+was $0.
+
+```powershell
+$wheel = Get-Item .vance/wheels/pending-phone-restatement/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+$probeArgs = @('--source','wheel','--model','.vance/vosk-acoustic-window/6','--activity-model','.vance/assets/silero-vad-066409f/silero_vad.onnx')
+foreach ($arm in @('shadow','activity','sustained')) {
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_playback_pause.py @probeArgs --waveforms .vance/interruption-baseline-waveforms.json --condition $arm --hold-ms 240 --output .vance/NEW-pause-$arm.jsonl
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_pending_restatement.py @probeArgs --fault split --playback-pause $arm
+}
+```
+
 ## Wait for fresh words after a generic phone readback
 
 In the earlier runtime, after a generic repeat prompt finished and its

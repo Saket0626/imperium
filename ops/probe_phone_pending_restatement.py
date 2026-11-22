@@ -1,6 +1,7 @@
 """Replay a pending Calendar correction after a generic phone readback."""
 
 import argparse
+from contextlib import nullcontext
 from datetime import datetime
 from hashlib import sha256
 import json
@@ -10,12 +11,14 @@ from types import SimpleNamespace
 from imperium.pilot import bandwidth_speech_host
 from imperium.pilot.local_voice import OfflineRecognizer
 from imperium.pilot.reasoning import Cancellation
+from imperium.pilot.voice_activity import SileroActivity
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
+from probe_phone_playback_pause import observe_first_reply
 from probe_phone_work_conversation import fixture_signal_end
 from test_pilot_bandwidth_voice import BandwidthVoiceTests
 
 
-def trial(model, synthesize, fault):
+def trial(model, synthesize, fault, *, activity=None, condition=None):
     def caller(text, voice="Zira"):
         return synthesize(
             {"text": text, "voice": {"voice_id": f"sapi:Microsoft {voice} Desktop"}}, Cancellation()
@@ -39,20 +42,26 @@ def trial(model, synthesize, fault):
         case.store.set_preferences(
             "owner", {"communication": {"voice": {"voice_id": "sapi:Microsoft David Desktop"}}}
         )
-        result = case.stream_pending_restatement(
-            SimpleNamespace(
-                synthesize=synthesize,
-                decoder=OfflineRecognizer(model, include_word_confidence=True),
-                audio=audio,
-                clipped=fault == "clipped",
+        with (
+            observe_first_reply(activity, condition, hold_seconds=0.24)
+            if activity is not None
+            else nullcontext({})
+        ) as observed:
+            result = case.stream_pending_restatement(
+                SimpleNamespace(
+                    synthesize=synthesize,
+                    decoder=OfflineRecognizer(model, include_word_confidence=True),
+                    audio=audio,
+                    clipped=fault == "clipped",
+                )
             )
-        )
     finally:
         case.doCleanups()
     return {
         "fault": fault,
         "input_sha256": [sha256(clip).hexdigest() for clip in audio.values()],
         "result": result,
+        "playback": observed,
     }
 
 
@@ -61,15 +70,20 @@ def main():
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
     parser.add_argument("--fault", choices=("split", "clipped"), required=True)
+    parser.add_argument("--activity-model", type=Path)
+    parser.add_argument("--playback-pause", choices=("shadow", "activity", "sustained"))
     args = parser.parse_args()
+    if bool(args.activity_model) != bool(args.playback_pause):
+        parser.error("--activity-model and --playback-pause must be used together")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
     from vosk import Model, SetLogLevel
 
     SetLogLevel(-1)
     model = Model(str(args.model))
+    activity = SileroActivity(args.activity_model) if args.activity_model else None
     with WindowsPhoneSynthesizer() as synthesize:
         synthesize.prepare()
-        result = trial(model, synthesize, args.fault)
+        result = trial(model, synthesize, args.fault, activity=activity, condition=args.playback_pause)
     print(json.dumps({"source": args.source, **result, "real_provider_calls": 0, "spending_usd": 0}))
 
 

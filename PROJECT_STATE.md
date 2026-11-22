@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — compare early pauses before a phone restatement
+
+- Matched synthetic phone trials compared shadow activity and 240 ms
+  holds after three or eight consecutive speech windows. Both holds
+  paused on returned speech and a backchannel. Every control reply
+  finished byte-for-byte and the exact Friday correction cleared.
+- Correction clear stayed at 619–620 ms across the three arms. Both
+  holds stay in the lab. The 300 ms stop target and actual handset
+  audio remain open. Owner runtime disabled, $0.
+- All three matched Calendar replays produced one verified Friday
+  fixture event after exact RCS review and fresh approval. Source and
+  package passed 77 focused checks each. Next, check why quiet words
+  need a repeat with returned playback and grade fresh readback.
+  [Playback pause evidence](docs/speech-pipeline-timing.md#compare-early-pauses-before-a-calendar-restatement)
+
 ## Active increment — require fresh words after a phone repeat prompt
 
 - Generic readbacks now keep the bounded restatement window already
@@ -13,8 +28,7 @@
   verified fixture event after RCS approval. Both split runs needed
   an extra restatement.
 - Source passed 142 focused checks and the exact package passed 257.
-  Next, measure a reversible playback pause on matched interruptions
-  and backchannels before the restatement path. Owner runtime disabled,
+  The newer playback test is recorded above. Owner runtime disabled,
   $0. Live handset and physical call evidence remain open.
   [Restatement evidence](docs/speech-pipeline-timing.md#wait-for-fresh-words-after-a-generic-phone-readback)
 

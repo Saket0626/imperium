@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest playback pause evidence in docs/speech-pipeline-timing.md.
+  Sustained speech activity still paused on returned speech and a
+  backchannel. Both experimental holds stay in the lab. Owner
+  disabled, $0.
+
 - Latest phone restatement evidence in docs/speech-pipeline-timing.md.
   A generic repeat prompt now waits for fresh words after playback.
   Acknowledgments and low-confidence retries stay out of the review

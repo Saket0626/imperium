@@ -1,6 +1,7 @@
 """Measure a reversible playback pause on synthetic signed phone calls."""
 
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -27,10 +28,11 @@ _FRESH_ACTIVITY_SECONDS = 0.16
 @dataclass
 class TimedPause:
     paused_at: float
+    duration: float = _HOLD_SECONDS
 
     @property
     def armed_until(self):
-        return self.paused_at + _HOLD_SECONDS
+        return self.paused_at + self.duration
 
     def observe(self, voiced, samples, now):
         # Speech does not extend this experiment's fixed deadline.
@@ -40,16 +42,21 @@ class TimedPause:
         return now < self.armed_until
 
 
-def pause_trial(activity, model, synthesize, opening, case, stimulus, fixed_echo, condition):
+@contextmanager
+def observe_first_reply(activity, condition, *, hold_seconds=_HOLD_SECONDS):
+    """Pause only unsent first-reply packets in the signed fixture."""
     stream = activity.stream()
     buffer = bytearray()
     streak = 0
+    windows_required = 8 if condition == "sustained" else 3
     activity_at = None
-    observation = None
+    observed = {}
     first_reply_generation = None
     residual = None
     original_receive = bandwidth_speech_host._Call.receive
     original_reduce = PhoneEcho.reduce
+    original_submit = bandwidth_speech_host._Call._submit_audio
+    submitted = []
 
     def reduce(echo, frame, now):
         nonlocal residual
@@ -57,14 +64,15 @@ def pause_trial(activity, model, synthesize, opening, case, stimulus, fixed_echo
         return residual
 
     def receive(call, frame):
-        nonlocal first_reply_generation, activity_at, streak, observation, residual
+        nonlocal activity_at, streak, residual
         residual = None
         original_receive(call, frame)
-        if not call.playback or call.playback_started_at is None or observation is not None:
-            return
-        if first_reply_generation is None:
-            first_reply_generation = call.generation
-        if call.generation != first_reply_generation or residual is None:
+        if (
+            not call.playback
+            or first_reply_generation != call.generation
+            or residual is None
+            or "pause" in observed
+        ):
             return
         now = time.monotonic()
         buffer.extend(residual.pcm)
@@ -72,7 +80,7 @@ def pause_trial(activity, model, synthesize, opening, case, stimulus, fixed_echo
             window = bytes(buffer[: WINDOW_SAMPLES * 2])
             del buffer[: WINDOW_SAMPLES * 2]
             streak = streak + 1 if stream.probability(window) >= 0.65 else 0
-            if streak >= 3:
+            if streak >= windows_required:
                 activity_at = now
         capture = call.capture
         if capture is None or not capture.watch or activity_at is None:
@@ -84,27 +92,50 @@ def pause_trial(activity, model, synthesize, opening, case, stimulus, fixed_echo
             and _distinct_mixed_tail(words(capture.endpoint.text), (words(capture.reference),))
         ):
             return
-        observation = {
+        observed["pause"] = {
             "detected_onset_to_hold_ms": (now - capture.first_voice_at) * 1000,
             "estimated_pending_audio_ms": max(0, call.stream.estimated_playback_end - now) * 1000,
             "reply_samples_submitted": call.metrics["submitted_samples"],
-            "hold_ms": _HOLD_SECONDS * 1000,
+            "hold_ms": hold_seconds * 1000,
+            "activity_windows": windows_required,
             "applied": condition != "shadow",
         }
-        if observation["applied"]:
-            call.playback_yield = TimedPause(now)
+        if observed["pause"]["applied"]:
+            call.playback_yield = TimedPause(now, hold_seconds)
+
+    def submit(call, now):
+        nonlocal first_reply_generation
+        # Read the metrics from the particular reply being submitted.
+        metrics = call.metrics
+        samples = metrics.get("submitted_samples", 0)
+        original_submit(call, now)
+        if metrics.get("submitted_samples", 0) <= samples:
+            return
+        if first_reply_generation is None:
+            first_reply_generation = call.generation
+        if first_reply_generation == call.generation:
+            submitted.append(time.monotonic())
 
     try:
         with (
             patch.object(PhoneEcho, "reduce", reduce),
             patch.object(bandwidth_speech_host._Call, "receive", receive),
+            patch.object(bandwidth_speech_host._Call, "_submit_audio", submit),
         ):
-            result = trace_call(
-                model, synthesize, opening, case, stimulus, return_echo=False, fixed_echo=fixed_echo
-            )
-        return result | {"pause": observation}
+            yield observed
     finally:
         stream.close()
+        gaps = [(right - left) * 1000 for left, right in zip(submitted, submitted[1:])]
+        observed["first_reply_max_submission_gap_ms"] = max(gaps, default=None)
+        observed.setdefault("pause", None)
+
+
+def pause_trial(activity, model, synthesize, opening, case, stimulus, fixed_echo, condition, *, hold_seconds):
+    with observe_first_reply(activity, condition, hold_seconds=hold_seconds) as observed:
+        result = trace_call(
+            model, synthesize, opening, case, stimulus, return_echo=False, fixed_echo=fixed_echo
+        )
+    return result | observed
 
 
 def main():
@@ -114,7 +145,8 @@ def main():
     parser.add_argument("--waveforms", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
-    parser.add_argument("--condition", choices=("shadow", "activity", "words"), required=True)
+    parser.add_argument("--condition", choices=("shadow", "activity", "sustained", "words"), required=True)
+    parser.add_argument("--hold-ms", type=int, choices=(240, 300), default=300)
     parser.add_argument("--echo-gain", type=float, choices=(0.29, 0.46), default=0.46)
     parser.add_argument("--case", action="append", choices=sorted(_EXPECTED.keys() | _CONTROLS))
     args = parser.parse_args()
@@ -139,7 +171,15 @@ def main():
             case = case | {"resume_byte": voiced_extent(stimulus)[0]}
             try:
                 result = pause_trial(
-                    activity, model, synthesize, opening, case, stimulus, fixed_echo, args.condition
+                    activity,
+                    model,
+                    synthesize,
+                    opening,
+                    case,
+                    stimulus,
+                    fixed_echo,
+                    args.condition,
+                    hold_seconds=args.hold_ms / 1000,
                 )
             except (AssertionError, TimeoutError, ConnectionClosed) as error:
                 failures += 1
