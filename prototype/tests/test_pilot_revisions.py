@@ -14,7 +14,7 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot import revisions
-from imperium.pilot.store import Store, utc
+from imperium.pilot.store import Store, identity, utc
 
 
 THURSDAY = {
@@ -153,6 +153,57 @@ class RevisionTests(unittest.TestCase):
     def turn(self, text):
         ticket = self.session.begin(text)
         return self.session.generate(text, *ticket)
+
+    def test_voice_correction_retires_work_while_the_text_model_is_still_running(self):
+        requested = "Schedule Practice for Thursday December 3, 2026 from 2 PM to 2:30 PM."
+        entered, release = threading.Event(), threading.Event()
+        outcomes = []
+        original = self.model.respond
+
+        def blocked_model(**context):
+            entered.set()
+            if not release.wait(5):
+                raise AssertionError("model fixture not released")
+            return original(**context)
+
+        self.model.respond = blocked_model
+        self.assertEqual(self.store.receive("owner", "text-before-voice", requested), "accepted")
+        worker = threading.Thread(target=lambda: outcomes.append(self.pilot.run_once()))
+        worker.start()
+        try:
+            self.assertTrue(entered.wait(5))
+            self.now += 1
+            reply = self.turn("Actually, Friday.")
+            self.assertIsNone(reply["action_id"])
+            self.assertIn("full updated details", reply["text"])
+        finally:
+            release.set()
+            worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(outcomes, [True])
+        saved = self.store.task(identity("owner", "conversation", "text-before-voice"))
+        self.assertEqual(saved["state"], "cancelled")
+        self.assertEqual(len(self.model.contexts), 1)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+        self.assertEqual(self.calendar.writes, [])
+
+    def test_material_chat_correction_does_not_cancel_a_queued_ordinary_turn(self):
+        self.assertEqual(self.store.receive("owner", "pending-chat", "Tell me about corals."), "accepted")
+        self.now += 1
+        self.assertEqual(self.store.receive("owner", "chat-correction", "Actually, on Friday."), "accepted")
+        saved = self.store.task(identity("owner", "conversation", "pending-chat"))
+        self.assertEqual(saved["state"], "waiting")
+        self.assertIsNone(revisions.for_turn(self.store, "owner", "chat-correction"))
+
+    def test_request_to_pause_does_not_cancel_pending_work(self):
+        text = "Schedule Practice for Thursday December 3, 2026 from 2 PM to 2:30 PM."
+        self.assertEqual(self.store.receive("owner", "pending-work", text), "accepted")
+        self.now += 1
+        self.turn("Actually, give me a second.")
+        saved = self.store.task(identity("owner", "conversation", "pending-work"))
+        self.assertEqual(saved["state"], "waiting")
+        self.assertEqual(self.model.contexts, [])
 
     def proposal(self):
         self.model.plan["action"] = {"name": "calendar.create", "arguments": deepcopy(THURSDAY)}

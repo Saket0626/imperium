@@ -174,7 +174,7 @@ def respond(
     if reply is not None:
         return reply, None
     revision = revisions.for_turn(pilot.store, account_id, event_id)
-    preflight = revisions.reply_before_model(revision)
+    preflight = revisions.reply_before_model(revision, preferences=preferences, channel="voice")
     if preflight is not None:
         return preflight, None
     clarify = revisions.clarification_before_model(revision, text)

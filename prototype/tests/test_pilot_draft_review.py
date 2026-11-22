@@ -3,6 +3,7 @@
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -14,6 +15,7 @@ from imperium.pilot.contracts import ProviderError
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.policy import explicit_review_only
+from imperium.pilot.service import Application
 from imperium.pilot.store import Store, identity
 from test_pilot_google import GoogleHTTP
 import test_pilot_service as fixtures
@@ -291,6 +293,59 @@ class RecipientReviewTests(unittest.TestCase):
         self.drain()
         self.assert_one_exact_send()
         self.assertEqual(self.store.task(task["id"])["state"], "verified")
+
+    def test_material_text_correction_retires_a_model_retry_before_a_draft_exists(self):
+        original = dict(self.arguments, body="The slides are ready on Thursday.")
+        corrected = dict(self.arguments, body="The slides are ready on Friday.")
+        calls = []
+
+        def model(**context):
+            latest = context["history"][-1]["content"]
+            calls.append(latest)
+            if len(calls) == 1:
+                raise ProviderError("reasoning-deadline-exceeded", retryable=True)
+            if latest.startswith("Actually"):
+                return {"action": None, "reply": "Friday."}, {}
+            payload = corrected if latest.startswith("Draft") else original
+            return {"action": {"name": "gmail.send", "arguments": payload}, "reply": ""}, {}
+
+        self.pilot.reasoner = SimpleNamespace(respond=model)
+        text = f'Email {original["to"]} with body "{original["body"]}".'
+        self.assertEqual(self.post(text, 2), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        parent_id = identity("owner", "conversation", "SM" + f"{2:032x}")
+        self.assertEqual(self.store.task(parent_id)["state"], "waiting")
+        self.assertEqual(self.post("Actually, Friday.", 3), "200 OK")
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.connector = self.google
+        self.pilot.reasoner = SimpleNamespace(respond=model)
+        self.app = Application(self.pilot)
+        self.now += 6
+        self.drain()
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(self.store.task(parent_id)["state"], "cancelled")
+        self.assertEqual(self.store.task(parent_id)["error"], "request-superseded-by-correction")
+        notice = identity("owner", "sms", parent_id + ":model-retry")
+        self.assertEqual(self.store.task(notice)["state"], "cancelled")
+        self.assertEqual(calls, [text])
+        self.assertEqual(len(self.sends), 1)
+        self.assertIn("full updated details", self.sends[0]["body"])
+
+        text = f'Draft an email to {corrected["to"]} with body "{corrected["body"]}".'
+        self.assertEqual(self.post(text, 4), "200 OK")
+        self.drain()
+        result = self.store.task(identity("owner", "conversation", "SM" + f"{4:032x}"))["result"]
+        action_id = result["action"]
+        self.assertEqual(self.store.task(action_id)["state"], "proposed")
+        self.assertEqual(self.store.task(action_id)["args"]["arguments"], corrected)
+        self.assertEqual(self.http.send_count, 0)
+        for _ in range(2):
+            self.assertEqual(self.post(f"APPROVE {action_id}", 5), "200 OK")
+            self.drain()
+        self.arguments = corrected
+        self.assert_one_exact_send()
 
     def test_quoted_subject_and_body_survive_a_model_rewrite_under_a_standing_grant(self):
         self.arguments.update(subject="Schedule exactly", body='Forward the schedule, including "Room 2".')

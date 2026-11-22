@@ -7,6 +7,51 @@ handset → correction → approved Google action → verified handset reply pat
 still unaccepted because outbound Build SMS returns403. No new live Google writes,
 carrier call, public ingress, paid resource or Hume audio were used.
 
+## Stop an earlier request before its first review
+
+An authenticated material correction can arrive while the immediately
+preceding work request is waiting for inference, retrying or still in
+the model. If that request is current and has no linked proposal, intake
+cancels the old conversation task and any retry notice that has yet to
+dispatch. These changes happen in the transaction that records the
+correction. An old model result loses its lease and cannot publish work.
+If the first proposal has already been committed, the existing action
+correction and review checks apply.
+
+VANCE acknowledges the stopped request in the current wording profile
+and asks for the full corrected request. This branch establishes which
+pending turn to stop. A complete corrected payload comes from the
+owner's next request. A request to pause speech leaves the pending
+work available. An ordinary chat turn and a separate Company context
+stay outside the pending work match.
+
+The prior package ran the model retry after a signed Friday correction
+and sent the old Thursday email to the fixture mailbox under a
+standing grant. Updated source cancelled the old task and unsent
+notice, then reopened the Store before draining it. There were zero
+Thursday effects. A separately reviewed Friday draft sent exactly
+once after fresh approval, including duplicate approval delivery.
+A local voice correction also arrived while a text model call was
+held open. The old result returned after cancellation and created
+zero proposals. The ordinary-chat and speech-pause controls stayed
+available. All messages and Google effects in these tests use fixtures.
+Source passed 73 focused tests and the exact package passed 356.
+All 158 packaged runtime paths matched source.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_draft_review test_pilot_revisions
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/preproposal-correction
+$wheel = Get-Item .vance/wheels/preproposal-correction/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.revisions as r; assert '.whl' in r.__file__; unittest.main(module=None)" -q test_pilot_revisions test_pilot_draft_review test_pilot_service test_pilot_messages test_pilot_rbm_runtime test_pilot_bandwidth_integration test_pilot_calendar_plan test_pilot_local_voice test_pilot_company_controls test_pilot_privacy
+```
+
+Next, test whether complete pre-proposal requests can support a
+one-turn repair with validated source fields and fresh review. The
+owner task remained disabled. Live handset verification and the
+physical call remain open. Spend was $0.
+
 ## User behavior
 
 After a request, `actually, Friday`, `make that Friday`, or `change that to Friday`

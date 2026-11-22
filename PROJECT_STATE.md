@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — retire an earlier request before review when it changes
+
+- An authenticated material correction can stop an immediately preceding
+  connected-work turn before it prepares a review. Intake retires the
+  pending request and unsent model status together. A late result cannot
+  publish the old draft. VANCE asks for the full corrected request.
+- The prior signed fixture sent the old Thursday email after the
+  Friday correction. The updated fixture stopped that send after
+  reopening the Store and verified one fresh approved Friday draft.
+  A voice correction also stopped an actively reasoning text turn.
+- Source passed 73 tests and the exact package passed 356.
+- Owner disabled, $0. Live handset and physical call evidence remain open.
+  [Correction evidence](docs/action-corrections.md#stop-an-earlier-request-before-its-first-review)
+
 ## Active increment — show a model retry and wait for its slot
 
 - A timed-out text turn can queue one route-bound retry notice. The

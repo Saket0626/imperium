@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest before-review correction evidence in docs/action-corrections.md.
+  A material repair can retire the immediately preceding pending work
+  request and its unsent notice. The corrected work follows fresh review.
+  Owner disabled, $0.
+
 - Latest model-deadline recovery evidence in docs/inference-readiness.md.
   A route-bound retry notice matches the saved pending turn. Managed
   recovery waits for an idle slot without spending model allowance.

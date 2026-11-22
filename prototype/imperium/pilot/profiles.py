@@ -277,6 +277,11 @@ _EVENTS = {
         "robotic": "Reply timed out. Another attempt is queued.",
         "friend": "I ran out of time on that reply. I've queued another try.",
     },
+    "unproposed_request_corrected": {
+        "butler": "I have set aside the earlier request. Could you give me the full corrected request for review?",
+        "robotic": "Earlier request stopped. Give the full corrected request for review.",
+        "friend": "I stopped the earlier request. Could you give me the full updated details?",
+    },
     "model_context_limit": {
         "butler": "There is more detail than I can process at once. Please repeat only the essential details.",
         "robotic": "Too much text to process at once. Repeat the key details.",

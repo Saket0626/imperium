@@ -450,7 +450,7 @@ class Pilot:
                 "Removed that memory and cleared the conversation context. Retained audit records and backups follow their retention policy.",
             )
         revision = revisions.for_turn(self.store, account_id, task["args"]["event_id"])
-        preflight = revisions.reply_before_model(revision)
+        preflight = revisions.reply_before_model(revision, preferences=account["preferences"])
         if preflight is not None:
             return self._reply(task, preflight)
         clarify = revisions.clarification_before_model(revision, text)

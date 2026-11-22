@@ -144,6 +144,50 @@ def latest_target(db, account_id, target, *, before_message_id=None):
     return None
 
 
+def _prepare_unproposed_correction(store, db, account_id, epoch, previous_event, event_id, text):
+    """Retire the immediately preceding connected-work request if it has no proposal yet."""
+    from .presence import current_db, private_revision_turn
+    from .reply_guard import _is_work_request, _normalized_text
+
+    task_id = identity(account_id, "conversation", previous_event)
+    now = store.clock()
+    source = db.execute(
+        "SELECT m.content FROM tasks t JOIN messages m ON m.account_id=t.account_id "
+        "WHERE t.id=? AND t.account_id=? AND t.kind='conversation' AND t.epoch=? "
+        "AND t.state IN ('waiting','running') AND t.stage='ready' AND t.expires>? "
+        "AND m.event_id=? AND m.role='user' "
+        "AND NOT EXISTS(SELECT 1 FROM owner_action_links l WHERE l.account_id=m.account_id AND l.event_id=m.event_id) "
+        "AND NOT EXISTS(SELECT 1 FROM company_turns c WHERE c.account_id=m.account_id AND c.event_id=m.event_id)",
+        (task_id, account_id, epoch, now, previous_event),
+    ).fetchone()
+    if (
+        source is None
+        or not _is_work_request(_normalized_text(source["content"]))
+        or not current_db(db, account_id, task_id)
+        or private_revision_turn(db, account_id, task_id)
+    ):
+        return None
+    error = "request-superseded-by-correction"
+    db.execute("UPDATE tasks SET state='cancelled',lease=NULL,error=? WHERE id=?", (error, task_id))
+    db.execute(
+        "UPDATE tasks SET state='cancelled',lease=NULL,error=? WHERE account_id=? AND parent=? "
+        "AND kind='sms' AND stage='ready' AND state IN ('waiting','running') "
+        "AND json_extract(args,'$.waiting_for_model')=?",
+        (error, account_id, task_id, task_id),
+    )
+    db.execute(
+        "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'cancelled',?,?)",
+        (account_id, task_id, encode({"error": error, "correction": event_id}), now),
+    )
+    revision_id = identity(account_id, "owner-revision", event_id)
+    db.execute(
+        "INSERT INTO action_revisions VALUES(?,?,?,?,?,NULL,'before-proposal',?,NULL,NULL)",
+        (revision_id, account_id, event_id, hashlib.sha256(text.encode()).hexdigest(), epoch, now),
+    )
+    db.execute("INSERT INTO revision_turns VALUES(?,?,?)", (account_id, event_id, revision_id))
+    return revision_id
+
+
 def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_binding=None):
     """Caller has authenticated the owner/current epoch in this same transaction."""
     wording = text.strip()
@@ -248,6 +292,13 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
     cue_text = re.sub(r'"(?:[^"\\]|\\.)*"', '""', repair_text)
     cue_repair = REPAIR.fullmatch(cue_text.strip())
     unclear_repair = bool(repair and (not cue_repair or not MATERIAL.search(cue_repair[1])))
+    if repair and not explicit and not unclear_repair and previous:
+        retired_revision = _prepare_unproposed_correction(
+            store, db, account_id, account["epoch"], previous[0][0], event_id, text
+        )
+        if retired_revision:
+            clear_focus()
+            return retired_revision
     if explicit:
         targets = [explicit[1]]
     else:
@@ -458,10 +509,14 @@ def for_turn(store, account_id, event_id):
     return result
 
 
-def reply_before_model(revision):
+def reply_before_model(revision, *, preferences=None, channel="sms"):
     if not revision:
         return None
     state = revision["state"]
+    if state == "before-proposal":
+        from .profiles import render_event
+
+        return render_event("unproposed_request_corrected", preferences=preferences, channel=channel)
     if state == "clarification" or (state == "ambiguous" and not revision["candidates"]):
         return "Which action would you like changed? Use REVISE followed by its task ID, a colon, and the correction."
     if state == "ambiguous":
