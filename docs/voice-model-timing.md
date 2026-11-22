@@ -2,6 +2,7 @@
 
 Follow-up: [2B candidate and explicit draft review](model2b-draft-review.md).
 Further comparison: [Qwen3.5-4B and benchmark contract](model35-4b-comparison.md).
+Hardware comparison: [the same Qwen3-4B on CPU and Intel Vulkan](local-model-device.md).
 
 The current CPU model remains too slow for conversational voice. A smaller free
 candidate is faster but fails the work checks, so it is **not accepted or promoted**.

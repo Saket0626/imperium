@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Active increment — measure and support opt-in Vulkan inference
+
+- Matched Qwen3-4B trials in both run orders passed 24/24 turns on Intel
+  Vulkan and 22/24 on CPU. Both CPU first greetings timed out. Vulkan
+  first replies took 40.595 and 42.316 seconds. Later model reply-text
+  medians were 6.150 seconds Vulkan and 8.955 seconds CPU, ten samples each.
+- The managed launcher accepts an explicit Vulkan device and layer limit
+  with a separate backend-library pin. Device, layer limit and library
+  digest enter the startup-cache binding. Wrong library contents block
+  launch. The packaged managed runtime proved authentication, structured
+  readiness inference, and clean port closure. An unavailable device
+  failed without becoming ready.
+- All 122 related packaged tests passed. Two benchmark test expectations
+  now distinguish the native inference from the host's exact repair
+  route. Both updated checks also passed against the prior wheel.
+- The next performance gate is a signed audio replay under model load.
+  The owner still uses the CPU configuration. The owner runtime is
+  disabled, the outbound SMS 403 is preserved, and spending is $0.
+  See docs/local-model-device.md.
+
 ## Active increment — keep voice quiet until the user asks for a reply
 
 - “Just listen” now stays in effect for the current browser or Bandwidth

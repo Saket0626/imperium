@@ -54,6 +54,14 @@ The native process receives a restricted environment excluding Google/Twilio
 credentials and inherited llama argument overrides. Offline/no-agent/no-web-UI
 options are fixed; no arbitrary runtime argument list is accepted.
 
+For a separate research configuration using the pinned Vulkan build, add a
+`vulkan` object to `reasoning.local_runtime`. It needs the exact device listed
+by `llama-server --list-devices`, a layer limit from 1 to 128, and the SHA-256
+of the sibling `ggml-vulkan.dll`. The wrapper verifies the library before
+launch and binds the selected device, layer limit and library pin to any
+startup cache. The CPU configuration remains the default. See the
+[device comparison](local-model-device.md) for the measured configuration.
+
 A Windows nested kill-on-close job contains the model wrapper and native child
 before the child starts. Wrapper death therefore kills its native descendant;
 the supervisor restarts that role with the normal crash budget. Normal shutdown

@@ -15,7 +15,13 @@ import time
 
 from imperium.pilot.config import read_config
 from imperium.pilot.model_readiness import startup_capabilities, synthetic_probe
-from imperium.pilot.model_runtime import DEFAULT_BATCH_SIZE, model_health, model_slot_idle, read_model_runtime
+from imperium.pilot.model_runtime import (
+    DEFAULT_BATCH_SIZE,
+    model_health,
+    model_slot_idle,
+    native_arguments,
+    read_model_runtime,
+)
 from imperium.pilot.model_startup_cache import cache_binding
 from imperium.pilot.reasoning import Cancellation, ChatReasoner
 from imperium.pilot.store import utc
@@ -92,6 +98,7 @@ def fixture_runtime(path):
             "threads",
             "context_size",
             "batch_size",
+            "vulkan",
         )
         if name in spec
     }
@@ -155,38 +162,12 @@ def owned_model(output, slot_directory, case, runtime=None):
         settings["batch_size"] = case["logical_batch"]
     config = runtime | {"reasoning": reasoning}
     server = Path(settings["executable"])
-    command = [
-        str(server),
-        "--model",
-        settings["model_file"],
-        "--alias",
-        reasoning["model"],
-        "--host",
-        "127.0.0.1",
-        "--port",
-        str(port),
-        "--offline",
-        "--no-agent",
-        "--no-webui",
-        "--no-ui-mcp-proxy",
-        "--no-models-autoload",
-        "--ctx-size",
-        str(settings["context_size"]),
-        "--threads",
-        str(settings["threads"]),
-        "--n-gpu-layers",
-        "0",
-        "--parallel",
-        "1",
-        "--cache-ram",
-        "0",
-        "--slot-save-path",
-        str(slot_directory),
-    ]
+    spec = read_model_runtime(config)
+    if spec is None:
+        raise ValueError("An explicitly configured local model is required")
+    command = native_arguments(spec, port, restore_directory=slot_directory)
     if case["prefill_threads"]:
         command += ["--threads-batch", str(case["prefill_threads"])]
-    if "batch_size" in settings:
-        command += ["--batch-size", str(settings["batch_size"])]
     with (output / f"{case['name']}-native.log").open("x", encoding="utf-8") as log:
         started = time.perf_counter()
         child = subprocess.Popen(

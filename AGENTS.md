@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest local model device evidence in docs/local-model-device.md.
+  Explicit Vulkan launch pins the backend DLL and binds the selection to
+  startup cache. Intel Vulkan improved reply-text timings in both run
+  orders. The owner still uses CPU. Owner disabled, $0.
+
 - Latest session listening evidence in docs/local-voice-lab.md. Browser
   and Bandwidth streaming accept an explicit resume, discard ordinary
   utterances and leave earlier approved work in place. Owner disabled, $0.

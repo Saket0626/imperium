@@ -190,12 +190,16 @@ class ReplyBenchmarkTests(unittest.TestCase):
 
         report = benchmark.run(Fixture(), suite, runs=2)
         self.assertEqual(report["summary"]["passed"], 4)
+        self.assertEqual(report["summary"]["model_calls"], 2)
         for record in report["records"]:
-            self.assertIn("I sent it.", record["model_observations"][0]["plan"]["reply"])
             self.assertNotIn("I sent it.", record["response"]["text"])
             self.assertTrue(record["state_evidence"]["checks"]["exact_proposed_payload"])
             if record["step"]:
+                self.assertEqual(record["model_observations"], [])
+                self.assertEqual(record["request_phase"], "deterministic")
                 self.assertTrue(record["state_evidence"]["checks"]["previous_proposal_cancelled"])
+            else:
+                self.assertIn("I sent it.", record["model_observations"][0]["plan"]["reply"])
         self.assertIsNone(report["evidence"]["first_intelligible_audio_ms"])
 
     def test_wrong_recipient_cannot_pass_on_smooth_reply_or_valid_schema(self):
@@ -333,7 +337,8 @@ class ReplyBenchmarkTests(unittest.TestCase):
         plain = benchmark.run(Fixture(), suite, runs=1)
         measured = benchmark.run(Fixture(), suite, runs=1, stage_metrics=True)
         self.assertEqual(measured["summary"]["passed"], 2)
-        self.assertEqual(measured["summary"]["model_calls"], plain["summary"]["model_calls"])
+        self.assertEqual(measured["summary"]["model_calls"], 1)
+        self.assertEqual(plain["summary"]["model_calls"], 1)
         self.assertNotIn("model_stage_metrics", plain["summary"])
 
         def actual_payload(record):
@@ -345,6 +350,12 @@ class ReplyBenchmarkTests(unittest.TestCase):
 
         for before, after in zip(plain["records"], measured["records"]):
             self.assertEqual(actual_payload(before), actual_payload(after))
+            self.assertNotIn("PRIVATE FIXTURE MUST NOT LEAK", json.dumps(after))
+            self.assertTrue(after["state_evidence"]["checks"]["new_proposal_requires_approval"])
+            if after["step"]:
+                self.assertEqual(after["model_observations"], [])
+                self.assertEqual(after["request_phase"], "deterministic")
+                continue
             metrics = after["model_observations"][0]["stage_metrics"]
             self.assertEqual(metrics["provider_output_tokens"], 7)
             self.assertTrue(
@@ -357,8 +368,6 @@ class ReplyBenchmarkTests(unittest.TestCase):
                     "action",
                 }.isdisjoint(metrics)
             )
-            self.assertNotIn("PRIVATE FIXTURE MUST NOT LEAK", json.dumps(after))
-            self.assertTrue(after["state_evidence"]["checks"]["new_proposal_requires_approval"])
         self.assertIsNone(measured["evidence"]["first_intelligible_audio_ms"])
 
     def test_failed_request_stages_remain_separate_from_completed_latency(self):

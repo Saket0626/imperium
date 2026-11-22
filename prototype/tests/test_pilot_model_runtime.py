@@ -20,8 +20,11 @@ from imperium.pilot.model_runtime import (
     model_health,
     model_slot_idle,
     read_model_runtime,
+    run_model,
 )
 from imperium.pilot.model_startup_cache import cache_binding, SEED_FILE, SLOT_FILE, stage_seed
+
+VULKAN = {"device": "Vulkan0", "layers": 99, "backend_sha256": "c" * 64}
 
 
 def configuration(port=8089):
@@ -55,6 +58,7 @@ class ModelRuntimeTests(unittest.TestCase):
         )
         config["reasoning"].update(system_message_mode="first-only", local_thinking=False, max_tokens=256)
         config["reasoning"]["local_runtime"]["batch_size"] = 128
+        config["reasoning"]["local_runtime"]["vulkan"] = VULKAN
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "source.json"
             config["state_directory"] = temp
@@ -69,6 +73,7 @@ class ModelRuntimeTests(unittest.TestCase):
         self.assertNotIn("startup_cache", selected["reasoning"]["local_runtime"])
         self.assertNotIn("endpoint", selected["reasoning"])
         self.assertEqual(selected["reasoning"]["max_tokens"], 256)
+        self.assertEqual(selected["reasoning"]["local_runtime"]["vulkan"], VULKAN)
         selected["reasoning"]["endpoint"] = "http://127.0.0.1:5000/v1/chat/completions"
         self.assertEqual(
             cache_binding(selected, read_model_runtime(selected)),
@@ -127,6 +132,58 @@ class ModelRuntimeTests(unittest.TestCase):
             _launch_native(smaller, 8089, {})
             self.assertEqual(launch.call_args.args[0][-2:], ["--batch-size", "128"])
 
+    def test_explicit_vulkan_device_binds_native_launch_and_startup_cache(self):
+        config = configuration()
+        runtime = config["reasoning"]["local_runtime"]
+        default = read_model_runtime(config)
+        cpu_binding = cache_binding(config, default)
+        runtime["vulkan"] = VULKAN
+        accelerator = read_model_runtime(config)
+        accelerator_binding = cache_binding(config, accelerator)
+        self.assertNotEqual(accelerator_binding, cpu_binding)
+        with (
+            patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True),
+            patch("imperium.pilot.model_runtime.subprocess.Popen") as launch,
+        ):
+            _launch_native(default, 8089, {})
+            cpu = launch.call_args.args[0]
+            self.assertNotIn("--device", cpu)
+            self.assertEqual(cpu[cpu.index("--n-gpu-layers") + 1], "0")
+            _launch_native(accelerator, 8089, {})
+            gpu = launch.call_args.args[0]
+            self.assertEqual(gpu[gpu.index("--host") + 1], "127.0.0.1")
+            self.assertEqual(gpu[gpu.index("--n-gpu-layers") + 1], "99")
+            self.assertEqual(gpu[gpu.index("--device") + 1], "Vulkan0")
+            self.assertIn("--offline", gpu)
+        for change in ({"device": "Vulkan1"}, {"layers": 8}, {"backend_sha256": "d" * 64}):
+            runtime["vulkan"] = VULKAN | change
+            self.assertNotEqual(cache_binding(config, read_model_runtime(config)), accelerator_binding)
+
+    @unittest.skipUnless(os.name == "nt", "Windows runtime only")
+    def test_managed_vulkan_rejects_unpinned_backend_before_launch(self):
+        config = configuration()
+        stop = threading.Event()
+        with tempfile.TemporaryDirectory() as temp:
+            executable = Path(temp) / "llama-server.exe"
+            model = Path(temp) / "fixture.gguf"
+            executable.write_bytes(b"executable fixture")
+            model.write_bytes(b"model fixture")
+            executable.with_name("ggml-vulkan.dll").write_bytes(b"unexpected DLL")
+            config["reasoning"]["local_runtime"].update(
+                executable=str(executable),
+                model_file=str(model),
+                executable_sha256=hashlib.sha256(executable.read_bytes()).hexdigest(),
+                model_sha256=hashlib.sha256(model.read_bytes()).hexdigest(),
+                vulkan=VULKAN,
+            )
+            with (
+                patch.dict(os.environ, {"VANCE_LOCAL_MODEL_KEY": "k" * 32}),
+                patch("imperium.pilot.model_runtime.WindowsLifetime") as lifetime,
+                self.assertRaisesRegex(ValueError, "local-model-artifact-hash-mismatch"),
+            ):
+                run_model(config, stop)
+            lifetime.assert_not_called()
+
     def test_rejects_remote_or_ambiguous_launch_configuration(self):
         self.assertIsNone(read_model_runtime({}))
         for endpoint in (
@@ -146,6 +203,15 @@ class ModelRuntimeTests(unittest.TestCase):
             ("batch_size", False),
             ("batch_size", 0),
             ("batch_size", DEFAULT_BATCH_SIZE + 1),
+            ("vulkan", None),
+            ("vulkan", {"device": "Vulkan0"}),
+            ("vulkan", VULKAN | {"device": "--host"}),
+            ("vulkan", VULKAN | {"device": "Vulkan0,CPU"}),
+            ("vulkan", VULKAN | {"layers": 0}),
+            ("vulkan", VULKAN | {"layers": True}),
+            ("vulkan", VULKAN | {"layers": 129}),
+            ("vulkan", VULKAN | {"backend_sha256": "not a pin"}),
+            ("vulkan", VULKAN | {"extra_args": []}),
             ("model_sha256", "invalid"),
             ("executable", "relative.exe"),
         ):

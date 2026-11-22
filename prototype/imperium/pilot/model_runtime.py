@@ -31,6 +31,7 @@ def read_model_runtime(config):
         "threads",
         "context_size",
         "batch_size",
+        "vulkan",
         "startup_cache",
     }:
         raise ValueError("invalid-local-model-configuration")
@@ -70,6 +71,20 @@ def read_model_runtime(config):
         if type(batch_size) is not int or not 1 <= batch_size <= DEFAULT_BATCH_SIZE:
             raise ValueError("local-model-limit-invalid")
         result["batch_size"] = batch_size
+    if "vulkan" in value:
+        vulkan = value["vulkan"]
+        if (
+            type(vulkan) is not dict
+            or set(vulkan) != {"device", "layers", "backend_sha256"}
+            or type(vulkan["device"]) is not str
+            or not re.fullmatch(r"Vulkan(?:0|[1-9][0-9]?)", vulkan["device"])
+            or type(vulkan["layers"]) is not int
+            or not 1 <= vulkan["layers"] <= 128
+            or type(vulkan["backend_sha256"]) is not str
+            or not re.fullmatch(r"[0-9a-f]{64}", vulkan["backend_sha256"])
+        ):
+            raise ValueError("local-model-vulkan-invalid")
+        result["vulkan"] = {name: vulkan[name] for name in ("device", "layers", "backend_sha256")}
     env_name = reasoning.get("api_key_env")
     if env_name != "VANCE_LOCAL_MODEL_KEY":
         raise ValueError("local-model-key-environment-required")
@@ -282,7 +297,8 @@ class WindowsLifetime:
         self.kernel.CloseHandle(self.handle)
 
 
-def _launch_native(spec, port, environment, *, restore_directory=None):
+def native_arguments(spec, port, *, restore_directory=None):
+    vulkan = spec.get("vulkan")
     arguments = [
         spec["executable"],
         "--model",
@@ -303,18 +319,24 @@ def _launch_native(spec, port, environment, *, restore_directory=None):
         "--threads",
         str(spec["threads"]),
         "--n-gpu-layers",
-        "0",
+        str(vulkan["layers"]) if vulkan else "0",
         "--parallel",
         "1",
         "--cache-ram",
         "0",
     ]
+    if vulkan:
+        arguments += ["--device", vulkan["device"]]
     if "batch_size" in spec:
         arguments += ["--batch-size", str(spec["batch_size"])]
     if restore_directory is not None:
         arguments += ["--slot-save-path", str(restore_directory)]
+    return arguments
+
+
+def _launch_native(spec, port, environment, *, restore_directory=None):
     return subprocess.Popen(
-        arguments,
+        native_arguments(spec, port, restore_directory=restore_directory),
         cwd=str(Path(spec["executable"]).parent),
         env=environment,
         stdin=subprocess.DEVNULL,
@@ -407,10 +429,14 @@ def run_model(config, stop):
     if os.name != "nt":
         raise ValueError("local-model-supervision-requires-windows")
     environment = _environment(spec)
-    for path, digest in (
+    artifacts = [
         (spec["executable"], spec["executable_sha256"]),
         (spec["model_file"], spec["model_sha256"]),
-    ):
+    ]
+    if "vulkan" in spec:
+        backend = Path(spec["executable"]).with_name("ggml-vulkan.dll")
+        artifacts.append((backend, spec["vulkan"]["backend_sha256"]))
+    for path, digest in artifacts:
         if not _verify_file(path, digest, stop):
             return 0
     lifetime = WindowsLifetime()

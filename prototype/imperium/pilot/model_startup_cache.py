@@ -33,6 +33,8 @@ def cache_binding(config, spec):
     batch_size = spec.get("batch_size", DEFAULT_BATCH_SIZE)
     if batch_size != DEFAULT_BATCH_SIZE:
         public_recipe["logical_batch_size"] = batch_size
+    if "vulkan" in spec:
+        public_recipe["vulkan"] = spec["vulkan"]
     data = json.dumps(public_recipe, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode(
         "utf-8"
     )
