@@ -9,14 +9,18 @@ import json
 import re
 import time
 
+from . import company_guide
 from .contracts import ProviderError
 from .profiles import effective_profile, is_ending, render_event
 from .store import encode, expire_carrier_sessions, identity, utc
+from .work_status import HOME_CAPABILITIES
 
 
-VERSION = "vance-presence-2026-11-20-v4"
+VERSION = "vance-presence-2026-11-22-v5"
+COMPANY_CAPABILITIES = {**HOME_CAPABILITIES, company_guide.TOOL: company_guide.CAPABILITY}
 _HOME_QUEUE = "HOME QUEUE "
 _HOME_REVIEW = re.compile(r"home review ([a-f0-9]{32})", re.IGNORECASE)
+_GUIDE_COMMAND = re.compile(r"company guide(?: +(.+))?")
 _LINK_CONTROLS = {"company offline", "company online"}
 _HUMAN_CONTACT_REQUEST = re.compile(
     r"(?:(?:i (?:want|need|would like) to|i'd (?:rather|like to)|(?:can|could|may) i|"
@@ -27,6 +31,7 @@ _HUMAN_CONTACT_REQUEST = re.compile(
 _LOCAL_FALLBACK = (
     "I can't continue the conversation right now. "
     "A short routine, a word game, and home drafts are still available here. "
+    "Use Company guide for local procedures. "
     "For a saved draft's status, use HOME STATUS followed by its ID."
 )
 _MODEL_OUTAGES = {
@@ -84,6 +89,10 @@ INSTRUCTION = (
     "status question about existing work. A request to send, resend or approve is a request for new "
     "work, even if phrased as whether you can do it. In that case keep the tool unset. For a saved "
     "draft, explain that HOME REVIEW and exact approval are required where sending is available. "
+    "For how-to and where-to questions about the rehearsal controls, select company.guide when listed "
+    "and leave the reply empty. Never imply that an ordinary chat message saves a draft. To check the "
+    "current simulated link, direct the owner to Company status. The analog has no environmental or "
+    "mission telemetry. Say so if asked and do not invent sensors, equipment or readings. "
     "Company off returns to normal reviewed tasks. "
     "Recall only the supplied context/facts. Explicit Remember commands control durable facts. "
     "Do not infer wellbeing from time spent. Silence and ending are valid choices."
@@ -616,7 +625,7 @@ def inspect(store, account_id, context):
         "context": context,
         "facts": facts,
         "drafts": drafts,
-        "knowledge": KNOWLEDGE,
+        "knowledge": {**KNOWLEDGE, "guide": company_guide.index()},
         "controls": controls,
         "check_ins": controls["cadence"],
         "privacy": "retrieval isolation; local audit copies may remain",
@@ -805,9 +814,10 @@ def respond(
             "For local content erasure, send Company erase by authenticated SMS or use local account controls. Nothing was erased by voice.",
             None,
         )
-    from .work_status import HOME_CAPABILITIES, HOME_STATUS, HOME_STATUS_TOOL, HOME_UNAVAILABLE, refresh
+    from .work_status import HOME_STATUS, HOME_STATUS_TOOL, HOME_UNAVAILABLE, refresh
 
     home_status = HOME_STATUS.fullmatch(text.strip())
+    guide = _GUIDE_COMMAND.fullmatch(text.strip().casefold().rstrip(".!? "))
     binding = turn(store, account_id, event_id)
     if not binding:
         if text.strip().lower().rstrip(".! ") == "company erase":
@@ -817,6 +827,8 @@ def respond(
             )
         if home_status:
             return HOME_UNAVAILABLE, None
+        if guide:
+            return "Choose a Company context with Company on <name> to open the offline guide.", None
         return None
 
     def read_home(target_id=None):
@@ -832,6 +844,14 @@ def respond(
                 tool_state="saved-status-read",
             )
         return reply, None
+
+    def read_guide(topic):
+        with store.db() as db:
+            _assert_current(store, db, account, event_id, live)
+        passage, source = company_guide.TOPICS[topic]
+        if timings is not None:
+            timings["company_guide"] = {"version": company_guide.VERSION, "topic": topic, "source": source}
+        return passage, None
 
     if home_status:
         return read_home(home_status[1].lower())
@@ -924,7 +944,7 @@ def respond(
         )
         return (
             f"Context: {context}. Analog link: {state['link']}. Company {'paused' if state['muted'] else 'on'}. "
-            f"{status_text(controls)} Offline knowledge: {VERSION}; no live mission data. "
+            f"{status_text(controls)} Use Company guide for offline procedures. No live mission data. "
             f"{conversation} {home}"
         ), None
     if normalized == "company clear":
@@ -1193,6 +1213,12 @@ def respond(
         return human_reply, None
     if state["muted"]:
         return "Company is paused for human communication. Use Resume company when you're ready.", None
+    if guide:
+        topic = guide[1] or ""
+        if topic in company_guide.TOPICS:
+            return read_guide(topic)
+        topics = ", ".join(company_guide.TOPICS)
+        return f"Say Company guide followed by a topic: {topics}.", None
     if channel == "voice" and normalized == "text me instead":
         return "This private session stays here.", None
     if normalized in {"short routine", "grounding routine"}:
@@ -1237,7 +1263,7 @@ def respond(
     kwargs = dict(
         history=history,
         memories=[{"name": "offline-knowledge", "content": KNOWLEDGE}, *facts],
-        capabilities=HOME_CAPABILITIES,
+        capabilities=COMPANY_CAPABILITIES,
         now=utc(store.clock()),
         timezone=account["timezone"],
         wording_profile=profile,
@@ -1297,6 +1323,16 @@ def respond(
                 )
             return "Check the saved action in activity before changing or retrying it.", None
         return read_home()
+    if isinstance(selection, dict) and selection.keys() == {"name", "arguments"}:
+        arguments = selection["arguments"]
+        if (
+            selection["name"] == company_guide.TOOL
+            and isinstance(arguments, dict)
+            and arguments.keys() == {"topic"}
+        ):
+            topic = arguments["topic"]
+            if isinstance(topic, str) and topic in company_guide.TOPICS:
+                return read_guide(topic)
     # Company has no execution path for a model proposal.
     if selection is not None:
         return (

@@ -25,7 +25,7 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
 from imperium.pilot.store import Store, encode, identity, utc
-from imperium.pilot.work_status import HOME_CAPABILITIES, HOME_STATUS_TOOL, UNAVAILABLE
+from imperium.pilot.work_status import HOME_STATUS_TOOL, UNAVAILABLE
 from test_pilot_google import GoogleHTTP
 
 
@@ -442,7 +442,7 @@ os._exit(23)
         self.sms("Remember garden: orchids")
         self.sms("Talk about my garden")
         context = self.model.contexts[-1]
-        self.assertEqual(context["capabilities"], HOME_CAPABILITIES)
+        self.assertEqual(context["capabilities"], presence.COMPANY_CAPABILITIES)
         self.assertEqual(context["conversation_mode"], "company")
         self.assertNotIn("comet", json.dumps(context))
         self.assertNotIn("confidential launch", json.dumps(context))
@@ -1643,6 +1643,80 @@ os._exit(23)
         self.assertFalse(self.model.contexts)
         self.assertFalse(self.actions())
 
+    def test_company_guide_reopens_offline_without_a_model_or_a_send(self):
+        outside = self.sms("Company guide link")["result"]
+        self.assertIn("Choose a Company context", outside["reply"])
+        self.sms("Company on habitat")
+        self.sms("Company offline")
+        draft = self.queued()
+        self.pilot.reasoner = None
+        self.now += 3 * 86400
+        self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
+        self.assertIn("Analog link: offline", self.sms("Company status")["result"]["reply"])
+
+        cases = {
+            "link": "Reconnecting never sends a saved draft.",
+            "messages home": "HOME REVIEW",
+            "privacy": "own Windows sign-in",
+            "human channel": "independent human channel first",
+        }
+        topics = self.sms("Company guide")["result"]["reply"]
+        unknown = self.sms("Company guide life support")["result"]
+        self.assertEqual(unknown["reply"], topics)
+        self.assertNotIn("company_guide", unknown.get("presentation", {}))
+        for topic, phrase in cases.items():
+            with self.subTest(topic=topic):
+                self.assertIn(topic, topics)
+                read = self.sms(f"Company guide {topic.upper()}?")["result"]
+                self.assertIn(phrase, read["reply"])
+                self.assertNotIn(draft["id"], read["reply"])
+                self.assertIsNone(read["action"])
+                guide = presence.inspect(self.store, "owner", "habitat")["knowledge"]["guide"]
+                self.assertEqual(guide["version"], "vance-crew-guide-v1")
+                self.assertEqual(
+                    read["presentation"]["company_guide"],
+                    {"version": guide["version"], "topic": topic, "source": guide["sources"][topic]},
+                )
+        self.sms("Priority mute")
+        paused = self.sms("Company guide link")["result"]
+        self.assertIn("paused for human communication", paused["reply"])
+        self.assertNotIn("company_guide", paused.get("presentation", {}))
+        self.sms("Resume company")
+        self.sms("Company online")
+        self.assertEqual(
+            presence.inspect(self.store, "owner", "habitat")["drafts"][0]["state"], "queued-local"
+        )
+        self.assertFalse(self.actions())
+        self.assertFalse(self.model.contexts)
+        self.assertFalse(self.mailbox.send_attempts)
+
+    def test_model_selected_company_guide_uses_bundled_text_and_a_current_context(self):
+        self.sms("Company on habitat")
+        query = "How should I hand this shared terminal to the next crew member?"
+        selection = {"name": "company.guide", "arguments": {"topic": "privacy"}}
+        self.model.plan = {"action": selection, "reply": "I already cleared your private data."}
+        read = self.sms(query)["result"]
+        self.assertIn("End the private session", read["reply"])
+        self.assertNotIn("already cleared", read["reply"])
+        self.assertEqual(read["presentation"]["company_guide"]["topic"], "privacy")
+        self.assertEqual(set(self.model.contexts[-1]["capabilities"]), {"company.guide", HOME_STATUS_TOOL})
+        self.assertIsNone(read["action"])
+
+        for args in ({"topic": "life support"}, {"topic": "privacy", "clear": True}, {"topic": ["privacy"]}):
+            with self.subTest(args=args):
+                self.model.plan["action"] = {**selection, "arguments": args}
+                refused = self.sms(query)["result"]
+                self.assertNotIn("company_guide", refused.get("presentation", {}))
+                self.assertNotIn("already cleared", refused["reply"])
+                self.assertIsNone(refused["action"])
+
+        self.model.plan["action"] = selection
+        self.model.after = lambda: self.store.receive("owner", "switch-during-guide", "Company on drycrew")
+        with self.assertRaisesRegex(ProviderError, "company-turn-expired"):
+            self.sms(query)
+        self.assertFalse(self.actions())
+        self.assertFalse(self.mailbox.send_attempts)
+
     def test_model_outage_after_voice_interruption_does_not_publish_fallback(self):
         self.sms("Company on habitat")
         voice = LocalVoiceSession(self.pilot, "owner")
@@ -1714,6 +1788,7 @@ os._exit(23)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
+        self.pilot.reasoner = None
         lab = BrowserVoiceLab(self.pilot, "owner", port=port, lifetime=30)
         with serve(lab.handle, "127.0.0.1", port, process_request=lab.request, close_timeout=0.2) as server:
             thread = threading.Thread(target=server.serve_forever)
@@ -1722,18 +1797,31 @@ os._exit(23)
                 with connect(f"ws://127.0.0.1:{port}/session", origin=lab.origin, proxy=None) as ws:
                     ws.send(json.dumps({"token": lab.token}))
                     self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "ready")
-                    ws.send(json.dumps({"type": "text", "text": "Company on habitat"}))
-                    self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "turn")
-                    self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "reply")
+
+                    def reply(text):
+                        ws.send(json.dumps({"type": "text", "text": text}))
+                        turn = json.loads(ws.recv(timeout=2))
+                        if turn["type"] == "waiting":
+                            turn = json.loads(ws.recv(timeout=2))
+                        self.assertEqual(turn["type"], "turn")
+                        response = json.loads(ws.recv(timeout=2))
+                        self.assertEqual(response["type"], "reply")
+                        self.assertEqual(response["generation"], turn["generation"])
+                        return response
+
+                    reply("Company on habitat")
+                    self.assertIn("link is offline", reply("Company offline")["text"])
+                    guide = reply("Company guide human channel")
+                    self.assertIn("independent human channel first", guide["text"])
+                    self.assertEqual(guide["timing"]["company_guide"]["version"], "vance-crew-guide-v1")
+                    self.assertIsNone(guide["action_id"])
                     self.assertEqual(
                         self.store.receive("owner", "sms-private-switch", "Company on drycrew"), "accepted"
                     )
                     notice = json.loads(ws.recv(timeout=3))
                     self.assertEqual(notice["type"], "context-changed")
                     self.assertIsNone(lab.session.reply)
-                    ws.send(json.dumps({"type": "text", "text": "Short game"}))
-                    self.assertEqual(json.loads(ws.recv(timeout=2))["type"], "turn")
-                    self.assertIn("word chain", json.loads(ws.recv(timeout=2))["text"])
+                    self.assertIn("word chain", reply("Short game")["text"])
             finally:
                 server.shutdown()
                 thread.join(3)

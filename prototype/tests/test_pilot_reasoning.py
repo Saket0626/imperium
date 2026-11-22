@@ -589,6 +589,27 @@ class ReasoningTests(unittest.TestCase):
             self.respond(capabilities=HOME_CAPABILITIES | CAPABILITIES, conversation_mode="company")
         self.assertEqual(len(self.session.calls), 1)
 
+    def test_company_guide_schema_contains_only_bundled_topics(self):
+        from imperium.pilot.presence import COMPANY_CAPABILITIES
+
+        guide = {"name": "company.guide", "arguments": {"topic": "link"}}
+        self.session.response = Response({"reply": "", "action": guide})
+        plan, _ = self.respond(capabilities=COMPANY_CAPABILITIES, conversation_mode="company")
+        self.assertEqual(plan["action"], guide)
+        request = self.session.calls[0][1]["json"]
+        actions = request["response_format"]["json_schema"]["schema"]["properties"]["action"]["anyOf"]
+        self.assertEqual(len(actions), 3)
+        self.assertEqual(actions[2]["properties"]["name"], {"const": "company.guide"})
+        arguments = actions[2]["properties"]["arguments"]
+        self.assertEqual(
+            arguments["properties"]["topic"]["enum"], ["link", "messages home", "privacy", "human channel"]
+        )
+        self.assertEqual(arguments["required"], ["topic"])
+        self.assertFalse(arguments["additionalProperties"])
+        with self.assertRaises(ProviderError):
+            self.respond(capabilities=COMPANY_CAPABILITIES | CAPABILITIES, conversation_mode="company")
+        self.assertEqual(len(self.session.calls), 1)
+
     def test_remote_http_missing_host_credentials_fragments_and_bad_ports_are_refused(self):
         bad = [
             "http://model.example.test/v1/chat/completions",

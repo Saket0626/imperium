@@ -1,5 +1,61 @@
 # Company and offline analog increment
 
+## Read the offline crew guide
+
+In an authenticated session, use `Company on habitat` or `Company on drycrew`
+and then `Company guide`. Follow it with `link`, `messages home`, `privacy`,
+or `human channel`. The commands work in text and in a local voice session
+with the simulated link offline and the reasoning model unavailable. With the
+local model running, natural questions can select a topic. `Company status`
+still checks the current simulated link. `HOME STATUS <id>` checks a saved
+draft, and the guide describes how to use these controls.
+
+The pilot bundles `vance-crew-guide-v1`. Its passages cover the rehearsal's
+own procedures and can be checked against section links in `company-inspect`.
+Each successful read records the topic, guide version and source in the text
+task's presentation or the local voice reply's timing metadata. The same
+passage serves both paths. The model chooses from a closed topic list and
+has no authority to change a draft or carry out a procedure through this tool.
+Priority mute and context switches fence the guide the same way they fence
+other Company replies.
+
+After a simulated three-day gap and journal reopen, the packaged tests read
+all four topics with the model off, kept the draft queued, and made zero send
+attempts on reconnect. An authenticated loopback browser socket checked the
+human channel passage and retired it when the account switched contexts. The
+test accepts the existing `waiting` event when the previous turn is finishing.
+
+Local Qwen3-4B on Vulkan selected 6 of 8 expected topics on the first run.
+A shared-terminal question selected the home-draft entry, and a question about
+where to save a note returned ordinary chat. With the clearer tool descriptions,
+the same eight questions all selected the expected topic. The current-temperature
+question returned a generic fallback on that run. Both reports are preserved.
+No case created an action or attempted a provider call. This is a small local
+test of topic selection, with the link set offline and synthetic accounts.
+The final model arm took 32.829 seconds for its first reply and 3.750 seconds
+for the median of its eight later text replies. The explicit guide commands
+exercise the local path with zero model calls.
+
+All 443 related packaged tests and both browser JavaScript contracts passed.
+All 160 packaged runtime files matched source and all four source sections
+resolved. Lint, formatting, targeted typing, compilation and dependency checks
+passed. The earlier regression run also reproduced a Windows journal cleanup
+race on the previous wheel. After waiting for the listening-only lab to go idle,
+that test passed 12 times against the previous wheel.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/company-guide-final
+$wheel = (Get-Item .vance/wheels/company-guide-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& ./.vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_presence test_pilot_reasoning test_pilot_company_controls test_pilot_privacy test_pilot_local_voice test_pilot_voice_service test_pilot_voice_worker_storage test_pilot_context_handoff test_pilot_google test_pilot_bandwidth_integration
+& ./.vance/activity-env/Scripts/python.exe .vance/probe-company-guide.py .vance/company-guide-qwen-replay $wheel
+```
+
+Use the guide during step 4 of the [two-participant rehearsal](drycrew-contact-loss.md#run-a-participant-rehearsal).
+Participant comfort, actual device audio and physical outage recovery remain open.
+Owner runtime disabled, $0.
+
 ## Recheck Company context before submitting a reserved text
 
 Bandwidth SMS and configured RCS recheck the saved conversation scope
@@ -537,10 +593,10 @@ history/memory is excluded. Normal work retrieval excludes company turns and
 scoped action receipts. SMS task/reply/part aliases and voice heard-prefix records
 retain the same binding. A new company context, erasure or priority pause fences
 late reasoning, queued company SMS, cached phone responses and playback acks.
-Pausing company never proves a connected action stopped. Company conversation
-receives an empty tool schema; a model-returned action is rejected. The host
-adds the versioned company instruction as a system instruction, separately from
-untrusted retained facts. No model pass can grant consent or execute work.
+Pausing company never proves a connected action stopped. The Company model
+can select a read of an existing draft result or a bundled guide topic. The
+host adds the versioned company instruction as a system instruction, separately
+from untrusted retained facts. No model pass can grant consent or execute work.
 
 This is retrieval isolation, **not separate crew-member authentication or local
 disk secrecy**. Existing account/channel authentication still applies; actual
@@ -555,11 +611,10 @@ this memory path; Hume stays off.
 Check-ins are off; no company schedule or engagement metric is created. Choosing
 check-in frequency/quiet-hour UX and comfort/agency/feeling-heard evaluation remain
 open. Nonclinical reflection and company do not provide therapy, diagnosis,
-medical advice or operational flight/diving control. Bundled knowledge
-`vance-presence-2026-11-17-v1` contains only these analog boundaries and available
-local activities, with explicit provenance/version and no live telemetry. Offline
-model calls require an HTTP loopback endpoint; remote-only configurations keep
-the deterministic routine/game/drafts available without an inference call.
+medical advice or operational flight/diving control. The bundled guide contains
+local rehearsal procedures and no live telemetry. Offline model calls require
+an HTTP loopback endpoint. The deterministic routine, game, guide and drafts
+are available without an inference call.
 
 ## Evidence and limits
 

@@ -500,6 +500,7 @@ class LocalVoiceTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join(3)
+                self.assertTrue(lab.idle.wait(3))
 
     def test_late_model_result_cannot_propose_or_enter_history(self):
         entered, released = threading.Event(), threading.Event()

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest offline guide evidence in docs/company-offline-analogs.md.
+  The bundled rehearsal procedures work with the model and simulated
+  link offline. The model can select a read-only topic. Next participant
+  rehearsal is in docs/drycrew-contact-loss.md. Owner disabled, $0.
+
 - Latest keypad and speech timing evidence in docs/recognition-interruption.md.
   The optional mounted keypad callback clears only the active reply,
   with offer and timing fences. Actual carrier timing remains open.

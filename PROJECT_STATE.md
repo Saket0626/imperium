@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — read the crew guide offline
+
+- `Company guide` opens the bundled rehearsal guide with the model and
+  simulated link offline. It covers link recovery, messages home, shared
+  device privacy and the independent human channel. Successful reads
+  carry a source and version. Priority mute and context switches still
+  fence replies.
+- An authenticated browser socket received the guide without a model.
+  Reopening the journal after a three-day simulated gap and reconnecting
+  left the saved draft queued with zero send attempts. Local Qwen guide
+  selection improved from 6/8 to 8/8. A live-temperature query fell back to
+  generic wording. See docs/company-offline-analogs.md.
+- All 443 related packaged tests passed. Both browser JavaScript contracts
+  and checks for all four source links passed. The listening-only test
+  now waits for the browser server to release its temporary journal.
+- Physical outage and participant rehearsals are still open. The owner
+  runtime remains disabled and the outbound 403 and earlier uncertain SMS
+  journal are preserved. $0.
+
 ## Active increment — clear streamed speech with a fresh keypad press
 
 - The optional PIN-authenticated Bandwidth path accepts `*` for the
