@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — compare live carrier callbacks with local routes
+
+- The saved Bandwidth SMS application and number association returned 200.
+  Messaging settings and the location SMS feature still returned 403.
+  The original authenticated inbound proof and previous rejection are
+  preserved. The provider's historical inbound lookup returned no rows.
+- The Voice inventory confirms inbound and national outbound activation.
+  The local Bandwidth Voice and RCS routes are unconfigured. The local SMS
+  public origin is unset and its outbound limit is zero.
+- The read-only diagnostics now compare configured callback origins and
+  route paths without exposing URLs or credentials. The current provider
+  evidence is attached to the private support draft. Free outbound Build
+  entitlement and the live owner exchange remain open. Owner disabled, $0.
+- Focused source 127/127, exact wheel 168/168, and all 158 runtime files
+  matched source.
+  [Carrier readiness evidence](docs/bandwidth-provider.md#compare-the-provider-callbacks-with-the-configured-vance-routes)
+
 ## Active increment — reread an event after a stale Calendar review
 
 - An explicit repeated date correction now reads the exact event version.

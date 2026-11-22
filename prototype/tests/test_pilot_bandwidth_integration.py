@@ -2139,7 +2139,17 @@ class BandwidthIntegrationTests(unittest.TestCase):
             self.assertEqual(main(["--config", str(config), "bandwidth-voice-check", "owner"]), 0)
             client.return_value.inspect_voice.assert_called_once_with("+13125550102")
             client.return_value.close.assert_called_once()
-            self.assertEqual(json.loads(stdout.getvalue()), report)
+            self.assertEqual(
+                json.loads(stdout.getvalue()),
+                report
+                | {
+                    "local_route": {
+                        "bandwidth_voice_configured": False,
+                        "voice_enabled": False,
+                        "public_origin": "unconfigured",
+                    }
+                },
+            )
             self.assertEqual(main(["--config", str(config), "bandwidth-voice-check", "other"]), 2)
             client.assert_called_once()
             store.assert_not_called()
@@ -2147,11 +2157,23 @@ class BandwidthIntegrationTests(unittest.TestCase):
 
     def test_sms_access_check_reports_saved_inbound_without_mutating_account(self):
         config = self.bandwidth_check_config()
+        settings = json.loads(config.read_text(encoding="utf-8"))
+        base = "https://private-callback.example.test"
+        settings.update(public_base_url=base, limits={"sms_per_24h": 1})
+        config.write_text(json.dumps(settings), encoding="utf-8")
         self.store.set_provisioned("owner", verified=False)
         challenge = self.store.begin_number_verification("owner")
         self.assertEqual(self.post([self.event(challenge, "inbound-proof")]), "200 OK")
         original = self.path.read_bytes()
-        app = Response(200, {"applicationId": self.adapter.application, "serviceType": "Messaging-V2"})
+        app = Response(
+            200,
+            {
+                "applicationId": self.adapter.application,
+                "serviceType": "Messaging-V2",
+                "inboundCallbackUrl": base + "/sms/owner/bandwidth",
+                "outboundCallbackUrl": base + "/sms/other/bandwidth",
+            },
+        )
         session = Session(
             [
                 token(),
@@ -2178,6 +2200,10 @@ class BandwidthIntegrationTests(unittest.TestCase):
             store.assert_not_called()
         report = json.loads(stdout.getvalue())
         self.assertTrue(report["saved_verified_inbound"])
+        self.assertTrue(report["application"]["inbound_callback_matches_route"])
+        self.assertFalse(report["application"]["outbound_callback_matches_route"])
+        self.assertEqual(report["local_route"], {"public_origin": "configured", "sms_limit_positive": True})
+        self.assertNotIn(base, stdout.getvalue())
         self.assertEqual(report["messaging_settings"], {"http_status": 403})
         self.assertEqual(report["number_details"], {"http_status": 403})
         self.assertEqual(report["application_locations"], {"http_status": 403})
@@ -2188,6 +2214,42 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(len(session.calls), 1)
         self.assertEqual(len(session.reads), 5)
         self.assertTrue(session.closed)
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_voice_check_compares_routes_under_the_configured_voice_origin(self):
+        config = self.bandwidth_check_config()
+        settings = json.loads(config.read_text(encoding="utf-8"))
+        base = "https://private-voice.example.test"
+        settings["public_base_url"] = "https://unused-sms.example.test"
+        settings["voice"] = {
+            "accounts": {
+                "owner": {
+                    "provider": "bandwidth",
+                    "enabled": False,
+                    "application_id": self.adapter.application,
+                    "public_base_url": base + "/",
+                }
+            }
+        }
+        config.write_text(json.dumps(settings), encoding="utf-8")
+        original = self.path.read_bytes()
+        with (
+            patch.dict(os.environ, {"VANCE_TEST_ID": "test-id", "VANCE_TEST_SECRET": "test-secret"}),
+            patch("imperium.pilot.bandwidth.BandwidthClient") as client,
+            redirect_stdout(StringIO()) as stdout,
+        ):
+            client.return_value.inspect_voice.return_value = {"configured_voice_application_matches": True}
+            self.assertEqual(main(["--config", str(config), "bandwidth-voice-check", "owner"]), 0)
+            client.return_value.inspect_voice.assert_called_once_with(
+                "+13125550102",
+                expected_application=self.adapter.application,
+                expected_callbacks=(base + "/voice/bandwidth/initiate", base + "/voice/bandwidth/disconnect"),
+            )
+        self.assertEqual(
+            json.loads(stdout.getvalue())["local_route"],
+            {"bandwidth_voice_configured": True, "voice_enabled": False, "public_origin": "configured"},
+        )
+        self.assertNotIn("example.test", stdout.getvalue())
         self.assertEqual(self.path.read_bytes(), original)
 
 

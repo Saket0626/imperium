@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest carrier callback evidence in docs/bandwidth-provider.md.
+  The read-only commands compare exact SMS and Voice routes when configured.
+  The owner SMS read still gets 403 for settings and the location feature.
+  Local SMS origin unset and limit zero. Voice and RCS unconfigured. Owner
+  runtime disabled, $0. Preserve the original receipts and outbound scope.
+
 - Latest stale Calendar review evidence in docs/action-corrections.md.
   A repeated date-only correction reads the exact current event before a
   new review. A changed clock needs clarification, and Google disconnect

@@ -164,7 +164,12 @@ def _bandwidth_check(args, config, database):
     from contextlib import closing
     import sqlite3
 
-    from .bandwidth import BandwidthClient
+    from .bandwidth import BandwidthClient, sms_callback_path, valid_callback_origin
+
+    def origin_state(origin):
+        if origin is None or origin == "":
+            return "unconfigured"
+        return "configured" if valid_callback_origin(origin) else "invalid"
 
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
@@ -239,11 +244,46 @@ def _bandwidth_check(args, config, database):
     )
     try:
         if args.command == "bandwidth-voice-check":
-            return client.inspect_voice(route["number"])
+            from .bandwidth_voice import BANDWIDTH_VOICE_PREFIX
+
+            options = config.get("voice", {}).get("accounts", {}).get(args.account, {})
+            configured = options.get("provider") == "bandwidth"
+            base = options.get("public_base_url", config.get("public_base_url")) if configured else None
+            if isinstance(base, str) and base.endswith("/") and valid_callback_origin(base[:-1]):
+                base = base[:-1]
+            origin = origin_state(base)
+            expected = options.get("application_id") if configured else None
+            callbacks = None
+            if expected and origin == "configured":
+                prefix = base + BANDWIDTH_VOICE_PREFIX
+                callbacks = prefix + "initiate", prefix + "disconnect"
+            arguments = (
+                {"expected_application": expected, "expected_callbacks": callbacks} if expected else {}
+            )
+            return client.inspect_voice(route["number"], **arguments) | {
+                "local_route": {
+                    "bandwidth_voice_configured": configured,
+                    "voice_enabled": configured and options.get("enabled") is True,
+                    "public_origin": origin,
+                }
+            }
         if args.command == "bandwidth-sms-access-check":
+            base = config.get("public_base_url")
+            origin = origin_state(base)
+            allowance = config.get("limits", {}).get("sms_per_24h", 0)
+            expected = base + sms_callback_path(args.account) if origin == "configured" else None
             return client.inspect_sms_access(
-                provider.get("application_id"), number=route["number"], read_products=args.read_products
-            ) | {"saved_verified_inbound": verified_inbound is not None}
+                provider.get("application_id"),
+                number=route["number"],
+                read_products=args.read_products,
+                expected_callback=expected,
+            ) | {
+                "saved_verified_inbound": verified_inbound is not None,
+                "local_route": {
+                    "public_origin": origin,
+                    "sms_limit_positive": type(allowance) is int and allowance > 0,
+                },
+            }
         report = client.inspect_message(message_id, sender, recipient, direction=direction) | {
             "direction": direction
         }

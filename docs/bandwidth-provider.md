@@ -1,5 +1,54 @@
 # Bandwidth Build pilot
 
+## Compare the provider callbacks with the configured VANCE routes
+
+`bandwidth-sms-access-check` compares the application's inbound and
+outbound callback URLs with the same account route VANCE registers. It
+reports the match for each direction when a local HTTPS origin is configured.
+`bandwidth-voice-check` compares the number's attached application with the
+configured Voice application and checks its Initiate and Disconnect paths
+and POST methods. Both reports omit callback URLs, application IDs and
+credentials. Missing provider URL evidence remains unknown. The comparisons
+use the existing provider reads. Reachability and callback authentication
+still require a bounded live test.
+[Bandwidth application configuration](https://dev.bandwidth.com/docs/account/applications/).
+
+Source checks passed 127 tests and the exact wheel passed 168. Synthetic
+cases covered the matching paths, an unrelated HTTPS host, a wrong account
+path or application, method mismatch, invalid ports, URL credentials and
+unobserved callbacks. All 158 packaged runtime files matched source.
+
+The owner recheck found both SMS callback URLs use HTTPS. The local SMS
+origin is unset and the outbound allowance is zero. The application,
+number association and product listing returned HTTP 200. Messaging
+settings, general number details and the location SMS feature returned 403.
+The credential reported an application-management hint. The provider's
+inbound message-log lookup returned an empty result. The earlier locally
+authenticated owner challenge remains in its original journal.
+
+The Voice inventory confirmed the same number, its attached application,
+active inbound and national outbound provisioning, and an HTTPS callback.
+VANCE's local Bandwidth Voice route is unconfigured. RCS is also unconfigured.
+The next carrier dependency is confirmation of the minimum grant for the
+free Build SMS send. The private support draft contains the saved rejection
+and the current read-only correlation IDs. The owner runtime stayed disabled,
+with $0 spent and no new message or call submitted.
+[Build trial requirements](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
+· [Bandwidth messaging errors](https://dev.bandwidth.com/docs/messaging/errors/).
+
+```powershell
+.\ops\vance-local.ps1 -PilotArguments @('bandwidth-sms-access-check','aarav','--read-products')
+.\ops\vance-local.ps1 -PilotArguments @('bandwidth-sms-check','aarav','--verified-inbound')
+.\ops\vance-local.ps1 -PilotArguments @('bandwidth-voice-check','aarav')
+.\ops\vance-local.ps1 -PilotArguments @('rcs-readiness','aarav','--check-provider')
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_number_verification test_pilot_sms_parts test_pilot_rbm_runtime
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/owner-callback-binding-final
+$wheel = Get-Item .vance/wheels/owner-callback-binding-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_number_verification test_pilot_sms_parts test_pilot_rbm_runtime test_pilot_voice_service
+```
+
 ## Read the Build account product catalog
 
 On November 21 the signed-in Build dashboard showed 2,995 trial

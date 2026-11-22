@@ -235,6 +235,42 @@ def _uses_https(callback):
         return False
 
 
+def _callback_key(url):
+    if type(url) is not str or any(ord(char) < 33 or ord(char) > 126 for char in url):
+        return None
+    if any(char in url for char in "\\?#"):
+        return None
+    try:
+        parts = urlsplit(url)
+        if (
+            parts.scheme == "https"
+            and parts.hostname
+            and parts.username is None
+            and not parts.netloc.endswith(":")
+            and parts.port != 0
+        ):
+            return parts.hostname, parts.port or 443, parts.path
+    except ValueError:
+        pass
+    return None
+
+
+def valid_callback_origin(url):
+    key = _callback_key(url)
+    return key is not None and not key[2]
+
+
+def sms_callback_path(account_id):
+    return f"/sms/{account_id}/bandwidth"
+
+
+def _callback_matches(observed, expected):
+    if observed is None:
+        return None
+    key = _callback_key(expected)
+    return key is not None and _callback_key(observed) == key
+
+
 class BandwidthClient:
     """Fixed-host OAuth transport. Credentials and access tokens remain in memory."""
 
@@ -472,7 +508,7 @@ class BandwidthClient:
             "segments": segments,
         }
 
-    def inspect_sms_access(self, application_id, *, number=None, read_products=False):
+    def inspect_sms_access(self, application_id, *, number=None, read_products=False, expected_callback=None):
         """Observe account settings and a saved application without submitting SMS."""
         if not _matches(_APPLICATION, application_id):
             raise ValueError("invalid-bandwidth-application")
@@ -488,6 +524,13 @@ class BandwidthClient:
             if application["matching_sms_application"]:
                 application["inbound_callback_uses_https"] = _uses_https(body.get("inboundCallbackUrl"))
                 application["outbound_callback_uses_https"] = _uses_https(body.get("outboundCallbackUrl"))
+                if expected_callback is not None:
+                    application["inbound_callback_matches_route"] = _callback_matches(
+                        body.get("inboundCallbackUrl"), expected_callback
+                    )
+                    application["outbound_callback_matches_route"] = _callback_matches(
+                        body.get("outboundCallbackUrl"), expected_callback
+                    )
         settings, product = self._read(
             f"{origin}/products/messaging/settings",
             token,
@@ -573,7 +616,7 @@ class BandwidthClient:
             report["application_locations"] = linked
         return report
 
-    def inspect_voice(self, number):
+    def inspect_voice(self, number, *, expected_application=None, expected_callbacks=None):
         """Observe the registered number and its assigned Voice application."""
         if not _matches(_PHONE, number):
             raise ValueError("invalid-bandwidth-number")
@@ -604,6 +647,8 @@ class BandwidthClient:
         if type(package) is not dict or str(package.get("accountId")) != self.account:
             return report
         app_id = package.get("httpVoiceV2ApplicationId")
+        if expected_application is not None and "httpVoiceV2ApplicationId" in package:
+            report["configured_voice_application_matches"] = app_id == expected_application
         if app_id is None and "httpVoiceV2ApplicationId" in package:
             report["voice_application_attached"] = False
         elif _matches(_APPLICATION, app_id):
@@ -616,6 +661,21 @@ class BandwidthClient:
                 report["matching_voice_application"] = True
                 callback = body.get("callInitiatedCallbackUrl") or body.get("callbackUrl")
                 report["callback_uses_https"] = _uses_https(callback)
+                if expected_callbacks is not None and app_id == expected_application:
+                    initiate, disconnect = expected_callbacks
+                    status_callback = body.get("callStatusCallbackUrl")
+                    report["initiate_callback_matches_route"] = _callback_matches(callback, initiate)
+                    report["disconnect_callback_matches_route"] = _callback_matches(
+                        status_callback, disconnect
+                    )
+                    report["callbacks_use_post"] = (
+                        all(
+                            body.get(field, "POST") == "POST"
+                            for field in ("callInitiatedMethod", "callStatusMethod")
+                        )
+                        if callback and status_callback
+                        else None
+                    )
         return report
 
 
@@ -786,7 +846,7 @@ class BandwidthWebhook:
     def __init__(self, adapter, pilot, account_id, *, callback_path=None):
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", account_id):
             raise ValueError("invalid-account-id")
-        self.path = callback_path or "/sms/" + account_id + "/bandwidth"
+        self.path = callback_path or sms_callback_path(account_id)
         if not re.fullmatch(r"/[A-Za-z0-9_/-]+", self.path):
             raise ValueError("invalid-bandwidth-callback-path")
         self.adapter, self.pilot, self.account_id = adapter, pilot, account_id

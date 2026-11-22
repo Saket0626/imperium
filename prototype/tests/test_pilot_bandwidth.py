@@ -293,6 +293,86 @@ def token():
 
 
 class BandwidthTransportTests(unittest.TestCase):
+    def test_sms_callback_comparison_checks_the_complete_route_without_echoing_urls(self):
+        expected = "https://private-route.example.test/sms/owner/bandwidth"
+        accepted = "https://PRIVATE-ROUTE.example.test:443/sms/owner/bandwidth"
+        for observed, matching in (
+            (accepted, True),
+            (None, None),
+            ("https://unrelated.example.test/sms/owner/bandwidth", False),
+            (expected.replace("/owner/", "/different/"), False),
+            (expected.replace(".test/", ".test:8443/"), False),
+            (expected.replace(".test/", ".test:/"), False),
+            (expected.replace("https://", "https://private-user@"), False),
+            (expected + "?private-query", False),
+            (expected + "#private-fragment", False),
+        ):
+            with self.subTest(matching=matching):
+                session = Session(
+                    [
+                        token(),
+                        Response(
+                            200,
+                            {
+                                "applicationId": APP,
+                                "serviceType": "Messaging-V2",
+                                "inboundCallbackUrl": observed,
+                                "outboundCallbackUrl": accepted,
+                            },
+                        ),
+                        Response(403, {}),
+                    ]
+                )
+                report = BandwidthClient(ACCOUNT, "client", "secret", session=session).inspect_sms_access(
+                    APP, expected_callback=expected
+                )
+                self.assertIs(report["application"]["inbound_callback_matches_route"], matching)
+                self.assertIs(report["application"]["outbound_callback_matches_route"], True)
+                self.assertNotIn("example.test", json.dumps(report))
+                self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+                self.assertEqual(len(session.reads), 2)
+
+    def test_voice_callback_comparison_requires_the_configured_application_and_post_routes(self):
+        base = "https://private-voice.example.test/voice/bandwidth/"
+        callbacks = base + "initiate", base + "disconnect"
+        app = {
+            "applicationId": APP,
+            "serviceType": "Voice-V2",
+            "callInitiatedCallbackUrl": callbacks[0],
+            "callStatusCallbackUrl": callbacks[1],
+        }
+        for configured, snapshot, outcome in (
+            (APP, app, (True, True, True, True)),
+            (APP, app | {"callStatusCallbackUrl": callbacks[0]}, (True, True, False, True)),
+            (APP, app | {"callStatusMethod": "GET"}, (True, True, True, False)),
+            (APP, app | {"callStatusCallbackUrl": None}, (True, True, None, None)),
+            ("11111111-1111-4111-8111-111111111111", app, (False, None, None, None)),
+        ):
+            with self.subTest(outcome=outcome):
+                record = {
+                    "phoneNumber": NUMBER,
+                    "voiceConfigurationPackage": {"accountId": ACCOUNT, "httpVoiceV2ApplicationId": APP},
+                }
+                session = Session([token(), Response(200, {"data": record}), Response(200, snapshot)])
+                report = BandwidthClient(ACCOUNT, "client", "secret", session=session).inspect_voice(
+                    NUMBER, expected_application=configured, expected_callbacks=callbacks
+                )
+                self.assertEqual(
+                    tuple(
+                        report.get(field)
+                        for field in (
+                            "configured_voice_application_matches",
+                            "initiate_callback_matches_route",
+                            "disconnect_callback_matches_route",
+                            "callbacks_use_post",
+                        )
+                    ),
+                    outcome,
+                )
+                self.assertNotIn("example.test", json.dumps(report))
+                self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+                self.assertEqual(len(session.reads), 2)
+
     def test_sms_access_uses_one_oauth_exchange_and_two_read_only_endpoints(self):
         claims = {"accounts": [ACCOUNT], "roles": ["HTTP Application Management"], "express": True}
         encoded = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
