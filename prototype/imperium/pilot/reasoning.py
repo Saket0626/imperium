@@ -406,12 +406,9 @@ class ChatReasoner:
             )
             if conversation_mode == "company":
                 from .presence import COMPANY_CAPABILITIES, INSTRUCTION, VERSION
-                from .work_status import HOME_CAPABILITIES
 
-                if (
-                    capabilities not in ({}, HOME_CAPABILITIES, COMPANY_CAPABILITIES)
-                    or catalog != capabilities
-                ):
+                scoped = {name: entry for name, entry in COMPANY_CAPABILITIES.items() if name in capabilities}
+                if capabilities != scoped or catalog != capabilities:
                     raise ValueError()
                 prompt += "\nHost-selected conversation contract " + VERSION + ": " + INSTRUCTION
             compact_capabilities = {

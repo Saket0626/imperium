@@ -598,7 +598,7 @@ class ReasoningTests(unittest.TestCase):
         self.assertEqual(plan["action"], guide)
         request = self.session.calls[0][1]["json"]
         actions = request["response_format"]["json_schema"]["schema"]["properties"]["action"]["anyOf"]
-        self.assertEqual(len(actions), 3)
+        self.assertEqual(len(actions), 4)
         self.assertEqual(actions[2]["properties"]["name"], {"const": "company.guide"})
         arguments = actions[2]["properties"]["arguments"]
         self.assertEqual(
@@ -608,6 +608,28 @@ class ReasoningTests(unittest.TestCase):
         self.assertFalse(arguments["additionalProperties"])
         with self.assertRaises(ProviderError):
             self.respond(capabilities=COMPANY_CAPABILITIES | CAPABILITIES, conversation_mode="company")
+        self.assertEqual(len(self.session.calls), 1)
+
+    def test_company_conditions_accepts_only_the_host_read_contract(self):
+        from imperium.pilot.presence import COMPANY_CAPABILITIES
+
+        name = "company.conditions"
+        scoped = {name: COMPANY_CAPABILITIES[name]}
+        action = {"name": name, "arguments": {"scope": "environment"}}
+        self.session.response = Response({"reply": "", "action": action})
+        plan, _ = self.respond(capabilities=scoped, conversation_mode="company")
+        self.assertEqual(plan["action"], action)
+        request = self.session.calls[0][1]["json"]
+        actions = request["response_format"]["json_schema"]["schema"]["properties"]["action"]["anyOf"]
+        self.assertEqual(len(actions), 2)
+        self.assertEqual(actions[1]["properties"]["name"], {"const": name})
+        arguments = actions[1]["properties"]["arguments"]
+        self.assertEqual(arguments["properties"]["scope"]["enum"], ["link", "environment"])
+        self.assertEqual(arguments["required"], ["scope"])
+        self.assertFalse(arguments["additionalProperties"])
+        with self.assertRaises(ProviderError):
+            changed = {name: {**scoped[name], "mutation": True}}
+            self.respond(capabilities=changed, conversation_mode="company")
         self.assertEqual(len(self.session.calls), 1)
 
     def test_remote_http_missing_host_credentials_fragments_and_bad_ports_are_refused(self):

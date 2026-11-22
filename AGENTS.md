@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest rehearsal conditions evidence in docs/company-offline-analogs.md.
+  Saved link read is bound to the active context. Explicit live-reading
+  questions get a local unavailable result. The two-person lab is next.
+  Owner disabled, $0.
+
 - Latest offline guide evidence in docs/company-offline-analogs.md.
   The bundled rehearsal procedures work with the model and simulated
   link offline. The model can select a read-only topic. Next participant

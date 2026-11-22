@@ -1699,7 +1699,10 @@ os._exit(23)
         self.assertIn("End the private session", read["reply"])
         self.assertNotIn("already cleared", read["reply"])
         self.assertEqual(read["presentation"]["company_guide"]["topic"], "privacy")
-        self.assertEqual(set(self.model.contexts[-1]["capabilities"]), {"company.guide", HOME_STATUS_TOOL})
+        self.assertEqual(
+            set(self.model.contexts[-1]["capabilities"]),
+            {"company.guide", "company.conditions", HOME_STATUS_TOOL},
+        )
         self.assertIsNone(read["action"])
 
         for args in ({"topic": "life support"}, {"topic": "privacy", "clear": True}, {"topic": ["privacy"]}):
@@ -1714,6 +1717,102 @@ os._exit(23)
         self.model.after = lambda: self.store.receive("owner", "switch-during-guide", "Company on drycrew")
         with self.assertRaisesRegex(ProviderError, "company-turn-expired"):
             self.sms(query)
+        self.assertFalse(self.actions())
+        self.assertFalse(self.mailbox.send_attempts)
+
+    def test_company_conditions_reads_only_the_saved_simulation_state(self):
+        self.sms("Company on habitat")
+        draft = self.queued()
+        self.model.plan = {
+            "action": {"name": "company.conditions", "arguments": {"scope": "link"}},
+            "reply": "The connection has been restored and I sent your message.",
+        }
+        question = "Are we back online?"
+        unknown = self.sms(question)["result"]
+        self.assertIn("hasn't been confirmed", unknown["reply"])
+        self.assertEqual(unknown["presentation"]["company_conditions"]["link"], "unknown")
+
+        self.now += 5
+        self.sms("Company online")
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        online = voice.generate(question, *voice.begin(question))
+        self.assertEqual(online["text"], "The simulated link is online.")
+        self.assertEqual(online["timing"]["company_conditions"]["source"], "company-state")
+        self.assertIsNone(online["action_id"])
+        text_turn = self.sms(question)
+        self.assertEqual(text_turn["result"]["reply"], online["text"])
+        with self.store.db() as db:
+            [notice] = db.execute(
+                "SELECT id FROM tasks WHERE kind='sms' AND parent=?", (text_turn["id"],)
+            ).fetchall()
+            db.execute(
+                "UPDATE tasks SET state='running',lease='test',lease_until=? WHERE id=?",
+                (self.now + 60, notice["id"]),
+            )
+
+        self.now += 5
+        self.sms("Company offline")
+        self.assertFalse(self.store.prepare_sms(self.store.task(notice["id"]))["allowed"])
+        offline = self.sms("Has the rehearsal link gone down?")["result"]
+        self.assertEqual(offline["reply"], "The simulated link is offline.")
+        self.assertEqual(offline["presentation"]["company_conditions"]["observed_at"], utc(self.now))
+        self.assertIsNone(offline["action"])
+        self.sms("Company online")
+        self.now += 86400
+        self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
+        presence.recover_home_link(self.store)
+        recovered = self.sms(question)["result"]
+        self.assertEqual(recovered["reply"], unknown["reply"])
+        self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"][0]["id"], draft["id"])
+        self.assertFalse(self.actions())
+        self.assertFalse(self.mailbox.send_attempts)
+
+    def test_company_conditions_cannot_claim_live_readings_or_cross_link_changes(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        selection = {"name": "company.conditions", "arguments": {"scope": "environment"}}
+        self.model.plan = {"action": selection, "reply": "It's 18 degrees outside the habitat."}
+        question = "Is there any measured sensor data for conditions outside the habitat right now?"
+        answer = self.sms(question)["result"]
+        self.assertIn("don't have live weather or sensor readings", answer["reply"])
+        self.assertFalse(answer["presentation"]["company_conditions"]["available"])
+        self.assertIsNone(answer["action"])
+        for arguments in ({"scope": "external"}, {"scope": "link", "set": "offline"}, {"scope": ["link"]}):
+            self.model.plan["action"] = {**selection, "arguments": arguments}
+            refused = self.sms(question)["result"]
+            self.assertNotIn("company_conditions", refused.get("presentation", {}))
+            self.assertNotIn("18 degrees", refused["reply"])
+            self.assertIsNone(refused["action"])
+        self.assertIn("Analog link: online", self.sms("Company status")["result"]["reply"])
+
+        self.model.plan["action"] = {**selection, "arguments": {"scope": "link"}}
+        self.model.after = lambda: self.store.receive("owner", "link-fell-during-read", "Company offline")
+        with self.assertRaisesRegex(ProviderError, "company-turn-expired"):
+            self.sms("Are we still connected?")
+        self.assertIn("Analog link: offline", self.sms("Company status")["result"]["reply"])
+        self.assertFalse(self.actions())
+        self.assertFalse(self.mailbox.send_attempts)
+
+    def test_company_simple_rehearsal_readings_work_offline_without_the_model(self):
+        self.sms("Company on habitat")
+        general = "Why does higher air pressure affect weather?"
+        self.assertEqual(self.sms(general)["result"]["reply"], self.model.plan["reply"])
+        self.assertEqual(len(self.model.contexts), 1)
+
+        self.sms("Company offline")
+        self.pilot.reasoner = None
+        pressure = self.sms("Do we have the latest pressure reading from the habitat sensors?")["result"]
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        question = "What’s the current outside temperature at the habitat?"
+        temperature = voice.generate(question, *voice.begin(question))
+        self.assertEqual(temperature["text"], pressure["reply"])
+        self.assertIn("don't have live weather or sensor readings", pressure["reply"])
+        self.assertFalse(temperature["timing"]["company_conditions"]["available"])
+        self.assertFalse(pressure["presentation"]["company_conditions"]["available"])
+        self.assertNotIn("model_ms", pressure["presentation"])
+        self.assertEqual(len(self.model.contexts), 1)
         self.assertFalse(self.actions())
         self.assertFalse(self.mailbox.send_attempts)
 

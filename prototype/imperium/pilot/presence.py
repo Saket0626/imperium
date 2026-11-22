@@ -16,11 +16,38 @@ from .store import encode, expire_carrier_sessions, identity, utc
 from .work_status import HOME_CAPABILITIES
 
 
-VERSION = "vance-presence-2026-11-22-v5"
-COMPANY_CAPABILITIES = {**HOME_CAPABILITIES, company_guide.TOOL: company_guide.CAPABILITY}
+VERSION = "vance-presence-2026-11-22-v6"
+CONDITIONS_TOOL = "company.conditions"
+_CONDITION_SCOPES = ("link", "environment")
+COMPANY_CAPABILITIES = {
+    **HOME_CAPABILITIES,
+    company_guide.TOOL: company_guide.CAPABILITY,
+    CONDITIONS_TOOL: {
+        "description": (
+            "Answer questions about current conditions in this rehearsal. Choose link when asked if the "
+            "simulated link is up, down or confirmed. Choose environment for a current weather, temperature, "
+            "sensor or live telemetry question. The host can only verify the saved simulation setting and "
+            "the absence of live data. Use company.guide for instructions about how to reconnect."
+        ),
+        "mutation": False,
+        "parameters": {
+            "type": "object",
+            "properties": {"scope": {"type": "string", "enum": list(_CONDITION_SCOPES)}},
+            "required": ["scope"],
+            "additionalProperties": False,
+        },
+    },
+}
 _HOME_QUEUE = "HOME QUEUE "
 _HOME_REVIEW = re.compile(r"home review ([a-f0-9]{32})", re.IGNORECASE)
 _GUIDE_COMMAND = re.compile(r"company guide(?: +(.+))?")
+_ENVIRONMENT_READ = re.compile(
+    r"(?:what(?: is|'s| are)|do (?:we|you) have|can (?:i|we|you) (?:check|get|read|see)) "
+    r"(?:(?:the|any|a) )?(?:current|latest|live) "
+    r"(?:(?:inside|outside|ambient|cabin) )?"
+    r"(?:temperature|weather|telemetry|(?:air )?pressure(?: readings?)?|sensor (?:data|readings?))"
+    r"(?: (?:at|in|from|outside|inside) [a-z][a-z0-9 ',_-]{0,80})?"
+)
 _LINK_CONTROLS = {"company offline", "company online"}
 _HUMAN_CONTACT_REQUEST = re.compile(
     r"(?:(?:i (?:want|need|would like) to|i'd (?:rather|like to)|(?:can|could|may) i|"
@@ -90,9 +117,11 @@ INSTRUCTION = (
     "work, even if phrased as whether you can do it. In that case keep the tool unset. For a saved "
     "draft, explain that HOME REVIEW and exact approval are required where sending is available. "
     "For how-to and where-to questions about the rehearsal controls, select company.guide when listed "
-    "and leave the reply empty. Never imply that an ordinary chat message saves a draft. To check the "
-    "current simulated link, direct the owner to Company status. The analog has no environmental or "
-    "mission telemetry. Say so if asked and do not invent sensors, equipment or readings. "
+    "and leave the reply empty. Never imply that an ordinary chat message saves a draft. When "
+    "company.conditions is listed, use it for current conditions even when you expect no data. Use "
+    "scope link for online, offline or confirmed simulation status. Use scope environment for current "
+    "temperature, weather or sensor readings. In both cases select the tool and leave the reply empty, "
+    "and let the host give the answer. Do not cite tool names in text for the owner. "
     "Company off returns to normal reviewed tasks. "
     "Recall only the supplied context/facts. Explicit Remember commands control durable facts. "
     "Do not infer wellbeing from time spent. Silence and ending are valid choices."
@@ -853,6 +882,33 @@ def respond(
             timings["company_guide"] = {"version": company_guide.VERSION, "topic": topic, "source": source}
         return passage, None
 
+    def read_conditions(scope):
+        with store.db() as db:
+            db.execute("BEGIN")
+            _assert_current(store, db, account, event_id, live)
+            if scope == "link":
+                saved = db.execute(
+                    "SELECT link FROM company_state WHERE account_id=?", (account_id,)
+                ).fetchone()
+                link = saved["link"]
+                reply = (
+                    f"The simulated link is {link}."
+                    if link in {"online", "offline"}
+                    else "The simulated link hasn't been confirmed."
+                )
+                evidence = {"source": "company-state", "link": link}
+            else:
+                reply = "I don't have live weather or sensor readings for this rehearsal."
+                evidence = {"source": "bundled-analog-scope", "available": False}
+            if timings is not None:
+                timings["company_conditions"] = {
+                    **evidence,
+                    "scope": scope,
+                    "version": VERSION,
+                    "observed_at": utc(store.clock()),
+                }
+        return reply, None
+
     if home_status:
         return read_home(home_status[1].lower())
     with store.db() as db:
@@ -1219,6 +1275,8 @@ def respond(
             return read_guide(topic)
         topics = ", ".join(company_guide.TOPICS)
         return f"Say Company guide followed by a topic: {topics}.", None
+    if _ENVIRONMENT_READ.fullmatch(normalized.rstrip("?").replace("’", "'")):
+        return read_conditions("environment")
     if channel == "voice" and normalized == "text me instead":
         return "This private session stays here.", None
     if normalized in {"short routine", "grounding routine"}:
@@ -1323,16 +1381,21 @@ def respond(
                 )
             return "Check the saved action in activity before changing or retrying it.", None
         return read_home()
-    if isinstance(selection, dict) and selection.keys() == {"name", "arguments"}:
+    if (
+        isinstance(selection, dict)
+        and selection.keys() == {"name", "arguments"}
+        and isinstance(selection["arguments"], dict)
+    ):
+        name = selection["name"]
         arguments = selection["arguments"]
-        if (
-            selection["name"] == company_guide.TOOL
-            and isinstance(arguments, dict)
-            and arguments.keys() == {"topic"}
-        ):
+        if name == company_guide.TOOL and arguments.keys() == {"topic"}:
             topic = arguments["topic"]
             if isinstance(topic, str) and topic in company_guide.TOPICS:
                 return read_guide(topic)
+        if name == CONDITIONS_TOOL and arguments.keys() == {"scope"}:
+            scope = arguments["scope"]
+            if isinstance(scope, str) and scope in _CONDITION_SCOPES:
+                return read_conditions(scope)
     # Company has no execution path for a model proposal.
     if selection is not None:
         return (

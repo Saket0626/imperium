@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — report current rehearsal conditions from saved state
+
+- Company reads the simulated link as unconfirmed, online or offline and
+  keeps source, contract version and observation time with the reply. A
+  link change retires a pending older result. Restart needs fresh link
+  confirmation. A saved home draft stayed queued with zero send attempts.
+- A paired local Qwen check exposed an unsupported pause claim and an
+  unrelated draft lookup on the prior wheel. The final replay passed
+  seven cases. Both explicit live-reading questions used a local result
+  with zero model calls, including the pressure question that had exposed
+  an internal tool name. See docs/company-offline-analogs.md.
+- All 447 related packaged tests passed. All 160 runtime files matched
+  the final wheel. Lint, targeted typing, compilation and dependencies passed.
+- Physical outages and the participant rehearsal are open. The owner
+  runtime remains disabled, the previous SMS evidence is preserved, and
+  spending is $0.
+
 ## Active increment — read the crew guide offline
 
 - `Company guide` opens the bundled rehearsal guide with the model and

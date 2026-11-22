@@ -1,5 +1,57 @@
 # Company and offline analog increment
 
+## Ask about current conditions in the rehearsal
+
+In Company, “Has the simulated link been confirmed yet?” can read the current
+saved link. `Company status` still works with the model down. The saved setting
+can be online, offline or unconfirmed. It describes the rehearsal link, and
+after an abrupt worker restart a prior online setting needs a fresh confirmation.
+
+The same read-only contract handles questions about live weather and sensors.
+The host reports that this rehearsal has no live readings. Straightforward
+requests for current or latest readings take the local path even when the model
+is unavailable. `Company guide link` continues to explain the reconnect
+procedure. Questions about an actual saved home draft use the journal lookup.
+
+Successful reads record the scope, source, contract version and observation time
+in the text task or voice reply metadata. A link change retires an older reply
+before dispatch even if the model already finished. The tests also check that
+an in-flight response is retired when the link drops, a restart returns the
+unconfirmed state, and a saved draft stays queued with zero send attempts.
+
+The paired Qwen3-4B comparison exercised an unconfirmed link, link loss,
+reconnection, outside temperature, a sensor reading, reconnect instructions
+and a saved draft outcome. The prior wheel sent one live-link question to
+the draft status tool and answered another with an unsupported claim that
+the rehearsal was paused. The first tool-only arm answered the three saved
+link questions but bypassed the environment lookup twice. The prompt replay
+still exposed an internal tool name for the sensor question. Those reports
+are retained. The final host path handles those explicit current-reading
+requests before inference.
+
+The final packaged replay passed all seven cases. Qwen selected the host
+lookup for all three link states, the reconnect guide and saved draft status.
+The temperature and pressure questions took 110 ms and 93 ms respectively
+from fixture setup through reply, with zero model calls. The replay made
+zero provider attempts or action proposals. Its loopback listener closed.
+All 447 related packaged tests passed. All 160 runtime files in the wheel
+matched source. Lint, formatting, targeted typing, compilation and dependency
+checks passed.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/company-conditions-final
+$prior = (Get-Item .vance/wheels/company-guide-final/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/company-conditions-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& ./.vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_presence test_pilot_reasoning test_pilot_company_controls test_pilot_privacy test_pilot_local_voice test_pilot_voice_service test_pilot_voice_worker_storage test_pilot_context_handoff test_pilot_google test_pilot_bandwidth_integration
+& ./.vance/activity-env/Scripts/python.exe .vance/probe-company-conditions.py .vance/NEW-company-condition-replay $prior $wheel
+```
+
+Use these questions during the [participant rehearsal](drycrew-contact-loss.md#run-a-participant-rehearsal).
+The comparison uses an isolated local simulator, so device audio and actual loss
+of contact still need participant evidence. Owner runtime disabled, $0.
+
 ## Read the offline crew guide
 
 In an authenticated session, use `Company on habitat` or `Company on drycrew`
@@ -593,8 +645,8 @@ history/memory is excluded. Normal work retrieval excludes company turns and
 scoped action receipts. SMS task/reply/part aliases and voice heard-prefix records
 retain the same binding. A new company context, erasure or priority pause fences
 late reasoning, queued company SMS, cached phone responses and playback acks.
-Pausing company never proves a connected action stopped. The Company model
-can select a read of an existing draft result or a bundled guide topic. The
+Pausing company never proves a connected action stopped. The Company model can
+select a read of an existing draft result, a guide topic or analog conditions. The
 host adds the versioned company instruction as a system instruction, separately
 from untrusted retained facts. No model pass can grant consent or execute work.
 
