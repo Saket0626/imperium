@@ -1,5 +1,67 @@
 # Recognition-confirmed local interruption
 
+## Compare early phone interruption cues without changing playback
+
+The signed 8 kHz μ-law replays use the five overlapping-speech holdouts,
+a return of the assistant's own audio and continuous noise. Each input
+ran twice, with reversed case order on the second pass. The test retains
+up to six seconds of aligned raw and echo-filtered PCM in memory while
+the first reply has audio left to submit. No audio is saved. Local
+activity and lexical inference run offline on those exact 16 kHz frames
+after the call. Vosk controls the actual clear and transcript admission
+throughout the live loopback.
+
+The activity comparison uses 32 ms Silero windows with a 0.65 threshold
+and a consecutive run of three or eight windows. A lexical candidate
+requires the same leading control or the same two distinct new words in
+two consecutive Zipformer observations. It also requires three voiced
+windows in the last 256 ms. The timing records how much source audio
+was available for the decision. A positive cue only counts when its
+support starts at or after the fixture's first voiced caller packet.
+
+| Offline cue | Genuine cues | By 300 ms | False cues | Source median / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Unfiltered activity, 96 ms | 0/6 | 0/6 | 8/8 | — |
+| Filtered activity, 96 ms | 6/6 | 6/6 | 4/8 | 104 / 136 ms |
+| Filtered activity, 256 ms | 6/6 | 6/6 | 4/8 | 264 / 296 ms |
+| Filtered activity with Zipformer 20m words | 2/6 | 0/6 | 0/8 | 1,448 / 1,448 ms |
+| Filtered activity with Zipformer chunk16 words | 2/6 | 0/6 | 0/8 | 1,512 / 1,512 ms |
+
+The unfiltered activity streak began before caller onset in every
+positive case. Filtering rejected return-only audio and noise with
+returned audio. Both filtered thresholds still flagged the four
+acknowledgment controls, including the keyboard case. Both Zipformer
+variants supplied words only on the quiet overlapping request. Neither
+variant produced a qualifying leading control on any clip. The
+largest per-trial window inference p95 was 0.37 ms for Silero,
+8.40 ms for Zipformer 20m, and 17.05 ms for chunk16.
+
+All eight negative calls completed playback. All six positives
+received the existing repeat prompt, with only the opening user
+turn in history. The ten overlapping trials matched the previous
+input, returned-audio and mixed-signal hashes and playback grades.
+The candidate cues were identical across repetitions. One final run
+reproduced all seven cases with the CLI's aggregate output. This evidence
+keeps the candidate cues in the lab.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = Get-Item .vance/wheels/phone-mixed-holdout/*.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+$env:OPENBLAS_NUM_THREADS = '1'
+& $python ops/probe_phone_interruptions_shadow.py --model .vance/vosk-acoustic-window/6 --activity-model .vance/assets/silero-vad-066409f/silero_vad.onnx --zipformer .vance/zipformer-lab/20m --zipformer .vance/zipformer-lab/chunk16 --waveforms .vance/interruption-baseline-waveforms.json --output .vance/NEW-phone-shadow.jsonl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+& $python -m unittest -q test_pilot_voice_activity test_pilot_recognition_worker test_pilot_voice_interruption test_pilot_phone_echo
+```
+
+All 85 packaged checks passed, along with lint, formatting, targeted
+typing, compilation and dependency checks. The signed inputs, model
+fingerprints and run summaries are indexed in
+`.vance/phone-shadow-holdout-evidence-index.json`.
+The timings measure source position and offline inference per window.
+Handset playback and actual carrier stop timing still require separate
+evidence. The owner runtime stayed disabled and spending was $0.
+
 ## Ask for a repeat after stable divergence in overlapping phone speech
 
 The signed holdout overlays two distinct installed voices on a local

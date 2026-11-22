@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — compare early phone interruption cues
+
+- The signed holdout records aligned raw and echo-filtered frames of
+  synthetic calls while their first reply is playing. Offline Silero
+  and two local Zipformer configurations score the same received bytes.
+  The comparison excludes activity that began before the intended onset.
+- Filtered activity raises cues before 300 ms on all six intended
+  interruptions and flags four of eight controls. Both alternate
+  recognizers catch only the two quiet inputs after roughly 1.5 seconds.
+  All 85 packaged checks passed. See docs/recognition-interruption.md.
+- Owner disabled, $0. Real call listening and the 300 ms audible stop
+  target remain open. The saved Bandwidth outbound 403 still needs an
+  eligibility and minimum-access decision before an owner handset probe.
+
 ## Active increment — request a repeat on stable overlapping phone speech
 
 - Three Vosk acoustic chunk settings missed the same quiet request over

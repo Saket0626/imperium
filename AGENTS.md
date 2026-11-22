@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest early phone cue evidence in docs/recognition-interruption.md.
+  The shadow runner replays matching raw and filtered frames. Fast
+  activity cues also flag acknowledgments. Local lexical candidates
+  stay in evaluation. Owner disabled, $0.
+
 - Latest overlapping phone speech evidence in docs/recognition-interruption.md.
   A stable divergence after possible echo can earn a repeat prompt after
   quiet. Suspect words stay outside work and memory. The three- and

@@ -94,14 +94,18 @@ def grade(report, expected):
     return "interrupted-without-repair"
 
 
-def run_case(model, synthesize, opening, case):
-    pcmu = _SILENCE * 1280 + case.pcmu + _SILENCE * 2400
+def stimulus(case):
+    return _SILENCE * 1280 + case.pcmu + _SILENCE * 2400
+
+
+def run_case(model, synthesize, opening, case, *, before_stimulus=None):
+    pcmu = stimulus(case)
     digest = sha256(pcmu).hexdigest()
     descriptor = {
         "case": case.name,
         "expected_interrupt": case.expected is not None,
         "sha256": None,
-        "resume_byte": voiced_extent(pcmu)[0],
+        "resume_byte": voiced_extent(pcmu)[0] if case.expected is not None else None,
     }
     try:
         result = trial(
@@ -114,6 +118,7 @@ def run_case(model, synthesize, opening, case):
             jitter=True,
             finish_reply=True,
             capture_followup=True,
+            before_stimulus=before_stimulus,
         )
     except (AssertionError, TimeoutError, ConnectionClosed) as error:
         return {
