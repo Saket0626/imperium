@@ -150,8 +150,20 @@ class BandwidthMediaStream:
     def stream_id(self):
         return self._stream_id
 
-    def _require_live(self):
+    def require_live(self):
         if not self._live():
+            # The already admitted socket can only discard submitted audio here.
+            # The lost grant cannot authorize new capture, audio, or a new stream.
+            if (
+                not self.closed
+                and self.audio_since_clear
+                and (self._transport_open is None or self._transport_open())
+            ):
+                self._submitted_until = 0
+                try:
+                    self._send({"eventType": "clear"})
+                except BandwidthMediaError:
+                    pass  # The socket can close between checking it and sending the clear.
             self.close()
             raise BandwidthMediaError("bandwidth-media-session-unavailable")
 
@@ -170,7 +182,7 @@ class BandwidthMediaStream:
         return meta["streamId"]
 
     def receive(self, raw):
-        self._require_live()
+        self.require_live()
         try:
             if type(raw) is not str or len(raw) > 4096:
                 raise BandwidthMediaError("bandwidth-media-invalid-frame")
@@ -227,7 +239,7 @@ class BandwidthMediaStream:
 
     def play(self, generation, mulaw):
         """Submit a chunk within the local pacing budget and return its submission state."""
-        self._require_live()
+        self.require_live()
         if type(generation) is not int or generation != self.generation:
             return False
         if (
@@ -253,7 +265,7 @@ class BandwidthMediaStream:
         return True
 
     def interrupt(self):
-        self._require_live()
+        self.require_live()
         self.generation += 1
         sent_audio = self.audio_since_clear
         self._submitted_until = 0

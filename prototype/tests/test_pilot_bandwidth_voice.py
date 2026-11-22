@@ -2364,6 +2364,29 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(host.report["clear_reasons"], {"voice-context": 1})
         self.assertEqual(self.store.task(work), before)
 
+    def test_priority_control_clears_submitted_stream_audio_before_closing(self):
+        from websockets.exceptions import ConnectionClosed
+
+        with self.stream_speech(
+            lambda: SpeechFixture({b"\xa0": "What time is it?"}), lambda *_: b"\x89" * 320
+        ) as (host, client):
+            for sequence in range(1, 64):
+                client.send(media_frame(sequence, (b"\xa0" if sequence < 17 else b"\xff") * 160))
+                time.sleep(0.02)
+            self.assertEqual(json.loads(client.recv(timeout=3))["eventType"], "playAudio")
+            self.sms("Priority mute", "mute-submitted-playback")
+            try:
+                control = json.loads(client.recv(timeout=1))
+            except ConnectionClosed:
+                self.fail("The stream closed without clearing submitted audio")
+            self.assertEqual(control, {"eventType": "clear"})
+            with self.assertRaises(ConnectionClosed):
+                client.recv(timeout=1)
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(host.report["outcome"], "call-ended-by-fence")
+        self.assertEqual(host.report["reason"], "bandwidth-media-session-unavailable")
+        self.assertEqual((self.model.contexts, self.actions(), self.payloads), ([], [], []))
+
     def test_streamed_progress_is_withdrawn_if_work_finishes_during_synthesis(self):
         self.stream_calendar_work(finish_during_synthesis=True)
 
@@ -4945,6 +4968,74 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.assertEqual(
                 db.execute("SELECT COUNT(*) FROM messages WHERE event_id LIKE 'voice:%'").fetchone()[0], 0
             )
+        self.assertEqual((self.model.contexts, self.actions(), self.payloads), ([], [], []))
+
+    def test_priority_control_reordered_mute_closes_existing_call_without_retiring_work(self):
+        from imperium.pilot import presence
+
+        entry = self.authenticate()
+        self.sms("Company on habitat", "enter-habitat")
+        sent_at = self.now
+        self.now += 10
+        self.sms("Company off", "leave-habitat")
+        with self.store.read_db() as db:
+            self.assertGreater(
+                db.execute("SELECT expires FROM voice_sessions WHERE account_id='owner'").fetchone()[0],
+                self.now,
+            )
+
+        action = self.store.enqueue(
+            "owner",
+            "action",
+            {
+                "name": "gmail.send",
+                "arguments": {"to": "home@example.test", "subject": "Fixture", "body": "Hello."},
+            },
+            "independent-work",
+            state="proposed",
+        )
+        self.now += 10
+        self.sms("Human channel", "delayed-human-channel", sent_at=sent_at)
+        self.assertTrue(presence._state(self.store, "owner")["muted"])
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        with self.store.read_db() as db:
+            self.assertEqual(
+                db.execute("SELECT expires FROM voice_sessions WHERE account_id='owner'").fetchone()[0], 0
+            )
+        status, body = self.follow(entry, text="This transcript arrived late.")
+        self.assertEqual(status, "200 OK")
+        self.assertEqual([node.tag for node in ET.fromstring(body)], ["Hangup"])
+
+        self.now += 1
+        self.sms("Resume company", "fresh-explicit-resume")
+        self.assertFalse(presence._state(self.store, "owner")["muted"])
+        self.sms("Human channel", "delayed-human-channel", sent_at=sent_at)
+        self.sms("Human channel", "expired-human-channel", sent_at=self.now - 301)
+        self.assertFalse(presence._state(self.store, "owner")["muted"])
+        self.assertEqual(self.follow(entry, text="Still the old call."), (status, body))
+        with self.store.read_db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM voice_events").fetchone()[0], 0)
+        self.assertEqual((self.model.contexts, self.payloads), ([], []))
+
+    def test_priority_control_tied_resume_requires_a_newer_timestamp(self):
+        from imperium.pilot import presence
+
+        entry = self.authenticate()
+        self.sms("Priority mute", "priority-now")
+        muted_at = self.now
+        generation = presence._state(self.store, "owner")["generation"]
+        self.now += 1
+        self.sms("Resume company", "tied-resume", sent_at=muted_at)
+        tied = presence._state(self.store, "owner")
+        self.assertEqual((tied["muted"], tied["generation"]), (1, generation))
+        self.assertEqual(presence.turn(self.store, "owner", "tied-resume")["command"], "resume-superseded")
+        self.now += 1
+        self.sms("Resume company", "new-resume")
+        self.assertFalse(presence._state(self.store, "owner")["muted"])
+        _, body = self.follow(entry, text="The old call has no new authority.")
+        self.assertEqual([node.tag for node in ET.fromstring(body)], ["Hangup"])
+        with self.store.read_db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM voice_events").fetchone()[0], 0)
         self.assertEqual((self.model.contexts, self.actions(), self.payloads), ([], [], []))
 
     def test_gather_capture_policy_refuses_post_pin_speech_in_shared_room(self):

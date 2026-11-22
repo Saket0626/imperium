@@ -1502,8 +1502,8 @@ class _Call:
     def poll(self, *, packet_authorized=False):
         # receive() checks the live grant before accepting the packet. Idle
         # ticks have no such check. Playback and turn admission still recheck.
-        if not packet_authorized and not self.stream.active():
-            raise BandwidthMediaError("bandwidth-media-session-unavailable")
+        if not packet_authorized:
+            self.stream.require_live()
         now = time.monotonic()
         if not packet_authorized:
             self._refresh_context(now)

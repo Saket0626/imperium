@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest timed priority mute evidence in docs/drycrew-contact-loss.md.
+  A valid reordered mute retires the call. Bandwidth clears previously
+  submitted audio on the same stream. Six paired loopback trials.
+  Owner disabled, $0.
+
 - Latest link loss evidence in docs/home-link-recovery.md. An explicit
   offline report retires an unissued home approval even when Company has
   been turned off. Paired process-exit fixture. Owner disabled, $0.

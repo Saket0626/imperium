@@ -266,7 +266,13 @@ def parse(text, account_zone):
 
 
 def is_stop_text(text):
-    return text.strip().lower().rstrip(".! ") in {"company off", "company check-ins off", "company offline"}
+    return text.strip().lower().rstrip(".! ") in {
+        "company off",
+        "company check-ins off",
+        "company offline",
+        "priority mute",
+        "human channel",
+    }
 
 
 def preview(preferences):

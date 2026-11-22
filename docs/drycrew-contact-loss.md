@@ -1,5 +1,55 @@
 # Dry-crew contact loss and private reconnect
 
+## Retire queued phone audio on a timed priority mute
+
+An authenticated `Priority mute` or `Human channel` message can arrive
+out of order within the existing delivery window. It now takes effect
+across a Company context change. A duplicate or expired message follows
+the existing transport fences. A timed `Resume company` needs a
+timestamp strictly newer than the recorded mute. Fresh resume restores
+media controls while the retired call ID stays closed. Pending external
+work has its own action state and controls.
+
+If a live Bandwidth media stream loses call authority after submitting
+audio, the host sends one terminal `clear` on that same open stream
+before closing. The terminal control has no audio payload. The closed
+grant continues to fence capture and new playback.
+
+In six paired loopback trials with synthetic audio, the prior package
+closed before `clear` on all three fresh mutes and sent no control within
+650 ms on the three delayed mutes. The updated package sent `clear` and
+closed on all six. From fixture SMS callback invocation to receipt of
+`clear`, the median was 36.64 ms and the maximum was 42.88 ms. The signed
+callback regressions also covered a same-time resume, further speech
+on the retired call and a separate pending task. These results measure
+local protocol behavior. Carrier playback and a staffed rehearsal
+remain open. Owner runtime disabled, $0.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/disabled-company-link/*.whl).FullName
+$focus = '-k','priority_control','test_pilot_bandwidth_voice'
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/timed-priority-mute
+$wheel = (Get-Item .vance/wheels/timed-priority-mute/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..4 | ForEach-Object { & $python -m unittest -q @focus }
+& $python -m unittest -q -k priority -k context -k media -k status test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_presence test_pilot_company_controls test_pilot_privacy test_pilot_context_handoff
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_service test_pilot_rbm_runtime test_pilot_messages
+& $python -m unittest -q test_pilot_local_voice test_pilot_voice_service test_pilot_twilio_media
+& $python .vance/probe-timed-priority-mute-wire.py
+```
+
+All 463 targeted packaged tests passed, including 28 focused phone tests.
+The three new regressions failed on the prior package and passed four
+matched runs on the updated package. The 159 packaged runtime files
+matched the source. Lint, targeted typing, compilation and dependency
+checks passed.
+
 ## Carry browser priority mute across a disconnect
 
 An authenticated private crew browser stops its microphone and playback

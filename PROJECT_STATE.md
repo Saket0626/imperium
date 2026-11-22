@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — preserve priority mute and clear queued phone audio
+
+- A reordered authenticated mute can take effect within the existing
+  delivery window, including after a Company context change. A signed
+  resume needs a newer timestamp. The retired call stays closed.
+- In six matched synthetic-audio loopback trials the updated package
+  sent a terminal `clear` before closing. Median callback-to-clear time
+  was 36.64 ms. The prior package closed before clearing fresh mutes and
+  dropped delayed mutes. All 463 targeted packaged tests passed. See
+  docs/drycrew-contact-loss.md. Owner disabled, saved outbound 403
+  unchanged, $0.
+
 ## Active increment — honor home link loss after leaving Company
 
 - Explicit link loss retires an unissued home approval even if Company

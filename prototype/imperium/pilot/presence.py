@@ -293,7 +293,7 @@ def _crosses_company_selection(text, sent_at, timezone, selected_at):
 
     if selected_at is None or sent_at >= selected_at:
         return False
-    # A link-loss report is account-wide and can fence a send after a context switch.
+    # Explicit stops still protect the account across a context switch.
     if is_stop_text(text) or _COMPANY_ON.fullmatch(text.strip()):
         return False
     command = parse(text, timezone)
@@ -435,7 +435,7 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
         resume_at = (
             signed_text_time(db, account_id, event_id) if command == "resume" and channel == "sms" else None
         )
-        if muted and resume_at is not None and resume_at < state["updated"]:
+        if muted and resume_at is not None and resume_at <= state["updated"]:
             generation, command = state["generation"], "resume-superseded"
         else:
             generation = state["generation"] + 1 if state else 1
