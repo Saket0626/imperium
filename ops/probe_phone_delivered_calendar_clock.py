@@ -51,7 +51,7 @@ def replay(
         {"text": phrase, "voice": {"voice_id": f"sapi:Microsoft {voice} Desktop"}}, Cancellation()
     )
     audio += b"\xff" * (-len(audio) % 160)
-    correction_audio = restatement_audio = b""
+    correction_audio = restatement_audio = status_audio = b""
     if correction_gain is not None:
         correction_audio = synthesize(
             {"text": _CORRECTION, "voice": {"voice_id": f"sapi:Microsoft {voice} Desktop"}}, Cancellation()
@@ -60,6 +60,12 @@ def replay(
         if correction_gain < 1:
             correction_audio = mixed(correction_audio, b"", correction_gain)
         correction_audio += b"\xff" * (-len(correction_audio) % 160)
+    if race in {"before-repeat", "stale-review"}:
+        status_audio = synthesize(
+            {"text": "Any update on that?", "voice": {"voice_id": f"sapi:Microsoft {voice} Desktop"}},
+            Cancellation(),
+        )
+        status_audio += b"\xff" * (-len(status_audio) % 160)
     decoder = RecordedDecoder(model)
     fixture = BandwidthVoiceTests()
     fixture.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
@@ -73,6 +79,7 @@ def replay(
                 synthesize=synthesize,
                 correction_audio=correction_audio,
                 restatement_audio=restatement_audio,
+                status_audio=status_audio,
             ),
             period=period,
             correct=bool(correction_audio),
@@ -130,8 +137,14 @@ def main():
     mode.add_argument("--compare-dayparts", action="store_true")
     mode.add_argument("--correct-reviewed", action="store_true")
     mode.add_argument("--race-reviewed", action="store_true")
+    mode.add_argument("--finish-during-repeat", action="store_true")
     args = parser.parse_args()
-    reviewed = args.correct_reviewed or args.race_reviewed
+    worker_scenarios = ()
+    if args.race_reviewed:
+        worker_scenarios = ("before-issue", "after-issue", "after-acceptance") * 2
+    elif args.finish_during_repeat:
+        worker_scenarios = ("before-repeat", "stale-review") * 2
+    reviewed = args.correct_reviewed or bool(worker_scenarios)
     if args.whisper is None and not reviewed:
         parser.error("--whisper is required for the Calendar answer comparisons")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
@@ -161,18 +174,17 @@ def main():
             tuple(("period", voice, "before", "In the afternoon.", "pm", None) for voice in ("David", "Zira"))
             * 2
         )
-    if args.race_reviewed:
-        races = ("before-issue", "after-issue", "after-acceptance") * 2
-        cases = (("period", "Zira", "before", "In the afternoon.", "pm", None),) * len(races)
+    if worker_scenarios:
+        cases = (("period", "Zira", "before", "In the afternoon.", "pm", None),) * len(worker_scenarios)
     failed = False
     with WindowsPhoneSynthesizer() as synthesize, args.output.open("x", encoding="utf-8") as output:
         synthesize.prepare()
         for index, (kind, voice, delivery, phrase, period, form) in enumerate(cases):
             gain = (1.0 if index < 2 else 0.53) if args.correct_reviewed else None
             race = None
-            if args.race_reviewed:
+            if worker_scenarios:
                 gain = 0.53
-                race = races[index]
+                race = worker_scenarios[index]
             result = replay(
                 model,
                 alternate,

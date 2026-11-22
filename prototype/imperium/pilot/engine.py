@@ -1203,6 +1203,14 @@ class Pilot:
                     MODEL_FAILURE_EVENTS[failure.code],
                     preferences=self.store.account(task["account_id"])["preferences"],
                 )
+            elif (
+                failure.code == "calendar-version-changed"
+                and task["kind"] == "action"
+                and task["args"]["name"] == "calendar.update"
+            ):
+                message = render_event(
+                    "calendar_review_stale", preferences=self.store.account(task["account_id"])["preferences"]
+                )
             else:
                 message = render_event(
                     "uncertain" if failure.uncertain else "failed",

@@ -38,7 +38,17 @@ def control_reply(text, account, clock):
     return None
 
 
-def revision_reply(preferences, transport):
+def revision_reply(preferences, transport, revision):
+    if revision["state"] == "effect-verified" and revision["original"]["args"]["name"] in {
+        "calendar.create",
+        "calendar.update",
+    }:
+        return render_event(
+            "calendar_correction_review",
+            f"Approve the exact update in your {transport} thread before I apply it.",
+            preferences,
+            "voice",
+        )
     return render_event(
         "proposed",
         f"The corrected payload needs a new exact {transport} review. The old approval doesn't apply. It has not run.",
@@ -308,7 +318,7 @@ def respond(
             raise ProviderError("voice-turn-interrupted")
         if timings is not None:
             timings["proposal_ms"] = (time.monotonic() - began) * 1000
-        return revision_reply(preferences, transport), action_id
+        return revision_reply(preferences, transport, revision), action_id
     from .calendar_plan import (
         absolute_availability_action,
         acknowledge_unlinked_create,
@@ -515,7 +525,7 @@ def respond(
     if timings is not None:
         timings["proposal_ms"] = (time.monotonic() - proposal_started) * 1000
     if revision:
-        return revision_reply(preferences, transport), action_id
+        return revision_reply(preferences, transport, revision), action_id
     review_route = "by SMS" if transport == "SMS" else f"in your {transport} thread"
     return (
         render_event(

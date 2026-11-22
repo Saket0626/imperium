@@ -173,6 +173,8 @@ def _render(task, account, now, channel):
             evidence,
         )
     if state == "failed":
+        if task.get("error") == "calendar-version-changed" and task["args"]["name"] == "calendar.update":
+            return render_event("calendar_review_stale", preferences=preferences, channel=channel), evidence
         return render_event(
             "failed",
             "A completed effect wasn't verified. Review activity before retrying.",

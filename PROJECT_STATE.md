@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — keep Calendar receipts visible during spoken readback
+
+- The signed fixture delivered a verified Friday receipt while the caller
+  waited to repeat the correction. The clearer Saturday correction proposed
+  an update to the same event. Voice explained that the original booking had
+  been saved and directed the caller to the exact replacement review.
+- A fresher Calendar event version made the stale approval fail. The outside
+  edit was preserved and no update ran. The RCS reply and spoken status both
+  explained why a new review was needed. Replaying the stale approval and
+  asking for saved status caused no provider traffic.
+- Four signed synthetic calls passed. Focused source 154/154, exact wheel
+  369/369, and 158 package files matched source.
+- Next, verify a fresh read of the changed event followed by a separately
+  reviewed update. Actual carrier, handset and human speech proof remain
+  open. Owner disabled, $0.
+  [Readback evidence](docs/action-corrections.md#keep-the-original-receipt-visible-while-waiting-for-a-repeat)
+
 ## Active increment — correct an approved booking while its worker is active
 
 - Real workers held before issuing or before a connector reservation made

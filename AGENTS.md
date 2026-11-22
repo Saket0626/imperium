@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest Calendar readback evidence in docs/action-corrections.md.
+  The original receipt can be delivered during a repeat request. A later
+  correction updates that same event after fresh review. A changed event
+  version preserves the outside edit and requires a new review. Owner
+  disabled, $0.
+
 - Latest worker-race evidence in docs/action-corrections.md.
   A signed quiet correction and its restatement exercise the claimed lease,
   issuing state before reservation, and accepted Calendar create. Exact

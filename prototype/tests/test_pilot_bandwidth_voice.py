@@ -382,6 +382,12 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_spoken_calendar_correction_checks_for_unreserved_write_after_issue(self):
         self.stream_text_clock_answer("period", "before", correct=True, race="after-issue")
 
+    def test_spoken_calendar_restatement_updates_booking_verified_during_readback(self):
+        self.stream_text_clock_answer("period", "before", correct=True, race="before-repeat")
+
+    def test_spoken_calendar_restatement_reports_stale_review_without_overwriting(self):
+        self.stream_text_clock_answer("period", "before", correct=True, race="stale-review")
+
     @contextmanager
     def calendar_worker_at(self, http, action_id, race):
         reached, release = threading.Event(), threading.Event()
@@ -414,15 +420,19 @@ class BandwidthVoiceTests(unittest.TestCase):
         )
         with hook, ThreadPoolExecutor(1) as pool:
             worker = pool.submit(self.pilot.run_once)
+
+            def finish():
+                release.set()
+                self.assertTrue(worker.result(timeout=4))
+
             try:
                 self.assertTrue(reached.wait(4), "Calendar worker missed the chosen boundary")
                 live = self.store.task(action_id)
                 self.assertEqual(live["state"], "running")
                 self.assertEqual(live["stage"], "ready" if race == "before-issue" else "issuing")
-                yield
+                yield finish
             finally:
-                release.set()
-                self.assertTrue(worker.result(timeout=4))
+                finish()
 
     def stream_text_clock_answer(
         self, kind, delivery, *, native=None, answer=None, period="pm", correct=False, race=None
@@ -459,6 +469,14 @@ class BandwidthVoiceTests(unittest.TestCase):
         rendered, spoken = [], []
         capture_started = threading.Event()
         receive = _Call.receive
+        finish_before_repeat = race in {"before-repeat", "stale-review"}
+        interrupt_fixture = finish_before_repeat and native is None
+        weak = "Actually Monday of that week, same time."
+
+        class Decoder(SpeechFixture):
+            def flush(self):
+                self.word_confidences = (0.3 if self.text == weak else 0.99,) * len(self.text.split())
+                return self.text
 
         def observe_capture(call, frame):
             receive(call, frame)
@@ -472,18 +490,25 @@ class BandwidthVoiceTests(unittest.TestCase):
         def synthesize(reply, token):
             token.check()
             spoken.append(reply["text"])
-            audio = native.synthesize(reply, token) if native is not None else b"\x08" * 320
+            samples = 24000 if interrupt_fixture and len(spoken) == 1 else 320
+            audio = native.synthesize(reply, token) if native is not None else b"\x08" * samples
             rendered.append(audio)
             return audio
 
         def hear(client, index):
             received = bytearray()
+            await_clear = interrupt_fixture and index == 1
             while len(rendered) <= index or len(received) < len(rendered[index]):
                 packet = json.loads(client.recv(timeout=6))
                 if index and packet == {"eventType": "clear"}:
+                    await_clear = False
                     continue
                 self.assertEqual(packet["eventType"], "playAudio")
-                received.extend(base64.b64decode(packet["media"]["payload"], validate=True))
+                if not await_clear:
+                    received.extend(base64.b64decode(packet["media"]["payload"], validate=True))
+                if interrupt_fixture and index == 0:
+                    self.assertTrue(rendered[0].startswith(received))
+                    return
             self.assertEqual(received, rendered[index])
 
         with (
@@ -491,8 +516,13 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.stream_speech(
                 (lambda: native.decoder)
                 if native is not None
-                else lambda: SpeechFixture(
-                    {b"\xa0": answer, b"\x90": "Actually, Saturday of that week, same time."}
+                else lambda: Decoder(
+                    {
+                        b"\xa0": answer,
+                        b"\x90": "Actually, Saturday of that week, same time.",
+                        b"\x91": weak,
+                        b"\x92": "Any update on that?",
+                    }
                 ),
                 synthesize,
                 simulated_source=native is None,
@@ -514,10 +544,12 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertGreater(self.store.task(old["id"])["approved_until"], self.now)
                 self.assertEqual(http.calls, [])
 
-                accepted = race == "after-acceptance"
+                held_at = "after-acceptance" if finish_before_repeat else race
+                accepted = held_at == "after-acceptance"
                 reconcile = race in {"after-issue", "after-acceptance"}
-                old_work = self.calendar_worker_at(http, old["id"], race) if race else nullcontext()
-                with old_work:
+                initial_receipt = None
+                old_work = self.calendar_worker_at(http, old["id"], held_at) if held_at else nullcontext()
+                with old_work as finish:
                     self.assertEqual(http.create_count, int(accepted))
                     self.assertEqual(http.patch_count, 0)
                     if accepted:
@@ -528,22 +560,35 @@ class BandwidthVoiceTests(unittest.TestCase):
                         original_event_id = prior_event["id"]
                         accepted_requests = len(http.calls)
                     self.now += 1
-                    send(native.correction_audio if native is not None else b"\x90" * (160 * 22))
+                    first = b"\x91" if interrupt_fixture else b"\x90"
+                    send(native.correction_audio if native is not None else first * (160 * 22))
                     try:
                         hear(client, 1)
                     except Exception as error:
                         host.done.wait(1)
                         raise AssertionError((host.report, spoken)) from error
-                    if spoken[-1] == render_event("transcript_readback", channel="voice"):
-                        self.assertIsNotNone(native)
+                    asked_to_repeat = spoken[-1] == render_event("transcript_readback", channel="voice")
+                    if finish_before_repeat:
+                        self.assertTrue(asked_to_repeat, spoken)
+                    if asked_to_repeat:
                         self.assertEqual(
                             self.store.task(old["id"])["state"], "running" if race else "waiting"
                         )
                         self.assertEqual(len(self.actions()), 1)
                         self.assertEqual(http.create_count, int(accepted))
                         self.assertEqual(http.patch_count, 0)
+                        if finish_before_repeat:
+                            first_receipt = len(texts)
+                            finish()
+                            self.assertTrue(self.store.task(old["id"])["result"]["verified"])
+                            self.assertEqual(len(self.actions()), 1)
+                            self.drain()
+                            initial_receipt = "".join(item["text"] for item in texts[first_receipt:])
+                            self.assertIn("Fri, Dec 4, 2026", initial_receipt)
+                            self.assertIn("Confirmed in Google Calendar", initial_receipt)
+                            self.rcs_review_delivery(texts, first_receipt)
                         self.now += 1
-                        send(native.restatement_audio)
+                        send(native.restatement_audio if native is not None else b"\x90" * (160 * 22))
                         hear(client, 2)
                     if reconcile:
                         self.assertEqual(
@@ -552,8 +597,12 @@ class BandwidthVoiceTests(unittest.TestCase):
                         self.assertEqual(len(self.actions()), 1)
                         [revision] = self.store.status("owner")["revisions"]
                         self.assertEqual(revision["state"], "reconcile-required")
-                    else:
+                    elif not accepted:
                         self.assertEqual(self.store.task(old["id"])["state"], "cancelled", spoken)
+                    else:
+                        self.assertEqual(self.store.task(old["id"])["state"], "verified", spoken)
+                        self.assertIn("original booking", spoken[-1])
+                        self.assertIn("exact update", spoken[-1])
                 old_state = "verified" if accepted else "cancelled"
                 if reconcile:
                     self.assertEqual(self.store.task(old["id"])["state"], "uncertain")
@@ -596,41 +645,79 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.rcs_review_delivery(texts[: review_index + 1], review_index)
                 self.now += 1
                 receipt_index = len(texts)
+                if race == "stale-review":
+                    (prior_event,) = http.events.values()
+                    prior_event.update(etag='"outside-edit"', summary="Rehearsal changed externally")
                 self.rcs_approve("approve-corrected-clock-action", replacement["id"])
                 self.drain()
-                self.assertTrue(self.store.task(replacement["id"])["result"]["verified"])
                 self.assertEqual(http.create_count, 1)
-                self.assertEqual(http.patch_count, int(accepted))
                 (saved,) = http.events.values()
-                self.assertEqual((saved["start"]["dateTime"], saved["end"]["dateTime"]), expected)
-                self.assertEqual(saved["summary"], "Rehearsal")
+                outcome = self.store.task(replacement["id"])
                 receipt = "".join(item["text"] for item in texts[receipt_index:])
-                self.assertIn("Google Calendar", receipt)
-                self.assertIn("Sat, Dec 5, 2026", receipt)
+                if race == "stale-review":
+                    self.assertEqual(outcome["state"], "failed")
+                    self.assertEqual(outcome["error"], "calendar-version-changed")
+                    self.assertEqual(http.patch_count, 0)
+                    self.assertEqual(saved["summary"], "Rehearsal changed externally")
+                    self.assertEqual(saved["start"]["dateTime"], "2026-12-04T15:00:00-06:00")
+                    self.assertIn("changed in Google Calendar", receipt)
+                    self.assertIn("new review", receipt)
+                    self.assertNotIn("Confirmed in Google Calendar", receipt)
+                    stale_requests = len(http.calls)
+                    self.now += 1
+                    self.rcs_approve("replay-stale-clock-approval", replacement["id"])
+                    self.drain()
+                    self.assertEqual(len(http.calls), stale_requests)
+                else:
+                    self.assertTrue(outcome["result"]["verified"])
+                    self.assertEqual(http.patch_count, int(accepted))
+                    self.assertEqual((saved["start"]["dateTime"], saved["end"]["dateTime"]), expected)
+                    self.assertEqual(saved["summary"], "Rehearsal")
+                    self.assertIn("Google Calendar", receipt)
+                    self.assertIn("Sat, Dec 5, 2026", receipt)
                 self.assertEqual(self.payloads, [])
                 self.rcs_review_delivery(texts, receipt_index)
+                if finish_before_repeat:
+                    self.assertEqual(self.model.contexts, [])
+                    self.pilot.daily_model_calls = 1
+                    self.model.plan = {
+                        "reply": "The model answer is not evidence.",
+                        "action": {"name": "task.status", "arguments": {"family": "calendar"}},
+                    }
+                    provider_requests = len(http.calls)
+                    self.now += 1
+                    send(native.status_audio if native is not None else b"\x92" * (160 * 22))
+                    hear(client, 3)
+                    self.assertEqual(len(http.calls), provider_requests)
+                    if race == "stale-review":
+                        self.assertEqual(spoken[-1], render_event("calendar_review_stale", channel="voice"))
+                    else:
+                        self.assertIn("Google Calendar last confirmed", spoken[-1])
+                        self.assertIn("Saturday, December 5th, 2026", spoken[-1])
 
             stop_media()
             client.send(json.dumps(stream_event("stop")))
             self.assertTrue(host.done.wait(3))
 
         self.assertEqual(host.report["outcome"], "carrier-stop")
-        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(len(self.model.contexts), int(finish_before_repeat))
         with self.store.read_db() as db:
             transcripts = db.execute(
                 "SELECT content FROM messages WHERE account_id='owner' AND role='user' "
                 "AND event_id LIKE 'local-voice:%' ORDER BY id"
             ).fetchall()
         if correct:
-            self.assertEqual(len(transcripts), 2)
+            self.assertEqual(len(transcripts), 3 if finish_before_repeat else 2)
             return {
                 "transcripts": [row[0] for row in transcripts],
                 "spoken": spoken,
-                "requested_restatement": len(spoken) == 3,
+                "requested_restatement": asked_to_repeat,
                 "race": race,
                 "fixture_writes": http.create_count + http.patch_count,
                 "fixture_creates": http.create_count,
                 "fixture_updates": http.patch_count,
+                "original_receipt_before_repeat": initial_receipt,
+                "replacement_state": outcome["state"],
                 "receipt": receipt,
             }
         self.assertEqual(http.calls, [])

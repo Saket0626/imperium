@@ -218,11 +218,8 @@ This uses synthetic Windows Zira audio at 53% gain for the first utterance,
 Vosk, signed test carrier and RCS sessions, and the Google HTTP fixture.
 Two runs at each of the three positions passed. Every quiet attempt needed
 the clearer restatement. The worker was deliberately held at the named point.
-The next proof is to
-release the worker while VANCE is waiting for a repeat, then check that a
-completed original remains visible and the fresh correction still updates
-that same event. Live carrier, handset and permitted human-speech evidence
-remain open. The saved Bandwidth outbound Build SMS response is HTTP 403.
+Live carrier, handset and permitted human-speech evidence remain open.
+The saved Bandwidth outbound Build SMS response is HTTP 403.
 
 Focused source passed 135 tests. The exact package passed all 325 selected
 cases across the full sweep and the focused rerun. The sweep's only failures
@@ -239,6 +236,51 @@ $wheel = Get-Item .vance/wheels/calendar-correction-worker-race/vance_pilot-0.1.
 $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 ./.venv/Scripts/python.exe -m unittest test_pilot_revisions test_pilot_bandwidth_voice test_pilot_calendar_plan test_pilot_messages test_pilot_voice_interruption test_pilot_windows_phone_synth test_pilot_render_grade test_pilot_profiles
 ./.vance/activity-env/Scripts/python.exe ops/probe_phone_delivered_calendar_clock.py --source wheel --model .vance/vosk-acoustic-window/6 --output .vance/calendar-correction-worker-race-replay.jsonl --race-reviewed
+```
+
+## Keep the original receipt visible while waiting for a repeat
+
+The signed fixture releases the Calendar worker after VANCE has asked for
+a repeat. The original Friday booking is verified and its receipt reaches
+the RCS fixture before the caller repeats the correction. The first spoken
+attempt contributes no action or saved owner turn. The clearer correction
+proposes an update to the same event and carries the event version from the
+receipt. VANCE says the original booking was saved and points the caller to
+the exact update review. An approval for the original or a replacement
+approval sent before the new review's delivery produces zero Calendar work.
+
+When the event version still matches, fresh approval moves the original
+event to Saturday. There is one create and one update. When an outside edit
+changes the event version after review delivery, VANCE keeps the outside
+edit and performs no update. The RCS reply and a spoken status question
+both explain that the event changed in Google Calendar and needs a new
+review. Replaying the stale approval has no effect. The status question
+reads the saved outcome through the model's read-only tool and makes no
+additional provider request.
+
+The previous wheel gave the caller a generic replacement notice in both
+cases. The updated voice tells the caller the original booking was saved.
+These checks use signed loopback media and RCS, synthetic Windows Zira
+audio, Vosk, a fixture model selecting `task.status` for the ordinary
+status question, and the real Google connector against an HTTP fixture.
+There was no live Google write, carrier call or handset receipt in this run.
+All four synthetic calls asked for a clearer repeat. Two verified the
+update and two kept the outside edit with zero updates. Vosk recognized
+the spoken status question in all four calls.
+
+Focused source passed 154 tests. The exact wheel passed 369 tests and
+all 158 packaged runtime files matched source. The existing engine type
+diagnostic at line 78 reproduced with both the current and baseline file.
+The other touched runtime modules passed type checking.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_revisions test_pilot_profiles test_pilot_calendar_plan test_pilot_service test_pilot_bandwidth_voice.BandwidthVoiceTests.test_spoken_calendar_restatement_updates_booking_verified_during_readback test_pilot_bandwidth_voice.BandwidthVoiceTests.test_spoken_calendar_restatement_reports_stale_review_without_overwriting
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-verified-during-readback
+$wheel = Get-Item .vance/wheels/calendar-verified-during-readback/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_revisions test_pilot_bandwidth_voice test_pilot_calendar_plan test_pilot_messages test_pilot_voice_interruption test_pilot_windows_phone_synth test_pilot_render_grade test_pilot_profiles test_pilot_google
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_delivered_calendar_clock.py --source wheel --model .vance/vosk-acoustic-window/6 --output .vance/calendar-verified-during-readback-replay.jsonl --finish-during-repeat
 ```
 
 ## User behavior

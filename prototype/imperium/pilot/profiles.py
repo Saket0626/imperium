@@ -292,6 +292,16 @@ _EVENTS = {
         "robotic": "Original booking unverified in Google Calendar. Change on hold.",
         "friend": "I couldn't verify the original booking in Google Calendar, so the change is on hold.",
     },
+    "calendar_correction_review": {
+        "butler": "Google Calendar confirmed the original booking. I have prepared an update to that event. ",
+        "robotic": "Original booking confirmed in Google Calendar. Update drafted. ",
+        "friend": "Google Calendar already saved the original booking. I've prepared an update to it. ",
+    },
+    "calendar_review_stale": {
+        "butler": "The event changed in Google Calendar. I will need a new review before updating it.",
+        "robotic": "The event changed in Google Calendar. A new review is required.",
+        "friend": "The event changed in Google Calendar, so we'll need a new review before I update it.",
+    },
     "model_context_limit": {
         "butler": "There is more detail than I can process at once. Please repeat only the essential details.",
         "robotic": "Too much text to process at once. Repeat the key details.",
