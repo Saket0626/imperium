@@ -2519,8 +2519,6 @@ class Store:
 
     def _retire_stale_briefing(self, db, task, preferences, *, before_post=False):
         """Require the saved briefing's sources and category selection to be current."""
-        from .policy import briefing_categories, briefing_time_current
-
         if task["parent"] is None:
             return False
         account_id, parent_id = task["account_id"], task["parent"]
@@ -2530,19 +2528,10 @@ class Store:
         ).fetchone()
         if parent is None:
             return False
-        try:
-            categories = briefing_categories(preferences.get("briefing_categories"))
-        except ValueError:
-            categories = []
         result = json.loads(parent["result"] or "null")
         now = self.clock()
-        if (
-            parent["state"] == "verified"
-            and isinstance(result, dict)
-            and categories
-            and result.get("categories") == categories
-            and briefing_time_current(result.get("generated_at"), now)
-            and self._briefing_sources_current(db, account_id, result, preferences, categories, now)
+        if parent["state"] == "verified" and self.briefing_snapshot_current(
+            db, account_id, result, preferences, now
         ):
             return False
         unsent = task["id"] if before_post else None
@@ -2560,6 +2549,21 @@ class Store:
             (account_id, task["id"], encode({"error": "briefing-no-longer-current"}), now),
         )
         return True
+
+    def briefing_snapshot_current(self, db, account_id, result, preferences, now):
+        """Apply the same saved receipt boundary for sending and later recall."""
+        from .policy import briefing_categories, briefing_time_current
+
+        try:
+            categories = briefing_categories(preferences.get("briefing_categories"))
+        except ValueError:
+            return False
+        return (
+            isinstance(result, dict)
+            and result.get("categories") == categories
+            and briefing_time_current(result.get("generated_at"), now)
+            and self._briefing_sources_current(db, account_id, result, preferences, categories, now)
+        )
 
     def _briefing_sources_current(self, db, account_id, result, preferences, categories, now):
         from .leads import briefing_source

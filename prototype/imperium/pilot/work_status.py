@@ -49,6 +49,8 @@ _AMBIGUOUS = "Which task do you mean? Give me one task ID from activity."
 UNAVAILABLE = "That work isn't available in this context. Check the task ID in activity."
 HOME_UNAVAILABLE = "That home draft isn't available in this context."
 HOME_STATUS_TOOL = "company.home_status"
+LATEST_BRIEFING_TOOL = "briefing.latest"
+_BRIEFING_UNAVAILABLE = "I couldn't verify a current saved briefing."
 HOME_CAPABILITIES = {
     HOME_STATUS_TOOL: {
         "description": (
@@ -92,6 +94,7 @@ CAPABILITIES = {
             "cancel or contact a provider. Use for questions about whether earlier work happened. "
             "Copy task_id only from the current owner message, otherwise omit it. The host reads "
             "the owner's ID or resolves recent linked work. Optional family narrows the lookup. "
+            "Use family 'briefing' for the active schedule or next briefing time. "
             "This is saved evidence, not a fresh inbox/calendar/delivery check."
         ),
         "mutation": False,
@@ -108,7 +111,16 @@ CAPABILITIES = {
             },
             "additionalProperties": False,
         },
-    }
+    },
+    LATEST_BRIEFING_TOOL: {
+        "description": (
+            "Read the contents and source dates of an already prepared briefing. Empty arguments. "
+            "Questions about delivery time, frequency or whether a briefing is scheduled use task.status "
+            "with family 'briefing'. This tool neither refreshes sources nor changes a schedule."
+        ),
+        "mutation": False,
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
 }
 
 
@@ -281,6 +293,7 @@ def _overview(db, account, current, now):
         return (
             "You can ask me a question or request a task. STATUS shows recent work. "
             "Use APPROVE <id> for a reviewed proposal or CANCEL <id> for pending work. STOP pauses contact. "
+            "LATEST BRIEFING shows your saved briefing. "
             "To save a fact, text Remember name: fact. To remove it, text Forget name.",
             evidence,
         )
@@ -325,6 +338,8 @@ def respond(store, account, text, event_id, *, channel, followup=None, bound_tar
             db.execute("BEGIN")
             current = _owner_turn(db, account, event_id, include_company=True)
             return _overview(db, account, current, store.clock())
+    if text.strip().rstrip(".!?").upper() == "LATEST BRIEFING":
+        return resolve_briefing(store, account, {}, event_id)
     target = explicit_task_id(text)
     if target is not None:
         return resolve(store, account, {"task_id": target}, event_id, channel=channel)
@@ -540,8 +555,68 @@ def refresh(store, db, account, event_id, target_id, *, channel):
         return _home_status(db, account, current, target_id, now, channel)
     task = _visible_task(db, account, target_id)
     if task is None:
+        if target_id is not None:
+            latest = _saved_briefing(store, db, account, current, now, target_id=target_id)
+            if latest is not None:
+                return latest
         return UNAVAILABLE, {"version": VERSION, "resolution": "unavailable", "as_of": utc(now)}
     return _render(db, task, account, now, channel)
+
+
+def _saved_briefing(store, db, account, current, now, *, target_id=None):
+    from .presence import private_action
+    from .privacy import blocked
+
+    row = db.execute(
+        "SELECT t.id,t.parent,t.result,m.content,a.preferences FROM tasks t "
+        "JOIN messages m ON m.account_id=t.account_id AND m.event_id=t.id "
+        "JOIN accounts a ON a.id=t.account_id "
+        "WHERE t.account_id=:account AND t.epoch=:epoch AND t.kind='briefing' AND t.state='verified' "
+        "AND m.role='assistant' AND m.journal_reply=1 AND m.id<:turn AND m.created<=:received "
+        "AND (:target IS NULL OR t.id=:target) ORDER BY m.id DESC LIMIT 1",
+        {
+            "account": account["id"],
+            "epoch": account["epoch"],
+            "turn": current["id"],
+            "received": current["created"],
+            "target": target_id,
+        },
+    ).fetchone()
+    if (
+        row is None
+        or blocked(db, account["id"], row["id"])
+        or (
+            row["parent"] is not None
+            and (
+                blocked(db, account["id"], row["parent"]) or private_action(db, account["id"], row["parent"])
+            )
+        )
+    ):
+        return None
+    preferences = json.loads(row["preferences"])
+    evidence = {"version": VERSION, "task_id": row["id"], "as_of": utc(now)}
+    try:
+        result = json.loads(row["result"] or "null")
+    except ValueError:
+        result = None
+    if not row["content"] or not store.briefing_snapshot_current(db, account["id"], result, preferences, now):
+        return _BRIEFING_UNAVAILABLE, evidence | {"resolution": "briefing-unavailable"}
+    return row["content"], evidence | {"resolution": "saved-briefing", "generated_at": result["generated_at"]}
+
+
+def resolve_briefing(store, account, arguments, event_id):
+    """Select the latest saved result that predates this authenticated turn."""
+    from .engine import validate_arguments
+
+    validate_arguments(CAPABILITIES[LATEST_BRIEFING_TOOL]["parameters"], arguments)
+    with store.read_db() as db:
+        current = _owner_turn(db, account, event_id)
+        now = store.clock()
+        result = _saved_briefing(store, db, account, current, now)
+    return result or (
+        _BRIEFING_UNAVAILABLE,
+        {"version": VERSION, "resolution": "unavailable", "as_of": utc(now)},
+    )
 
 
 def foreground_progress(store, db, account, event_id, task_id, *, earlier=False):

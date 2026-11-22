@@ -718,6 +718,124 @@ class PilotServiceTests(unittest.TestCase):
         self.assertEqual(self.connector.calls, [])
         self.assertEqual(len(self.model.contexts), 1)
 
+    def saved_briefing(self, key, summary):
+        from imperium.pilot.google import CAPABILITIES as GOOGLE_CAPABILITIES
+
+        owner = self
+
+        class Calendar:
+            def execute(self, operation, args, operation_id, authorized):
+                owner.assertTrue(authorized())
+                owner.connector.calls.append(operation)
+                return Evidence(
+                    "google",
+                    operation,
+                    "primary",
+                    utc(owner.now),
+                    {
+                        "events": [{"summary": summary, "start": {"dateTime": utc(owner.now + 3600)}}],
+                        "complete": True,
+                    },
+                )
+
+        self.pilot.connector = lambda _: Calendar()
+        self.pilot.capabilities["calendar.list"] = GOOGLE_CAPABILITIES["calendar.list"]
+        self.store.set_preferences("owner", {"briefing_categories": ["meetings"]})
+        self.store.grant("owner", "calendar.list", {"calendar_id": "primary"}, self.now + 3600)
+        briefing = self.store.enqueue("owner", "briefing", {}, key)
+        self.assertTrue(self.pilot.run_once())
+        self.drain()
+        self.sends.clear()
+        return briefing
+
+    def test_latest_briefing_uses_authentication_and_saved_source_without_refetch(self):
+        saved = self.saved_briefing("private-brief", "Private fixture meeting")
+        self.assertEqual(self.post("LATEST BRIEFING", 76, signature=False), "403 Forbidden")
+        self.assertEqual(self.post("LATEST BRIEFING", 77), "200 OK")
+        self.drain()
+        self.assertEqual(len(self.model.contexts), 0)
+        self.assertEqual(len(self.sends), 1)
+        self.assertIn("Private fixture meeting", self.sends[-1]["body"])
+        self.model.plan = {
+            "action": {"name": "briefing.latest", "arguments": {}},
+            "reply": "unverified model text",
+        }
+        self.assertEqual(self.post("Can you pull up the morning rundown I missed?", 78), "200 OK")
+        self.drain()
+        event = identity("owner", "conversation", "SM" + f"{78:032x}")
+        status = self.store.task(event)["result"]["presentation"]["work_status"]
+        self.assertEqual((status["task_id"], status["resolution"]), (saved, "saved-briefing"))
+        self.assertIn("Private fixture meeting", self.sends[-1]["body"])
+        self.assertNotIn("unverified model text", self.sends[-1]["body"])
+        self.assertEqual(len(self.model.contexts), 1)
+        self.assertNotIn("Private fixture meeting", str(self.model.contexts[0]["history"]))
+        self.assertEqual(self.connector.calls, ["calendar.list"])
+        self.assertFalse(any(row["kind"] == "action" for row in self.store.status("owner")["tasks"]))
+
+    def test_latest_briefing_rechecks_selected_snapshot_after_sms_reservation(self):
+        self.saved_briefing("before-opt-out", "Withheld fixture topic")
+        self.assertEqual(self.post("LATEST BRIEFING", 79), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+
+        def disable_meetings(_):
+            self.store.set_preferences("owner", {"briefing_categories": ["completed"]})
+            return self.adapter
+
+        self.pilot.sms_adapter = disable_meetings
+        self.drain()
+        self.assertEqual(
+            [item["body"] for item in self.sends], ["I couldn't verify a current saved briefing."]
+        )
+        self.assertEqual(self.connector.calls, ["calendar.list"])
+        self.assertEqual(self.model.contexts, [])
+
+    def test_latest_briefing_does_not_rebind_to_a_snapshot_generated_after_intake(self):
+        saved = self.saved_briefing("first-snapshot", "Earlier fixture meeting")
+        self.assertEqual(self.post("LATEST BRIEFING", 80), "200 OK")
+        turn = self.store.claim()
+        newer = self.store.enqueue("owner", "briefing", {}, "late-snapshot")
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='fixture-lease',lease_until=? WHERE id=?",
+                (self.now + 60, newer),
+            )
+        self.assertTrue(
+            self.store.finish(
+                self.store.task(newer),
+                "verified",
+                result=self.store.task(saved)["result"],
+                reply="Newer fixture meeting",
+            )
+        )
+        self.pilot._run_task(turn)
+        self.assertIn("Earlier fixture meeting", self.store.task(turn["id"])["result"]["reply"])
+        self.assertEqual(
+            self.store.task(turn["id"])["result"]["presentation"]["work_status"]["task_id"], saved
+        )
+
+    def test_latest_briefing_refuses_private_context_and_revoked_calendar_sources(self):
+        from imperium.pilot.work_status import resolve_briefing
+
+        saved = self.saved_briefing("scope-check", "Restricted fixture meeting")
+        self.assertEqual(self.post("Company on habitat", 81), "200 OK")
+        self.drain()
+        self.assertEqual(self.post("LATEST BRIEFING", 82), "200 OK")
+        event_id = "SM" + f"{82:032x}"
+        with self.assertRaisesRegex(ProviderError, "work-status-context-changed"):
+            resolve_briefing(self.store, self.store.account("owner"), {}, event_id)
+        self.assertEqual(self.post("Company off", 83), "200 OK")
+        self.drain()
+        self.sends.clear()
+
+        self.store.revoke("owner", "google")
+        self.assertIsNone(self.store.task(saved)["result"])
+        self.assertEqual(self.post("LATEST BRIEFING", 84), "200 OK")
+        self.drain()
+        self.assertEqual(
+            [item["body"] for item in self.sends], ["I couldn't verify a current saved briefing."]
+        )
+        self.assertEqual(self.connector.calls, ["calendar.list"])
+
     def test_memory_corrected_and_deleted_with_account_isolation(self):
         self.post("Remember food: vegetarian", 2)
         self.drain()

@@ -32,7 +32,12 @@ from .profiles import (
 from .receipts import render_receipt
 from . import contacts, leads, privacy, public_briefing, revisions
 from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
-from .work_status import HOME_STATUS_TOOL, UNCONFIRMED_WRITE_DETAIL, google_write_issuing
+from .work_status import (
+    HOME_STATUS_TOOL,
+    LATEST_BRIEFING_TOOL,
+    UNCONFIRMED_WRITE_DETAIL,
+    google_write_issuing,
+)
 
 
 CONNECTOR_ACTION_SLOTS = 2
@@ -699,6 +704,11 @@ class Pilot:
         name, args = action["name"], action["arguments"]
         if name not in self.capabilities:
             raise ProviderError("unknown-capability")
+        if name == LATEST_BRIEFING_TOOL:
+            from .work_status import resolve_briefing
+
+            reply, evidence = resolve_briefing(self.store, account, args, task["args"]["event_id"])
+            return self._reply(task, reply, presentation={"work_status": evidence})
         if name == "task.status":
             from .work_status import resolve
 

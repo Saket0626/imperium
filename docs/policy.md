@@ -1,5 +1,62 @@
 # Contact policy, schedules and briefings
 
+## Recall a saved briefing by text or voice
+
+Ask VANCE to read your latest briefing in the regular assistant context.
+`LATEST BRIEFING` also works by text or voice without a model call. The
+model has a read-only lookup for the contents and a separate status lookup
+for questions about the schedule. The wording used for the lookup comes
+from the saved briefing. The activity record retains its source evidence.
+
+The lookup selects the latest verified briefing saved before the request.
+It checks the same freshness, preferences and source grants used for the
+original delivery. The reply stays bound to that briefing through SMS
+dispatch and browser playback. When the saved data is no longer current,
+VANCE says it couldn't verify a current briefing. The lookup makes no new
+source request and starts no work. It excludes Company context and keeps
+the receipt contents out of ordinary model history.
+
+The signed SMS fixtures cover the shortcut, natural model selection,
+settings changes after outbox reservation, another briefing prepared while
+the reply is pending, Company isolation and Google disconnect. The local
+voice fixture withdraws the offered reply after a settings change and
+checks that the withdrawn text stays out of history. All five tests expose
+the missing lookup against the previous package.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/public-briefing/*.whl).FullName
+$focus = '-k','latest_briefing','test_pilot_service','test_pilot_local_voice'
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/briefing-recall-final
+$wheel = (Get-Item .vance/wheels/briefing-recall-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..4 | ForEach-Object { & $python -m unittest -q @focus }
+& $python -m unittest -q test_pilot_service test_pilot_reply_evidence test_pilot_status_benchmark test_pilot_reasoning test_pilot_catalog_layout test_pilot_public_briefing
+& $python -m unittest -q test_pilot_privacy test_pilot_company_controls test_pilot_rbm_runtime
+& $python -m unittest -q test_pilot_local_voice test_pilot_voice_service test_pilot_context_handoff
+& $python .vance/probe-briefing-recall-local-model.py
+```
+
+The final package passed 363 targeted tests across the three groups.
+All five new cases also passed four focused reruns. All 159 packaged
+runtime files matched source. Targeted typing retained the existing
+`engine.py` diagnostic.
+
+The loopback probe used pinned Qwen3-4B and fixture SMS, voice and
+Calendar evidence. The first candidate confused a schedule question
+with a request for the contents. After clarifying the tool instructions,
+Qwen used the schedule lookup in 17.57 seconds and retrieved the saved
+briefing by English text in 10.09 seconds, Spanish text in 55.75 seconds,
+and voice in 5.74 seconds on retry. The first voice attempt hit the
+60-second deadline. Each attempt used one inference and no live provider
+requests. The owner task stayed disabled and the saved Bandwidth 403
+and original uncertain probe stayed intact. Spending was $0. Live
+handset and acoustic voice acceptance remain open.
+
 ## Add public releases and daily Treasury yields
 
 The owner can enable the two public sources in account preferences.

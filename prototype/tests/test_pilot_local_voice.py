@@ -157,6 +157,27 @@ class LocalVoiceTests(unittest.TestCase):
         generation, event_id, token = self.session.begin(text)
         return self.session.generate(text, generation, event_id, token)
 
+    def test_latest_briefing_binds_and_withdraws_voice_playback_on_preference_change(self):
+        self.store.set_preferences("owner", {"briefing_categories": ["completed"]})
+        briefing_id = self.store.enqueue("owner", "briefing", {}, "fixture-voice-briefing")
+        self.assertTrue(self.pilot.run_once())
+        self.model.plan = {"reply": "", "action": {"name": "briefing.latest", "arguments": {}}}
+        spoken = "Can you read me the morning report?"
+        generation, event_id, token = self.session.begin(spoken)
+        pending = self.session.generate(spoken, generation, event_id, token, defer_status_playback=True)
+        self.assertEqual(pending["type"], "playback-pending")
+        playback = self.session.prepare_playback(generation, None, monitor_browser=True)
+        self.assertEqual(playback["timing"]["work_status"]["task_id"], briefing_id)
+        self.assertIn("Completed work", playback["text"])
+        self.assertIsNone(playback["action_id"])
+        self.store.set_preferences("owner", {"briefing_categories": ["meetings"]})
+        withdrawn = self.session.withdraw_changed_browser_status()
+        self.assertEqual((withdrawn["type"], withdrawn["generation"]), ("status-withdrawn", generation))
+        self.assertEqual(len(self.model.contexts), 1)
+        self.assertFalse(
+            any("Completed work" in row["content"] for row in self.store.history("owner", for_reasoning=True))
+        )
+
     def test_priority_mute_before_company_blocks_capture_until_explicit_resume(self):
         from imperium.pilot.company_controls import view, voice_capture_policy
 

@@ -484,13 +484,16 @@ def respond(
     name, args = action["name"], action["arguments"]
     if name not in pilot.capabilities:
         raise ProviderError("unknown-capability")
-    if name == "task.status":
-        from .work_status import resolve
+    from .work_status import LATEST_BRIEFING_TOOL, resolve, resolve_briefing
 
+    if name in {"task.status", LATEST_BRIEFING_TOOL}:
         status_started = time.perf_counter()
-        reply, evidence = resolve(
-            pilot.store, account, args, event_id, channel="voice", context_reduced=context_reduced
-        )
+        if name == LATEST_BRIEFING_TOOL:
+            reply, evidence = resolve_briefing(pilot.store, account, args, event_id)
+        else:
+            reply, evidence = resolve(
+                pilot.store, account, args, event_id, channel="voice", context_reduced=context_reduced
+            )
         status_ms = (time.perf_counter() - status_started) * 1000
         if not current():
             raise ProviderError("voice-turn-interrupted")

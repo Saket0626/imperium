@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest saved briefing recall evidence in docs/policy.md. The shared
+  text and voice lookup reads an existing receipt and rechecks its scope
+  before presenting it. Owner disabled, $0.
+
 - Latest public briefing evidence in docs/policy.md. Both open feeds
   use fixed HTTPS endpoints and account opt-in. Two live public reads,
   synthetic SMS receipt, owner disabled, $0.

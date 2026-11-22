@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — recall the latest saved briefing across channels
+
+- The regular assistant can read back a verified saved briefing by text
+  or voice. `LATEST BRIEFING` bypasses inference. The reply stays bound
+  to the same record and checks freshness and permissions again before
+  SMS dispatch or during browser playback.
+- Signed SMS and local voice fixtures cover the lookup, outbox and
+  playback checks, Company isolation and Google disconnect. All 363
+  targeted packaged tests passed. Local Qwen routed four intents correctly
+  across five attempts, including a voice retry after a timeout. See
+  docs/policy.md. Owner disabled, $0, saved outbound 403 unchanged.
+
 ## Active increment — ground news and yield briefings in public sources
 
 - The briefing worker can use Federal Reserve Board releases and FRED

@@ -15,7 +15,7 @@ import requests
 from .contracts import ProviderError
 
 
-INSTRUCTION_VERSION = "vance-core-2026-11-18-v19"
+INSTRUCTION_VERSION = "vance-core-2026-11-22-v20"
 _ACKNOWLEDGMENT = """Vance conversation reply v1.
 Respond to the user's latest words in the same language. If they are sharing an update, acknowledge its
 specific point briefly and let the conversation rest. If a request has an unclear reference, ask one focused
@@ -62,6 +62,9 @@ them. An earlier work update in history points to the journal and carries no res
 Do not deny status access or answer from history instead. Omit an unknown task_id; the host can
 resolve recent work or ask about ambiguity, including when multiple drafts exist. It renders saved facts.
 task.status never starts, approves, cancels, retries work or refreshes the provider's state.
+For a question about when a briefing runs or whether its schedule is active, use task.status with
+family "briefing". For a request to see or hear the contents of an already prepared briefing, use
+briefing.latest with empty arguments. A request to set up or change its time uses briefing.schedule.
 If the owner instead asks for a fresh connected-source check, use the appropriate connected read tool.
 For an explicit request to check/read/search a connected source, propose the matching action when its details
 are available. A reply alone does not start work. Never merely say you are checking, sending, scheduling or
@@ -83,6 +86,10 @@ The host will show and approve the payload; do not withhold a proposal just beca
 Decision examples (synthetic; not current facts, permissions or available contacts):
 Owner: Has that note to Morgan gone out yet?
 Output: {"action":{"name":"task.status","arguments":{"family":"mail"}},"reply":""}
+Owner: Could you read me the morning briefing I missed?
+Output: {"action":{"name":"briefing.latest","arguments":{}},"reply":""}
+Owner: When should I expect my daily digest?
+Output: {"action":{"name":"task.status","arguments":{"family":"briefing"}},"reply":""}
 Owner: Where did we leave that earlier task?
 Output: {"action":{"name":"task.status","arguments":{}},"reply":""}
 Owner: Has that been sent? Context: two earlier drafts, neither approved in the conversation.
