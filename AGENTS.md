@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest home review expiry evidence in docs/home-link-recovery.md.
+  An explicit review can replace an expired, unissued send while the
+  link stays online. The old lease is retired and the new proposal still
+  needs exact approval. Owner disabled, $0.
+
 - Latest Google deadline evidence in docs/home-link-recovery.md.
   Expiry during preparation or after reservation stops a new write.
   The exact reserved refusal can be reported as unsent. An admitted

@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — reopen an expired home send for exact review
+
+- An explicit `HOME REVIEW` can replace a send that expired before it
+  marked issuing, even while the analog link stays online. Recovery
+  compares the exact saved draft and current account epoch.
+- The previous wheel refused recovery after a Gmail preparation expiry
+  and while OAuth held a live lease for a task past its deadline. The
+  new path retires the lease, preserves the expiry, and gives the exact
+  draft a fresh proposal with no approval. Repeating review opens no
+  duplicate. A changed recipient cannot use the expiry evidence.
+- One Gmail fixture message was verified after a separate approval.
+  The transport-timeout control kept its original operation. All 820
+  packaged regressions passed. See docs/home-link-recovery.md.
+- Owner disabled, $0. The saved SMS HTTP 403 still blocks live outbound
+  handset verification.
+
 ## Active increment — enforce task expiry at the Google write boundary
 
 - An action now checks its saved deadline at entry and before it records

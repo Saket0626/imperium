@@ -361,6 +361,109 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(receipt.as_dict(), saved["result"])
         self.assertEqual(len(self.http.calls), 2)
 
+    def open_short_home_review(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.draft()
+        original = self.sms("HOME REVIEW " + draft)["result"]["action"]
+        self.assertTrue(self.store.approve("owner", original))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET expires=?,state='running',lease='short-home',lease_until=? WHERE id=?",
+                (self.now + 2, self.now + 60, original),
+            )
+        return draft, self.store.task(original)
+
+    def test_home_review_replaces_unissued_expiry_while_the_link_stays_online(self):
+        draft, original = self.open_short_home_review()
+        record = self.tokens.load("owner")
+        self.tokens.save("owner", record | {"client_id": "fixture", "expires_at": self.now + 1})
+        self.http.refresh_callback = lambda: setattr(self, "now", original["expires"])
+        self.pilot._run_task(original)
+        self.assertEqual([(method, url) for method, url, _ in self.http.calls], [("POST", TOKEN_URL)])
+        self.assertEqual(self.http.messages, {})
+        prior = self.store.task(original["id"])
+        self.assertEqual((prior["state"], prior["stage"], prior["error"]), ("failed", "ready", "expired"))
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        self.tokens = self.pilot.local_token_store = EncryptedTokenStore(self.root / "google", self.key)
+        self.connector.tokens = self.tokens
+        self.assertEqual(presence._state(self.store, "owner")["link"], "online")
+        self.assertIn("expired before it was dispatched", self.sms("HOME STATUS " + draft)["result"]["reply"])
+
+        changed_args = original["args"] | {"arguments": MAIL | {"to": "wrong@example.test"}}
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET args=? WHERE id=?", (encode(changed_args), original["id"]))
+        self.assertIsNone(self.sms("HOME REVIEW " + draft)["result"]["action"])
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET args=? WHERE id=?", (encode(original["args"]), original["id"]))
+
+        replacement = self.sms("HOME REVIEW " + draft)["result"]["action"]
+        self.assertIsNotNone(replacement)
+        self.assertNotEqual(replacement, original["id"])
+        saved = self.store.task(replacement)
+        self.assertEqual(
+            (saved["state"], saved["approved_until"], saved["args"]["arguments"]), ("proposed", None, MAIL)
+        )
+        retired = self.store.task(original["id"])
+        self.assertEqual(
+            (retired["state"], retired["error"], retired["expires"]),
+            ("failed", "expired", original["expires"]),
+        )
+        self.assertIsNone(retired["approved_until"])
+        self.assertFalse(self.store.approve("owner", original["id"]))
+        repeated = self.sms("HOME REVIEW " + draft)["result"]
+        self.assertIsNone(repeated["action"])
+        self.assertIn(replacement, repeated["reply"])
+        with self.store.db() as db:
+            self.assertEqual(
+                {
+                    row[0]
+                    for row in db.execute(
+                        "SELECT state FROM tasks WHERE sms_review_action=?", (original["id"],)
+                    )
+                },
+                {"cancelled"},
+            )
+        self.assertEqual(len(self.http.calls), 1)
+        self.assertTrue(self.store.approve("owner", replacement))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='replacement',lease_until=? WHERE id=?",
+                (self.now + 60, replacement),
+            )
+        self.pilot._run_task(self.store.task(replacement))
+        self.assertEqual(self.store.task(replacement)["state"], "verified")
+        self.assertEqual(self.http.send_count, 1)
+        sent = self.http.parsed("sent1")
+        self.assertEqual((str(sent["To"]), str(sent["Subject"])), (MAIL["to"], MAIL["subject"]))
+        self.assertEqual(sent.get_body().get_content().rstrip(), MAIL["body"])
+
+    def test_home_review_retires_an_expired_ready_lease_during_oauth(self):
+        draft, original = self.open_short_home_review()
+        record = self.tokens.load("owner")
+        self.tokens.save("owner", record | {"client_id": "fixture", "expires_at": self.now + 1})
+        replacements = []
+
+        def review_at_deadline():
+            self.now = original["expires"]
+            self.assertEqual(self.store.task(original["id"])["stage"], "ready")
+            self.assertGreater(original["lease_until"], self.now)
+            replacements.append(self.sms("HOME REVIEW " + draft)["result"]["action"])
+
+        self.http.refresh_callback = review_at_deadline
+        self.pilot._run_task(original)
+        [replacement] = replacements
+        self.assertIsNotNone(replacement)
+        retired = self.store.task(original["id"])
+        self.assertEqual(
+            (retired["state"], retired["stage"], retired["error"]), ("failed", "ready", "expired")
+        )
+        self.assertIsNone(retired["lease"])
+        self.assertFalse(self.store.mark_issuing(original))
+        self.assertIsNone(self.store.task(replacement)["approved_until"])
+        self.assertEqual([(method, url) for method, url, _ in self.http.calls], [("POST", TOKEN_URL)])
+        self.assertEqual(self.http.messages, {})
+
     def exercise_home_reservation_recovery(self, *, link_loss):
         self.sms("Company on habitat")
         self.sms("Company online")
