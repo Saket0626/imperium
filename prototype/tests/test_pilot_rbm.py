@@ -440,6 +440,47 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(self.delivery(receipt), "duplicate")
         self.assertFalse(self.sms_attempts)
 
+    def test_owner_sms_cannot_approve_a_review_delivered_to_rcs(self):
+        action = self.delivered_mail_review()
+        self.assertEqual(
+            self.store.receive("owner", "owner-sms", f"APPROVE {action}", bandwidth_created_at=self.now),
+            "accepted",
+        )
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertEqual(self.http.calls, [])
+        self.now += 1
+        self.assertEqual(self.incoming("approved-on-original-rcs", f"APPROVE {action}"), "accepted")
+        self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+
+    def test_queued_approval_cannot_use_a_different_native_route_after_reopen(self):
+        action = self.delivered_mail_review()
+        self.assertEqual(self.incoming("original-approved", f"APPROVE {action}"), "accepted")
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(action)["state"], "waiting")
+        other_agent = "different-test@rbm.goog"
+        alternate = RbmChannel(
+            other_agent,
+            OWNER,
+            region="us",
+            webhook_token=TOKEN,
+            tester_grant=lambda agent, owner: replace(self.grant, agent=other_agent),
+            post=lambda *a, **kw: self.fail("unexpected RCS submission on the replacement route"),
+            clock=lambda: self.now,
+        )
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET approval_binding=? WHERE id=?", (alternate.binding(), action))
+        self.pilot.close()
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.channel = alternate
+        self.pilot = self.make_pilot()
+        self.drain()
+        self.assertEqual(len(self.http.calls), 0)
+        self.assertEqual(self.store.task(action)["state"], "failed")
+        self.assertEqual(self.store.task(action)["stage"], "ready")
+
     def test_delivered_review_cannot_approve_an_edited_recipient(self):
         action = self.delivered_mail_review()
         with self.store.db() as db:

@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — require native approval on the reviewed thread
+
+- A native text review keeps its original thread through approval and
+  dispatch. A fresh grant for that same thread still works. Voice
+  reviews keep the exact saved native binding.
+- Source fixtures blocked approval by SMS after an RCS review, approval
+  from a different iMessage thread, and a mismatched saved approval on
+  reopen. They verified the exact Gmail write after valid approval. The
+  exact wheel passed 534 checks with one skip.
+- Fresh Bandwidth reads returned HTTP 403 for both messaging settings
+  checks. The private support draft has the correlations. Owner runtime
+  disabled, RCS unconfigured, spending $0. Live handset proof remains open.
+
 ## Active increment — report a streaming handoff timeout
 
 - A streaming caller hears when text delivery is unconfirmed at the end

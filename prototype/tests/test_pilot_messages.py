@@ -380,6 +380,32 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(self.http.send_count, 1)
         self.assertFalse(self.sms_attempts)
 
+    def test_a_different_imessage_thread_cannot_approve_the_saved_review(self):
+        self.plan = {"action": {"name": "gmail.send", "arguments": PAYLOAD}, "reply": ""}
+        self.intake("draft", "Draft a message asking Sam about Thursday.")
+        self.drain()
+        review, _ = self.outbox[-1]
+        action = self.store.task(review)["sms_review_action"]
+        self.assertEqual(self.delivery(review), "reconciled")
+        original = self.route, self.channel
+        self.route = MessagesRoute("vance", "different-thread", "owner-handle")
+        self.channel = self.make_channel()
+        self.pilot.messages["owner"] = self.channel
+        self.now += 1
+        self.intake("approval-from-different-thread", f"APPROVE {action}")
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertEqual(self.http.calls, [])
+
+        self.route, self.channel = original
+        self.pilot.messages["owner"] = self.channel
+        self.now += 1
+        self.intake("approval-on-original-thread", f"APPROVE {action}")
+        self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertFalse(self.sms_attempts)
+
     def test_native_grant_change_or_fallback_endpoint_blocks_dispatch(self):
         self.intake("fallback", "bye")
         self.fallback = True

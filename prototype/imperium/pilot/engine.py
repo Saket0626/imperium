@@ -10,6 +10,7 @@ import sqlite3
 import time
 
 from .contracts import Evidence, ProviderError
+from .messages import approval_matches_review
 from .store import encode, identity, utc
 from .policy import (
     calendar_briefing_source,
@@ -739,7 +740,10 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
-        binding = task.get("approval_binding") or args.get("messages_binding")
+        approval_binding = task.get("approval_binding")
+        if task["approved_until"] is not None and not approval_matches_review(args, approval_binding):
+            return False
+        binding = approval_binding or args.get("messages_binding")
         if args.get("voice_review_native") and binding is None:
             return False
         approved = task["approved_until"] is not None and task["approved_until"] > self.store.clock()

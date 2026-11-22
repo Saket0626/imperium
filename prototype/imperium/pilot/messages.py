@@ -13,10 +13,27 @@ from .store import identity
 
 
 _IMESSAGE_GUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+_ROUTE_BINDING = re.compile(r"([0-9a-f]{32}|[0-9a-f]{64}):[0-9a-f]{64}")
 
 
 def messages_binding(route_key, grant):
     return route_key + ":" + hashlib.sha256(grant.encode("ascii")).hexdigest()
+
+
+def approval_matches_review(arguments, approval_binding):
+    """A fresh native approval can replace a grant on the same text thread."""
+    reviewed = arguments.get("messages_binding")
+    if arguments.get("voice_review_native"):
+        return type(reviewed) is str and reviewed == approval_binding
+    if reviewed is None:
+        return True
+    if type(reviewed) is not str or type(approval_binding) is not str:
+        return False
+    if reviewed == approval_binding:
+        return True
+    original = _ROUTE_BINDING.fullmatch(reviewed)
+    approval = _ROUTE_BINDING.fullmatch(approval_binding)
+    return original is not None and approval is not None and original[1] == approval[1]
 
 
 class MessagesChannel:

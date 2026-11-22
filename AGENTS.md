@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest native approval evidence in docs/messaging-channels.md.
+  A renewed text grant can approve on the original thread. A different
+  route is refused at approval and before connector writes. Fresh
+  Bandwidth settings reads still return 403. Owner disabled, $0.
+
 - Latest streaming handoff timeout evidence in docs/voice-text-handoff.md.
   The call reports missing delivery proof when its wait ends. A late
   matching receipt changes the notice and lets the caller keep talking.

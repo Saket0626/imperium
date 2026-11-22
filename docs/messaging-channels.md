@@ -1,5 +1,37 @@
 # Native messaging direction
 
+## Keep approvals on the thread that received the review
+
+A native text approval must come from the same thread that received its
+exact review. That thread can use a renewed grant. The existing receipt,
+freshness and current-grant checks still apply. A review proposed on
+voice keeps its stricter requirement for the exact saved native binding.
+The worker checks the review-to-approval relationship again before a
+provider write, including when it reopens an older journal.
+
+The prior wheel accepted an owner SMS for a delivered RCS review and
+an approval from a different iMessage thread. Each case executed the
+fixture Gmail write. A queued fixture with a different saved approval
+binding also reached Gmail after reopen. On the updated wheel, all
+three stopped before a Google request. A fresh approval in the
+original text thread in each intake fixture verified exactly one Gmail
+send. The existing recovered RCS grant fixture still verified its
+exact send and matching native receipt. These checks used local
+fixtures, including the production Gmail connector against its
+fixture Sent mailbox. Live handset acceptance remains open.
+
+Source passed 195 tests. The exact wheel passed 534 tests with one
+skip, including the voice-to-RCS review path. All 158 runtime files
+matched source. Targeted typing retained the existing engine diagnostic
+and lint, formatting, compilation and dependency checks passed. The
+commands and hashes are in `.vance/native-review-route-evidence-index.json`.
+
+```powershell
+$wheel = Get-Item .vance/wheels/native-review-route/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v test_pilot_rbm test_pilot_messages
+```
+
 Owner update, November 16, 2026: prefer a native rich messaging experience on
 iPhone; investigate iMessage and RCS rather than treating SMS as the final channel.
 SMS remains an acceptable fallback, including Android. The same VANCE identity,

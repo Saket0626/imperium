@@ -1134,6 +1134,7 @@ class Store:
     ):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            from .messages import approval_matches_review
             from .privacy import blocked
             from .presence import home_review_online
 
@@ -1156,10 +1157,7 @@ class Store:
                 return False
             if source_messages_binding is not None and (source_event_id is None or source_current is None):
                 return False
-            if arguments.get("voice_review_native") and (
-                source_messages_binding is None
-                or source_messages_binding != arguments.get("messages_binding")
-            ):
+            if not approval_matches_review(arguments, source_messages_binding):
                 return False
             if self._google_change_blocks(db, account_id, arguments.get("name")):
                 return False

@@ -1,5 +1,25 @@
 # Bandwidth Build pilot
 
+## November 22 read-only access checks
+
+The configured Build credential still reads the SMS application,
+dedicated number's location and account product catalog with HTTP 200.
+The catalog lists Messaging and SMS. The general number read, account
+messaging settings and matched location's SMS feature returned HTTP
+403. The credential still shows an application role hint, and SMS
+enablement for the number remains unverified. Bandwidth's public guide
+describes a messaging 403 as denied API access. The provider needs to
+identify the minimum grant and number eligibility for this account.
+[Build SMS prerequisites](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
+· [Bandwidth messaging errors](https://dev.bandwidth.com/docs/messaging/errors/#http-status-codes)
+
+The private support draft contains the fresh request IDs and the prior
+send correlation. The owner route still has its saved authenticated
+inbound challenge. The public origin is unset, the SMS allowance is zero,
+and live outbound and handset acceptance remain open. This read changed
+no provider configuration. The owner runtime stayed disabled and spending
+was $0.
+
 ## Read the local submission and callback trace
 
 Use the exact outbound task ID to collect evidence from the local journal.
