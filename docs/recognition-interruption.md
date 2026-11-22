@@ -1,5 +1,93 @@
 # Recognition-confirmed local interruption
 
+## Compare against submitted speech during a phone interruption
+
+The phone host now binds echo comparison to the reply submitted to the
+carrier within the existing echo window. An earlier reply's expired words
+cannot mask a genuine stop while the next response is being prepared.
+If another reply begins while a capture is already open, its words may
+explain later input as echo. The host records the first admitted sample
+after submission and keeps that reference out of earlier decoder
+results. This also applies to the final transcript and repeat prompt.
+
+Two signed socket fixtures failed on the previous package.
+Its earlier “Please wait for the update” masked a new “wait” during
+synthesis. A reply that started during an acknowledgment then cleared when
+the decoder returned that reply's own words. The updated fixtures cancelled
+synthesis, produced the pause clarification, and preserved every byte of
+the newly started reply during the echo case. Each wrote zero external
+actions or messages.
+
+The native pair used the same Windows SAPI PCMU and six-frame Vosk for
+both wheels. The old wheel saved the opening and clock question, missed
+“wait,” and continued the held response. The new wheel saved all three
+turns, cancelled the in-flight speech and submitted a clear 605 ms after
+estimated control onset. Vosk had processed 600 ms of audio after
+estimated onset when it recognized the control. Handset playback timing
+still needs a live listening test.
+
+The new package also took the full signed Calendar fixture call through
+a correction, exact SMS approval and a spoken tool-wait update. It
+verified one Friday event from 3 to 4 p.m. Central and returned the
+matching fixture follow-up text. Four of five openings were recognizable.
+The interrupted review was too short to grade. The two socket clears
+took 654 and 704 ms, and the clock reply's first recognized word packet
+arrived 1,147 ms after estimated speech end.
+
+## Recheck shorter Vosk acoustic chunks
+
+The pre-fix wheel ran the same synthetic clips and rendered reply with
+three, six and nine acoustic frames per chunk, fixed 100 ms decoder
+feeds, returned audio and packet jitter. Each arm ran five inputs twice.
+Both quiet requests and both Friday corrections produced exactly one
+additional caller turn each. Every acknowledgment, injected echo and
+continuous-noise case let the whole reply finish with no new turn.
+
+| Vosk acoustic chunk | Genuine clears | False clears | Onset to socket clear median / p95 |
+| --- | ---: | ---: | ---: |
+| Six frames | 4/4 | 0/6 | 740 / 891 ms |
+| Three frames | 4/4 | 0/6 | 677 / 735 ms |
+| Nine frames | 4/4 | 0/6 | 662 / 751 ms |
+
+These p95s are the largest of four positive observations per setting.
+The sample provides a reason to test the alternatives with unseen mixes,
+speaker overlap and full work conversations. All three exceeded the
+300 ms target in these replays. Runtime decoder settings stay as configured.
+The updated wheel repeated the six-frame arm on the same bytes. It
+preserved the ten exact transcripts and completed all six negative
+replies. Its four intended clears took 732 ms median and 861 ms p95.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-spoken-reference
+$prior = Get-Item .vance/wheels/phone-context-switch/*.whl
+$current = Get-Item .vance/wheels/phone-spoken-reference/*.whl
+$env:PYTHONPATH = $prior.FullName + ';prototype/tests;ops'
+foreach ($chunk in 6,3,9) {
+    & $python ops/probe_bandwidth_interruptions.py --model ".vance/vosk-acoustic-window/$chunk" --waveforms .vance/interruption-baseline-waveforms.json --playing-onset --return-echo --finish-reply --jitter --repeat 2 --case quiet --case correction --case backchannel --case injected-assistant-echo --case continuous-noise
+}
+foreach ($wheel in $prior,$current) {
+    $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+    & $python .vance/probe-phone-spoken-reference.py
+}
+$env:PYTHONPATH = $current.FullName + ';prototype/tests;ops'
+& $python ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720
+& $python ops/probe_bandwidth_interruptions.py --model .vance/vosk-acoustic-window/6 --waveforms .vance/interruption-baseline-waveforms.json --playing-onset --return-echo --finish-reply --jitter --repeat 2 --case quiet --case correction --case backchannel --case injected-assistant-echo --case continuous-noise
+$env:PYTHONPATH += ';' + (Resolve-Path .vance/mac-typedstream).Path
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_voice_service test_pilot_voice_capture test_pilot_context_handoff test_pilot_company_controls test_pilot_local_voice test_pilot_voice_analysis test_pilot_twilio_media test_pilot_voice_interruption test_pilot_phone_echo test_pilot_recognition_worker
+& $python -m unittest -q test_pilot_privacy test_pilot_bandwidth_integration test_pilot_presence test_pilot_revisions test_pilot_sms_parts
+```
+
+All 616 distinct packaged tests passed. The nine focused tests passed
+three packaged repetitions. Ruff, targeted mypy, compilation and
+dependency checks passed. All 158 runtime files matched the wheel.
+
+The evidence index is `.vance/phone-spoken-reference-evidence-index.json`.
+The owner service stayed disabled and spending was $0. Live carrier and
+listening acceptance remains open. The separate Bandwidth outbound SMS
+403 still gates the next owner handset probe.
+
 ## Ask for a repeat if the final words may include playback
 
 A partial transcript can stop a reply before the decoder has settled

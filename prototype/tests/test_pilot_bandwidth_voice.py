@@ -2332,6 +2332,103 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_reply_ready_during_backchannel_resumes_without_a_clear(self):
         self.stream_reply_at_caller_onset("mm him")
 
+    def test_expired_reply_words_do_not_block_a_wait_during_next_synthesis(self):
+        self.model.plan = {"reply": "Please wait for the update.", "action": None}
+        first, stale, repair = (code * 320 for code in (b"\x89", b"\x98", b"\x79"))
+        rendering = SimpleQueue()
+        rendered = []
+        release = threading.Event()
+        decoder = SpeechFixture(
+            {b"\xa0": "Check the project name.", b"\x90": "What time is it?", b"\x80": "Wait."}
+        )
+
+        def synthesize(reply, token):
+            rendered.append(reply["text"])
+            if "wait for the update" in reply["text"]:
+                return first
+            if "time" in reply["text"].casefold():
+                rendering.put(token)
+                if not release.wait(4):
+                    raise RuntimeError("fixture-render-timeout")
+                token.check()
+                return stale
+            return repair
+
+        def audio():
+            result = json.loads(client.recv(timeout=3))
+            self.assertEqual(result["eventType"], "playAudio")
+            return base64.b64decode(result["media"]["payload"])
+
+        with (
+            self.stream_speech(lambda: decoder, synthesize, simulated_source=True) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+            try:
+                send(b"\xa0" * (14 * 160))
+                self.assertEqual(audio(), first)
+                send(b"\xff" * (24 * 160))
+                send(b"\x90" * (14 * 160))
+                blocked = rendering.get(timeout=3)
+                send(b"\x80" * (14 * 160))
+                self.assertTrue(blocked.event.wait(0.6), "The earlier spoken 'wait' masked the caller.")
+                self.assertEqual(json.loads(client.recv(timeout=2))["eventType"], "clear")
+                release.set()
+                self.assertEqual(audio(), repair)
+                stop_media()
+                client.send(json.dumps(stream_event("stop")))
+                self.assertTrue(host.done.wait(3))
+            finally:
+                release.set()
+        self.assertEqual(host.report["turns"], 3)
+        self.assertEqual(host.report["clear_reasons"], {"caller-interruption": 1})
+        self.assertEqual(rendered[-1], render_event("wait_for_change", preferences={}, channel="voice"))
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
+
+    def test_reply_started_during_backchannel_capture_becomes_an_echo_reference(self):
+        rendering, release = threading.Event(), threading.Event()
+        reply_audio = b"\x89" * 6400
+        decoder = SpeechFixture(
+            {b"\xa0": "Check the project name.", b"\x90": "mm him", b"\x80": "The project is called Iris."}
+        )
+
+        def synthesize(reply, token):
+            rendering.set()
+            if not release.wait(4):
+                raise RuntimeError("fixture-render-timeout")
+            token.check()
+            return reply_audio
+
+        with (
+            self.stream_speech(lambda: decoder, synthesize, simulated_source=True) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+            try:
+                send(b"\xa0" * (14 * 160))
+                self.assertTrue(rendering.wait(3))
+                send(b"\x90" * (14 * 160))
+                release.set()
+                first = json.loads(client.recv(timeout=3))
+                self.assertEqual(first["eventType"], "playAudio")
+                send(b"\x80" * (18 * 160))
+                received = bytearray(base64.b64decode(first["media"]["payload"]))
+                while len(received) < len(reply_audio):
+                    event = json.loads(client.recv(timeout=2))
+                    self.assertEqual(event["eventType"], "playAudio")
+                    received.extend(base64.b64decode(event["media"]["payload"]))
+                self.assertEqual(received, reply_audio)
+                send(b"\xff" * (50 * 160))
+                stop_media()
+                client.send(json.dumps(stream_event("stop")))
+                self.assertTrue(host.done.wait(3))
+            finally:
+                release.set()
+        self.assertEqual(host.report["turns"], 1)
+        self.assertEqual(host.report["clear_submissions"], 0)
+        self.assertTrue(host.report["timing"][0]["released_after_backchannel"])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
+
     def stream_reply_at_caller_onset(self, interruption):
         rendered, onset, decode = (threading.Event() for _ in range(3))
         release_reply = threading.Event()

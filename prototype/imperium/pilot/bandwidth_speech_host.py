@@ -107,7 +107,7 @@ def _voiced(frame):
     return energy >= frame.samples * 300**2
 
 
-def _readback_candidate(value, primary, reference):
+def _readback_candidate(value, primary, *references):
     if type(value) is not str or not 1 <= len(value) <= 240 or not value.isprintable():
         return None
     tokens = words(value)
@@ -115,7 +115,7 @@ def _readback_candidate(value, primary, reference):
         len(tokens) < 2
         or tokens == words(primary)
         or is_backchannel(tokens)
-        or echo_prefix(tokens, words(reference))
+        or any(echo_prefix(tokens, words(reference)) for reference in references)
     ):
         return None
     return value.strip()
@@ -195,6 +195,12 @@ class _Capture:
     readback_pcm: bytearray | None = field(default=None, repr=False)
     awaiting_restatement: bool = False
     clock_prompt: _ClockPrompt | None = field(default=None, repr=False)
+    later_playback: tuple[int, str] | None = field(default=None, repr=False)
+
+    def later_reference(self, source_end):
+        if self.later_playback is None or source_end <= self.later_playback[0]:
+            return ""
+        return self.later_playback[1]
 
     def append_segment(self, text: str, scores: tuple[float, ...]):
         self.segments.append(text)
@@ -380,6 +386,7 @@ class _Call:
         self.playback = b""
         self.playback_yield: _PlaybackYield | None = None
         self.reference = ""
+        self.submitted_reference = ""
         self.echo = PhoneEcho()
         self.last_filtered_sample = 0
         self.play_at = self.echo_until = 0.0
@@ -592,7 +599,8 @@ class _Call:
             intake = self.session.store.intake_context(self.session.account_id)
             if self.future is not None and self.future[1].get("status_refresh"):
                 self.future[1]["caller_resumed"] = True
-            watch = bool(self.future or self.playback or time.monotonic() < self.echo_until)
+            echo_live = now < self.echo_until
+            watch = bool(self.future or self.playback or echo_live)
             restatement = now < self.restatement_until
             prefs = json.loads(row["preferences"]) if row else {}
             communication = validate_communication(prefs.get("communication", {}))
@@ -607,7 +615,7 @@ class _Call:
                 end,
                 frame.captured_at + frame.duration,
                 watch,
-                self.reference if watch else "",
+                self.submitted_reference if echo_live else "",
                 patience_ms=communication["voice"]["patience_ms"],
                 readback_pcm=bytearray()
                 if self.readback_decoder is not None
@@ -626,6 +634,16 @@ class _Call:
             self.preroll.clear()
             self.preroll_samples = 0
         else:
+            if (
+                capture.watch
+                and capture.later_playback is None
+                and now < self.echo_until
+                and self.submitted_reference
+                and self.submitted_reference != capture.reference
+            ):
+                # Recognition queued before the first submitted packet has
+                # no evidence of this new reply.
+                capture.later_playback = frame.start_sample - capture.start, self.submitted_reference
             self._feed(capture, frame)
         if capture.watch and self.last_filtered_sample > capture.start:
             capture.playback_filtered = True
@@ -679,6 +697,7 @@ class _Call:
         self.work = self.progress = None
         self.status = None
         self.playback, self.reference = b"", ""
+        self.submitted_reference = ""
         self.playback_yield = None
         self.echo_until = 0.0
         capture = self.capture
@@ -713,6 +732,8 @@ class _Call:
             word_confidences = capture.segment_scores or ()
         text = " ".join(capture.segments + ([result.text] if result.text and not result.final else []))
         tokens = words(text)
+        source_end = result.source_end_sample or capture.cursor
+        later_reference = capture.later_reference(source_end)
         if result.kind == "feed":
             capture.endpoint.observe(text, result.source_end_sample)
         if capture.watch and capture.voiced >= _SPEECH_SAMPLES:
@@ -720,6 +741,7 @@ class _Call:
                 text,
                 final=result.kind == "flush",
                 reply=capture.reference,
+                work_update=later_reference,
                 playback_filtered=capture.playback_filtered,
                 playback_mixed=capture.playback_mixed,
                 word_confidences=word_confidences,
@@ -730,8 +752,7 @@ class _Call:
                 submitted_at = self._clear("caller-interruption", keep_capture_echo=result.kind == "feed")
                 if submitted_at is not None:
                     assert result.ready_at is not None
-                    relative_end = result.source_end_sample or capture.cursor
-                    source_ms = (capture.start + relative_end - capture.first_voice_sample) / 16
+                    source_ms = (capture.start + source_end - capture.first_voice_sample) / 16
                     self.interruptions.append(
                         {
                             "estimated_onset_to_clear_ms": (submitted_at - capture.first_voice_at) * 1000,
@@ -745,7 +766,7 @@ class _Call:
                             )
                             * 1000,
                             "unsent_reply_samples_at_clear": unsent_samples,
-                            "recognition_position_samples": relative_end,
+                            "recognition_position_samples": source_end,
                             "transcript_review_required": decision["review_required"],
                         }
                     )
@@ -763,7 +784,10 @@ class _Call:
                 # still match the assistant's own reply or need another listen.
                 echo_uncertain = (
                     capture.needs_repeat
-                    or echo_prefix(tokens, words(capture.reference))
+                    or any(
+                        echo_prefix(tokens, words(reference))
+                        for reference in (capture.reference, later_reference)
+                    )
                     or (capture.playback_mixed and capture.opening.unstable)
                 )
                 short_reply = capture.awaiting_restatement and tuple(tokens) in _READBACK_SHORT_REPLIES
@@ -1251,6 +1275,7 @@ class _Call:
             self.clock_prompt.until = self.restatement_until
         if self.playback_started_at is None:
             self.playback_started_at = sent_at
+            self.submitted_reference = self.reference
             if self.metrics.get("held_for_caller"):
                 self.metrics["first_audio_hold_ms"] = (sent_at - self.play_at) * 1000
             if released_after_backchannel:
@@ -1374,7 +1399,10 @@ class _Call:
         if elapsed < _READBACK_WAIT:
             capture = check.capture
             candidate = _readback_candidate(
-                check.result.result(), " ".join(capture.segments), capture.reference
+                check.result.result(),
+                " ".join(capture.segments),
+                capture.reference,
+                capture.later_reference(capture.cursor),
             )
         self._start_turn(None, check.capture, timing, candidate=candidate)
 
@@ -1521,6 +1549,7 @@ class _Call:
         self.work = self.progress = None
         self.status = None
         self.playback, self.reference = b"", ""
+        self.submitted_reference = ""
         self.preroll.clear()
         self.echo.reset()
 

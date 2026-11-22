@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest phone interruption evidence in docs/recognition-interruption.md.
+  Finished speech stops masking new controls after its echo window. A
+  reply starting during capture can explain later frames as echo.
+  Three decoder settings remain in the lab. Owner disabled, $0.
+
 - Latest phone context evidence in docs/drycrew-speech-review.md. A switch
   retires old recognition and submitted playback. Fresh private speech
   can resume on the same call. Owner disabled, $0.

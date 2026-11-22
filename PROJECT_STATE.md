@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — bind phone echo checks to submitted audio
+
+- A completed reply's expired words no longer hide a new “wait” during
+  synthesis. A reply that begins during an open capture can explain later
+  inputs as echo. The new echo reference starts at the first admitted
+  input sample after submission, so earlier decoder results keep their
+  original comparison.
+- A paired native replay restored the missing pause. A second signed
+  regression preserved playback through an acknowledgment and returned
+  echo. The three- and nine-frame Vosk lab settings had faster clears in
+  this small replay. The playback target and real listening remain open.
+- All 616 distinct packaged tests passed. The packaged Calendar replay
+  verified one fixture write and returned matching follow-up text.
+  The six-frame comparison repeated with four intended clears and no
+  false clears on six negatives.
+- Owner disabled, $0. Next verify timing with held-out mixed speech while
+  pursuing the minimum outbound grant and trial-number eligibility behind
+  the saved Bandwidth 403. See docs/recognition-interruption.md.
+
 ## Active increment — retire old phone media on a context switch
 
 - The streaming host retires open recognition and old buffered playback
