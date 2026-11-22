@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — require exact approval evidence after restart
+
+- A queued legacy approval without a payload digest cannot authorize
+  dispatch. The previous wheel sent a changed draft in the local signed
+  RCS fixture. The new wheel refused it and asked for a fresh review.
+  A distinct newly approved draft produced exactly one Gmail fixture send.
+- All 597 distinct packaged tests passed, including signed RCS and phone
+  approval, handoff and correction cases.
+- The disabled owner journal had no such pending approvals. The Bandwidth
+  portal redirected to sign-in. The later outbound 403 remains open.
+  No live write and $0 spent. See docs/batch-a-evidence.md.
+
 ## Active increment — recheck the original Bandwidth probe safely
 
 - The packaged read-only log lookup accepts the original private probe

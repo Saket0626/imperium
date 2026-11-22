@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest queued approval recovery evidence in docs/batch-a-evidence.md.
+  A legacy queued approval without its exact payload digest requires a
+  fresh review. The signed RCS fixture refused the changed draft. Owner
+  disabled, $0. The Bandwidth outbound 403 remains open.
+
 - Latest original Bandwidth probe evidence in docs/bandwidth-provider.md.
   The packaged read-only legacy journal lookup found zero rows. Keep the
   original uncertain and use the later 403 correlation to verify outbound

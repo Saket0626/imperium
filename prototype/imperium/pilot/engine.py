@@ -1187,6 +1187,12 @@ class Pilot:
         try:
             if status_only and task["kind"] not in {"conversation", "sms"}:
                 raise ProviderError("not-a-status-task")
+            if (
+                task["kind"] == "action"
+                and task["approved_until"] is not None
+                and task.get("action_digest") is None
+            ):
+                raise ProviderError("approval-payload-unverified")
             if not self.store.current(task):
                 raise ProviderError("permission-revision-changed")
             if task["kind"] == "conversation":
@@ -1259,6 +1265,12 @@ class Pilot:
             elif task["kind"] == "revision_reconcile" and task["args"].get("calendar_refresh"):
                 message = render_event(
                     "calendar_refresh_unverified",
+                    preferences=self.store.account(task["account_id"])["preferences"],
+                )
+            elif failure.code == "approval-payload-unverified":
+                message = render_event(
+                    "failed",
+                    "I couldn't confirm what that approval covered. Ask me for a fresh review.",
                     preferences=self.store.account(task["account_id"])["preferences"],
                 )
             else:

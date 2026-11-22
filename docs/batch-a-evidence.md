@@ -5,6 +5,52 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Require a saved payload for an approval carried through restart
+
+A queued approval from a journal without the saved payload digest can
+no longer authorize a write. The worker refuses it before opening the
+connector. The old approval acknowledgment is withheld and the owner is
+asked for a fresh review. A current standing grant retains its separate
+dispatch checks. An older proposal awaiting its first approval keeps the
+existing review and digest-binding path.
+
+The signed RCS fixture delivered a Gmail review and queued an approval.
+It then copied the older journal shape by removing the digest and changed
+the recipient and message in the temporary database. The previous wheel
+made one fixture send after reopening. The updated wheel made zero Gmail
+requests for that operation and reported the missing approval evidence.
+A distinct reviewed draft received a fresh signed approval and yielded
+one exact Gmail fixture message. The test compared the mailbox recipient,
+subject and body, confirmed that replay created no duplicate, and checked
+that the original operation stayed retired.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/unbound-review
+$wheel = (Get-Item .vance/wheels/unbound-review/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k reopened_unbound_approval -k fresh_approval_records -k authorized_direct_send -k review_expiry test_pilot_rbm test_pilot_draft_review
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_calendar_plan test_pilot_privacy
+& $python -m unittest -q test_pilot_draft_review test_pilot_revisions test_pilot_service test_pilot_presence test_pilot_leads test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q -k approve -k handoff -k correction -k rcs test_pilot_bandwidth_voice test_pilot_voice_service
+```
+
+The exact wheel passed 597 distinct tests, including the 55-case phone
+group. All four focused tests passed four packaged runs. All 158 runtime
+files matched source. Lint, formatting, Store typing, compilation and
+dependency checks passed. The engine reported one existing typing
+diagnostic, which reproduced with its prior source.
+
+A read-only check found zero legacy approvals awaiting dispatch or
+verification in the owner database. The owner runtime stayed disabled.
+The Bandwidth dashboard redirected to sign-in on November 22. The later
+saved outbound HTTP 403 still needs account-specific confirmation of free
+trial SMS eligibility and outbound access. The original probe stayed
+uncertain. No live action occurred and spending was $0. Run details are
+indexed in `.vance/unbound-review-evidence-index.json`.
+
 ## Bind approvals to the exact queued action
 
 Each new action carries a digest of the saved operation and arguments,

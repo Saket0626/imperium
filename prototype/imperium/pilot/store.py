@@ -1980,6 +1980,7 @@ class Store:
                 row["approved_until"] == task["approved_until"]
                 and row["approval_binding"] == task.get("approval_binding")
                 and row["action_digest"] == task.get("action_digest")
+                and (row["approved_until"] is None or row["action_digest"] is not None)
                 and row["action_digest"] in (None, digest)
                 and _action_digest(task["account_id"], task["id"], json.loads(row["args"])) == digest
             )
@@ -2079,7 +2080,13 @@ class Store:
         ).fetchone()
         if (
             pending is None
-            or (approval_for and not (pending["approved_until"] and pending["approved_until"] > now))
+            or (
+                approval_for
+                and (
+                    pending["action_digest"] is None
+                    or not (pending["approved_until"] and pending["approved_until"] > now)
+                )
+            )
             or blocked(db, account_id, notice_for)
             or held(db, notice_for)
         ):

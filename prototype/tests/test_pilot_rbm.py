@@ -441,6 +441,63 @@ class RbmTests(unittest.TestCase):
         self.assertEqual((task["state"], task["stage"]), ("failed", "ready"))
         self.assertFalse(self.sms_attempts)
 
+    def test_reopened_unbound_approval_cannot_send_a_changed_reviewed_draft(self):
+        action = self.delivered_mail_review()
+        self.assertEqual(self.incoming("old-approval", f"APPROVE {action}"), "accepted")
+        self.assertTrue(self.pilot.run_once())
+        saved = self.store.task(action)
+        self.assertEqual(saved["state"], "waiting")
+        self.assertIsNotNone(saved["approved_until"])
+        changed = saved["args"] | {
+            "arguments": fixtures.PAYLOAD | {"to": "other@example.test", "body": "Different mail."}
+        }
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET args=?,action_digest=NULL WHERE id=?",
+                (json.dumps(changed), action),
+            )
+
+        self.pilot.close()
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot = self.make_pilot()
+        self.drain()
+        self.assertEqual(self.http.send_count, 0)
+        self.assertEqual(self.http.calls, [])
+        retired = self.store.task(action)
+        self.assertEqual(
+            (retired["state"], retired["stage"], retired["error"]),
+            ("failed", "ready", "approval-payload-unverified"),
+        )
+        self.assertEqual(len(self.requests), 2)
+        self.assertIn("fresh review", self.requests[-1][1])
+
+        self.now += 5
+        self.assertEqual(
+            self.incoming("fresh-draft", "Draft a fresh message to Sam about Thursday."), "accepted"
+        )
+        self.drain()
+        review = self.requests[-1][0]
+        new_action = self.store.task(review)["sms_review_action"]
+        self.assertNotEqual(new_action, action)
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 5
+        for replay in range(2):
+            self.assertEqual(
+                self.incoming("fresh-approval", f"APPROVE {new_action}"),
+                "accepted" if not replay else "duplicate",
+            )
+            self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        sent = self.http.parsed("sent1")
+        self.assertEqual(str(sent["To"]), fixtures.PAYLOAD["to"])
+        self.assertEqual(str(sent["Subject"]), fixtures.PAYLOAD["subject"])
+        self.assertEqual(
+            sent.get_body(preferencelist=("plain",)).get_content().rstrip(), fixtures.PAYLOAD["body"]
+        )
+        self.assertEqual(self.store.task(new_action)["state"], "verified")
+        self.assertEqual(self.store.task(action), retired)
+        self.assertFalse(self.sms_attempts)
+
     def test_fresh_approval_after_rcs_recovery_uses_the_new_grant_for_the_receipt(self):
         action = self.delivered_mail_review()
         old_review = self.requests[-1][0]
