@@ -706,7 +706,18 @@ class BandwidthAdapter:
     provider = "bandwidth"
     billing_audit_available = False
 
-    def __init__(self, account, application, owner, number, callback_username, callback_password, client):
+    def __init__(
+        self,
+        account,
+        application,
+        owner,
+        number,
+        callback_username,
+        callback_password,
+        client,
+        *,
+        acceptance_observer=None,
+    ):
         if (
             not _matches(_ACCOUNT, account)
             or not _matches(_APPLICATION, application)
@@ -718,11 +729,13 @@ class BandwidthAdapter:
             or not all(33 <= ord(c) <= 126 for c in callback_password)
             or not callable(getattr(client, "send", None))
             or getattr(client, "account", account) != account
+            or (acceptance_observer is not None and not callable(acceptance_observer))
         ):
             raise ValueError("invalid-bandwidth-binding")
         self.account, self.application, self.owner, self.number = account, application, owner, number
         self._authorization = (callback_username + ":" + callback_password).encode("ascii")
         self.client = client
+        self._acceptance_observer = acceptance_observer
 
     def close(self):
         close = getattr(self.client, "close", None)
@@ -771,6 +784,8 @@ class BandwidthAdapter:
             or accepted["segmentCount"] != 1
         ):
             raise ProviderError("bandwidth-submission-uncertain", uncertain=True)
+        if self._acceptance_observer is not None:
+            self._acceptance_observer(operation, accepted["id"])
         return accepted["id"]
 
     def verify_callback(self, environ):

@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Active increment — recover a validated Bandwidth acceptance
+
+- The configured adapter journals the exact accepted message ID
+  after response validation and before the worker saves completion.
+- Recovery restores submitted status, then applies only matching
+  delivery. The fixture preserved that distinction after worker
+  exit and late lease completion, with one POST each. Invalid 202
+  content remained uncertain. Owner disabled, $0. Live Bandwidth
+  outbound authorization remains open.
+
 ## Active increment — settle early RCS receipts after the attempt
 
 - Configured RCS holds terminal receipts during a send. A definite

@@ -1,5 +1,50 @@
 # Bandwidth Build pilot
 
+## Recover a validated acceptance before task completion
+
+The configured Bandwidth adapter records the accepted message ID for
+the current attempt immediately after validating the exact HTTP 202
+response. Validation checks the account route, application, recipient,
+operation tag, text and segment count. On worker recovery, the journal
+can restore that acceptance as submitted. A held callback settles
+delivery only when it matches the recovered ID. An adapter response
+that finishes after its lease expires uses the same recovery path.
+
+The prior build lost the validated ID when the worker exited before
+saving task completion. The updated fixtures recovered the accepted
+ID after reopening, with no callback, a matching held callback, and
+a held callback for another ID. A late response also resolved an
+expired lease on the original attempt. A 202 containing different
+text remained uncertain even with a signed callback for its candidate
+ID. Each fixture made one POST. Recovery and duplicate callbacks
+made no further sends.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-accepted-recovery
+$wheel = (Get-Item .vance/wheels/bandwidth-accepted-recovery/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -v -k validated_acceptance -k configured_invalid_acceptance -k invalid_202_body -k held_terminal_recovery test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_bandwidth test_pilot_sms_parts test_pilot_number_verification test_pilot_context_handoff
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_company_controls test_pilot_revisions test_pilot_service
+& $python -m unittest -q -k handoff -k private -k rcs test_pilot_bandwidth_voice
+```
+
+The wheel passed 480 distinct tests, including 36 phone cases. All
+six focused tests passed four packaged runs. All 158 runtime files
+matched source. Lint, formatting, compilation and dependency checks
+passed. Targeted typing passed for the adapter and store. The
+configuration's method-assignment diagnostic also reproduced on the
+prior package.
+
+The HTTP responses and callbacks were fixtures. The owner runtime
+stayed disabled, the original SMS journal was preserved and spending
+was $0. The live test still needs Bandwidth outbound authorization
+on the existing trial. Local evidence is indexed in
+`.vance/bandwidth-accepted-recovery-evidence-index.json`.
+
 ## Inspect an unvalidated HTTP 202 candidate
 
 `bandwidth-sms-check --outbound-task <id> --journal-only` can report an

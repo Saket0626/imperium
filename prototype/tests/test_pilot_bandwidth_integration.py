@@ -1922,6 +1922,98 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(self.pilot.run_once())
         self.assertEqual(len(session.calls), 2)
 
+    def test_validated_acceptance_recovers_after_exit_before_task_finish(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        for case, early_id, after_recovery in (
+            ("no-callback", None, "submitted"),
+            ("same-callback", "configured-1", "delivered"),
+            ("other-callback", "wrong-id", "submitted"),
+        ):
+            with self.subTest(case=case):
+                op = self.store.enqueue("owner", "sms", {"body": "Short test"}, case)
+                pilot, session = self.configured_status_transport(lambda: None)
+                original = session.post
+
+                def post_with_callback(url, **kwargs):
+                    if "json" in kwargs and early_id is not None:
+                        self.assertEqual(self.post([self.terminal(op, early_id)]), "200 OK")
+                    return original(url, **kwargs)
+
+                session.post = post_with_callback
+                with (
+                    patch.object(self.store, "finish", side_effect=SystemExit(23)),
+                    self.assertRaises(SystemExit),
+                ):
+                    pilot.run_once()
+                self.assertEqual(self.store.task(op)["state"], "running")
+                self.now += 121
+                reopened = Store(self.path, clock=lambda: self.now)
+                self.assertIsNone(reopened.claim())
+                recovered = reopened.task(op)
+                self.assertEqual(recovered["state"], after_recovery)
+                self.assertEqual(recovered["result"]["external_id"], "configured-1")
+                self.assertEqual(self.post([self.terminal(op, "wrong-id")]), "403 Forbidden")
+                self.assertEqual(self.post([self.terminal(op, "configured-1")]), "200 OK")
+                self.assertEqual(reopened.task(op)["state"], "delivered")
+                self.assertFalse(pilot.run_once())
+                self.assertEqual(len(session.calls), 2)
+
+    def test_validated_acceptance_after_lease_recovery_settles_held_callback(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        op = self.store.enqueue("owner", "sms", {"body": "Short test"}, "accepted-after-lease")
+        pilot, session = self.configured_status_transport(lambda: None)
+        original = session.post
+
+        def recover_before_response(url, **kwargs):
+            if "json" in kwargs:
+                self.assertEqual(self.post([self.terminal(op, "configured-1")]), "200 OK")
+                self.now += 121
+                reopened = Store(self.path, clock=lambda: self.now)
+                self.assertIsNone(reopened.claim())
+                self.assertEqual(reopened.task(op)["state"], "uncertain")
+            return original(url, **kwargs)
+
+        session.post = recover_before_response
+        self.assertTrue(pilot.run_once())
+        task = self.store.task(op)
+        self.assertEqual(task["state"], "delivered")
+        self.assertEqual(task["result"]["external_id"], "configured-1")
+        self.assertEqual(self.post([self.terminal(op, "configured-1")]), "200 OK")
+        self.assertEqual(self.store.task(op), task)
+        self.assertFalse(pilot.run_once())
+        self.assertEqual(len(session.calls), 2)
+
+    def test_configured_invalid_acceptance_never_becomes_recovery_evidence(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        op = self.store.enqueue("owner", "sms", {"body": "Short test"}, "invalid-configured-acceptance")
+        pilot, session = self.configured_status_transport(lambda: None)
+        original = session.post
+
+        def invalid_response(url, **kwargs):
+            response = original(url, **kwargs)
+            if "json" in kwargs:
+                self.assertEqual(self.post([self.terminal(op, "configured-1")]), "200 OK")
+                return self.accepted_response(
+                    response, kwargs["json"], receipt="configured-1", text="Other text"
+                )
+            return response
+
+        session.post = invalid_response
+        with patch.object(self.store, "finish", side_effect=SystemExit(23)), self.assertRaises(SystemExit):
+            pilot.run_once()
+        self.now += 121
+        reopened = Store(self.path, clock=lambda: self.now)
+        self.assertIsNone(reopened.claim())
+        task = reopened.task(op)
+        self.assertEqual(task["state"], "uncertain")
+        self.assertIsNone(task["result"])
+        self.assertEqual(self.post([self.terminal(op, "configured-1")]), "403 Forbidden")
+        self.assertFalse(pilot.run_once())
+        self.assertEqual(len(session.calls), 2)
+
     def test_previous_rate_limit_does_not_block_a_later_distinct_attempt(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
         while self.pilot.run_once():

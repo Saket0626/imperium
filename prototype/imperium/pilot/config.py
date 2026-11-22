@@ -129,6 +129,9 @@ class Adapters:
                 callback_username=secret(provider, "callback_username_env"),
                 callback_password=secret(provider, "callback_password_env"),
                 client=client,
+                acceptance_observer=lambda operation, message_id: self.store.record_sms_boundary(
+                    account_id, operation, {"phase": "validated-acceptance", "external_id": message_id}
+                ),
             )
             # The configured allowance remains independent of provider trial credit.
             original_send = client.send

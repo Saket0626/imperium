@@ -1843,17 +1843,7 @@ class Store:
             for task in expired:
                 if task["kind"] != "sms" or task["stage"] != "issuing":
                     continue
-                pending = self._bandwidth_pending(db, task["account_id"], task["id"], task["attempts"])
-                if pending:
-                    self.delivery(
-                        task["account_id"],
-                        task["id"],
-                        *pending[:2],
-                        bandwidth=True,
-                        bandwidth_error_code=pending[2],
-                        recovering=True,
-                        _db=db,
-                    )
+                self._recover_bandwidth_submission(db, task["account_id"], task["id"], task["attempts"])
             for task in db.execute(
                 "SELECT account_id,id FROM tasks WHERE kind='sms' AND state='uncertain' "
                 "AND rcs_submit_phase='authorized' AND lease_until<=?",
@@ -2563,6 +2553,45 @@ class Store:
             (account_id, operation, attempt),
         ).fetchone()
 
+    def _recover_bandwidth_submission(self, db, account_id, operation, attempt):
+        from .bandwidth import valid_message_id
+
+        accepted = db.execute(
+            "SELECT DISTINCT json_extract(detail,'$.external_id') FROM activity "
+            "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+            "AND json_extract(detail,'$.provider')='bandwidth' "
+            "AND json_extract(detail,'$.phase')='validated-acceptance' "
+            "AND json_extract(detail,'$.attempt')=? LIMIT 2",
+            (account_id, operation, attempt),
+        ).fetchall()
+        if (
+            len(accepted) == 1
+            and valid_message_id(accepted[0][0])
+            and self._sms_response_status(db, account_id, operation, attempt) == 202
+        ):
+            db.execute(
+                "UPDATE tasks SET state='submitted',result=?,error=NULL WHERE account_id=? AND id=? "
+                "AND kind='sms' AND stage='issuing' AND state='uncertain' AND attempts=? "
+                "AND (result IS NULL OR result='null') AND json_type(args,'$.messages_binding') IS NULL",
+                (
+                    encode({"external_id": accepted[0][0], "delivery": "unknown"}),
+                    account_id,
+                    operation,
+                    attempt,
+                ),
+            )
+        pending = self._bandwidth_pending(db, account_id, operation, attempt)
+        if pending:
+            self.delivery(
+                account_id,
+                operation,
+                *pending[:2],
+                bandwidth=True,
+                bandwidth_error_code=pending[2],
+                recovering=True,
+                _db=db,
+            )
+
     @staticmethod
     def _sms_response_status(db, account_id, operation, attempt):
         response = db.execute(
@@ -2871,6 +2900,12 @@ class Store:
                 and task["state"] == "uncertain"
             ):
                 self._settle_rcs_submission(db, account_id, operation)
+            if (
+                provider == "bandwidth"
+                and record.get("phase") == "validated-acceptance"
+                and task["state"] == "uncertain"
+            ):
+                self._recover_bandwidth_submission(db, account_id, operation, task["attempts"])
 
     def record_usage(
         self,

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Bandwidth acceptance recovery evidence in docs/bandwidth-provider.md.
+  A validated acceptance recorded at the adapter survives worker exit.
+  Recovery preserves the original ID and never repeats the POST.
+  Owner disabled, $0.
+
 - Latest early RCS receipt evidence in docs/messaging-channels.md.
   A held terminal receipt cannot supersede a definite send rejection.
   Successful and interrupted sends retain exact receipt recovery.
