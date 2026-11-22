@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — explain what happened to an early approval
+
+- VANCE distinguishes unconfirmed review delivery from an approval
+  that arrived before the now-confirmed review. It asks for a fresh
+  approval in the second case. Butler, Robotic and Friend use the same
+  saved decision with different wording.
+- Bandwidth SMS, RCS and iMessage relay fixtures blocked early
+  approvals. Valid fresh approvals reached the same exact action.
+  The packaged suites passed 465 tests with one skip. Owner runtime
+  disabled, $0. Bandwidth outbound authorization remains open.
+
 ## Active increment — refresh text replies before sending
 
 - SMS and configured RCS recheck the saved work state after transport

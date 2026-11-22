@@ -178,6 +178,7 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(self.store.task(review)["result"]["provider_message_id"], NATIVE_GUID.lower())
         self.drain()
         self.assertEqual(self.http.send_count, 0)
+        self.assertIn("send APPROVE again", self.outbox[-1][1])
         self.now += 1
         self.intake("synced-after-delivery", f"APPROVE {action}", sent_at=before_delivery)
         self.intake("untimed-after-delivery", f"APPROVE {action}")
@@ -386,7 +387,6 @@ class SharedMessagesTests(unittest.TestCase):
         self.drain()
         review, _ = self.outbox[-1]
         action = self.store.task(review)["sms_review_action"]
-        self.assertEqual(self.delivery(review), "reconciled")
         original = self.route, self.channel
         self.route = MessagesRoute("vance", "different-thread", "owner-handle")
         self.channel = self.make_channel()
@@ -396,9 +396,11 @@ class SharedMessagesTests(unittest.TestCase):
         self.drain()
         self.assertEqual(self.store.task(action)["state"], "proposed")
         self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.outbox[-1][1], "That approval is unavailable or expired.")
 
         self.route, self.channel = original
         self.pilot.messages["owner"] = self.channel
+        self.assertEqual(self.delivery(review), "reconciled")
         self.now += 1
         self.intake("approval-on-original-thread", f"APPROVE {action}")
         self.drain()

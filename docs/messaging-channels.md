@@ -1,5 +1,47 @@
 # Native messaging direction
 
+## Explain what happened to an early text approval
+
+VANCE checks every required review part in the same transaction that
+decides whether to record an approval. If delivery is unconfirmed,
+the reply explains why the approval was not applied. If the incoming
+approval predates confirmed delivery, the reply asks the owner to
+read the review and send `APPROVE` again. The earlier message stays
+refused even if a receipt arrives before the worker processes it.
+Butler, Robotic and Friend render the same decision without a model
+call. The conversation result saves the refusal reason. Private
+reviews and unavailable, expired or mismatched approvals keep the
+generic response.
+
+The previous wheel gave generic replies for early approvals on
+Bandwidth SMS, RCS and the trusted iMessage relay. The current
+fixtures check unfinished delivery, delayed provider timestamps,
+restart, cancellation and a different native thread. Early and
+wrong-thread approvals caused zero fixture Gmail writes. A fresh
+approval after confirmed delivery produced one verified Gmail write
+in the native fixtures. The Bandwidth fixture verified that the
+fresh approval queued the action after all parts were confirmed.
+
+Source passed 121 tests. The exact wheel passed 465 tests with one
+existing skip, matched all 158 packaged runtime files, and passed all
+five focused checks three times. Ruff, compilation, dependency checks
+and typing for Store and profiles passed. The existing engine typing
+diagnostic remains. The build, baseline failure, targeted runs and
+artifact hashes are indexed in `.vance/approval-recovery-evidence-index.json`.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm test_pilot_messages test_pilot_profiles
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/approval-recovery
+```
+
+Live handset acceptance remains open. Bandwidth needs to trace the
+saved HTTP 403 and confirm the included number's outbound SMS
+eligibility and minimum free-trial credential access. The original
+uncertain send journal remains available for matching handset or
+provider evidence. The owner runtime stayed disabled and spending
+was $0. See [Bandwidth read-only checks](bandwidth-provider.md#november-22-read-only-access-checks).
+
 ## Keep approvals on the thread that received the review
 
 A native text approval must come from the same thread that received its

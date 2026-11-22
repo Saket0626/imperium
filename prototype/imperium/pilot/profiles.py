@@ -236,6 +236,16 @@ _EVENTS = {
         "robotic": "Approval recorded for that proposal.",
         "friend": "I've recorded your approval for that proposal.",
     },
+    "review_delivery_unconfirmed": {
+        "butler": "I could not confirm delivery of the full review. I have not applied your approval.",
+        "robotic": "Full review delivery unconfirmed. Approval was not applied.",
+        "friend": "I couldn't confirm the full review got through, so I haven't applied your approval.",
+    },
+    "approval_before_review": {
+        "butler": "Your approval came before I could confirm delivery. Please read the review and send APPROVE again.",
+        "robotic": "Approval preceded confirmed delivery. Review the proposal and send APPROVE again.",
+        "friend": "Your approval came in before I could confirm delivery. Take a look at the review and send APPROVE again.",
+    },
     "in_progress": {
         "butler": "The task is still in progress. I do not yet have a verified result.",
         "robotic": "In progress. The result is unverified.",

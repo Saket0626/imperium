@@ -424,7 +424,7 @@ class Pilot:
         if match:
             command, target = match[1].lower(), match[2]
             if command == "approve":
-                changed = self.store.approve(
+                decision = self.store.approve_with_result(
                     account_id,
                     target,
                     source_current=messages_current,
@@ -434,12 +434,15 @@ class Pilot:
                     if messages_binding is not None and messages
                     else None,
                 )
+                if decision == "unavailable":
+                    return self._reply(task, "That approval is unavailable or expired.")
+                presentation = (
+                    {"approval_for": target} if decision == "approved" else {"approval_refusal": decision}
+                )
                 return self._reply(
                     task,
-                    render_event("approved", preferences=account["preferences"])
-                    if changed
-                    else "That approval is unavailable or expired.",
-                    presentation={"approval_for": target} if changed else None,
+                    render_event(decision, preferences=account["preferences"]),
+                    presentation=presentation,
                 )
             changed = task["args"].get("cancel_result")
             if changed is None:

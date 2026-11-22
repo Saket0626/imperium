@@ -574,6 +574,7 @@ class RbmTests(unittest.TestCase):
         self.drain()
         self.assertEqual(self.http.send_count, 0)
         self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertIn("send APPROVE again", self.requests[-1][1])
         self.now += 1
         self.assertEqual(
             self.incoming("routed-late", f"APPROVE {action}", sendTime=utc(early + 1)), "accepted"
@@ -581,6 +582,7 @@ class RbmTests(unittest.TestCase):
         self.drain()
         self.assertEqual(self.http.send_count, 0)
         self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertIn("send APPROVE again", self.requests[-1][1])
         self.now += 1
         self.assertEqual(self.incoming("stalled-worker", f"APPROVE {action}"), "accepted")
         self.now += 301
@@ -591,6 +593,39 @@ class RbmTests(unittest.TestCase):
         self.drain()
         self.assertEqual(self.http.send_count, 1)
         self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertFalse(self.sms_attempts)
+
+    def test_rcs_approval_without_delivery_gives_safe_recovery_in_each_profile(self):
+        statements = {
+            "butler": "I could not confirm delivery of the full review",
+            "robotic": "Full review delivery unconfirmed",
+            "friend": "I couldn't confirm the full review got through",
+        }
+        for profile, statement in statements.items():
+            with self.subTest(profile=profile):
+                self.assertEqual(self.incoming(profile, "STYLE " + profile), "accepted")
+                self.drain()
+                self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
+                self.assertEqual(self.incoming(profile + "-draft", "Draft a message to Sam."), "accepted")
+                self.drain()
+                review = self.requests[-1][0]
+                action = self.store.task(review)["sms_review_action"]
+                self.assertIsNotNone(action)
+                self.now += 1
+                proposed = "APPROVE " + action
+                self.assertEqual(self.incoming(profile + "-early", proposed), "accepted")
+                self.drain()
+                self.assertEqual(self.store.task(action)["state"], "proposed")
+                reply = self.requests[-1][1]
+                self.assertIn(statement, reply)
+                self.assertNotIn(fixtures.PAYLOAD["to"], reply)
+                self.assertTrue(self.store.cancel("owner", action))
+                self.now += 1
+                self.assertEqual(self.incoming(profile + "-cancelled", proposed), "accepted")
+                self.drain()
+                self.assertEqual(self.requests[-1][1], "That approval is unavailable or expired.")
+                self.now += 1
+        self.assertEqual(self.http.send_count, 0)
         self.assertFalse(self.sms_attempts)
 
     def test_rcs_superseded_text_cannot_cancel_a_pending_review_after_reopen(self):

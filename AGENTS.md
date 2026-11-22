@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest review recovery evidence in docs/messaging-channels.md.
+  An early text approval explains the saved delivery state. A fresh
+  approval after complete proof is still required. Private reviews
+  and invalid or mismatched approvals use the generic response.
+  Owner disabled, $0.
+
 - Latest send-boundary evidence in docs/receipt-grounded-replies.md.
   SMS and configured RCS refresh stale status after setup and recheck
   work notices before the provider write. Owner disabled, $0.

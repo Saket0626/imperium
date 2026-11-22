@@ -1122,7 +1122,10 @@ class Store:
                 return False
         return True
 
-    def approve(
+    def approve(self, account_id, task_id, **source):
+        return self.approve_with_result(account_id, task_id, **source) == "approved"
+
+    def approve_with_result(
         self,
         account_id,
         task_id,
@@ -1136,95 +1139,115 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             from .messages import approval_matches_review
             from .privacy import blocked
-            from .presence import home_review_online
+            from .presence import home_review_online, private_action
 
             if blocked(db, account_id, task_id) or not home_review_online(db, account_id, task_id):
-                return False
+                return "unavailable"
             now = self.clock()
             from .revisions import held
 
             if held(db, task_id):
-                return False
+                return "unavailable"
             frozen = db.execute(
-                "SELECT args,action_digest FROM tasks WHERE account_id=? AND id=? AND kind='action'",
-                (account_id, task_id),
+                "SELECT t.args,t.action_digest FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "WHERE t.account_id=? AND t.id=? AND t.kind='action' AND t.state='proposed' "
+                "AND t.expires>? AND t.epoch=a.epoch",
+                (account_id, task_id, now),
             ).fetchone()
             if frozen is None:
-                return False
+                return "unavailable"
             arguments = json.loads(frozen["args"])
             digest = _action_digest(account_id, task_id, arguments)
             if frozen["action_digest"] not in (None, digest):
-                return False
+                return "unavailable"
             if source_messages_binding is not None and (source_event_id is None or source_current is None):
-                return False
+                return "unavailable"
             if not approval_matches_review(arguments, source_messages_binding):
-                return False
+                return "unavailable"
             if self._google_change_blocks(db, account_id, arguments.get("name")):
-                return False
+                return "unavailable"
             from .contacts import current as contact_current
 
             if not contact_current(db, account_id, arguments, now) or not self._mail_literal_valid(
                 db, account_id, task_id, arguments
             ):
-                return False
+                return "unavailable"
             if arguments.get("calendar_plan") is not None:
                 from .calendar_plan import review_valid, validate_dispatch
 
                 if not review_valid(db, account_id, task_id, arguments["name"], arguments["arguments"]):
-                    return False
+                    return "unavailable"
                 from .contracts import ProviderError
 
                 try:
                     validate_dispatch(self, self.task(task_id))
                 except ProviderError:
-                    return False
+                    return "unavailable"
             account = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()
             if account and account[0] == "local":
-                return False
+                return "unavailable"
             if account and (account[0] == "bandwidth" or "messages_binding" in arguments):
-                reviews = db.execute(
-                    "SELECT state,json_extract(result,'$.retrieved_at'),imessage_native_required FROM tasks "
-                    "WHERE account_id=? AND sms_review_action=?",
-                    (account_id, task_id),
-                ).fetchall()
-                if not reviews or any(review[0] != "delivered" for review in reviews):
-                    return False
-                if source_event_id is not None:
-                    approval = db.execute(
-                        "SELECT created,bandwidth_created_at,rcs_sent_at,imessage_sent_at FROM receipts "
-                        "WHERE account_id=? AND event_id=?",
-                        (account_id, source_event_id),
-                    ).fetchone()
-                    if approval is None:
-                        return False
-                    earliest = approval["created"]
-                    approval_clock = None
-                    if source_transport == "RCS":
-                        approval_clock = "rcs_sent_at"
-                    elif source_transport == "iMessage" and (
-                        approval["imessage_sent_at"] is not None or any(review[2] for review in reviews)
+                refusal = self._review_delivery_refusal(
+                    db, account_id, task_id, account[0], source_event_id, source_transport, now
+                )
+                if refusal is not None:
+                    if refusal == "unavailable":
+                        return refusal
+                    if (
+                        private_action(db, account_id, task_id)
+                        or (source_messages_binding is not None and "messages_binding" not in arguments)
+                        or (source_current is not None and not source_current())
                     ):
-                        approval_clock = "imessage_sent_at"
-                    elif source_transport is None and account[0] == "bandwidth":
-                        approval_clock = "bandwidth_created_at"
-                    if approval_clock:
-                        sent_at = approval[approval_clock]
-                        if not fresh_provider_time(sent_at, now):
-                            return False
-                        # Provider time and local arrival both follow the review.
-                        earliest = min(earliest, sent_at)
-                    delivered = [parse_provider_time(review[1]) for review in reviews]
-                    if any(at is None or at >= earliest for at in delivered):
-                        return False
+                        return "unavailable"
+                    return refusal
             if source_current is not None and not source_current():
-                return False
+                return "unavailable"
             changed = db.execute(
                 "UPDATE tasks SET state='waiting',approved_until=?,approval_binding=?,action_digest=? "
                 "WHERE id=? AND account_id=? "
                 "AND state='proposed' AND expires>? AND epoch=(SELECT epoch FROM accounts WHERE id=?)",
                 (now + 600, source_messages_binding, digest, task_id, account_id, now, account_id),
             ).rowcount
-        return bool(changed)
+        return "approved" if changed else "unavailable"
+
+    def _review_delivery_refusal(self, db, account_id, task_id, provider, event_id, transport, now):
+        reviews = db.execute(
+            "SELECT state,json_extract(result,'$.retrieved_at'),imessage_native_required FROM tasks "
+            "WHERE account_id=? AND sms_review_action=?",
+            (account_id, task_id),
+        ).fetchall()
+        complete = bool(reviews) and all(review[0] == "delivered" for review in reviews)
+        if event_id is None:
+            return None if complete else "unavailable"
+        approval = db.execute(
+            "SELECT created,bandwidth_created_at,rcs_sent_at,imessage_sent_at FROM receipts "
+            "WHERE account_id=? AND event_id=?",
+            (account_id, event_id),
+        ).fetchone()
+        if approval is None:
+            return "unavailable"
+        earliest = approval["created"]
+        approval_clock = None
+        if transport == "RCS":
+            approval_clock = "rcs_sent_at"
+        elif transport == "iMessage" and (
+            approval["imessage_sent_at"] is not None or any(review[2] for review in reviews)
+        ):
+            approval_clock = "imessage_sent_at"
+        elif transport is None and provider == "bandwidth":
+            approval_clock = "bandwidth_created_at"
+        if approval_clock:
+            sent_at = approval[approval_clock]
+            if not fresh_provider_time(sent_at, now):
+                return "unavailable"
+            # Provider time and local arrival both follow the review.
+            earliest = min(earliest, sent_at)
+        delivered = [parse_provider_time(review[1]) for review in reviews]
+        if not complete or any(at is None for at in delivered):
+            return "review_delivery_unconfirmed"
+        if any(at is not None and at >= earliest for at in delivered):
+            return "approval_before_review"
+        return None
 
     def cancel(self, account_id, task_id):
         with self.db() as db:

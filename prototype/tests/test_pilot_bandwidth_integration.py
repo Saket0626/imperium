@@ -869,11 +869,20 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
         self.assertTrue(self.pilot.run_once())
         self.assertEqual(self.store.task(action)["state"], "proposed")
+        first = self.store.task(identity("owner", "conversation", "queued-before-review"))
+        self.assertIn("send APPROVE again", first["result"]["reply"])
         self.now += 1
         buffered = self.event("APPROVE " + action, "carrier-delayed", created=early + 1)
         self.assertEqual(self.post([buffered]), "200 OK")
-        self.assertTrue(self.pilot.run_once())
+        delayed_id = identity("owner", "conversation", "carrier-delayed")
+        for _ in range(5):
+            if self.store.task(delayed_id)["state"] == "verified":
+                break
+            self.assertTrue(self.pilot.run_once())
         self.assertEqual(self.store.task(action)["state"], "proposed")
+        delayed = self.store.task(delayed_id)
+        self.assertEqual(delayed["state"], "verified")
+        self.assertIn("send APPROVE again", delayed["result"]["reply"])
         self.now += 1
         self.assertEqual(self.post([self.event("APPROVE " + action, "worker-stall")]), "200 OK")
         self.now += 301
