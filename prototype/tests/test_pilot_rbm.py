@@ -17,6 +17,7 @@ from imperium.pilot.company_controls import settings
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.privacy import erase_company
 from imperium.pilot.store import Store, identity, utc
+from imperium.pilot.voice_conversation import respond as voice_respond
 import test_pilot_messages as fixtures
 
 AGENT = "vance-test@rbm.goog"
@@ -520,6 +521,9 @@ class RbmTests(unittest.TestCase):
         self.drain()
         review = self.requests[-1][0]
         action = self.store.task(review)["sms_review_action"]
+        self.assertEqual(self.delivery(review, kind="TTL_EXPIRATION_REVOKE_FAILED"), "reconciled")
+        self.assertEqual(self.store.task(review)["state"], "uncertain")
+        self.assertFalse(self.store.approve("owner", action))
         self.now += 1
         early = self.now
         self.assertEqual(self.incoming("queued-early", f"APPROVE {action}"), "accepted")
@@ -733,11 +737,19 @@ class RbmTests(unittest.TestCase):
         voice.generate(followup, *voice.begin(followup))
         self.assertIn("Tell me about the workshop.", [m["content"] for m in self.model_inputs[-1]["history"]])
         handoff = "Text me instead."
-        reply = voice.generate(handoff, *voice.begin(handoff))["text"]
+        turn = voice.begin(handoff)
+        reply = voice.generate(handoff, *turn)["text"]
         self.assertIn("queued a text", reply)
         self.drain()
         operation, body = self.requests[-1]
         self.assertEqual(body, "We can pick up here by text.")
+        self.assertEqual(self.delivery(operation, kind="TTL_EXPIRATION_REVOKE_FAILED"), "reconciled")
+        status, _ = voice_respond(
+            self.pilot, "owner", handoff, turn[1], self.store.account("owner"), lambda: voice.current(turn[0])
+        )
+        self.assertIn("couldn't confirm", status)
+        self.drain()
+        self.assertEqual([item[0] for item in self.requests].count(operation), 1)
         self.assertEqual(self.delivery(operation), "reconciled")
         self.assertEqual(self.store.task(operation)["result"]["transport"], "RCS")
         self.assertFalse(self.sms_attempts)
@@ -824,7 +836,8 @@ class RbmTests(unittest.TestCase):
         self.drain()
         unverified = self.requests[-1][0]
         self.assertEqual(self.store.task(unverified)["state"], "uncertain")
-        self.assertEqual(self.delivery(unverified, kind="TTL_EXPIRATION_REVOKE_FAILED"), "refused")
+        self.assertEqual(self.delivery(unverified, kind="TTL_EXPIRATION_REVOKE_FAILED"), "reconciled")
+        self.assertEqual(self.store.task(unverified)["state"], "uncertain")
         self.assertEqual(self.delivery(unverified, kind="TTL_EXPIRATION_REVOKED"), "reconciled")
         self.assertEqual(self.store.task(unverified)["state"], "undelivered")
         revoked_at = self.store.task(unverified)["result"]["retrieved_at"]
@@ -837,6 +850,54 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(self.delivery(unverified), "duplicate")
         self.assertEqual(self.delivery(unverified, kind="TTL_EXPIRATION_REVOKED"), "refused")
         self.assertFalse(self.sms_attempts)
+
+    def test_early_revocation_failure_is_held_without_replacing_a_definite_rejection(self):
+        def before_response(operation):
+            result = self.delivery(operation, kind="TTL_EXPIRATION_REVOKE_FAILED")
+            self.assertEqual(result, "held")
+            self.assertEqual(self.store.task(operation)["state"], "running")
+
+        self.before_response = before_response
+        for status, expected in ((200, "uncertain"), (403, "failed")):
+            with self.subTest(status=status):
+                self.status = status
+                self.assertEqual(self.incoming(f"expiry-race-{status}", "bye"), "accepted")
+                self.drain()
+                operation = self.requests[-1][0]
+                saved = self.store.task(operation)
+                self.assertEqual(saved["state"], expected)
+                if expected == "uncertain":
+                    self.assertEqual(saved["result"]["delivery"], "unknown")
+                    self.assertEqual(saved["result"]["rcs_revocation_unconfirmed_at"], utc(self.now))
+                    self.assertEqual(self.delivery(operation), "reconciled")
+                    self.assertEqual(self.store.task(operation)["state"], "delivered")
+        self.assertEqual(len(self.requests), 2)
+        self.assertFalse(self.sms_attempts)
+
+    def test_held_rcs_revocation_failure_survives_lost_worker_lease(self):
+        def interrupt_after_callback(operation):
+            self.assertEqual(self.delivery(operation, kind="TTL_EXPIRATION_REVOKE_FAILED"), "held")
+            raise SystemExit(23)
+
+        self.before_response = interrupt_after_callback
+        self.assertEqual(self.incoming("expiry-crash", "bye"), "accepted")
+        with self.assertRaises(SystemExit):
+            self.drain()
+        operation = self.requests[-1][0]
+        held = self.store.task(operation)
+        self.assertEqual(held["state"], "running")
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot = self.make_pilot()
+        self.now += 121
+        self.drain()
+        retired = self.store.task(operation)
+        self.assertEqual(retired["state"], "uncertain")
+        self.assertEqual(retired["result"], held["result"])
+        self.assertEqual(self.delivery(operation, kind="TTL_EXPIRATION_REVOKE_FAILED"), "duplicate")
+        self.assertEqual(self.delivery(operation, kind="TTL_EXPIRATION_REVOKED"), "reconciled")
+        self.assertEqual(self.store.task(operation)["state"], "undelivered")
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(self.sms_attempts, [])
 
     def test_signed_unsubscribe_reuses_owner_stop(self):
         payload = {
@@ -868,9 +929,11 @@ class RbmTests(unittest.TestCase):
         operation = self.requests[-1][0]
         message_id = self.channel.provider_message_id(operation)
         self.assertEqual(self.store.task(operation)["state"], "uncertain")
+        self.assertEqual(self.delivery(operation, kind="TTL_EXPIRATION_REVOKE_FAILED"), "reconciled")
         erase_company(self.store, "owner", "personal")
         self.assertEqual(self.store.task(operation)["native_message_id"], message_id)
         self.assertEqual(self.delivery(operation), "reconciled")
         erase_company(self.store, "owner", "personal")
         self.assertIsNone(self.store.task(operation)["native_message_id"])
+        self.assertNotIn("rcs_revocation_unconfirmed_at", self.store.task(operation)["result"])
         self.assertEqual(self.delivery(operation), "refused")

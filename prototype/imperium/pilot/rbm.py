@@ -258,6 +258,8 @@ class RbmChannel(MessagesChannel):
             status = "delivered"
         elif kind == "TTL_EXPIRATION_REVOKED" and event.get("phoneNumber") == self.owner:
             status = "undelivered"
+        elif kind == "TTL_EXPIRATION_REVOKE_FAILED" and event.get("phoneNumber") == self.owner:
+            status = "uncertain"
         else:
             return None
         message_id = event.get("messageId")

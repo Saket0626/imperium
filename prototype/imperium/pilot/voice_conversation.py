@@ -170,6 +170,8 @@ def respond(
             return "The text is awaiting delivery.", None
         if state == "delivered":
             return "The text was delivered. We can continue there.", None
+        if state == "uncertain":
+            return render_event("text_handoff_uncertain", preferences=preferences, channel="voice"), None
         return (
             "I couldn't start the handoff. If you already have a text thread with me, we can continue there.",
             None,

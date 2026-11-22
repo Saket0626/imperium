@@ -42,7 +42,7 @@ class RbmHttp:
         if event.get("agentId") != self.channel.agent:
             return "200 OK"
         kind = event.get("eventType")
-        if kind in ("DELIVERED", "TTL_EXPIRATION_REVOKED"):
+        if kind in ("DELIVERED", "TTL_EXPIRATION_REVOKED", "TTL_EXPIRATION_REVOKE_FAILED"):
             self.channel.delivery(self.store, self.account_id, envelope)
         elif event.get("senderPhoneNumber") == self.channel.owner:
             if kind in (None, "UNSUBSCRIBE"):

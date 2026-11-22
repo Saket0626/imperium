@@ -133,7 +133,8 @@ class MessagesChannel:
             type(event) is not MessagesDelivery
             or event.route != self.route
             or event.transport != self.transport
-            or event.status not in ("accepted", "delivered", "undelivered")
+            or event.status not in ("accepted", "delivered", "undelivered", "uncertain")
+            or (event.status == "uncertain" and self.transport != "RCS")
             or type(event.dispatch_id) is not str
         ):
             return "refused"

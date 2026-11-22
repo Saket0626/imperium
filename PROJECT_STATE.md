@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — preserve uncertainty after RCS expiry
+
+- A matching signed RCS revocation failure leaves delivery unconfirmed.
+  Evidence survives an issuing worker lease. Definite rejection stays
+  failed. A later authoritative receipt settles the original operation.
+- Fixtures cover exact UUID, wrong sender, duplicate and late callbacks,
+  lease recovery, voice handoff and the separate approval gate. No
+  provider request or spend.
+- The owner RCS route remains unconfigured, and handset delivery still
+  needs an approved agent and compatible accepted tester. Owner task
+  disabled. The original SMS journal and send-authorization gate stand.
+
 ## Active increment — read exact Bandwidth submission and callback evidence
 
 - The journal-only check reports submission status, allowed request

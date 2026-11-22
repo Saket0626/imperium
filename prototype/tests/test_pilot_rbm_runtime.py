@@ -1317,6 +1317,50 @@ class RbmRuntimeTests(unittest.TestCase):
         self.assertEqual(account["epoch"], 1)
         self.assertFalse(self.provider.posts)
 
+    def test_configured_rbm_expiry_failure_marks_the_exact_message_uncertain_until_delivery(self):
+        operation, posts = self.sdk_dispatch()
+        initial = self.store.task(operation)
+        self.assertEqual(initial["state"], "submitted")
+        event = {
+            "agentId": AGENT,
+            "phoneNumber": OWNER,
+            "eventType": "TTL_EXPIRATION_REVOKE_FAILED",
+            "eventId": "fixture-expiry-failed",
+            "messageId": initial["native_message_id"],
+        }
+
+        def callback(fields):
+            notice = fixtures.RbmTests.signed(fields)
+            return self.request(notice.body, signature=notice.signature)[0]
+
+        self.assertEqual(callback(event | {"phoneNumber": "+13125550199"}), "200 OK")
+        self.assertEqual(self.store.task(operation), initial)
+        self.assertEqual(callback(event), "200 OK")
+        saved = self.store.task(operation)
+        self.assertEqual(saved["state"], "uncertain")
+        self.assertEqual(saved["result"]["delivery"], "unknown")
+        self.assertEqual(saved["result"]["provider_message_id"], initial["native_message_id"])
+        self.assertIn("rcs_revocation_unconfirmed_at", saved["result"])
+        self.assertEqual(callback(event), "200 OK")
+        self.assertEqual(self.store.task(operation), saved)
+        delivered = {
+            "agentId": AGENT,
+            "senderPhoneNumber": OWNER,
+            "eventType": "DELIVERED",
+            "eventId": "fixture-expiry-late-delivery",
+            "messageId": initial["native_message_id"],
+        }
+        self.assertEqual(callback(delivered), "200 OK")
+        terminal = self.store.task(operation)
+        self.assertEqual(terminal["state"], "delivered")
+        self.assertEqual(
+            terminal["result"]["rcs_revocation_unconfirmed_at"],
+            saved["result"]["rcs_revocation_unconfirmed_at"],
+        )
+        self.assertEqual(callback(event), "200 OK")
+        self.assertEqual(self.store.task(operation), terminal)
+        self.assertEqual(len(posts), 1)
+
     def test_rbm_rejection_remains_terminal_after_recovery(self):
         worker = self.worker()
         self.assertFalse(worker.run_once())

@@ -701,10 +701,10 @@ The worker reserves a deterministic version 5 UUID alongside the
 internal dispatch ID before POST. The provider request targets the fixed
 regional agent endpoint and owner, with redirects disabled. The
 accepted response needs the exact recipient and native message ID.
-Only matching signed delivery or confirmed expiry revocation advances
-the journal. A timeout leaves the operation uncertain and the worker
-can reconcile from the saved UUID after restart. A callback that
-arrives before the POST response can reconcile the reserved operation.
+Matching signed callbacks distinguish delivery, confirmed expiry
+revocation and unconfirmed revocation. A timeout leaves the operation
+uncertain and the worker can reconcile from the saved UUID after restart.
+A callback that arrives before the POST response can reconcile the reserved operation.
 The route does not send SMS fallback. Company erasure keeps the
 recovery UUID only while the outcome is uncertain, then drops it.
 [Agent message API](https://developers.google.com/business-communications/rcs-business-messaging/reference/rest/v1/phones.agentMessages/create)
@@ -1108,3 +1108,47 @@ spending was $0. The next live RCS check needs an approved agent and a
 compatible accepted tester handset, then one exact review, approval and
 verified receipt through the authorized test route. The saved Bandwidth
 HTTP 403 still gates outbound dedicated SMS.
+
+## Keep RCS delivery uncertain when expiry revocation fails
+
+Google sends distinct events for successful expiry revocation and
+failed expiry revocation. If the signed revocation failure matches the
+agent, owner and exact reserved message ID, VANCE records delivery as
+uncertain. It keeps the RCS task and its original message ID for a later
+receipt. A waiting caller can hear that delivery is unconfirmed and
+continue by voice. The event permits neither an approval nor another
+send. [Google RCS receipt and expiry events](https://developers.google.com/business-communications/rcs-business-messaging/guides/build/events/receive-events).
+
+If the event reaches the journal while the POST still owns its lease,
+the callback evidence persists and the worker can finish the POST. A
+definite rejection stays failed. An accepted response, timeout or retry
+suggestion leaves the task uncertain. Lease recovery also preserves the
+evidence. A matching later delivery or successful revocation can settle
+the original task. Duplicates and failures arriving after a terminal
+receipt leave the recorded state unchanged.
+
+The previous wheel left the configured RCS task submitted after the
+signed expiry failure. The updated fixture observed an uncertain state,
+one provider submission, and later delivery on the original UUID.
+Other fixture cases exercised a wrong phone, duplicate events, a later
+successful revocation, an interrupted worker lease, a definitive 403
+and a pending Google approval. The exact approval still required a
+delivery receipt and fresh authenticated input. Voice handoff gave the
+unconfirmed-delivery reply without queuing a second text.
+
+The source passed 220 tests and the exact package passed 332. All 158
+runtime paths matched source. Five targeted cases passed three packaged
+repetitions each. A separate packaged Company erasure check verified that
+the unresolved receipt still reconciles and the expiry metadata clears
+when erasure completes. The wheel and commands are recorded in
+`.vance/rcs-revocation-evidence-index.json`.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v test_pilot_rbm test_pilot_rbm_runtime
+```
+
+These are signed webhook and provider fixtures. The local owner
+readiness check still says the RCS route is unconfigured. Live iPhone
+testing needs the approved RCS agent, accepted tester and compatible
+handset. The owner runtime stayed disabled and spending was $0.

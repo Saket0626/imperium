@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest native RCS expiry evidence in docs/messaging-channels.md.
+  A matching signed revocation failure leaves delivery uncertain.
+  Late proof settles the original UUID without replay or new authority.
+  The owner RCS route stays unconfigured. Owner task disabled, $0.
+
 - Latest Bandwidth trace evidence in docs/bandwidth-provider.md.
   A read-only task trace reports the attempt's submission status and
   correlation separately from held or applied callbacks. The current

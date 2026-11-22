@@ -2414,6 +2414,21 @@ class Store:
             conflicting_retry = pending is not None and state == "waiting"
             if conflicting_retry:
                 state, error, retry_at = "uncertain", "bandwidth-conflicting-delivery", None
+            if (
+                task["kind"] == "sms"
+                and task["args"].get("messages_binding")
+                and state in {"submitted", "uncertain", "waiting"}
+            ):
+                held = db.execute(
+                    "SELECT result FROM tasks WHERE id=? AND state='running' AND lease=? "
+                    "AND json_type(result,'$.rcs_revocation_unconfirmed_at')='text'",
+                    (task["id"], task["lease"]),
+                ).fetchone()
+                if held:
+                    # A signed expiry event cannot replace a definite failure.
+                    # Keep uncertainty across acceptance, timeouts or retry suggestions.
+                    result = (result or {}) | json.loads(held["result"])
+                    state, error, retry_at = "uncertain", "rcs-revocation-unconfirmed", None
             updated = db.execute(
                 "UPDATE tasks SET state=?,result=?,error=?,due=COALESCE(?,due),lease=NULL,"
                 "stage=CASE WHEN ?='waiting' THEN 'ready' ELSE stage END "
@@ -2567,7 +2582,8 @@ class Store:
             if result.get(receipt_key) not in (None, receipt):
                 return "refused"
             previous = row["state"]
-            uncertain_delivery = bandwidth and status == "uncertain"
+            native_uncertain = native and status == "uncertain"
+            uncertain_delivery = (bandwidth or native) and status == "uncertain"
             if previous in ("delivered", "undelivered"):
                 if uncertain_delivery:
                     return "ignored"
@@ -2579,8 +2595,11 @@ class Store:
                     return "refused"
             elif previous not in ("running", "submitted", "uncertain"):
                 return "refused"
+            if native_uncertain and result.get("rcs_revocation_unconfirmed_at"):
+                return "duplicate"
             if (
-                uncertain_delivery
+                bandwidth
+                and uncertain_delivery
                 and previous == "uncertain"
                 and result.get(receipt_key) == receipt
                 and result.get("delivery") == "unknown"
@@ -2669,6 +2688,13 @@ class Store:
                 result["dispatch_id"] = row["id"]
                 if status == "undelivered":
                     result["revocation_received_at"] = result["retrieved_at"]
+                if native_uncertain:
+                    result["rcs_revocation_unconfirmed_at"] = result["retrieved_at"]
+                    if previous == "running":
+                        # Let the current POST finish while persisting the callback
+                        # for the terminal worker result or lease recovery.
+                        db.execute("UPDATE tasks SET result=? WHERE id=?", (encode(result), row["id"]))
+                        return "held"
             db.execute(
                 "UPDATE tasks SET state=?,result=?,lease=NULL WHERE id=?", (status, encode(result), row["id"])
             )
