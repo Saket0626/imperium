@@ -178,16 +178,16 @@ class LocalVoiceSession:
                 return None
             return json.loads(row[0])
 
-    def analysis_context_current(self, expected_context):
-        """Skip stale cadence without waiting for the analysis settings reader."""
+    def analysis_context_current(self, expected_context) -> bool | None:
+        """Check cadence context without waiting. None means the database is busy."""
         if self.closed or self.store.clock() >= self.expires:
             return False
         try:
             with self.store.read_db(timeout=0, snapshot=False) as db:
                 context, muted, review_required = voice_capture_policy(self.store, self.account_id, db=db)
                 return context == expected_context and not (muted or review_required)
-        except sqlite3.Error:
-            return False
+        except sqlite3.Error as error:
+            return None if _sqlite_busy(error) else False
 
     def carrier_playback_communication(self, expected_context):
         """Read the delivery preference without waiting for an analysis worker."""

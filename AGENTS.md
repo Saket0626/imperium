@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest analysis recovery evidence in docs/voice-analysis-lab.md.
+  A busy context read leaves speech at normal speed and discards that
+  cue. A fresh measurement can be used after a successful context
+  check. Owner disabled, $0.
+
 - Latest spoken receipt evidence in docs/voice-analysis-lab.md.
   Saved work status uses the selected voice speed. The browser reads
   the latest preference when preparing playback. Ordinary conversation

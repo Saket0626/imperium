@@ -181,13 +181,14 @@ class CaptureAnalysis:
             if not self._bound(binding) or self.sidecar is None or communication is None:
                 return {"extra_silence_ms": 0, "speed_factor": 1.0}
             cue = self.sidecar.take(binding, retain=True, allow=self._enabled(communication))
-            if (
-                cue is not None
-                and self.context is not None
-                and not self.session.analysis_context_current(self.context)
-            ):
-                self.sidecar.invalidate()
-                cue = None
+            if cue is not None and self.context is not None:
+                current = self.session.analysis_context_current(self.context)
+                if current is False:
+                    self.sidecar.invalidate()
+                elif current is None:
+                    self.sidecar.discard_cue(cue)
+                if current is not True:
+                    cue = None
             adjustment = cadence(cue, current=binding, now=self.clock())
             # An explicit saved speed always wins, including an explicit 1.0.
             speed = 1.0 if communication["voice"]["speed_explicit"] else adjustment.speed_factor

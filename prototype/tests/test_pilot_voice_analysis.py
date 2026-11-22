@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import socket
 import secrets
+import sqlite3
 from tempfile import TemporaryDirectory
 import threading
 import time
@@ -343,6 +344,49 @@ class VoiceAnalysisTests(unittest.TestCase):
         self.assertEqual(analysis.delivery(binding, settings), {"extra_silence_ms": 0, "speed_factor": 1.0})
         self.assertFalse(release.is_set())
         self.assertEqual(analysis.sidecar.snapshot()["retired_by"], "invalidated")
+
+    def test_busy_cadence_context_discards_cue_and_accepts_a_fresh_measurement(self):
+        self.preferences()
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        analysis = CaptureAnalysis(session, session.analysis_preferences, fixture="confusion")
+        self.addCleanup(analysis.close)
+        settings = validate_communication(self.store.account("owner")["preferences"]["communication"])
+        binding = analysis.start(settings, context=session.context_generation())
+        sidecar = analysis.sidecar
+        normal = {"extra_silence_ms": 0, "speed_factor": 1.0}
+        read_db = self.store.read_db
+
+        def offer_and_wait(count):
+            analysis.offer(bytes(3200), communication=settings)
+            deadline = time.monotonic() + 1
+            while sidecar.snapshot()["measurements"] < count and time.monotonic() < deadline:
+                time.sleep(0.005)
+            self.assertEqual(sidecar.snapshot()["measurements"], count)
+
+        def fail_context_read(code):
+            def read(**kwargs):
+                if kwargs == {"timeout": 0, "snapshot": False}:
+                    error = sqlite3.OperationalError("fixture context read failure")
+                    error.sqlite_errorcode = code
+                    raise error
+                return read_db(**kwargs)
+
+            return patch.object(self.store, "read_db", read)
+
+        offer_and_wait(1)
+        self.assertEqual(analysis.delivery(binding, settings)["speed_factor"], 0.9)
+        with fail_context_read(sqlite3.SQLITE_BUSY_RECOVERY):
+            self.assertEqual(analysis.delivery(binding, settings), normal)
+        self.assertIsNone(sidecar.snapshot()["retired_by"])
+        self.assertEqual(analysis.delivery(binding, settings), normal)
+        offer_and_wait(2)
+        self.assertEqual(analysis.delivery(binding, settings)["speed_factor"], 0.9)
+        with fail_context_read(sqlite3.SQLITE_CORRUPT):
+            self.assertEqual(analysis.delivery(binding, settings), normal)
+        self.assertEqual(sidecar.snapshot()["retired_by"], "invalidated")
+        self.assertEqual(analysis.delivery(binding, settings), normal)
+        self.assert_no_effects_or_scores()
 
     def test_asr_segment_does_not_cut_off_a_sentence_before_patience_finish(self):
         self.preferences()

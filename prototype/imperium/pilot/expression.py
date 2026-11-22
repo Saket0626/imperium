@@ -565,6 +565,12 @@ class ExpressionSidecar:
         """Interruption/reconnect/speaker change: drop all transient context now."""
         self._retire("invalidated")
 
+    def discard_cue(self, cue: ExpressionCue):
+        """Drop this measurement independently of newer worker results."""
+        with self._lock:
+            if self._cue is cue:
+                self._cue = None
+
     def _retire(self, status, *, failure_code=None):
         with self._lock:
             if self._stop.is_set() and status != "closed":

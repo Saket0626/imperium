@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — recover opted-in cadence after a busy context read
+
+- A nonblocking SQLite busy or locked result discards that cue and
+  keeps normal delivery. A fresh cue can adapt speech after the same
+  context verifies. The worker still authorizes each audio send.
+- The fixture kept the capture through simulated SQLite recovery,
+  discarded the original cue and accepted a fresh measurement. A
+  confirmed context change or other read failure still retires the
+  analysis. See docs/voice-analysis-lab.md.
+- All 755 packaged tests passed. The ordinary browser opt-in test
+  passed 10 of 10 alternating runs on the new wheel and 8 of 10
+  on the prior wheel.
+- Owner disabled, $0. The saved outbound SMS result is still HTTP 403.
+
 ## Active increment — use saved voice settings for spoken work status
 
 - The phone and browser use the saved voice speed for journal-backed

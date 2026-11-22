@@ -1,5 +1,59 @@
 # Expression sidecar in the local voice lab
 
+## Recover cadence after a busy context check
+
+The preceding browser diagnostic captured `SQLITE_BUSY_RECOVERY`
+during the nonblocking cadence context read. The prior wheel used
+normal speed and retired the session's analysis, so later measurements
+for the same capture were lost. A deterministic injected busy result
+reproduced that retirement.
+
+The context check now distinguishes a busy or locked read from a
+verified context change. During a busy read, VANCE uses normal speed
+and discards the specific cue. A later measurement can affect delivery
+after a fresh check confirms the context. The worker rechecks the
+capture's current opt-in and permissions before transmitting audio.
+An actual context change, mute or other read failure retires analysis.
+
+The fixture exercises normal delivery during the simulated recovery,
+no reuse of the discarded cue, and later adaptation on the same
+capture after a new measurement. Its simulated non-busy error still
+retires analysis. The existing context-switch tests also run against
+the wheel.
+
+Ten alternating runs of the browser opt-in check passed 8 of 10 times
+on the prior wheel and 10 of 10 on the new wheel. The injected recovery
+test measures the cue decision directly. The repeat counts describe
+this local run.
+
+A packaged Calendar call with local Vosk, SAPI and the scripted cue
+kept the clock reply at 0.9 and the verified receipt at 1.0. The
+recognizer matched both openings. One approved Friday fixture event
+was verified and the follow-up matched. Live Hume access, physical
+calls and human listening remain open. The owner task stayed disabled,
+the saved outbound result remained HTTP 403, and spending was $0.
+
+All 755 distinct packaged tests passed. Five focused checks passed
+in four repeats. Ruff, targeted mypy, compilation and dependency
+checks passed, and all 158 packaged runtime files matched source.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-analysis-recovery
+$wheel = (Get-Item .vance/wheels/voice-analysis-recovery/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k busy_cadence_context -k cached_cadence_is_neutral -k normal_command_opt_in -k phone_analysis_cannot test_pilot_voice_analysis test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_voice_service test_pilot_voice_capture test_pilot_voice_interruption test_pilot_voice_analysis test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_voice_contention test_pilot_voice_intake_time
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_profiles test_pilot_reply_evidence test_pilot_service
+& $python -m unittest -q test_pilot_voice_evaluation test_pilot_expression test_pilot_recognition_worker
+& $python ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --grade-openings --clock-before-progress --endpoint-ms 720 --analysis fixture
+```
+
+Evidence is indexed in `.vance/voice-analysis-recovery-evidence-index.json`.
+
 ## Use the saved voice speed for work status
 
 The previous wheel used 0.9 speed for the final verified Calendar
