@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — bind lead availability to its Google connection and lead
+
+- Meeting proposals and dispatch recheck the account's permission epoch,
+  workflow revision and exact lead on the availability proof. A replaced
+  Google connection cannot reuse the previous read.
+- Disconnect removes lead availability copies from the working journal
+  while retaining owner facts and exact action arguments. Startup repair
+  clears retired copies left by an older recorded disconnect.
+- A two-Calendar fixture cancelled the old approval and verified one
+  exact event on the new connection after a fresh read and approval.
+  Reopening submitted no second event. All 683 related packaged tests
+  passed. See docs/lead-workflows.md.
+- The owner runtime is disabled, and the prior Bandwidth rejection and
+  uncertain message are preserved. This increment used fixtures and $0.
+
 ## Active increment — carry Calendar coverage into saved results and meeting reviews
 
 - New Calendar availability receipts retain the provider's returned window.

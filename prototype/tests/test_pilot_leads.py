@@ -521,6 +521,166 @@ class LeadWorkflowTests(unittest.TestCase):
         self.assertFalse(workflow_dispatch_allowed(self.store, self.store.task(approved["id"])))
         self.assertEqual([name for name, _, _ in self.connector.calls], ["calendar.availability"] * 2)
 
+    def test_availability_cannot_cross_a_google_connection_change(self):
+        lead = self.intake()
+        prior = self.availability()
+        self.store.begin_google_connection_change("owner", "replacement-fixture")
+        self.assertTrue(self.store.finish_google_connection_change("owner", "replacement-fixture"))
+        current = self.availability()
+
+        with self.assertRaisesRegex(ProviderError, "meeting-availability-stale-or-conflicting"):
+            self.workflow.propose_meeting(lead["id"], self.meeting_args(), "prior-proof", availability=prior)
+        replacement = self.workflow.propose_meeting(
+            lead["id"], self.meeting_args(), "current-proof", availability=current
+        )
+        self.store.approve("owner", replacement["id"])
+        self.assertTrue(workflow_dispatch_allowed(self.store, self.store.task(replacement["id"])))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE lead_actions SET availability=? WHERE task_id=?",
+                (encode(prior.as_dict()), replacement["id"]),
+            )
+        self.assertFalse(workflow_dispatch_allowed(self.store, self.store.task(replacement["id"])))
+        self.assertEqual([name for name, _, _ in self.connector.calls], ["calendar.availability"] * 2)
+
+    def test_availability_scope_cannot_cross_leads_with_the_same_contact(self):
+        old = self.availability()
+        other = self.intake(event="other-test-lead")
+        with self.assertRaisesRegex(ProviderError, "meeting-availability-stale-or-conflicting"):
+            self.workflow.propose_meeting(other["id"], self.meeting_args(), "wrong-lead", availability=old)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+    def test_google_connection_change_removes_retired_lead_calendar_cache(self):
+        lead = self.intake()
+        task = self.workflow.propose_meeting(
+            lead["id"], self.meeting_args(), "before-change", availability=self.availability()
+        )
+        self.store.approve("owner", task["id"])
+        self.assertTrue(workflow_dispatch_allowed(self.store, self.store.task(task["id"])))
+        self.store.begin_google_connection_change("owner", "replacement-fixture")
+        with self.store.db() as db:
+            (saved,) = db.execute(
+                "SELECT availability FROM lead_actions WHERE task_id=?", (task["id"],)
+            ).fetchone()
+        self.assertIsNone(saved)
+        self.assertEqual(self.workflow.get(lead["id"])["fields"], lead["fields"])
+        self.assertEqual(self.store.task(task["id"])["state"], "cancelled")
+
+    def test_reopen_clears_old_lead_availability_but_keeps_current_scope(self):
+        lead = self.intake()
+        retired = self.workflow.propose_meeting(
+            lead["id"], self.meeting_args(), "retired-proof", availability=self.availability()
+        )
+        # Simulate a prior release that retired the account epoch without clearing this cache.
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET epoch=epoch+1 WHERE id='owner'")
+            db.execute(
+                "INSERT INTO google_disconnects(account_id,revision,cached_reads_cleared) VALUES('owner',1,3)"
+            )
+        fresh = self.availability()
+        current = self.workflow.propose_meeting(
+            lead["id"], self.meeting_args(), "current-proof", availability=fresh
+        )
+        reopened = Store(self.path, clock=self.clock)
+        with reopened.db() as db:
+            saved = dict(db.execute("SELECT task_id,availability FROM lead_actions"))
+        self.assertIsNone(saved[retired["id"]])
+        self.assertEqual(saved[current["id"]], encode(fresh.as_dict()))
+        self.assertEqual(reopened.task(retired["id"])["args"], retired["args"])
+
+    def test_fresh_meeting_after_google_reconnect_uses_only_the_new_calendar(self):
+        from cryptography.fernet import Fernet
+
+        from imperium.pilot.engine import Pilot
+        from imperium.pilot.google import (
+            CAPABILITIES,
+            SCOPES,
+            EncryptedTokenStore,
+            GoogleConnector,
+            publish_google_connection,
+        )
+        from test_pilot_google import GoogleHTTP
+
+        tokens = EncryptedTokenStore(Path(self.directory.name) / "google", Fernet.generate_key())
+        original = {
+            "access_token": "original-fixture-token",
+            "refresh_token": "original-fixture-refresh",
+            "expires_at": self.now + 3600,
+            "scopes": list(SCOPES),
+            "email": "first-google@example.test",
+            "subject": "first-fixture-subject",
+        }
+        first_version = tokens.save("owner", original)
+        first_calendar, second_calendar = GoogleHTTP(), GoogleHTTP()
+        calendars = {original["subject"]: first_calendar, "second-fixture-subject": second_calendar}
+
+        def connector(account):
+            return GoogleConnector(
+                account,
+                tokens,
+                session=calendars[tokens.load(account)["subject"]],
+                clock=self.clock,
+                connection_ready=lambda: self.store.google_connection_change(account) is None,
+            )
+
+        self.workflow.connector_factory = connector
+        lead = self.intake()
+        old_receipt = self.availability()
+        old = self.workflow.propose_meeting(
+            lead["id"], self.meeting_args(), "before-reconnect", availability=old_receipt
+        )
+        self.store.approve("owner", old["id"])
+        publish_google_connection(
+            self.store,
+            tokens,
+            "owner",
+            original
+            | {
+                "access_token": "new-fixture-token",
+                "email": "second-google@example.test",
+                "subject": "second-fixture-subject",
+            },
+            first_version,
+        )
+        self.assertEqual(self.store.task(old["id"])["state"], "cancelled")
+        with self.assertRaisesRegex(ProviderError, "meeting-availability-stale-or-conflicting"):
+            self.workflow.propose_meeting(
+                lead["id"], self.meeting_args(), "cannot-reuse", availability=old_receipt
+            )
+        current = self.workflow.propose_meeting(
+            lead["id"], self.meeting_args(), "after-reconnect", availability=self.availability()
+        )
+        self.assertEqual(current["state"], "proposed")
+        self.store.approve("owner", current["id"])
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms' AND state='waiting'", (self.now + 600,))
+
+        pilot = Pilot(
+            self.store, reasoner=None, sms_adapter=None, connector=connector, capabilities=CAPABILITIES
+        )
+        self.assertTrue(pilot.run_once())
+        self.assertEqual(self.store.task(current["id"])["state"], "verified")
+        self.assertEqual(first_calendar.create_count, 0)
+        self.assertEqual(first_calendar.events, {})
+        self.assertEqual(second_calendar.create_count, 1)
+        (created,) = second_calendar.events.values()
+        self.assertEqual(created["summary"], self.meeting_args()["summary"])
+        self.assertEqual(created["start"]["dateTime"], self.meeting_args()["start"])
+        self.assertEqual(created["end"]["dateTime"], self.meeting_args()["end"])
+        self.assertEqual(created["attendees"], [{"email": "test-contact@example.test"}])
+        self.assertTrue(
+            all(
+                fields["headers"]["Authorization"] == "Bearer new-fixture-token"
+                for _, _, fields in second_calendar.calls
+            )
+        )
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms' AND state='waiting'", (self.now + 600,))
+        self.store = pilot.store = Store(self.path, clock=self.clock)
+        self.assertFalse(pilot.run_once())
+        self.assertEqual(second_calendar.create_count, 1)
+
     def test_meeting_progression_requires_exact_external_event_evidence(self):
         lead = self.intake()
         task = self.workflow.propose_meeting(

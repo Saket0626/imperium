@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest lead Calendar connection evidence in docs/lead-workflows.md.
+  Availability stays bound to its lead and Google permission epoch.
+  Disconnect clears retired copies and fixture reconnection kept one
+  exact new booking. Owner disabled, $0.
+
 - Latest saved Calendar coverage evidence in docs/batch-a-evidence.md.
   Receipts carry returned bounds. Archived reads without those bounds report
   the gap and cannot authorize a lead meeting. Owner disabled, $0.

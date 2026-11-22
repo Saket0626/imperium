@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS google_disconnects (
 """
 
 # The existing cached_reads_cleared integer stores the cleanup version.
-GOOGLE_REPLY_CACHE_VERSION = 3
+GOOGLE_REPLY_CACHE_VERSION = 4
 
 
 def blocked(db, account_id, item_id):
@@ -559,6 +559,17 @@ def clear_google_reply_caches(db, account_id, *, old_epochs_only=False):
         )""",
         {"account": account_id},
     )
+    if _table(db, "lead_actions"):
+        db.execute(
+            """UPDATE lead_actions SET availability=NULL
+            WHERE account_id=:account AND availability IS NOT NULL AND (
+                NOT :old_epochs_only OR EXISTS (
+                    SELECT 1 FROM tasks AS t JOIN accounts AS a ON a.id=t.account_id
+                    WHERE t.id=lead_actions.task_id AND t.account_id=:account AND t.epoch<a.epoch
+                )
+            )""",
+            {"account": account_id, "old_epochs_only": int(old_epochs_only)},
+        )
 
 
 def repair_google_reply_caches(db):

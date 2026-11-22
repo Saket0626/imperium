@@ -94,6 +94,44 @@ a separate proposal with a fresh request ID. Existing approval and grant
 rules apply to that proposal. Reconcile an uncertain issued meeting before
 preparing a replacement. [Coverage verification](batch-a-evidence.md#keep-returned-calendar-bounds-with-saved-availability)
 
+### Bound availability after a Google reconnection
+
+A lead availability read records the owning account, active permission epoch,
+workflow revision and exact lead. A new Calendar proposal checks those values
+inside the proposal transaction. The worker repeats the scope check at the
+provider boundary. A replacement Google connection retires the old epoch,
+even when a fresh read grant covers the same calendar name. A different lead
+needs its own read, including when both lead records share a contact.
+
+Google disconnect or replacement clears the stored lead availability copies.
+The startup cleanup also removes retired copies for recorded older disconnects
+while retaining current-epoch evidence. Owner-supplied leads, exact action
+arguments and write reconciliation records remain available.
+
+Four regressions reproduced reuse after reconnection, reuse across leads,
+retained copies after disconnect and retained copies after journal reopen on
+the previous wheel. The packaged fixture also exercised the real connection
+publisher and the shared executor against separate fixture Calendars. The
+old approved proposal was cancelled, and an old availability result could
+not clear the new proposal or dispatch checks. After a fresh read and approval,
+the new connection recorded one event with the exact time and attendee. The
+old Calendar received zero writes, and reopening the journal caused no replay.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/lead-google-scope
+$wheel = (Get-Item .vance/wheels/lead-google-scope/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& ./.vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_leads test_pilot_privacy test_pilot_google test_pilot_google_review test_pilot_bandwidth_integration test_pilot_calendar_plan test_pilot_reply_evidence test_pilot_receipts test_pilot_service test_pilot_messages test_pilot_local_voice test_pilot_voice_service test_pilot_presence test_pilot_rbm test_pilot_rbm_runtime
+```
+
+The test reports and package hash are recorded in
+`.vance/lead-google-scope-evidence-index.json`. All 683 related packaged
+tests passed. Five focused checks passed four repetitions each. All 160
+wheel runtime files matched source. Lint, formatting, targeted typing,
+compilation and dependency checks passed. The two Calendar backends used
+fixture responses. Owner runtime disabled, $0.
+
 The Python proposal APIs accept an optional `due` Unix timestamp. The existing durable task queue stores the schedule. A stable `request_id` identifies one action per account/workflow: identical retries, including retries after the due time, return the same task. Reusing the ID for changed arguments, lead, configuration revision or explicit due time is rejected. A new request cannot be scheduled in the past or more than 366 days ahead.
 
 For `lead-followup`, `--due` takes an ISO 8601 time with an explicit UTC

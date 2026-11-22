@@ -5,6 +5,7 @@ populate facts, never permissions. Writes use the shared action executor.
 """
 
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from email.utils import getaddresses
@@ -171,7 +172,17 @@ def _destination_allowed(config, name, args):
     return False
 
 
-def _availability_matches(evidence, args, now, max_age):
+def _availability_scope(account_id, workflow_id, revision, epoch, lead_id):
+    return {
+        "account_id": account_id,
+        "workflow_id": workflow_id,
+        "config_revision": revision,
+        "account_epoch": epoch,
+        "lead_id": lead_id,
+    }
+
+
+def _availability_matches(evidence, args, now, max_age, *, scope):
     if (
         type(evidence) is not dict
         or evidence.get("verified") is not True
@@ -187,6 +198,7 @@ def _availability_matches(evidence, args, now, max_age):
         row = data["calendars"][args.get("calendar_id", "primary")]
         if (
             not 0 <= age <= max_age
+            or data.get("lead_scope") != scope
             or not low.timestamp() <= start < end <= high.timestamp()
             or row.get("errors")
             or type(row.get("busy")) is not list
@@ -248,10 +260,22 @@ def workflow_dispatch_allowed(store, task):
             or not _destination_allowed(config, current["name"], current["arguments"])
         ):
             return False
-        if action["kind"] == "meeting" and not _availability_matches(
-            json.loads(action["availability"]), current["arguments"], now, config["availability_max_age"]
-        ):
-            return False
+        if action["kind"] == "meeting":
+            scope = _availability_scope(
+                task["account_id"],
+                action["workflow_id"],
+                config_row["revision"],
+                account["epoch"],
+                action["lead_id"],
+            )
+            if not _availability_matches(
+                json.loads(action["availability"]),
+                current["arguments"],
+                now,
+                config["availability_max_age"],
+                scope=scope,
+            ):
+                return False
         approved = task.get("approved_until") is not None and task["approved_until"] > now
         return approved or _scoped_permission(
             store, task["account_id"], current["name"], current["arguments"]
@@ -527,7 +551,7 @@ class LeadWorkflow:
             if callable(getattr(connector, "close", None)):
                 connector.close()
 
-    def _read(self, connector, name, args, operation_id, *, config_revision=None):
+    def _read(self, connector, name, args, operation_id, *, config_revision=None, availability_for=None):
         self._require_active()
         revision, _ = self._current_config()
         if config_revision is not None and config_revision != revision:
@@ -552,8 +576,14 @@ class LeadWorkflow:
                 not isinstance(result, Evidence)
                 or not result.verified
                 or (result.provider, result.operation) != ("google", name)
+                or type(result.data) is not dict
             ):
                 raise ProviderError("lead-source-unverified")
+            if availability_for is not None:
+                scope = _availability_scope(
+                    self.account_id, self.workflow_id, revision, epoch, availability_for
+                )
+                result = replace(result, data=result.data | {"lead_scope": scope})
             outcome = "verified"
             return result
         except ProviderError as error:
@@ -694,6 +724,12 @@ class LeadWorkflow:
             db.execute("BEGIN IMMEDIATE")
             if not self._active(revision=revision, epoch=epoch):
                 raise ProviderError("lead-workflow-changed")
+            if kind == "meeting":
+                scope = _availability_scope(self.account_id, self.workflow_id, revision, epoch, lead["id"])
+                if not _availability_matches(
+                    availability, args, self.store.clock(), config["availability_max_age"], scope=scope
+                ):
+                    raise ProviderError("meeting-availability-stale-or-conflicting")
             old = db.execute(
                 "SELECT task_id,action,lead_id,revision,due FROM lead_actions WHERE account_id=? AND workflow_id=? AND request_id=?",
                 (self.account_id, self.workflow_id, request_id),
@@ -792,6 +828,7 @@ class LeadWorkflow:
                 args,
                 identity(lead_id, request_id),
                 config_revision=revision,
+                availability_for=lead_id,
             )
 
     def propose_meeting(self, lead_id, event_args, request_id, *, availability, due=None):
@@ -808,8 +845,6 @@ class LeadWorkflow:
         if not isinstance(availability, Evidence):
             raise ProviderError("meeting-availability-unverified")
         proof = availability.as_dict()
-        if not _availability_matches(proof, args, self.store.clock(), config["availability_max_age"]):
-            raise ProviderError("meeting-availability-stale-or-conflicting")
         name = "calendar.update" if "event_id" in args else "calendar.create"
         return self._propose(
             lead, name, args, request_id, due=due, availability=proof, config_revision=revision
