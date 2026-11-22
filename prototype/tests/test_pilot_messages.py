@@ -290,20 +290,26 @@ class SharedMessagesTests(unittest.TestCase):
         self.pilot.sms_adapter.handoff_available = lambda account: True
         command = "Text me instead."
 
-        def handoff():
+        def handoff(session):
             return session.generate(command, *session.begin(command))["text"]
 
-        self.assertIn("queued a text", handoff())
+        self.assertIn("queued a text", handoff(session))
         self.drain()
         operation, text = self.outbox[0]
         self.assertEqual(text, "We can pick up here by text.")
         self.assertEqual(self.store.task(operation)["state"], "submitted")
         self.assertEqual(self.delivery(operation), "reconciled")
         self.assertEqual(self.store.task(operation)["state"], "delivered")
-        self.assertIn("queued a text", handoff())
+        self.assertIn("was delivered", handoff(session))
+        self.drain()
+        self.assertEqual(len(self.outbox), 1)
+        session.close()
+        fresh = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(fresh.close)
+        self.assertIn("queued a text", handoff(fresh))
         self.grant = None
         self.drain()
-        self.assertIn("couldn't start", handoff())
+        self.assertIn("couldn't start", handoff(fresh))
         self.assertEqual(len(self.outbox), 1)
         self.assertFalse(self.sms_attempts)
         self.assertEqual(self.model_inputs, [])

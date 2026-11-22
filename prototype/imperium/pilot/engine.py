@@ -33,7 +33,6 @@ from .receipts import render_receipt
 from . import contacts, leads, privacy, public_briefing, revisions
 from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
 from .work_status import (
-    HOME_STATUS_TOOL,
     LATEST_BRIEFING_TOOL,
     UNCONFIRMED_WRITE_DETAIL,
     google_write_issuing,
@@ -796,8 +795,10 @@ class Pilot:
         return self.store.current(task)
 
     def _action(self, task):
+        from .presence import COMPANY_CAPABILITIES
+
         name, args = task["args"]["name"], task["args"]["arguments"]
-        if name in INTERNAL_READ_CAPABILITIES or name == HOME_STATUS_TOOL:
+        if name in INTERNAL_READ_CAPABILITIES or name in COMPANY_CAPABILITIES:
             raise ProviderError("internal-read-not-dispatchable")
         if name == "calendar.plan":
             raise ProviderError("calendar-plan-not-dispatchable")

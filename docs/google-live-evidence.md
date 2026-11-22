@@ -5,6 +5,11 @@ invoked by the private setup runner. They do not establish the complete live
 SMS → reasoning → authorized action → phone reply path. No placeholder phone
 account or standing runtime grant was created to perform them.
 
+The [November 22 rehearsal](batch-a-evidence.md#rehearse-authenticated-sms-against-live-calendar-availability)
+also reached live Calendar from an authenticated SMS fixture and matched
+the saved result to Google's response. That run used a read-only Calendar
+request after separate fixture approval and delivered two fixture SMS parts.
+
 ## Connection
 
 The owner finished the Desktop PKCE consent flow at **17:03:36 UTC**. A new local

@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest Batch A live Calendar evidence in docs/batch-a-evidence.md. One
+  exact read used an isolated copy of the owner connection after authenticated
+  fixture review and approval. Carrier 403 still open, owner disabled, $0.
+
 - Latest rehearsal conditions evidence in docs/company-offline-analogs.md.
   Saved link read is bound to the active context. Explicit live-reading
   questions get a local unavailable result. The two-person lab is next.

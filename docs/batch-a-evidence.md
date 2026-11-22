@@ -5,6 +5,75 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Rehearse authenticated SMS against live Calendar availability
+
+On November 22, 2026 at 23:20 UTC, the packaged pilot processed a challenge,
+an availability request and an approval through the real Bandwidth callback
+parser with fixture credentials, phone numbers and delivery events. The
+request selected a one-hour past window on the owner's primary Google
+Calendar. It used the exact Calendar planner and a copied OAuth connection
+in a temporary journal. The original owner connection and journal were
+preserved.
+
+Intake produced the exact proposed time range and selected calendar before
+any Google request. The unauthenticated approval got HTTP 403 from the local
+callback and left the proposal pending. After fixture delivery of the review,
+the authenticated approval released one Google token refresh and one live
+Freebusy read. Both returned HTTP 200. The persisted receipt matched Google's
+selected-calendar data and kept the exact reviewed time range. Two
+fixture delivery parts carried the natural result. Repeating the approval
+made zero additional Google reads.
+
+The probe's HTTP session allowed the OAuth refresh and this exact read only.
+No Google event was written, and no provider SMS or handset interaction was
+used. The result record contains sanitized status and equality checks. It
+omits appointment data, phone numbers and credentials. The Calendar operation
+uses an HTTP POST endpoint for a read. [Google Freebusy reference](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query)
+· [Calendar API usage limits](https://developers.google.com/workspace/calendar/api/guides/quota)
+
+```powershell
+$wheel = (Get-Item .vance/wheels/company-conditions-final/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& ./.vance/activity-env/Scripts/python.exe .vance/rehearse-sms-live-calendar.py fixture sms-calendar-fixture-replay
+```
+
+The live arm used the same script in `live` mode in a child process with the
+existing DPAPI-protected encryption key. The saved private PowerShell launcher
+reproduces that setup. Reusing the existing report name exits before opening
+the token journal. The rehearsal exited and removed its temporary journals.
+The reports and hashes are indexed in `.vance/sms-calendar-live-evidence-index.json`.
+
+The broader regression exposed an outdated assertion that Company offered
+only home-draft status. The revised test checks the three Company reads,
+that they are read-only, and that normal work stays out of the response.
+The action executor now rejects the whole Company read catalog at its
+entry point. On the previous wheel, the guide and conditions tasks missed
+that explicit rejection. The corrected Calendar fixture also passed on the
+new wheel. The targeted engine type check reports the same existing
+`isinstance` argument diagnostic on both revisions.
+
+The native handoff regression also retained a pre-reuse expectation. The
+updated test confirms that a repeat in the same voice session reports the
+original delivery and sends nothing. It then opens a fresh session, queues
+an independent handoff, withdraws the native grant before dispatch, and
+checks that the other SMS route stays unused. That test passed against
+both the previous and updated wheel.
+
+All 649 related packaged tests passed on the final wheel. Three focused
+checks passed four repetitions each. All 160 packaged runtime files matched
+source. Lint, formatting, compilation and dependency checks passed.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/company-executor-fence
+$wheel = (Get-Item .vance/wheels/company-executor-fence/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& ./.vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_number_verification test_pilot_sms_parts test_pilot_google test_pilot_google_review test_pilot_calendar_plan test_pilot_reply_evidence test_pilot_privacy test_pilot_presence test_pilot_reasoning test_pilot_service test_pilot_voice_service test_pilot_rbm_runtime test_pilot_messages
+```
+
+The owner runtime stayed disabled. Spending remained $0. The existing carrier
+403 still needs clarification before the distinct handset rehearsal.
+
 ## Continue a Calendar draft after a guest question
 
 When the Calendar planner has a valid meeting draft and its guest list

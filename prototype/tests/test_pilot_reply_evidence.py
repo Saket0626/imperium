@@ -682,7 +682,11 @@ class ReplyEvidenceTests(unittest.TestCase):
         self.status_plan(task_id=task_id)
         self.sms("Company on private-crew")
         result = self.voice("Look up the normal work record.")
-        self.assertEqual(self.model.contexts[-1]["capabilities"], work_status.HOME_CAPABILITIES)
+        capabilities = self.model.contexts[-1]["capabilities"]
+        self.assertEqual(
+            set(capabilities), {work_status.HOME_STATUS_TOOL, "company.guide", "company.conditions"}
+        )
+        self.assertTrue(all(capability["mutation"] is False for capability in capabilities.values()))
         self.assertIn("Company off", result["text"])
         self.assertNotIn(PAYLOAD["to"], result["text"])
         self.assertIsNone(result["action_id"])
@@ -690,7 +694,12 @@ class ReplyEvidenceTests(unittest.TestCase):
     def test_internal_read_can_never_be_dispatched_as_a_persisted_action(self):
         task_id = self.proposal()
         self.status_plan(task_id=task_id)
-        for action in (self.model.plan["action"], {"name": work_status.HOME_STATUS_TOOL, "arguments": {}}):
+        for action in (
+            self.model.plan["action"],
+            {"name": work_status.HOME_STATUS_TOOL, "arguments": {}},
+            {"name": "company.guide", "arguments": {"topic": "link"}},
+            {"name": "company.conditions", "arguments": {"scope": "link"}},
+        ):
             with self.subTest(capability=action["name"]):
                 with self.store.db() as db:
                     db.execute("UPDATE tasks SET args=? WHERE id=?", (encode(action), task_id))

@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Verification increment — exercise the real Calendar read from an SMS fixture
+
+- The packaged worker used the owner's existing Google grant in a temporary
+  copy after an exact approval on an authenticated SMS fixture. One token
+  refresh and one Calendar Freebusy read returned HTTP 200. Unauthenticated
+  approval made zero reads. Repeated approval made zero additional reads.
+- The saved result matched the actual Google response and two result parts
+  received fixture delivery callbacks. No Google event or provider SMS was
+  submitted. The owner connection and SMS journals were preserved. See
+  docs/batch-a-evidence.md.
+- The broader run exposed a stale Company catalog assertion. The corrected
+  test preserves private work separation and confirms the catalog is read-only.
+  The action worker now rejects each Company read at entry. The native handoff
+  test checks repeat delivery and a fresh handoff revoked before dispatch.
+  All 649 related packaged tests passed.
+- The handset path still needs Bandwidth to confirm SMS enablement and
+  credential access for the existing Build number. Owner disabled, $0.
+
 ## Active increment — report current rehearsal conditions from saved state
 
 - Company reads the simulated link as unconfirmed, online or offline and
