@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest stale Calendar review evidence in docs/action-corrections.md.
+  A repeated date-only correction reads the exact current event before a
+  new review. A changed clock needs clarification, and Google disconnect
+  clears the read and cancels pending work. Owner disabled, $0.
+
 - Latest Calendar readback evidence in docs/action-corrections.md.
   The original receipt can be delivered during a repeat request. A later
   correction updates that same event after fresh review. A changed event

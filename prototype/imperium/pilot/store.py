@@ -1376,6 +1376,7 @@ class Store:
         current,
         source="voice",
         revision_id=None,
+        current_calendar_event=None,
         calendar_plan=None,
         mail_contact=None,
         messages_binding=None,
@@ -1425,7 +1426,9 @@ class Store:
             from .revisions import commit_replacement, link_action
 
             if revision_id:
-                commit_replacement(db, account_id, revision_id, action_id, name, args)
+                commit_replacement(
+                    db, account_id, revision_id, action_id, name, args, current_event=current_calendar_event
+                )
             link_action(db, account_id, event_id, action_id)
             preferences = json.loads(
                 db.execute("SELECT preferences FROM accounts WHERE id=?", (account_id,)).fetchone()[0]

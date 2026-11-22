@@ -469,6 +469,7 @@ def clear_google_reply_caches(db, account_id, *, old_epochs_only=False):
             AND (
                 (kind='action' AND json_extract(args,'$.name') IN
                     ('gmail.read','gmail.search','calendar.list','calendar.availability'))
+                OR (kind='revision_reconcile' AND json_type(result,'$.calendar_snapshot')='object')
                 OR (kind='briefing' AND EXISTS (
                     SELECT 1 FROM json_each(tasks.result,'$.sources') AS source
                     WHERE CASE WHEN source.type='object' THEN json_extract(source.value,'$.category') END='meetings'

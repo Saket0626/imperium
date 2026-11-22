@@ -292,6 +292,16 @@ _EVENTS = {
         "robotic": "Original booking unverified in Google Calendar. Change on hold.",
         "friend": "I couldn't verify the original booking in Google Calendar, so the change is on hold.",
     },
+    "calendar_refresh_checking": {
+        "butler": "I will check the current booking in Google Calendar before preparing another review.",
+        "robotic": "Checking the current booking in Google Calendar. A fresh review is required.",
+        "friend": "I'm checking the current booking in Google Calendar before preparing a new review.",
+    },
+    "calendar_refresh_unverified": {
+        "butler": "I could not prepare a new review from the current booking. The change is on hold.",
+        "robotic": "Fresh review unavailable. The change is on hold.",
+        "friend": "I couldn't prepare a new review from the current booking, so the change is on hold.",
+    },
     "calendar_correction_review": {
         "butler": "Google Calendar confirmed the original booking. I have prepared an update to that event. ",
         "robotic": "Original booking confirmed in Google Calendar. Update drafted. ",

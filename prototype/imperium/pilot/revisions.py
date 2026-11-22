@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from .contracts import ProviderError
 from .presence import private_action
-from .store import encode, identity
+from .store import encode, identity, utc
 
 
 def receipt_matches(original, evidence):
@@ -79,6 +79,14 @@ def receipt_matches(original, evidence):
         except (KeyError, TypeError, ValueError, AttributeError):
             return False
     return False
+
+
+def stale_calendar_update(task):
+    return (
+        task.get("state") == "failed"
+        and task.get("error") == "calendar-version-changed"
+        and task["args"]["name"] == "calendar.update"
+    )
 
 
 EXPLICIT = re.compile(r"(?is)^revise\s+([a-f0-9]{32})\s*:\s*(.{1,1900})$")
@@ -582,6 +590,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
             "revision_reconcile",
             {
                 "revision_id": revision_id,
+                **({"calendar_refresh": True} if stale_calendar_update(original_data) else {}),
                 **({"messages_binding": messages_binding} if messages_binding is not None else {}),
                 **({"voice_review_native": True} if voice_review_native else {}),
             },
@@ -647,7 +656,10 @@ def reply_before_model(revision, *, preferences=None, channel="sms"):
         if original and original["args"]["name"] in {"calendar.create", "calendar.update"}:
             from .profiles import render_event
 
-            event = "calendar_correction_checking" if checking else "calendar_correction_unverified"
+            if stale_calendar_update(original):
+                event = "calendar_refresh_checking" if checking else "calendar_refresh_unverified"
+            else:
+                event = "calendar_correction_checking" if checking else "calendar_correction_unverified"
             return render_event(event, preferences=preferences, channel=channel)
         if not checking:
             return (
@@ -722,6 +734,8 @@ def context_memory(revision):
 
 
 def base_arguments(revision):
+    if revision.get("current_event") is not None:
+        return dict(revision["current_event"])
     original = revision["original"]
     before = dict(original["args"]["arguments"])
     if original["state"] == "verified" and original["args"]["name"] in {"calendar.create", "calendar.update"}:
@@ -969,6 +983,20 @@ def canonical_replacement(revision, name, arguments, text):
 def validate_replacement(revision, name, arguments):
     original = revision["original"]
     operation = original["args"]["name"]
+    current_event = revision.get("current_event")
+    if current_event is not None:
+        previous = original["args"]["arguments"]
+        return (
+            stale_calendar_update(original)
+            and revision["state"] == "reconcile-required"
+            and name == "calendar.update"
+            and current_event["event_id"] == previous["event_id"]
+            and current_event["calendar_id"] == previous.get("calendar_id", "primary")
+            and all(
+                arguments.get(key) == current_event[key] for key in current_event.keys() - {"start", "end"}
+            )
+            and arguments.keys() == current_event.keys()
+        )
     if original["state"] == "verified" and operation in {"calendar.create", "calendar.update"}:
         receipt = original["result"] or {}
         data = receipt.get("data", {})
@@ -1021,7 +1049,7 @@ def clarification_reply(revision, reply, *, trusted=False):
     )
 
 
-def commit_replacement(db, account_id, revision_id, action_id, name, arguments):
+def commit_replacement(db, account_id, revision_id, action_id, name, arguments, *, current_event=None):
     row = db.execute(
         "SELECT r.*,a.epoch live_epoch,a.enabled FROM action_revisions r JOIN accounts a ON a.id=r.account_id "
         "WHERE r.id=? AND r.account_id=?",
@@ -1039,7 +1067,9 @@ def commit_replacement(db, account_id, revision_id, action_id, name, arguments):
     original = dict(target)
     original["args"] = json.loads(original["args"])
     original["result"] = json.loads(original["result"]) if original["result"] else None
-    if not validate_replacement({"original": original, "state": row["state"]}, name, arguments):
+    if not validate_replacement(
+        {"original": original, "state": row["state"], "current_event": current_event}, name, arguments
+    ):
         raise ProviderError("revision-replacement-requires-review")
     db.execute(
         "UPDATE action_revisions SET state='replacement-proposed',replacement_id=? WHERE id=?",
@@ -1048,7 +1078,7 @@ def commit_replacement(db, account_id, revision_id, action_id, name, arguments):
     db.execute("DELETE FROM revision_focus WHERE account_id=? AND revision_id=?", (account_id, revision_id))
 
 
-def _finish_reconciliation(pilot, db, job, original, *, result, reply):
+def _finish_reconciliation(pilot, db, job, original, *, result, reply, current_event=None):
     """Finish the read and publish a complete date-only review in one transaction."""
     from .engine import validate_arguments
     from .presence import current_db
@@ -1073,7 +1103,9 @@ def _finish_reconciliation(pilot, db, job, original, *, result, reply):
     ):
         try:
             plan = date_only_plan(
-                {"original": original, "state": source["state"]}, source["content"], exact=True
+                {"original": original, "state": source["state"], "current_event": current_event},
+                source["content"],
+                exact=True,
             )
         except ProviderError as error:
             if error.code not in {
@@ -1085,6 +1117,17 @@ def _finish_reconciliation(pilot, db, job, original, *, result, reply):
                 raise
             reply = clarification_reply({"original": original}, date_clarification(error), trusted=True)
             plan = None
+        if current_event is not None and plan:
+            previous = original["args"]["arguments"]
+            desired = plan["action"]["arguments"]
+            same_window = desired["timezone"] == previous.get("timezone") and all(
+                datetime.fromisoformat(desired[key])
+                == datetime.fromisoformat(previous[key].replace("Z", "+00:00"))
+                for key in ("start", "end")
+            )
+            if not same_window:
+                reply = "The current timing changes the proposed move. Please give the exact date, time and time zone for a new request."
+                plan = None
         messages = pilot.messages.get(account_id)
         if plan and (binding is None or messages is not None and messages.current(binding)):
             action = plan["action"]
@@ -1104,6 +1147,7 @@ def _finish_reconciliation(pilot, db, job, original, *, result, reply):
                         current=lambda: current_db(db, account_id, source["event_id"]),
                         source="voice" if job["args"].get("voice_review_native") else "Calendar correction",
                         revision_id=revision_id,
+                        current_calendar_event=current_event,
                         messages_binding=binding,
                         _db=db,
                     )
@@ -1111,6 +1155,56 @@ def _finish_reconciliation(pilot, db, job, original, *, result, reply):
                         result["replacement_id"], reply = replacement, None
     if not store.finish(job, "verified", result=result, reply=reply, _db=db):
         raise ProviderError("revision-reconciliation-expired")
+
+
+def _refresh_stale_calendar(pilot, job, original, current):
+    from .google import GoogleConnector
+    from .presence import current_db
+
+    store, account_id = pilot.store, job["account_id"]
+    revision_id, binding = job["args"]["revision_id"], job["args"].get("messages_binding")
+
+    def authorized():
+        if not current() or not pilot.messages_binding_current(account_id, binding):
+            return False
+        with store.read_db() as db:
+            focus = db.execute(
+                "SELECT r.event_id FROM revision_focus f JOIN action_revisions r ON r.id=f.revision_id "
+                "WHERE f.account_id=? AND r.id=?",
+                (account_id, revision_id),
+            ).fetchone()
+            return focus is not None and current_db(db, account_id, focus[0])
+
+    if pilot.connector is None:
+        raise ProviderError("revision-connection-not-configured")
+    with pilot.connected(account_id) as connector:
+        if not isinstance(connector, GoogleConnector):
+            raise ProviderError("revision-calendar-refresh-unavailable")
+        snapshot = connector.current_event_for_date_review(original["args"]["arguments"], authorized)
+    observed_at = utc(store.clock())
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not authorized():
+            raise ProviderError("revision-reconciliation-expired")
+        _finish_reconciliation(
+            pilot,
+            db,
+            job,
+            original,
+            result={
+                "revision_id": revision_id,
+                "original_task": original["id"],
+                "calendar_snapshot": {
+                    "provider": "google",
+                    "retrieved_at": observed_at,
+                    "calendar_id": snapshot["calendar_id"],
+                    "event_id": snapshot["event_id"],
+                    "etag": snapshot["etag"],
+                },
+            },
+            reply="I checked the current booking. Please repeat the exact date change for a fresh review.",
+            current_event=snapshot,
+        )
 
 
 def reconcile(pilot, job):
@@ -1135,6 +1229,9 @@ def reconcile(pilot, job):
             "SELECT target_id FROM action_revisions WHERE id=?", (revision_id,)
         ).fetchone()[0]
     original = store.task(target_id)
+    if stale_calendar_update(original):
+        _refresh_stale_calendar(pilot, job, original, current)
+        return
     from .contracts import Evidence
 
     if original["state"] == "verified" and receipt_matches(original, original["result"]):

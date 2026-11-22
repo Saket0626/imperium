@@ -45,6 +45,7 @@ def replay(
     period="pm",
     correction_gain=None,
     race=None,
+    refresh_stale=None,
 ):
     phrase = phrase or _PHRASES[kind]
     audio = synthesize(
@@ -84,6 +85,7 @@ def replay(
             period=period,
             correct=bool(correction_audio),
             race=race,
+            refresh_stale=refresh_stale,
         )
     except (AssertionError, TimeoutError, ConnectionClosed) as error:
         segments = []
@@ -114,6 +116,7 @@ def replay(
         "real_provider_calls": 0,
         "spending_usd": 0,
         "race": race,
+        "refresh_stale": refresh_stale,
         **result,
         **(
             {
@@ -138,12 +141,23 @@ def main():
     mode.add_argument("--correct-reviewed", action="store_true")
     mode.add_argument("--race-reviewed", action="store_true")
     mode.add_argument("--finish-during-repeat", action="store_true")
+    mode.add_argument("--refresh-stale", action="store_true")
     args = parser.parse_args()
+    refresh_scenarios = ()
     worker_scenarios = ()
     if args.race_reviewed:
         worker_scenarios = ("before-issue", "after-issue", "after-acceptance") * 2
     elif args.finish_during_repeat:
         worker_scenarios = ("before-repeat", "stale-review") * 2
+    elif args.refresh_stale:
+        refresh_scenarios = (
+            "approve",
+            "clock-changed",
+            "disconnected",
+            "disconnect-after-review",
+            "plain-approve",
+        )
+        worker_scenarios = ("stale-review",) * len(refresh_scenarios)
     reviewed = args.correct_reviewed or bool(worker_scenarios)
     if args.whisper is None and not reviewed:
         parser.error("--whisper is required for the Calendar answer comparisons")
@@ -196,6 +210,7 @@ def main():
                 period=period,
                 correction_gain=gain,
                 race=race,
+                refresh_stale=refresh_scenarios[index] if refresh_scenarios else None,
             )
             if form:
                 accepted = _PERIOD_WORDS[period]

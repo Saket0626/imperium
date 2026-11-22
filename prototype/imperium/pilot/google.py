@@ -881,6 +881,58 @@ class GoogleConnector:
         )
         return self._finish_verified(operation_id, digest, evidence, authorized)
 
+    def current_event_for_date_review(self, previous, authorized):
+        """Read the exact previously reviewed event without revisiting its write journal."""
+        _validate(previous, CAPABILITIES["calendar.update"]["parameters"])
+        event_id, calendar = previous["event_id"], previous.get("calendar_id", "primary")
+        if not _IDENTIFIER.fullmatch(event_id):
+            raise ProviderError("invalid-event-id")
+        authority = _GoogleAuthority(authorized, self.tokens.revision(self.account_id))
+        event = self._call(
+            [CALENDAR_EVENTS],
+            authority,
+            "GET",
+            CALENDAR_URL
+            + "/calendars/"
+            + self._calendar_id(calendar)
+            + "/events/"
+            + quote(event_id, safe=""),
+        )
+        if event.get("id") != event_id:
+            raise ProviderError("invalid-google-response")
+        if (
+            event.get("status") != "confirmed"
+            or event.get("eventType", "default") != "default"
+            or event.get("recurrence")
+            or event.get("recurringEventId")
+            or event.get("locked")
+            or event.get("attendeesOmitted")
+            or event.get("attendees", []) != []
+        ):
+            raise ProviderError("calendar-fresh-event-needs-manual-review")
+        try:
+            start, end = event["start"], event["end"]
+            zone = start.get("timeZone") or end.get("timeZone") or previous["timezone"]
+            if any(point.get("timeZone", zone) != zone for point in (start, end)):
+                raise ValueError()
+            local = ZoneInfo(zone)
+            current = {
+                "calendar_id": calendar,
+                "event_id": event_id,
+                "etag": event["etag"],
+                "summary": event["summary"],
+                "start": self._instant(start["dateTime"]).astimezone(local).isoformat(),
+                "end": self._instant(end["dateTime"]).astimezone(local).isoformat(),
+                "timezone": zone,
+                "attendees": [],
+                "send_updates": "none",
+            }
+            _validate(current, CAPABILITIES["calendar.update"]["parameters"])
+            self._event_payload(current, "", "", update=True)
+        except (AttributeError, KeyError, TypeError, ValueError, ProviderError):
+            raise ProviderError("calendar-fresh-event-needs-manual-review") from None
+        return current
+
     def _get_message(self, message_id, authorized, *, format="full"):
         if type(message_id) is not str or not _MESSAGE_IDENTIFIER.fullmatch(message_id):
             raise ProviderError("invalid-message-id")

@@ -1211,6 +1211,11 @@ class Pilot:
                 message = render_event(
                     "calendar_review_stale", preferences=self.store.account(task["account_id"])["preferences"]
                 )
+            elif task["kind"] == "revision_reconcile" and task["args"].get("calendar_refresh"):
+                message = render_event(
+                    "calendar_refresh_unverified",
+                    preferences=self.store.account(task["account_id"])["preferences"],
+                )
             else:
                 message = render_event(
                     "uncertain" if failure.uncertain else "failed",

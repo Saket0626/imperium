@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — reread an event after a stale Calendar review
+
+- An explicit repeated date correction now reads the exact event version.
+  The new review keeps outside title and description changes, preserves
+  the failed attempt, and requires fresh delivery and approval before
+  dispatch. The renewed patch uses the version returned by the fresh read.
+- An outside time change needs clarification. Disconnect during the read
+  discards it and prevents a proposal. Disconnect after review cancels it
+  and clears the saved read receipt. No stale approval can issue a write.
+- Five signed synthetic voice and RCS replays passed. Focused source
+  138/138, exact package 410/410 and 158 runtime files matched source.
+- The renewed review currently applies to confirmed timed events without
+  guests or recurrence. The next live acceptance gate remains the exact
+  route from the approved owner's handset through a provider-confirmed
+  action and receipt. Owner task disabled, $0.
+  [Stale-review evidence](docs/action-corrections.md#recheck-the-current-calendar-event-after-a-stale-review)
+
 ## Active increment — keep Calendar receipts visible during spoken readback
 
 - The signed fixture delivered a verified Friday receipt while the caller

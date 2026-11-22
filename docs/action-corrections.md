@@ -283,6 +283,48 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 ./.vance/activity-env/Scripts/python.exe ops/probe_phone_delivered_calendar_clock.py --source wheel --model .vance/vosk-acoustic-window/6 --output .vance/calendar-verified-during-readback-replay.jsonl --finish-during-repeat
 ```
 
+## Recheck the current Calendar event after a stale review
+
+After an update fails because the event changed, repeat the date-only
+correction in the same thread or send `REVISE <task ID>: Saturday of that
+week, same time.` VANCE reads the exact event from the failed proposal.
+It keeps the failed proposal and approval in the journal and offers a
+fresh review for the current event version. The read cannot dispatch an
+update. Delivery of the new review and a new approval are required.
+
+The retry preserves the current title and leaves the description in
+Calendar. This path handles confirmed, timed,
+nonrecurring events without guests. A changed time or time zone that would
+change the intended move asks for an exact new request. A guest list,
+recurrence, all-day event, or missing proof leaves the change on hold.
+At dispatch the connector uses the newly reviewed version, with an
+`If-Match` header when it sends the patch.
+[Google Calendar version rules](https://developers.google.com/workspace/calendar/api/guides/version-resources)
+· [Calendar event read](https://developers.google.com/workspace/calendar/api/v3/reference/events/get).
+
+The previous package did not reread the event when the owner repeated
+the stale correction. The signed fixture now verifies the new read, the
+fresh approval, the event's exact final time, and preservation of an
+outside title and description edit. It also checks a changed clock,
+disconnection while the read is in flight, and disconnection after review.
+Disconnect clears the saved read receipt and cancels the queued review.
+The read receipt records provider, event, version and retrieval time.
+
+Five signed loopback audio replays passed on the exact package. Two refreshed
+the review and updated the same event after approval. Three controls made
+zero updates. Focused source passed 138 tests and the packaged regression
+passed 410, with all 158 runtime files matching source. The existing engine
+type diagnostic reproduced on the baseline. Actual handset and carrier-call
+verification remain open.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/stale-calendar-refresh-final
+$wheel = Get-Item .vance/wheels/stale-calendar-refresh-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_revisions test_pilot_bandwidth_voice test_pilot_calendar_plan test_pilot_messages test_pilot_voice_interruption test_pilot_windows_phone_synth test_pilot_render_grade test_pilot_profiles test_pilot_google test_pilot_privacy
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_delivered_calendar_clock.py --source wheel --model .vance/vosk-acoustic-window/6 --output .vance/stale-calendar-refresh-replay.jsonl --refresh-stale
+```
+
 ## User behavior
 
 After a request, `actually, Friday`, `make that Friday`, or `change that to Friday`

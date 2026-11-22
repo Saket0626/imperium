@@ -388,6 +388,125 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_spoken_calendar_restatement_reports_stale_review_without_overwriting(self):
         self.stream_text_clock_answer("period", "before", correct=True, race="stale-review")
 
+    def test_new_rcs_review_preserves_outside_edits_after_stale_phone_update(self):
+        self.stream_text_clock_answer(
+            "period", "before", correct=True, race="stale-review", refresh_stale="approve"
+        )
+
+    def test_stale_calendar_refresh_clarifies_an_outside_time_change(self):
+        self.stream_text_clock_answer(
+            "period", "before", correct=True, race="stale-review", refresh_stale="clock-changed"
+        )
+
+    def test_stale_calendar_refresh_discards_read_when_google_is_disconnected(self):
+        self.stream_text_clock_answer(
+            "period", "before", correct=True, race="stale-review", refresh_stale="disconnected"
+        )
+
+    def test_stale_calendar_refresh_removes_saved_read_and_cancels_review_on_disconnect(self):
+        self.stream_text_clock_answer(
+            "period", "before", correct=True, race="stale-review", refresh_stale="disconnect-after-review"
+        )
+
+    def finish_refreshed_clock_review(self, texts, http, stale_id, scenario):
+        begin = len(http.calls)
+        first_reply = len(texts)
+        self.now += 1
+        request = f"REVISE {stale_id}: Saturday of that week, same time."
+        if scenario in {"clock-changed", "plain-approve"}:
+            request = "Actually, Saturday of that week, same time."
+        if scenario == "clock-changed":
+            (current,) = http.events.values()
+            current["start"]["dateTime"] = "2026-12-04T16:00:00-06:00"
+            current["end"]["dateTime"] = "2026-12-04T17:00:00-06:00"
+        elif scenario == "disconnected":
+            http.before = lambda: self.pilot.local_token_store.revoke("owner")
+        self.rcs_text("refresh-stale-calendar", request)
+        self.drain()
+        self.assertEqual([method for method, _, _ in http.calls[begin:]], ["GET"])
+        if scenario in {"clock-changed", "disconnected"}:
+            self.assertEqual(len(self.actions()), 2)
+            self.assertEqual(http.patch_count, 0)
+            new_messages = "".join(item["text"] for item in texts[first_reply:])
+            self.assertNotIn("APPROVE ", new_messages)
+            if scenario == "clock-changed":
+                self.assertIn("exact date, time and time zone", new_messages)
+            else:
+                self.assertNotIn("Rehearsal changed externally", new_messages)
+                with self.store.read_db() as db:
+                    self.assertFalse(
+                        db.execute(
+                            "SELECT 1 FROM tasks WHERE kind='revision_reconcile' "
+                            "AND json_extract(result,'$.calendar_snapshot') IS NOT NULL"
+                        ).fetchone()
+                    )
+            return None
+        self.assertEqual(self.store.task(stale_id)["state"], "failed")
+        self.assertEqual(self.store.task(stale_id)["error"], "calendar-version-changed")
+        _, _, fresh = self.actions()
+        proposal = self.store.task(fresh["id"])
+        self.assertEqual(proposal["state"], "proposed")
+        self.assertIsNone(proposal["approved_until"])
+        self.assertEqual(proposal["args"]["name"], "calendar.update")
+        payload = proposal["args"]["arguments"]
+        (current,) = http.events.values()
+        self.assertEqual(payload["event_id"], current["id"])
+        self.assertEqual(payload["etag"], current["etag"])
+        self.assertEqual(payload["summary"], current["summary"])
+        self.assertNotIn("description", payload)
+        review_index = next(
+            i for i in range(first_reply, len(texts)) if "APPROVE " + fresh["id"] in texts[i]["text"]
+        )
+        self.assertIn("Rehearsal changed externally", texts[review_index]["text"])
+        self.assertIn("2026-12-05T15:00:00-06:00", texts[review_index]["text"])
+        before_approval = len(http.calls)
+        self.now += 1
+        self.rcs_approve("before-refreshed-review-delivery", fresh["id"])
+        self.drain()
+        self.assertEqual(self.store.task(fresh["id"])["state"], "proposed")
+        self.assertEqual(len(http.calls), before_approval)
+        self.rcs_review_delivery(texts[: review_index + 1], review_index)
+        if scenario == "disconnect-after-review":
+            with self.store.read_db() as db:
+                snapshot = db.execute(
+                    "SELECT result FROM tasks WHERE kind='revision_reconcile' "
+                    "AND json_type(result,'$.calendar_snapshot')='object'"
+                ).fetchone()
+            self.assertEqual(json.loads(snapshot[0])["calendar_snapshot"]["etag"], '"outside-edit"')
+            self.pilot.local_token_store.revoke("owner")
+            self.pilot.sync_google_disconnect("owner")
+            self.now += 1
+            self.rcs_approve("approve-revoked-refreshed-review", fresh["id"])
+            self.drain()
+            self.assertEqual(self.store.task(fresh["id"])["state"], "cancelled")
+            self.assertEqual(len(http.calls), before_approval)
+            with self.store.read_db() as db:
+                self.assertFalse(
+                    db.execute(
+                        "SELECT 1 FROM tasks WHERE kind='revision_reconcile' "
+                        "AND json_type(result,'$.calendar_snapshot')='object'"
+                    ).fetchone()
+                )
+            return None
+        receipt_index = len(texts)
+        self.now += 1
+        self.rcs_approve("approve-refreshed-clock", fresh["id"])
+        self.drain()
+        self.assertTrue(self.store.task(fresh["id"])["result"]["verified"])
+        self.assertEqual((http.create_count, http.patch_count), (1, 1))
+        (saved,) = http.events.values()
+        self.assertEqual(saved["id"], current["id"])
+        self.assertEqual(saved["start"]["dateTime"], "2026-12-05T15:00:00-06:00")
+        self.assertEqual(saved["summary"], "Rehearsal changed externally")
+        self.assertEqual(saved["description"], "An outside edit to the location notes.")
+        (patch_request,) = [options for method, _, options in http.calls[begin:] if method == "PATCH"]
+        self.assertEqual(patch_request["headers"]["If-Match"], '"outside-edit"')
+        receipt = "".join(item["text"] for item in texts[receipt_index:])
+        self.assertIn("Confirmed in Google Calendar", receipt)
+        self.assertIn("Sat, Dec 5, 2026", receipt)
+        self.rcs_review_delivery(texts, receipt_index)
+        return receipt
+
     @contextmanager
     def calendar_worker_at(self, http, action_id, race):
         reached, release = threading.Event(), threading.Event()
@@ -435,7 +554,16 @@ class BandwidthVoiceTests(unittest.TestCase):
                 finish()
 
     def stream_text_clock_answer(
-        self, kind, delivery, *, native=None, answer=None, period="pm", correct=False, race=None
+        self,
+        kind,
+        delivery,
+        *,
+        native=None,
+        answer=None,
+        period="pm",
+        correct=False,
+        race=None,
+        refresh_stale=None,
     ):
         if kind == "period":
             original = "Schedule Rehearsal on 2026-12-04 at three for one hour."
@@ -471,6 +599,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         receive = _Call.receive
         finish_before_repeat = race in {"before-repeat", "stale-review"}
         interrupt_fixture = finish_before_repeat and native is None
+        disconnected = refresh_stale in {"disconnected", "disconnect-after-review"}
         weak = "Actually Monday of that week, same time."
 
         class Decoder(SpeechFixture):
@@ -647,7 +776,11 @@ class BandwidthVoiceTests(unittest.TestCase):
                 receipt_index = len(texts)
                 if race == "stale-review":
                     (prior_event,) = http.events.values()
-                    prior_event.update(etag='"outside-edit"', summary="Rehearsal changed externally")
+                    prior_event.update(
+                        etag='"outside-edit"',
+                        summary="Rehearsal changed externally",
+                        description="An outside edit to the location notes.",
+                    )
                 self.rcs_approve("approve-corrected-clock-action", replacement["id"])
                 self.drain()
                 self.assertEqual(http.create_count, 1)
@@ -694,12 +827,20 @@ class BandwidthVoiceTests(unittest.TestCase):
                     else:
                         self.assertIn("Google Calendar last confirmed", spoken[-1])
                         self.assertIn("Saturday, December 5th, 2026", spoken[-1])
+                fresh_receipt = (
+                    self.finish_refreshed_clock_review(texts, http, replacement["id"], refresh_stale)
+                    if refresh_stale
+                    else None
+                )
 
             stop_media()
-            client.send(json.dumps(stream_event("stop")))
+            if not disconnected:
+                client.send(json.dumps(stream_event("stop")))
             self.assertTrue(host.done.wait(3))
 
-        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.assertEqual(
+            host.report["outcome"], "call-ended-by-fence" if disconnected else "carrier-stop", host.report
+        )
         self.assertEqual(len(self.model.contexts), int(finish_before_repeat))
         with self.store.read_db() as db:
             transcripts = db.execute(
@@ -707,7 +848,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                 "AND event_id LIKE 'local-voice:%' ORDER BY id"
             ).fetchall()
         if correct:
-            self.assertEqual(len(transcripts), 3 if finish_before_repeat else 2)
+            if not disconnected:
+                self.assertEqual(len(transcripts), 3 if finish_before_repeat else 2)
             return {
                 "transcripts": [row[0] for row in transcripts],
                 "spoken": spoken,
@@ -718,6 +860,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                 "fixture_updates": http.patch_count,
                 "original_receipt_before_repeat": initial_receipt,
                 "replacement_state": outcome["state"],
+                "fresh_receipt": fresh_receipt,
+                "call_outcome": host.report["outcome"],
                 "receipt": receipt,
             }
         self.assertEqual(http.calls, [])
