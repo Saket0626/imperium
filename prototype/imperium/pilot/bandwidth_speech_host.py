@@ -1,6 +1,6 @@
 """Explicit loopback host for one PIN-authenticated Bandwidth speech call."""
 
-from collections import deque
+from collections import Counter, deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 import json
@@ -377,6 +377,7 @@ class _Call:
         self.max_media_lag_ms = 0.0
         self.recognition_recoveries = 0
         self.turns = self.clears = 0
+        self.clear_reasons: Counter[str] = Counter()
         self.withdrawn_progress = 0
         self.withdrawn_status = 0
 
@@ -427,7 +428,7 @@ class _Call:
         self.recovery_used = True
         self.recognition_recoveries += 1
         self._reset_capture()
-        self._clear()
+        self._clear("recognition-recovery")
         return True
 
     def _recover_media(self, frame, voiced, now):
@@ -524,7 +525,7 @@ class _Call:
                 ).fetchone()
             if muted or review_required:
                 self._reset_capture()
-                self._clear()
+                self._clear("capture-policy")
                 return
             started = self.session.store.clock()
             intake = self.session.store.intake_context(self.session.account_id)
@@ -597,15 +598,22 @@ class _Call:
             capture.finishing_at = time.monotonic()
             self._discard_capture_echo()
 
-    def _clear(self, *, keep_capture_echo=False):
+    def _clear_carrier(self, reason):
+        sent_audio = self.stream.audio_since_clear
+        self.stream.interrupt()
+        if not sent_audio:
+            return None
+        self.clears += 1
+        self.clear_reasons[reason] += 1
+        return time.monotonic()
+
+    def _clear(self, reason, *, keep_capture_echo=False):
         self.handoff = None
         if not (self.future or self.playback or self.reference or self.pending):
             if not keep_capture_echo:
                 self._discard_capture_echo()
             return
-        self.stream.interrupt()
-        submitted_at = time.monotonic()
-        self.clears += 1
+        submitted_at = self._clear_carrier(reason)
         self.pending = None
         self.work = self.progress = None
         self.status = None
@@ -616,7 +624,7 @@ class _Call:
         if keep_capture_echo and capture and capture.finishing_at is None and self.echo.reference:
             # Already-submitted packets can still return while the caller
             # finishes this utterance. Never carry them into a new capture.
-            capture.cleared_echo_until = submitted_at + _ECHO_TAIL_SECONDS
+            capture.cleared_echo_until = (submitted_at or time.monotonic()) + _ECHO_TAIL_SECONDS
         else:
             if capture:
                 capture.cleared_echo_until = 0.0
@@ -656,7 +664,7 @@ class _Call:
                 word_confidences=word_confidences,
             )
             if decision is not None:
-                submitted_at = self._clear(keep_capture_echo=result.kind == "feed")
+                submitted_at = self._clear("caller-interruption", keep_capture_echo=result.kind == "feed")
                 if submitted_at is not None:
                     assert result.ready_at is not None
                     relative_end = result.source_end_sample or capture.cursor
@@ -1066,7 +1074,7 @@ class _Call:
         if not self.session.current(self.generation):
             if self.status is not None:
                 self.withdrawn_status += 1
-            self._clear()
+            self._clear("voice-context")
             return
         released_after_backchannel = False
         capture = self.capture
@@ -1097,8 +1105,7 @@ class _Call:
             if current is not True:
                 self.withdrawn_progress += 1
                 if submitted:
-                    self.stream.interrupt()
-                    self.clears += 1
+                    self._clear_carrier("work-progress-withdrawn")
                     self.echo.reset()
                     self.last_filtered_sample = 0
                 self.playback, self.progress = b"", None
@@ -1122,8 +1129,7 @@ class _Call:
                 self.withdrawn_status += 1
                 submitted = bool(self.metrics["submitted_chunks"])
                 if submitted:
-                    self.stream.interrupt()
-                    self.clears += 1
+                    self._clear_carrier("status-withdrawn")
                     self.echo.reset()
                     self.last_filtered_sample = 0
                 else:
@@ -1554,6 +1560,7 @@ class BandwidthSpeechHost:
                 "reason": reason,
                 "turns": call.turns if call else 0,
                 "clear_submissions": call.clears if call else 0,
+                "clear_reasons": dict(call.clear_reasons) if call else {},
                 "withdrawn_progress": call.withdrawn_progress if call else 0,
                 "withdrawn_status": call.withdrawn_status if call else 0,
                 "timing": call.timing if call else [],

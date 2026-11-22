@@ -1,6 +1,7 @@
 """The carrier, model, phone and Google effects in these tests are fixtures."""
 
 import base64
+from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import replace
@@ -307,6 +308,9 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_streamed_correction_before_review_carries_the_exact_text_window(self):
         self.stream_calendar_work(rcs_review=True, before_review=True)
+
+    def test_status_question_during_echo_tail_can_clear_the_new_clock_reply(self):
+        self.stream_calendar_work(rcs_review=True, before_review=True, status_during_echo=True)
 
     def test_generic_readback_requires_fresh_words_before_pending_calendar_review(self):
         self.stream_pending_restatement()
@@ -1807,6 +1811,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         release_reply = threading.Event()
         stimulus = b"\x90"
         marker = b"\x89" * 320
+        next_marker = b"\x98" * 320
 
         class HeldDecoder(SpeechFixture):
             def feed(self, pcm):
@@ -1820,11 +1825,12 @@ class BandwidthVoiceTests(unittest.TestCase):
         decoder = HeldDecoder({b"\xa0": "What time is it?", stimulus: interruption})
 
         def synthesize(reply, token):
+            initial = not rendered.is_set()
             rendered.set()
             if not release_reply.wait(4):
                 raise RuntimeError("fixture-render-timeout")
             token.check()
-            return marker
+            return marker if initial else next_marker
 
         with (
             self.stream_speech(lambda: decoder, synthesize, simulated_source=True) as (host, client),
@@ -1841,11 +1847,11 @@ class BandwidthVoiceTests(unittest.TestCase):
                 decode.set()
                 send(b"\xff" * (57 * 160))
                 event = json.loads(client.recv(timeout=2))
-                if interruption == "mm him":
-                    self.assertEqual(event["eventType"], "playAudio")
-                    self.assertEqual(base64.b64decode(event["media"]["payload"]), marker)
-                else:
-                    self.assertEqual(event["eventType"], "clear")
+                self.assertEqual(event["eventType"], "playAudio")
+                self.assertEqual(
+                    base64.b64decode(event["media"]["payload"]),
+                    marker if interruption == "mm him" else next_marker,
+                )
                 stop_media()
                 client.send(json.dumps(stream_event("stop")))
                 self.assertTrue(host.done.wait(3))
@@ -1853,7 +1859,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                 decode.set()
                 release_reply.set()
         self.assertEqual(host.report["outcome"], "carrier-stop")
-        self.assertEqual(host.report["clear_submissions"], int(interruption != "mm him"))
+        self.assertEqual(host.report["clear_submissions"], 0)
+        self.assertEqual(host.report["clear_reasons"], {})
         self.assertEqual(host.report["turns"], 1 if interruption == "mm him" else 2)
         first = host.report["timing"][0]
         self.assertTrue(first["held_for_caller"])
@@ -2183,6 +2190,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         native=None,
         rcs_review=False,
         before_review=False,
+        status_during_echo=False,
     ):
         from websockets.exceptions import ConnectionClosed
 
@@ -2505,7 +2513,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                     "reply": "The model answer is not evidence.",
                     "action": {"name": "task.status", "arguments": {"family": "calendar"}},
                 }
-                feed((b"\xff", 20), (b"\x84", 14))
+                silence_frames = 1 if status_during_echo else 20
+                feed((b"\xff", silence_frames), (b"\x84", 14))
                 receive_reply(
                     client,
                     3 if finish_during_synthesis else 4,
@@ -2530,7 +2539,12 @@ class BandwidthVoiceTests(unittest.TestCase):
         if not finish_during_synthesis:
             transcripts.append(clock_question)
         transcripts.append(status_question)
-        self.assertEqual(host.report["clear_submissions"], 1 if finish_during_synthesis else 2)
+        self.assertEqual(sum(host.report["clear_reasons"].values()), host.report["clear_submissions"])
+        expected_clears = 1 if finish_during_synthesis else 2
+        if status_during_echo:
+            expected_clears += 1
+            self.assertEqual(host.report["clear_reasons"], {"caller-interruption": expected_clears})
+        self.assertEqual(host.report["clear_submissions"], expected_clears, host.report["clear_reasons"])
         self.assertEqual(host.report["turns"], len(transcripts))
         self.assertEqual(host.report["playback_evidence"], "unavailable")
         if resume_during_reply:
@@ -2683,7 +2697,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                     finish=lambda _: True,
                 )
                 cleared = []
-                call.stream = SimpleNamespace(interrupt=lambda: cleared.append("carrier"))
+                call.stream = SimpleNamespace(
+                    audio_since_clear=True, interrupt=lambda: cleared.append("carrier")
+                )
                 call.session = SimpleNamespace(interrupt=lambda: cleared.append("session"))
                 call.future = call.pending = call.analysis = call.recovery = None
                 call.preroll = SimpleNamespace(clear=lambda: None)
@@ -2691,6 +2707,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 call.reference, call.playback = capture.reference, b"queued"
                 call.playback_yield = None
                 call.received_frames = call.max_media_lag_ms = call.clears = call.last_filtered_sample = 0
+                call.clear_reasons = Counter()
                 call.interruptions = []
                 call.echo = PhoneEcho()
                 reference = Random(21).randbytes(640)
@@ -2705,6 +2722,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                     call._decode(RecognitionResult(1, capture.id, "feed", 1920, text="wait", ready_at=10.12))
                     call.receive(packet)
                 self.assertEqual(cleared, ["carrier", "session"])
+                self.assertEqual(call.clear_reasons, {"caller-interruption": 1})
                 self.assertEqual(call.playback, b"")
                 self.assertIsNone(call.pending)
                 self.assertEqual(capture.voiced, 1920)
@@ -3662,10 +3680,15 @@ class BandwidthVoiceTests(unittest.TestCase):
                 for _ in range(2):
                     frame = stream.receive(ws.recv(timeout=3))
                     outcomes.append((frame.start_sample, frame.samples, frame.pcm))
-                self.assertTrue(stream.play(0, b"\xff" * 160))
                 self.assertEqual(stream.interrupt(), 1)
                 self.assertFalse(stream.play(0, b"\xfe" * 160))
-                self.assertTrue(stream.play(1, b"\xfd" * 160))
+                self.assertTrue(stream.play(1, b"\xff" * 160))
+                self.assertEqual(stream.interrupt(), 2)
+                self.assertEqual(stream.interrupt(), 3)
+                self.assertFalse(stream.play(1, b"\xfe" * 160))
+                self.assertFalse(stream.play(2, b"\xfe" * 160))
+                self.assertTrue(stream.play(3, b"\xfd" * 160))
+                self.assertEqual(stream.interrupt(), 4)
                 with self.assertRaisesRegex(BandwidthMediaError, "bandwidth-media-session-unavailable"):
                     stream.receive(ws.recv(timeout=3))
                 ws.close(code=1008, reason="Revoked")
@@ -3687,11 +3710,13 @@ class BandwidthVoiceTests(unittest.TestCase):
                     ws.send(json.dumps(stream_event()))
                     ws.send(media_frame(1))
                     ws.send(media_frame(2))
-                    first, clear, second = (json.loads(ws.recv(timeout=3)) for _ in range(3))
+                    first, clear, second, second_clear = (json.loads(ws.recv(timeout=3)) for _ in range(4))
+                    self.assertEqual(first["eventType"], "playAudio")
                     self.assertEqual(first["media"]["contentType"], "audio/pcmu")
                     self.assertEqual(base64.b64decode(first["media"]["payload"]), b"\xff" * 160)
                     self.assertEqual(clear, {"eventType": "clear"})
                     self.assertEqual(base64.b64decode(second["media"]["payload"]), b"\xfd" * 160)
+                    self.assertEqual(second_clear, {"eventType": "clear"})
                     with self.assertRaises(InvalidStatus):
                         connect(target, additional_headers={"Authorization": header})
                     self.store.revoke("owner", "voice.inbound")

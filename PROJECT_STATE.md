@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — separate voice cancellation from carrier clear
+
+- A phone interrupt still retires late playback. A carrier clear is sent
+  once for audio submitted since the last clear. The report now records
+  why each clear was sent.
+- The previous broad fixture's third clear did not reoccur in ten
+  isolated baseline traces. A separate authenticated socket regression
+  reproduced and now prevents empty-buffer clear packets.
+- A shorter pause legitimately cleared newly submitted clock audio.
+  The fixture still verified the exact Friday Calendar write after fresh
+  RCS approval. The packaged suite passed 248 checks with two skips.
+- Physical phone audio and carrier acceptance remain open. The owner
+  runtime stayed disabled and there was no spend.
+
 ## Active increment — preserve the original thread during voice handoff
 
 - A repeated voice event reports the existing handoff before considering

@@ -246,9 +246,16 @@ class BandwidthMediaStream:
     def interrupt(self):
         self._require_live()
         self.generation += 1
+        sent_audio = self.audio_since_clear
         self._submitted_until = 0
-        self._send({"eventType": "clear"})
+        if sent_audio:
+            self._send({"eventType": "clear"})
         return self.generation
+
+    @property
+    def audio_since_clear(self):
+        """Track submissions since the last clear, even after the local pacing estimate."""
+        return bool(self._submitted_until)
 
     @property
     def estimated_playback_end(self):

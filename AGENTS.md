@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest phone playback evidence in docs/speech-pipeline-timing.md.
+  Cancellation retires the generation while carrier clear requires audio
+  since the last clear. The report attributes each sent packet's reason.
+  Owner disabled, $0.
+
 - Latest voice handoff evidence in docs/voice-text-handoff.md.
   Replay uses the saved task before route selection. Rights lost before
   dispatch produce a call update and no alternate text. Owner disabled, $0.

@@ -1,5 +1,61 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Clear the phone buffer once per audio submission
+
+The Bandwidth host now retires the old playback generation on every
+interrupt. It sends a carrier clear when audio has been submitted since
+the last clear. A second cancellation before any new submission still
+retires late audio without sending a second packet. Audio submitted
+after a clear can be cleared normally. This decision uses the socket's
+submission history. The local pacing clock is only an estimate of what
+could be buffered. [Bandwidth stream controls](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/startStream/).
+
+The host counts successful clear submissions and records their reasons
+in the same report. Caller interruptions, context or capture policy
+changes, recognition recovery, and withdrawn status or progress
+playback stay distinguishable. The report retains no transcript or raw
+audio for this accounting.
+
+The preceding packaged Calendar run once saw a third clear. Ten
+isolated traced repeats of that build showed two actual caller clears
+per run. The earlier third packet's cause remains unconfirmed. The
+authenticated socket regression reproduced a separate wire defect in
+the old build. Cancel before playback and cancel immediately after a
+real clear both produced empty-buffer clears. The new socket sequence
+rejects old-generation audio and sends exactly one clear for each
+newly submitted audio segment.
+
+Four normal traces on the new package also observed two caller clears.
+When the fixture reduced the silence before its final status question
+from 400 ms to 20 ms, two traces observed a third caller interruption
+after new clock-reply audio. The focused short-gap regression checks
+all three clear reasons, the fresh RCS approval and the single exact
+Friday Calendar write. The normal-gap fixture still expects two clears.
+
+The held-reply regression now marks the first reply and the replacement
+with distinct audio. When the caller interrupts before the first
+reply reaches the socket, only the replacement reaches the wire. A
+backchannel still releases the held reply. Both cases send zero clears.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-clear-generation
+$wheel = (Get-Item .vance/wheels/phone-clear-generation/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest test_pilot_bandwidth_voice test_pilot_phone_echo `
+  test_pilot_voice_interruption test_pilot_recognition_worker `
+  test_pilot_voice_service test_pilot_profiles
+```
+
+The exact wheel passed 248 checks with two skips across two 125-case
+shards. The authenticated socket and short-gap Calendar cases each
+passed three additional packaged runs. All 158 packaged runtime files
+matched source. Commands, wheel hash, trace hashes and shard logs are
+indexed locally in `.vance/phone-clear-evidence-index.json`.
+
+These observations use local carrier fixtures. Physical playback and
+stop time on the handset remain open. Owner runtime disabled and $0.
+
 ## Bind a short spoken time to the phone prompt that asked for it
 
 The opt-in phone host scopes a time-specific prompt to one call, the
