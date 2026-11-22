@@ -151,6 +151,10 @@ def update_preferences(preferences, patch):
     if type(patch) is not dict:
         raise ValueError("preferences-object-required")
     changes = deepcopy(patch)
+    if "briefing_categories" in changes:
+        from .policy import briefing_categories
+
+        briefing_categories(changes["briefing_categories"])
     if "communication" in changes:
         update = changes.pop("communication")
         if type(update) is not dict:

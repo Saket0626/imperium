@@ -2434,8 +2434,9 @@ class Store:
                 }
             if not self.work_notice_current(db, task):
                 return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
+            preferences = json.loads(row["preferences"])
             decision = contact_decision(
-                json.loads(row[0]),
+                preferences,
                 self.clock(),
                 channel="sms",
                 urgency=task["urgency"],
@@ -2446,7 +2447,7 @@ class Store:
             if decision["allowed"]:
                 if check_reply is not None:
                     check_reply(db)
-                if self._retire_stale_briefing(db, task):
+                if self._retire_stale_briefing(db, task, preferences):
                     return {"allowed": False, "reason": "briefing-reply-retired", "next_at": None}
                 if row["sms_previous"]:
                     previous = db.execute(
@@ -2516,9 +2517,9 @@ class Store:
             origin = {"account_id": account_id, "id": occurrence, "args": {"messages_binding": binding}}
             self._enqueue_reply(db, origin, saved[0], occurrence + ":bound-reply", expires=expires)
 
-    def _retire_stale_briefing(self, db, task):
-        """Check the saved source and exact Calendar grant at the SMS boundary."""
-        from .policy import briefing_time_current
+    def _retire_stale_briefing(self, db, task, preferences, *, before_post=False):
+        """Require the saved briefing's sources and category selection to be current."""
+        from .policy import briefing_categories, briefing_time_current
 
         if task["parent"] is None:
             return False
@@ -2529,11 +2530,17 @@ class Store:
         ).fetchone()
         if parent is None:
             return False
+        try:
+            categories = briefing_categories(preferences.get("briefing_categories"))
+        except ValueError:
+            categories = []
         result = json.loads(parent["result"] or "null")
         now = self.clock()
         if (
             parent["state"] == "verified"
             and isinstance(result, dict)
+            and categories
+            and result.get("categories") == categories
             and briefing_time_current(result.get("generated_at"), now)
         ):
             sources, query = result.get("sources"), result.get("calendar_query")
@@ -2542,6 +2549,7 @@ class Store:
             if (
                 isinstance(sources, list)
                 and len(sources) == 1
+                and "meetings" in categories
                 and isinstance(sources[0], dict)
                 and sources[0].get("provider") == "google"
                 and sources[0].get("category") == "meetings"
@@ -2555,11 +2563,16 @@ class Store:
                 and self.permitted(account_id, "calendar.list", query, _db=db)
             ):
                 return False
+        unsent = task["id"] if before_post else None
         db.execute(
-            "UPDATE tasks SET state='cancelled',lease=NULL,error='briefing-no-longer-current' "
-            "WHERE account_id=? AND parent=? AND kind='sms' AND state IN ('waiting','running') AND stage!='issuing'",
-            (account_id, parent_id),
+            "UPDATE tasks SET state='cancelled',lease=NULL,error='briefing-no-longer-current',"
+            "stage=CASE WHEN id=? THEN 'ready' ELSE stage END "
+            "WHERE account_id=? AND parent=? AND kind='sms' AND state IN ('waiting','running') "
+            "AND (stage!='issuing' OR id=?)",
+            (unsent, account_id, parent_id, unsent),
         )
+        if unsent is not None:
+            self._release_bandwidth_reservation(db, account_id, unsent)
         db.execute(
             "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'cancelled',?,?)",
             (account_id, task["id"], encode({"error": "briefing-no-longer-current"}), now),
@@ -2738,11 +2751,7 @@ class Store:
             ),
         )
         if before_post:
-            db.execute(
-                "DELETE FROM usage WHERE id=(SELECT id FROM usage WHERE account_id=? AND task_id=? "
-                "AND provider='bandwidth-attempt' AND outcome='reserved' ORDER BY id DESC LIMIT 1)",
-                (account_id, unsent_reservation),
-            )
+            self._release_bandwidth_reservation(db, account_id, unsent_reservation)
         db.execute(
             "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'cancelled',?,?)",
             (account_id, task["id"], encode({"error": reason}), self.clock()),
@@ -2956,14 +2965,18 @@ class Store:
         responses, accepted = self._bandwidth_submission_evidence(db, account_id, row["id"], latest)
         return latest if responses == [429] and not accepted else None
 
+    @staticmethod
+    def _release_bandwidth_reservation(db, account_id, operation):
+        db.execute(
+            "DELETE FROM usage WHERE id=(SELECT id FROM usage WHERE account_id=? AND task_id=? "
+            "AND provider='bandwidth-attempt' AND outcome='reserved' ORDER BY id DESC LIMIT 1)",
+            (account_id, operation),
+        )
+
     def _stop_bandwidth_retry(self, db, account_id, row, attempt, error):
         # No request was authorized for this claim. Return only its unused reservation.
         if row["state"] == "running" and row["stage"] == "issuing":
-            db.execute(
-                "DELETE FROM usage WHERE id=(SELECT id FROM usage WHERE account_id=? AND task_id=? "
-                "AND provider='bandwidth-attempt' AND outcome='reserved' ORDER BY id DESC LIMIT 1)",
-                (account_id, row["id"]),
-            )
+            self._release_bandwidth_reservation(db, account_id, row["id"])
         db.execute(
             "UPDATE tasks SET state='uncertain',stage='issuing',error=?,lease=NULL WHERE id=? AND account_id=?",
             (error, row["id"], account_id),

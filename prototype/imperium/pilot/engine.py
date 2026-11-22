@@ -13,6 +13,7 @@ from .contracts import Evidence, ProviderError
 from .messages import approval_matches_review
 from .store import ACTION_EXPIRED_BEFORE_DISPATCH, encode, identity, utc
 from .policy import (
+    briefing_categories,
     calendar_briefing_source,
     next_occurrence,
     owner_mail_literals,
@@ -934,12 +935,19 @@ class Pilot:
             "time_max": (start + timedelta(days=1)).isoformat(),
         }
 
+        def selected_categories(db):
+            row = db.execute("SELECT preferences FROM accounts WHERE id=?", (account_id,)).fetchone()
+            return briefing_categories(json.loads(row["preferences"]).get("briefing_categories"))
+
         def authorized():
-            return (
-                self.store.current(task)
-                and route_current()
-                and self.store.permitted(account_id, "calendar.list", args)
-            )
+            if not route_current():
+                return False
+            with self.store.read_db() as db:
+                return (
+                    "meetings" in selected_categories(db)
+                    and self.store.current(task, _db=db)
+                    and self.store.permitted(account_id, "calendar.list", args, _db=db)
+                )
 
         evidence = None
         if self.connector and "calendar.list" in self.capabilities and authorized():
@@ -957,27 +965,30 @@ class Pilot:
                 self.store.finish(task, "failed", error="scheduled-route-unavailable", _db=db)
                 return
             now = self.store.clock()
-            source = calendar_briefing_source(evidence, args["calendar_id"], now)
+            categories = selected_categories(db)
+            source = (
+                calendar_briefing_source(evidence, args["calendar_id"], now)
+                if "meetings" in categories
+                else None
+            )
             sources = (
                 [source] if source and self.store.permitted(account_id, "calendar.list", args, _db=db) else []
             )
-            activity = [
-                {
-                    "status": "verified-complete",
-                    "operation": json.loads(r["args"])["name"],
-                    "completed_at": r["completed_at"],
-                }
-                for r in db.execute(
-                    "SELECT t.args,a.created completed_at FROM tasks t JOIN activity a ON t.id=a.task_id "
-                    "WHERE t.account_id=? AND t.kind='action' AND t.state='verified' AND t.stage!='erased' AND a.event='verified' AND a.created>?",
-                    (account_id, now - 86400),
-                )
-            ]
-            preferences = json.loads(
-                db.execute("SELECT preferences FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
-            )
-            reply = render_briefing(sources, activity, now, categories=preferences.get("briefing_categories"))
-            result = {"sources": sources, "generated_at": utc(now)}
+            activity = []
+            if "completed" in categories:
+                activity = [
+                    {"status": "verified-complete", "operation": r["name"], "completed_at": r["completed_at"]}
+                    for r in db.execute(
+                        "SELECT json_extract(t.args,'$.name') AS name,a.created completed_at "
+                        "FROM tasks t JOIN activity a ON a.task_id=t.id AND a.account_id=t.account_id "
+                        "WHERE t.account_id=? AND t.kind='action' AND t.state='verified' "
+                        "AND t.stage!='erased' AND a.event='verified' AND a.created>? "
+                        "ORDER BY a.created DESC,a.id DESC LIMIT 101",
+                        (account_id, now - 86400),
+                    )
+                ]
+            reply = render_briefing(sources, activity, now, categories=categories)
+            result = {"sources": sources, "generated_at": utc(now), "categories": categories}
             if sources:
                 result["calendar_query"] = args
             self.store.finish(task, "verified", result=result, reply=reply, _db=db)

@@ -1,5 +1,68 @@
 # Contact policy, schedules and briefings
 
+## Apply briefing preferences at retrieval and delivery
+
+The owner can use `preferences aarav --set '{"briefing_categories":["meetings","completed"]}'`
+to choose briefing sections. Set `briefing_categories` to `null` to
+restore the default. A briefing without `meetings` skips Calendar. If
+the owner removes that section during a read, the returned Calendar
+data stays out of the saved briefing. The activity section reads only
+the latest verified completions in the last day when `completed` is
+selected.
+
+Each completed briefing saves its category selection. The worker
+rechecks that selection, the receipt's freshness and its Calendar grant
+at pickup and before transport, including after Bandwidth authentication
+and in the RCS request check. Queued briefings from older builds that lack
+a saved selection also expire before delivery. The next occurrence uses
+current settings. If part of a briefing already reached the provider,
+that part can still receive its matching delivery callback. The remaining
+parts retire and any unused Bandwidth quota reservation is returned.
+
+The previous wheel made an excluded Calendar read, kept a receipt after
+meetings were turned off, and sent stale briefings in Twilio, Bandwidth
+and RCS fixtures. The updated wheel stopped those requests. The Bandwidth
+cases used the real Calendar connector with one intercepted GET each.
+When the first Bandwidth part was already accepted, duplicate signed
+callbacks settled that one part and no remaining part left the worker.
+A separate signed schedule probe produced two fixture briefings without
+new chat. It verified zero Calendar reads with meetings excluded, then
+one GET and zero writes after reopening the worker at the next occurrence.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/browser-status-withdrawal/*.whl).FullName
+$focus = '-k','test_briefing_uses_only','-k','test_briefing_drops_unverified','-k','test_queued_briefing_is','-k','test_configured_briefing_rechecks','-k','test_reserved_rcs_briefing','test_pilot_adversarial','test_pilot_bandwidth_integration','test_pilot_rbm_runtime'
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/briefing-category-scope
+$wheel = (Get-Item .vance/wheels/briefing-category-scope/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..4 | ForEach-Object { & $python -m unittest -q @focus }
+& $python .vance/probe-briefing-category-schedule.py
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_service test_pilot_sms_parts test_pilot_profiles test_pilot_profile_threads test_pilot_draft_review test_pilot_reply_evidence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_messages test_pilot_rbm_runtime test_pilot_rbm test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_voice_service test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_voice_contention test_pilot_voice_capture test_pilot_voice_analysis
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_leads test_pilot_calendar_plan test_pilot_receipts
+& $python -m unittest -q test_pilot_adversarial test_pilot_number_verification test_pilot_readiness test_pilot_policy
+& $python -m unittest -q test_pilot_management test_pilot_management_config test_pilot_intake_settings test_pilot_ingress test_pilot_reasoning test_pilot_quick_replies test_pilot_benchmark test_pilot_catalog_layout test_pilot_voice test_pilot_twilio_media
+```
+
+All 1,270 distinct packaged tests passed. The six focused tests passed
+four packaged runs. All 158 packaged runtime files matched source. Ruff,
+compilation and dependency checks passed. Targeted mypy reported the
+same existing `engine.py` diagnostic as the previous wheel.
+
+The owner task stayed disabled, the carrier journal matched, and spending
+was $0. Live briefing delivery remains open alongside the outbound
+Bandwidth 403. News, markets and business still disclose unavailable
+coverage when selected. A business-only fixture with a qualified lead
+confirmed that the scheduled worker has yet to use the lead journal.
+
 `imperium.pilot.policy` contains pure helpers. It does not send messages, run
 jobs, grant action permissions or connect to a phone alarm. The service must
 persist owner changes, preserve their provenance, deduplicate durable tasks,

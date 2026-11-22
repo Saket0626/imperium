@@ -1491,6 +1491,84 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual((saved["state"], saved["error"]), ("failed", "contact-revoked"))
         self.assertIsNone(saved["result"])
 
+    def test_configured_briefing_rechecks_categories_after_bandwidth_oauth(self):
+        self.configured_briefing_scope_change(prefix_submitted=False)
+
+    def test_configured_briefing_rechecks_categories_after_an_accepted_part(self):
+        self.configured_briefing_scope_change(prefix_submitted=True)
+
+    def configured_briefing_scope_change(self, *, prefix_submitted):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        marker = "Private appointment"
+        self.store.grant("owner", "calendar.list", {}, self.now + 3600)
+        self.pilot.capabilities["calendar.list"] = CAPABILITIES["calendar.list"]
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        calendar = GoogleHTTP()
+        calendar.events["primary", "fixture-event"] = {
+            "id": "fixture-event",
+            "summary": marker,
+            "start": {"dateTime": utc(self.now + 3600)},
+        }
+        self.pilot.connector = lambda owner: GoogleConnector(
+            owner, tokens, session=calendar, clock=lambda: self.now
+        )
+
+        self.store.set_preferences("owner", {"briefing_categories": ["meetings"]})
+        briefing = self.store.enqueue("owner", "briefing", {}, "before-oauth-briefing")
+        self.assertTrue(self.pilot.run_once())
+        message = self.store.claim()
+        self.assertIn(marker, message["args"]["body"])
+        prefix = None
+        if prefix_submitted:
+            prefix = message["id"]
+            self.pilot._run_task(message)
+            self.assertEqual(self.store.task(prefix)["state"], "submitted")
+            message = self.store.claim()
+            self.assertNotEqual(message["id"], prefix)
+
+        def remove_meetings():
+            self.assertEqual(self.store.task(message["id"])["stage"], "issuing")
+            self.store.set_preferences("owner", {"briefing_categories": ["completed"]})
+
+        pilot, session = self.configured_status_transport(remove_meetings)
+        pilot._run_task(message)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        reopened = Store(self.path, clock=lambda: self.now)
+        with reopened.db() as db:
+            states = db.execute(
+                "SELECT state,stage,error FROM tasks WHERE parent=? AND id IS NOT ?",
+                (briefing, prefix),
+            ).fetchall()
+            self.assertGreaterEqual(len(states), 2 if prefix is None else 1)
+            self.assertEqual(
+                {tuple(row) for row in states}, {("cancelled", "ready", "briefing-no-longer-current")}
+            )
+            used = db.execute("SELECT COUNT(*) FROM usage WHERE task_id=?", (message["id"],)).fetchone()[0]
+            self.assertEqual(used, 0)
+        if prefix is not None:
+            receipt = reopened.task(prefix)["result"]["external_id"]
+            self.assertEqual(self.post([self.terminal(prefix, receipt)] * 2), "200 OK")
+            self.assertEqual(reopened.task(prefix)["state"], "delivered")
+        self.assertIsNone(reopened.claim())
+
+        self.assertEqual(len(self.payloads), int(prefix_submitted))
+        self.assertEqual(
+            [(method, url) for method, url, _ in calendar.calls],
+            [("GET", CALENDAR_URL + "/calendars/primary/events")],
+        )
+
     def test_configured_queued_notice_rechecks_the_grant_after_oauth(self):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")

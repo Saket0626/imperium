@@ -590,6 +590,18 @@ def _record_text(category: str, record: Any, source: dict[str, Any]) -> str:
     return title
 
 
+def briefing_categories(categories: Any) -> list[str]:
+    if categories is None:
+        return [*_SOURCE_ORDER, "completed"]
+    if (
+        not isinstance(categories, list)
+        or not categories
+        or any(category not in (*_SOURCE_ORDER, "completed") for category in categories)
+    ):
+        raise ValueError("invalid briefing categories")
+    return list(dict.fromkeys(categories))
+
+
 def render_briefing(
     sources: list[dict[str, Any]],
     activity: list[dict[str, Any]],
@@ -607,14 +619,7 @@ def render_briefing(
     instant = _epoch(now)
     if not isinstance(sources, list) or not isinstance(activity, list):
         raise ValueError("invalid briefing input")
-    chosen = list(_SOURCE_ORDER) + ["completed"] if categories is None else categories
-    if (
-        not isinstance(chosen, list)
-        or not chosen
-        or any(category not in (*_SOURCE_ORDER, "completed") for category in chosen)
-    ):
-        raise ValueError("invalid briefing categories")
-    chosen = list(dict.fromkeys(chosen))
+    chosen = briefing_categories(categories)
     lines = [f"VANCE briefing — {_stamp(instant)}"]
     for category in chosen:
         if category == "completed":

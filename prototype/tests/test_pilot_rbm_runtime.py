@@ -1613,6 +1613,36 @@ class RbmRuntimeTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(tuple(task), ("failed", "contact-revoked"))
 
+    def test_reserved_rcs_briefing_uses_current_categories(self):
+        worker = self.worker()
+        self.assertFalse(worker.run_once())
+        incoming = self.text("briefing-request", "Schedule a briefing")
+        self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
+        turn = self.store.claim()
+        self.assertTrue(self.store.finish(turn, "verified"))
+        self.store.set_preferences("owner", {"briefing_categories": ["completed"]})
+        self.store.enqueue(
+            "owner", "briefing", {"messages_binding": turn["args"]["messages_binding"]}, "rcs-daily-briefing"
+        )
+        self.assertTrue(worker.run_once())
+        message = self.store.claim()
+        self.assertIn("Completed work", message["args"]["body"])
+
+        def change_categories(url, **kwargs):
+            self.assertEqual(self.store.task(message["id"])["rcs_submit_phase"], "reserved")
+            self.store.set_preferences("owner", {"briefing_categories": ["meetings"]})
+            return self.provider.post(url, **kwargs)
+
+        with patch.object(self.provider.messages, "post", side_effect=change_categories) as boundary:
+            worker._run_task(message)
+        self.assertEqual(boundary.call_count, 1)
+        self.assertEqual(self.provider.posts, [])
+        saved = self.store.task(message["id"])
+        self.assertEqual((saved["state"], saved["error"]), ("cancelled", "briefing-no-longer-current"))
+        self.sdk_delivery(message["id"])
+        self.assertEqual(self.store.task(message["id"]), saved)
+        self.assertFalse(worker.run_once())
+
     def test_reserved_company_checkin_cannot_leave_old_context_after_rcs_reconnect(self):
         now = 1_794_959_990.0  # Ten seconds before the first daily slot in Chicago.
         self.store.clock = self.ingress_owner.store.clock = lambda: now

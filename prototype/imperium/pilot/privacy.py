@@ -479,7 +479,11 @@ def reserved_sms_retired(db, store, tokens, task):
         raise ProviderError(problem, retryable=problem == "review-held-for-correction")
     if not store.work_notice_current(db, task):
         raise ProviderError("work-notice-stale")
-    return store._retire_stale_status(db, task, row, before_post=True)
+    if store._retire_stale_briefing(db, task, preferences, before_post=True):
+        return "briefing-reply-retired"
+    if store._retire_stale_status(db, task, row, before_post=True):
+        return "status-reply-retired"
+    return None
 
 
 def require_sms_submission(store, tokens, task, *, bandwidth_request=False):
@@ -495,7 +499,7 @@ def require_sms_submission(store, tokens, task, *, bandwidth_request=False):
     except sqlite3.OperationalError:
         raise ProviderError("sms-dispatch-unavailable", retryable=True) from None
     if retired:
-        raise ProviderError("status-reply-retired")
+        raise ProviderError(retired)
 
 
 def clear_google_reply_caches(db, account_id, *, old_epochs_only=False):

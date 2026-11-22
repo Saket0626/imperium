@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest scheduled briefing evidence in docs/policy.md. Calendar reads
+  require the chosen meetings section, and the delivery worker checks
+  the same selection before submitting each part. Owner disabled, $0.
+
 - Latest browser status playback evidence in docs/local-voice-lab.md.
   A changed saved result withdraws the matching reply and preserves its
   acknowledged prefix. Three muted native Chrome trials. Owner disabled, $0.

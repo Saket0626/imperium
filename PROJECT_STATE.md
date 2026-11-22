@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — honor the owner's briefing categories at dispatch
+
+- Scheduled briefings collect Calendar only when meetings are selected.
+  The outbox rechecks the saved selection at pickup and transport. It
+  retires stale unsent parts and preserves already submitted receipts.
+- A signed schedule fixture verified two occurrences without a new chat.
+  The completed-only occurrence made zero Calendar requests. After
+  reopening the worker, the meetings occurrence made one fixture GET.
+  The Bandwidth and RCS request checks held stale payloads. All 1,270
+  packaged tests passed. See docs/policy.md. Owner disabled, $0, saved
+  outbound 403 unchanged.
+
 ## Active increment — stop a stale browser voice status reply
 
 - A selected status that changes during browser playback now cancels

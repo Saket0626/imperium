@@ -470,7 +470,7 @@ class ConfiguredRbm(RbmChannel):
         except sqlite3.OperationalError:
             raise ProviderError("rcs-dispatch-unavailable", retryable=True) from None
         if retired:
-            raise ProviderError("status-reply-retired")
+            raise ProviderError(retired)
 
     def _post_message(self, url, **kwargs):
         if self._sessions is None:

@@ -439,12 +439,20 @@ assert pilot.run_once()
 
     def test_briefing_drops_unverified_calendar_evidence_or_a_grant_that_expires_during_read(self):
         self.pilot.capabilities["calendar.list"] = CAPABILITIES["calendar.list"]
-        for fault in ("unverified", "wrong-operation", "expired-grant", "stale-receipt"):
+        for fault in (
+            "unverified",
+            "wrong-operation",
+            "expired-grant",
+            "stale-receipt",
+            "category-during-read",
+        ):
             with self.subTest(fault=fault):
                 clock = self.clock
                 at = utc(clock() - 13 * 3600 if fault == "stale-receipt" else clock())
                 start = utc(clock() + 3600)
                 marker = "Private fixture event for " + fault
+                store = self.store
+                reads_after_change = []
 
                 class Calendar:
                     def execute(self, name, args, operation, authorized):
@@ -452,6 +460,9 @@ assert pilot.run_once()
                             raise ProviderError("permission-revoked")
                         if fault == "expired-grant":
                             clock.now += 10
+                        if fault == "category-during-read":
+                            store.set_preferences("owner", {"briefing_categories": ["completed"]})
+                            reads_after_change.append(authorized())
                         return Evidence(
                             "google",
                             "calendar.availability" if fault == "wrong-operation" else name,
@@ -468,13 +479,74 @@ assert pilot.run_once()
                     pass
                 self.assertEqual(self.store.task(target)["result"]["sources"], [])
                 self.assertNotIn(marker, self.sms.sent[-1]["body"])
-                self.assertIn("Meetings: unavailable", self.sms.sent[-1]["body"])
+                if fault == "category-during-read":
+                    self.assertEqual(reads_after_change, [False])
+                    self.assertNotIn("Meetings", self.sms.sent[-1]["body"])
+                else:
+                    self.assertIn("Meetings: unavailable", self.sms.sent[-1]["body"])
+
+    def test_briefing_uses_only_the_categories_selected_at_each_occurrence(self):
+        reads = []
+        clock = self.clock
+
+        class Calendar:
+            def execute(self, name, args, operation, authorized):
+                reads.append(authorized())
+                return Evidence(
+                    "google",
+                    name,
+                    "primary",
+                    utc(clock()),
+                    {
+                        "events": [
+                            {"summary": "Private appointment", "start": {"dateTime": utc(clock() + 3600)}}
+                        ]
+                    },
+                )
+
+        self.pilot.connector = lambda _: Calendar()
+        self.pilot.capabilities["calendar.list"] = CAPABILITIES["calendar.list"]
+        self.store.grant("owner", "calendar.list", {}, clock() + 3 * 86400)
+        self.store.set_preferences("owner", {"briefing_categories": ["completed"]})
+        with self.store.db() as db:
+            db.execute(
+                "INSERT INTO schedules(id,account_id,kind,args,next_at,local_time) VALUES(?,?,?,?,?,?)",
+                ("daily-brief", "owner", "briefing", "{}", clock(), "08:30"),
+            )
+        while self.pilot.run_once():
+            pass
+        self.assertEqual(reads, [])
+        self.assertEqual(len(self.sms.sent), 1)
+        self.assertIn("Completed work", self.sms.sent[0]["body"])
+        self.assertNotIn("Private appointment", self.sms.sent[0]["body"])
+
+        with self.store.db() as db:
+            clock.now = db.execute("SELECT next_at FROM schedules WHERE id='daily-brief'").fetchone()[0]
+        self.store.set_preferences("owner", {"briefing_categories": ["meetings", "meetings"]})
+        self.assertTrue(self.pilot.run_once())
+        self.store.set_preferences("owner", {"briefing_categories": ["meetings"]})
+        while self.pilot.run_once():
+            pass
+        self.assertEqual(reads, [True])
+        self.assertEqual(len(self.sms.sent), 2)
+        self.assertIn("Private appointment", self.sms.sent[1]["body"])
+        self.assertNotIn("Completed work", self.sms.sent[1]["body"])
+        with self.assertRaisesRegex(ValueError, "invalid briefing categories"):
+            self.store.set_preferences("owner", {"briefing_categories": ["completed", "unlisted"]})
 
     def test_queued_briefing_is_retired_after_clock_or_calendar_authority_changes(self):
         self.pilot.capabilities["calendar.list"] = CAPABILITIES["calendar.list"]
-        for fault in ("expired-grant", "narrower-grant", "old-result", "pre-upgrade-proof"):
+        for fault in (
+            "expired-grant",
+            "narrower-grant",
+            "old-result",
+            "pre-upgrade-proof",
+            "categories-changed",
+            "legacy-categories",
+        ):
             with self.subTest(fault=fault):
                 self.sms.sent.clear()
+                self.store.set_preferences("owner", {"briefing_categories": None})
                 clock = self.clock
                 start = utc(clock() + 3600)
 
@@ -522,6 +594,13 @@ assert pilot.run_once()
                             (target,),
                         )
                         db.execute("UPDATE messages SET journal_reply=0 WHERE event_id=?", (target,))
+                if fault == "categories-changed":
+                    self.store.set_preferences("owner", {"briefing_categories": ["completed"]})
+                if fault == "legacy-categories":
+                    with self.store.db() as db:
+                        db.execute(
+                            "UPDATE tasks SET result=json_remove(result,'$.categories') WHERE id=?", (target,)
+                        )
                 clock.now += 13 * 3600 if fault == "old-result" else 91
                 reopened = Store(self.store.path, clock=clock)
                 with patch.object(self.pilot, "store", reopened):
