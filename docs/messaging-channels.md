@@ -424,8 +424,10 @@ sends. [AppleScript send and receipt contract](https://github.com/openclaw/imsg/
 
 Run both sides of the relay with `watcher.run(stop_event, receipts=receipts)`,
 or call `receipts.poll_once(pilot)` from the private relay. Each page
-contains at most 32 submitted operations on the exact account, route and
-grant. The reader checks a unique case-insensitive GUID, the selected
+contains at most 32 operations with a recorded native acceptance on
+the exact account, route and grant. The page includes already-bound
+uncertain operations that still need delivery proof for local erasure.
+The reader checks a unique case-insensitive GUID, the selected
 direct chat, iMessage service, outgoing sender flag, local send flag and
 a positive delivery timestamp at or after its send time. Both times
 must fit the grant and clock bounds. Pending, missing, ambiguous and
@@ -433,6 +435,7 @@ errored rows leave the operation submitted with delivery unknown.
 A committed mark can reconcile a prior submission after restart without
 invoking the sender. It supplies provider delivery evidence. The separate
 handset acceptance test still requires observation on the iPhone.
+[Local erasure recovery evidence](privacy-lifecycle.md#complete-local-erasure-after-a-bound-imessage-delivery).
 
 The Windows fixture started with one issued reply and two matching text
 bodies. Delivery on the other GUID left the operation unresolved.

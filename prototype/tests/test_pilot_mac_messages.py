@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from imperium.messages_conversation import MessagesDelivery, MessagesOutboundRoute, MessagesRoute
+from imperium.pilot import privacy
 from imperium.pilot.cli import main
 from imperium.pilot.engine import Pilot
 from imperium.pilot.mac_messages import (
@@ -391,8 +392,13 @@ class MacMessagesInboxTests(unittest.TestCase):
         self.assertEqual(watcher.poll_once(), {"inactive": 1})
         self.assertEqual(pilot.store.history("owner"), [])
 
-    def issued_reply(self):
+    def issued_reply(self, *, company=False):
         pilot, _, outgoing = self.pilot_fixture(use_mac_receipts=True)
+        if company:
+            start = "56F5904B-5251-47AA-AFD5-9E271CC1885E"
+            self.add_message(start, self.now - 6, "Company on habitat")
+            self.assertEqual(pilot.ingest_messages("owner", start), "accepted")
+            self.assertTrue(pilot.store.finish(pilot.store.claim(), "verified"))
         self.assertEqual(MacMessagesWatcher(self.inbox, pilot, "owner").poll_once(), {"accepted": 1})
         self.assertTrue(pilot.run_once())
         self.assertTrue(pilot.run_once())
@@ -410,22 +416,8 @@ class MacMessagesInboxTests(unittest.TestCase):
         self.assertEqual(pilot.messages_delivery("owner", event), "reconciled")
         self.assertEqual(pilot.store.task(operation)["state"], "submitted")
 
-    def test_delivery_requires_bound_guid_and_observes_exact_wal_commit_after_restart(self):
-        pilot, outgoing, operation = self.issued_reply()
-        self.assertEqual(self.db.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
-        self.write(
-            "UPDATE message SET is_delivered=1, date_delivered=? WHERE guid=?",
-            (self.apple_time(self.now), OTHER_REPLY),
-        )
-        self.assertEqual(self.mac_receipts.poll_once(pilot), {})
-        self.assertEqual(pilot.messages_delivery("owner", operation), "refused")
-        untrusted = MessagesDelivery(self.route, operation, "accepted", "iMessage", REPLY)
-        self.assertEqual(pilot.messages_delivery("owner", untrusted), "refused")
-        self.accept_reply(pilot, operation)
-        self.assertEqual(self.mac_receipts.poll_once(pilot), {"refused": 1})
-        self.assertEqual(pilot.store.task(operation)["state"], "submitted")
-
-        reopened = Store(pilot.store.path, clock=lambda: self.now)
+    def reopen_receipt_watcher(self, path):
+        reopened = Store(path, clock=lambda: self.now)
         receipts = MacMessagesReceipts(self.inbox, reopened, "owner", resolve_acceptance=lambda _: None)
         pilot = Pilot(
             reopened,
@@ -442,6 +434,24 @@ class MacMessagesInboxTests(unittest.TestCase):
                 )
             },
         )
+        return pilot, receipts
+
+    def test_delivery_requires_bound_guid_and_observes_exact_wal_commit_after_restart(self):
+        pilot, outgoing, operation = self.issued_reply()
+        self.assertEqual(self.db.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+        self.write(
+            "UPDATE message SET is_delivered=1, date_delivered=? WHERE guid=?",
+            (self.apple_time(self.now), OTHER_REPLY),
+        )
+        self.assertEqual(self.mac_receipts.poll_once(pilot), {})
+        self.assertEqual(pilot.messages_delivery("owner", operation), "refused")
+        untrusted = MessagesDelivery(self.route, operation, "accepted", "iMessage", REPLY)
+        self.assertEqual(pilot.messages_delivery("owner", untrusted), "refused")
+        self.accept_reply(pilot, operation)
+        self.assertEqual(self.mac_receipts.poll_once(pilot), {"refused": 1})
+        self.assertEqual(pilot.store.task(operation)["state"], "submitted")
+
+        pilot, receipts = self.reopen_receipt_watcher(pilot.store.path)
         with closing(sqlite3.connect(self.path)) as writer:
             writer.execute(
                 "UPDATE message SET is_delivered=1,date_delivered=? WHERE guid=?",
@@ -453,10 +463,61 @@ class MacMessagesInboxTests(unittest.TestCase):
         with patch.object(stop, "wait", side_effect=lambda _: stop.set()):
             MacMessagesWatcher(self.inbox, pilot, "owner").run(stop, receipts=receipts)
         self.assertEqual(receipts.poll_once(pilot), {})
-        self.assertEqual(reopened.task(operation)["state"], "delivered")
-        self.assertEqual(reopened.task(operation)["native_message_id"], REPLY.lower())
+        self.assertEqual(pilot.store.task(operation)["state"], "delivered")
+        self.assertEqual(pilot.store.task(operation)["native_message_id"], REPLY.lower())
         self.assertFalse(pilot.run_once())
         self.assertEqual(len(outgoing), 1)
+
+    def test_bound_imessage_can_reconcile_after_company_erasure_starts(self):
+        pilot, outgoing, operation = self.issued_reply(company=True)
+        self.accept_reply(pilot, operation)
+        job = privacy.erase_company(pilot.store, "owner", "habitat")
+        self.assertEqual(job["state"], "awaiting-reconciliation")
+        self.assertEqual(job["unresolved_tasks"], [operation])
+        saved = pilot.store.task(operation)
+        self.assertEqual((saved["state"], saved["native_message_id"]), ("uncertain", REPLY.lower()))
+        accepted = saved["result"]
+        self.assertEqual(accepted["provider_message_id"], REPLY.lower())
+
+        pilot, receipts = self.reopen_receipt_watcher(pilot.store.path)
+        self.write(
+            "UPDATE message SET is_delivered=1,date_delivered=? WHERE guid=?",
+            (self.apple_time(self.now), OTHER_REPLY),
+        )
+        self.assertEqual(receipts.poll_once(pilot).get("reconciled", 0), 0)
+        pending = privacy.erase_company(pilot.store, "owner", None, resume_job=job["job_id"])
+        self.assertFalse(pending["local_content_erased"])
+        self.assertEqual(pilot.store.task(operation)["state"], "uncertain")
+        self.assertFalse(pilot.run_once())
+
+        self.write(
+            "UPDATE message SET is_delivered=1,date_delivered=? WHERE guid=?",
+            (self.apple_time(self.now), REPLY),
+        )
+        with pilot.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET result=json_remove(result,'$.provider_message_id') WHERE id=?", (operation,)
+            )
+        self.assertIsNone(receipts.resolve(operation))
+        self.assertEqual(receipts.poll_once(pilot), {})
+        with pilot.store.db() as db:
+            db.execute("UPDATE tasks SET result=? WHERE id=?", (json.dumps(accepted), operation))
+        self.assertEqual(receipts.poll_once(pilot), {"reconciled": 1})
+        self.assertEqual(pilot.store.task(operation)["state"], "delivered")
+        complete = privacy.erase_company(pilot.store, "owner", None, resume_job=job["job_id"])
+        self.assertTrue(complete["local_content_erased"])
+        saved = pilot.store.task(operation)
+        self.assertEqual((saved["state"], saved["stage"]), ("delivered", "erased"))
+        self.assertEqual(saved["args"], {"content_erased": True})
+        self.assertIsNone(saved["native_message_id"])
+        self.assertEqual(receipts.poll_once(pilot), {})
+        self.assertFalse(pilot.run_once())
+        self.assertEqual(len(outgoing), 1)
+        text = outgoing[0][1]
+        self.assertNotIn(text.encode(), Path(pilot.store.path).read_bytes())
+        self.assertEqual(
+            self.db.execute("SELECT text FROM message WHERE guid=?", (REPLY,)).fetchone()[0], text
+        )
 
     def test_delivery_keeps_invalid_or_ambiguous_native_rows_pending(self):
         pilot, _, operation = self.issued_reply()

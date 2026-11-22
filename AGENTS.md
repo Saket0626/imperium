@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest iMessage erasure evidence in docs/privacy-lifecycle.md.
+  The Mac watcher can reconcile an uncertain operation when its
+  exact native acceptance is still recorded. Local erasure finishes
+  after the matching receipt. Owner disabled, $0.
+
 - Latest reserved Company text evidence in docs/company-offline-analogs.md.
   Bandwidth and configured RCS recheck context generation after
   reserving the text. Offline/online controls cannot revive the old

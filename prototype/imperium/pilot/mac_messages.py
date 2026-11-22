@@ -305,6 +305,13 @@ class MacMessagesReceipts:
         "account_id=? AND kind='sms' AND stage='issuing' AND imessage_native_required=1 "
         "AND json_extract(args,'$.messages_binding')=?"
     )
+    # Erasure can retire the submission state while retaining the causal acceptance receipt.
+    _BOUND_DELIVERY = (
+        "state IN ('submitted','uncertain') AND native_message_id IS NOT NULL "
+        "AND json_extract(result,'$.transport')='iMessage' "
+        "AND json_extract(result,'$.dispatch_id')=id "
+        "AND json_extract(result,'$.provider_message_id')=native_message_id"
+    )
 
     def __init__(self, inbox, store, account_id, *, resolve_acceptance):
         if not callable(resolve_acceptance):
@@ -334,7 +341,8 @@ class MacMessagesReceipts:
             operation = acceptance.dispatch_id
         with self.store.read_db(timeout=0.5) as db:
             row = db.execute(
-                f"SELECT state,native_message_id FROM tasks WHERE id=? AND {self._ISSUED}",
+                f"SELECT native_message_id,({self._BOUND_DELIVERY}) AS bound "
+                f"FROM tasks WHERE id=? AND {self._ISSUED}",
                 (operation, self.account_id, self._binding),
             ).fetchone()
         if row is None or not self.inbox.current():
@@ -342,7 +350,7 @@ class MacMessagesReceipts:
         if acceptance is not None:
             return acceptance
         native = row["native_message_id"]
-        if row["state"] != "submitted" or type(native) is not str or not _IMESSAGE_GUID.fullmatch(native):
+        if not row["bound"] or type(native) is not str or not _IMESSAGE_GUID.fullmatch(native):
             return None
         inbox = self.inbox
         _, latest = fresh_provider_window(inbox.clock())
@@ -380,8 +388,8 @@ class MacMessagesReceipts:
         try:
             with self.store.read_db(timeout=0.5) as db:
                 page = db.execute(
-                    f"SELECT rowid,id FROM tasks WHERE {self._ISSUED} AND state='submitted' "
-                    "AND native_message_id IS NOT NULL AND rowid>? ORDER BY rowid LIMIT ?",
+                    f"SELECT rowid,id FROM tasks WHERE {self._ISSUED} AND {self._BOUND_DELIVERY} "
+                    "AND rowid>? ORDER BY rowid LIMIT ?",
                     (self.account_id, self._binding, self._after, _PAGE_SIZE),
                 ).fetchall()
             for row in page:

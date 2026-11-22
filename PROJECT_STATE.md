@@ -1,5 +1,14 @@
 # VANCE project state
 
+## Active increment — reconcile a bound iMessage during local erasure
+
+- The Mac receipt watcher can read delivery evidence for an uncertain
+  operation that retains its exact accepted dispatch and Apple GUID.
+- A fixture reopened the erasure journal, rejected a different GUID
+  and a GUID without acceptance, verified the original delivery mark,
+  and removed the scoped local copy with zero retries. Owner disabled,
+  $0. Live Mac relay correlation and iPhone observation remain open.
+
 ## Active increment — retire reserved Company text before provider submission
 
 - The final Bandwidth and configured RCS checks compare the reserved

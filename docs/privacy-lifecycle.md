@@ -1,5 +1,46 @@
 # Local privacy lifecycle increment
 
+## Complete local erasure after a bound iMessage delivery
+
+When Company erasure starts with an accepted iMessage still awaiting
+delivery, it fences the task and retains the original dispatch ID, Apple
+GUID and acceptance record. The Mac receipt watcher can continue reading
+delivery evidence for that exact operation while it is uncertain. It verifies
+the saved acceptance and retains the original account, chat and grant checks.
+Once the matching delivery mark commits, `company-erasure-resume` can
+clear the scoped payload and native ID from VANCE's journal.
+
+The previous wheel skipped the operation after erasure changed its state
+to uncertain, even with the exact delivery mark committed. The updated
+fixture reopened VANCE's journal, verified that a different GUID and a
+GUID without its matching acceptance record both left erasure pending,
+then reconciled the original GUID. Resuming the same erasure removed
+the text from the local database file. The fixture made one original
+submission and zero retries. The selected Messages database retained its
+copy. This used synthetic Messages and transport data on Windows.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/imessage-erasure-receipt
+$wheel = (Get-Item .vance/wheels/imessage-erasure-receipt/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -v -k reconcile_after_company_erasure test_pilot_mac_messages
+& $python -m unittest -q test_pilot_mac_messages test_pilot_mac_attributed_text test_pilot_messages test_pilot_rbm test_pilot_rbm_runtime test_pilot_context_handoff
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_company_controls test_pilot_revisions test_pilot_service
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_google test_pilot_google_review
+```
+
+The source passed 27 Mac reader and archive tests. The exact wheel
+passed 445 distinct tests. The erasure regression passed four packaged
+runs. All 158 packaged runtime files matched source. Lint, formatting,
+targeted typing, compilation and dependency checks passed.
+
+The owner runtime stayed disabled and spending was $0. The live
+iMessage path still needs trusted send-to-GUID evidence on the approved
+Mac and an iPhone observation. Bandwidth outbound authorization remains
+open. Local evidence is indexed in `.vance/imessage-erasure-receipt-evidence-index.json`.
+
 ## Keep a saved home draft local until Gmail can review it
 
 `HOME REVIEW` checks the current simulated link, account epoch and
