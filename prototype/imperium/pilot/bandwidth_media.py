@@ -96,10 +96,11 @@ class BandwidthMediaOffer:
             ET.SubElement(root, "Hangup")
             return ET.tostring(root, encoding="unicode")
 
-    def open(self, path, authorization, send):
+    def open(self, path, authorization, send, *, transport_open=None):
         if (
             path != self.path
             or not callable(send)
+            or (transport_open is not None and not callable(transport_open))
             or type(authorization) is not str
             or len(authorization) > 128
         ):
@@ -115,14 +116,15 @@ class BandwidthMediaOffer:
             if not self._available():
                 raise BandwidthMediaError("bandwidth-media-offer-unavailable")
             self._claimed = True
-        return BandwidthMediaStream(self, send)
+        return BandwidthMediaStream(self, send, transport_open=transport_open)
 
 
 class BandwidthMediaStream:
     """Use from a serial socket owner. Local pacing represents submitted audio."""
 
-    def __init__(self, offer, send):
+    def __init__(self, offer, send, *, transport_open=None):
         self._offer, self._sender = offer, send
+        self._transport_open = transport_open
         self._stream_id = None
         self._frames: PhoneMulawFrames | None = None
         self._source_samples = self._sequence = 0
@@ -135,14 +137,21 @@ class BandwidthMediaStream:
         self._frames = None
 
     def active(self):
-        return not self.closed and self._stream_id is not None and self._offer.live()
+        return self._stream_id is not None and self._live()
+
+    def _live(self):
+        return (
+            not self.closed
+            and (self._transport_open is None or self._transport_open())
+            and self._offer.live()
+        )
 
     @property
     def stream_id(self):
         return self._stream_id
 
     def _require_live(self):
-        if self.closed or not self._offer.live():
+        if not self._live():
             self.close()
             raise BandwidthMediaError("bandwidth-media-session-unavailable")
 

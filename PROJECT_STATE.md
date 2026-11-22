@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Active increment — fence streaming turns after socket loss
+
+- The phone media stream checks its bound WebSocket alongside carrier
+  authority. Once the transport closes, buffered media cannot start a
+  correction and a handoff still waiting to commit cannot queue a text.
+- Real loopback sockets with simulated carrier audio preserved the
+  earlier Thursday request and withheld the late handoff. A handoff
+  already queued delivered exactly once in the fixture. Live phone
+  and handset proof remains open. Owner runtime disabled, $0.
+
 ## Active increment — carry browser priority mute across reconnect
 
 - The dry-crew browser's Human channel control stops media locally and

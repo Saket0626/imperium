@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest phone disconnect evidence in docs/voice-text-handoff.md.
+  The streaming host fences new turn admission and handoff commits
+  against the bound socket state. A handoff already queued retains its
+  delivery state. Owner disabled, $0.
+
 - Latest crew mute evidence in docs/drycrew-contact-loss.md.
   The private crew browser publishes the same durable signal as the
   operator console. A busy journal and browser disconnect preserve it

@@ -309,6 +309,163 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_correction_before_review_carries_the_exact_text_window(self):
         self.stream_calendar_work(rcs_review=True, before_review=True)
 
+    @contextmanager
+    def observe_stream_connection(self):
+        admitted = []
+        upgrade = BandwidthSpeechHost._upgrade
+
+        def capture_socket(host, connection, request):
+            response = upgrade(host, connection, request)
+            if response is None:
+                admitted.append(connection)
+            return response
+
+        with patch.object(BandwidthSpeechHost, "_upgrade", capture_socket):
+            yield admitted
+
+    def speak_until_held(self, client, held):
+        # Leave room in the server's receive queue for transport loss while its host thread is paused.
+        for sequence in range(1, 85):
+            code = b"\xa0" if sequence <= 15 else b"\xff"
+            client.send(media_frame(sequence, code * 160))
+            if held.wait(0.02):
+                return
+        self.fail("The stream did not reach the held boundary")
+
+    def test_stream_transport_loss_fences_correction_before_turn_admission(self):
+        from websockets.protocol import State
+
+        original = "Schedule Radio practice for Thursday, December 3, 2026 from 2 PM to 2:30 PM."
+        correction = "Actually, Friday of that week."
+        self.calendar_fixture()
+        self.rcs_review_route()
+        self.rcs_text("pending-thursday", original)
+        with self.store.db() as db:
+            (source,) = db.execute("SELECT event_id FROM messages WHERE content=?", (original,)).fetchone()
+        pending = identity("owner", "conversation", source)
+        self.assertEqual(self.store.task(pending)["state"], "waiting")
+
+        reached, release = threading.Event(), threading.Event()
+        begin = LocalVoiceSession.begin
+
+        def pause_begin(session, text, **kwargs):
+            self.assertEqual(text, correction)
+            reached.set()
+            self.assertTrue(release.wait(4))
+            return begin(session, text, **kwargs)
+
+        with (
+            self.observe_stream_connection() as admitted,
+            patch.object(LocalVoiceSession, "begin", pause_begin),
+            self.stream_speech(
+                lambda: SpeechFixture({b"\xa0": correction}),
+                lambda reply, token: b"\xff" * 320,
+                simulated_source=True,
+            ) as (host, client),
+        ):
+            try:
+                self.speak_until_held(client, reached)
+                client.socket.shutdown(socket.SHUT_RDWR)
+                admitted[0].recv_events_thread.join(2)
+                self.assertIs(admitted[0].state, State.CLOSED)
+            finally:
+                release.set()
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(self.store.task(pending)["state"], "waiting")
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(host.report["turns"], 0)
+        self.assertEqual(host.report["outcome"], "socket-closed")
+        self.assertNotIn(correction, [row["content"] for row in self.store.history("owner")])
+
+    def test_stream_transport_close_fences_text_handoff_before_outbox_commit(self):
+        from websockets.protocol import State
+
+        command = "Text me instead."
+        self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
+        reached, worker_release, worker_done, host_held, host_release = (threading.Event() for _ in range(5))
+        start = _Call._start_turn
+        enqueue = self.store.queue_voice_handoff
+
+        def hold_worker(*args, **kwargs):
+            reached.set()
+            try:
+                self.assertTrue(worker_release.wait(4))
+                return enqueue(*args, **kwargs)
+            finally:
+                worker_done.set()
+
+        def hold_socket_thread(call, text, *args, **kwargs):
+            start(call, text, *args, **kwargs)
+            host_held.set()
+            self.assertTrue(host_release.wait(5))
+
+        with (
+            self.observe_stream_connection() as admitted,
+            patch.object(_Call, "_start_turn", hold_socket_thread),
+            patch.object(self.store, "queue_voice_handoff", hold_worker),
+            self.stream_speech(
+                lambda: SpeechFixture({b"\xa0": command}),
+                lambda reply, token: b"\xff" * 320,
+                simulated_source=True,
+            ) as (host, client),
+        ):
+            try:
+                self.speak_until_held(client, host_held)
+                self.assertTrue(reached.wait(3))
+                client.close()
+                admitted[0].recv_events_thread.join(2)
+                self.assertIs(admitted[0].state, State.CLOSED)
+                worker_release.set()
+                self.assertTrue(worker_done.wait(3))
+            finally:
+                worker_release.set()
+                host_release.set()
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(self.store.status("owner")["tasks"], [])
+        self.assertEqual(host.report["outcome"], "socket-closed")
+        self.assertEqual(host.report["timing"], [])
+        self.assertIn(command, [row["content"] for row in self.store.history("owner")])
+
+    def test_stream_transport_close_preserves_a_committed_text_handoff(self):
+        command = "Text me instead."
+        self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
+        rendering, release, rendered = (threading.Event() for _ in range(3))
+
+        def synthesize(reply, token):
+            rendering.set()
+            try:
+                self.assertTrue(release.wait(4))
+                token.check()
+                return b"\xff" * 320
+            finally:
+                rendered.set()
+
+        with self.stream_speech(
+            lambda: SpeechFixture({b"\xa0": command}), synthesize, simulated_source=True
+        ) as (host, client):
+            try:
+                self.speak_until_held(client, rendering)
+                [queued] = self.store.status("owner")["tasks"]
+                self.assertEqual((queued["kind"], queued["state"]), ("sms", "waiting"))
+                client.close()
+                self.assertTrue(host.done.wait(3))
+            finally:
+                release.set()
+            self.assertTrue(rendered.wait(3))
+        self.assertEqual(host.report["outcome"], "socket-closed")
+        self.assertEqual(host.report["timing"], [])
+        self.drain()
+        self.assertEqual(len(self.payloads), 1)
+        self.assertEqual(self.payloads[0]["tag"], queued["id"])
+        self.assertEqual(self.payloads[0]["to"], [OWNER])
+        self.assertEqual(self.store.task(queued["id"])["state"], "submitted")
+        self.deliver(0)
+        self.assertEqual(self.store.task(queued["id"])["state"], "delivered")
+        self.drain()
+        self.assertEqual(len(self.payloads), 1)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT content FROM messages WHERE role='assistant'").fetchall(), [])
+
     def test_status_question_during_echo_tail_can_clear_the_new_clock_reply(self):
         self.stream_calendar_work(rcs_review=True, before_review=True, status_during_echo=True)
 

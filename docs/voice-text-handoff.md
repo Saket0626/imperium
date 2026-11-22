@@ -20,6 +20,51 @@ Voice confirms queuing. The outbox then records provider submission and matching
 delivery separately. A missing route or denied contact gives a spoken fallback.
 The standalone browser lab has no message adapter.
 
+## Keep a disconnected phone stream from changing saved work
+
+The Bandwidth media host checks the bound WebSocket as well as carrier
+authority. A known closed socket stops new media, playback and turn
+admission. The shared voice session applies the same check when saving
+a correction or committing a text handoff. A text the outbox already
+accepted keeps its saved route and can deliver through the normal worker.
+The caller's last admitted words can remain in history. Unplayed
+assistant audio does not become heard history.
+
+With the previous wheel, a synthetic Friday correction held at turn
+admission cancelled an existing Thursday request after the handset
+socket dropped. A separate case closed the socket with the speech
+thread held and the handoff worker about to commit. It queued a text.
+The updated wheel leaves the Thursday request waiting, saves no late
+correction and creates no handoff for the second case. The tests use
+abrupt TCP loss for the correction and a normal WebSocket close for
+the handoff. Both observe the server-side closure before releasing the
+held operation.
+
+A third case closes the socket after the handoff has been saved but
+before its acknowledgment is synthesized. The outbox submits the
+original task to the verified fixture recipient exactly once. The
+matching callback marks it delivered and the worker sends no duplicate.
+No assistant reply from that call enters conversation history.
+
+All 143 checks collected by the Bandwidth voice module and 226 related
+checks passed on the exact wheel, for 333 unique test identifiers. The
+three disconnect cases also passed in three repeat runs. Ruff, typing,
+compilation, dependencies and the comparison of all 158 packaged
+runtime files passed.
+
+```powershell
+$wheel = Get-Item .vance/wheels/phone-transport-close/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v -k stream_transport test_pilot_bandwidth_voice
+```
+
+The commands, artifact hash and loopback results are indexed in the
+private `.vance/phone-close-evidence-index.json`. These checks use a
+PIN-authenticated local media host, synthetic phone audio, and a fixture
+text provider. A real carrier conversation and matching handset text
+still need verification. The owner runtime stayed disabled and spending
+was $0.
+
 ## Give a spoken update when the delivery wait ends
 
 The streaming call gives the caller a status when the two-minute wait

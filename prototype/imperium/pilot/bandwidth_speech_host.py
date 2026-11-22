@@ -1496,11 +1496,16 @@ class BandwidthSpeechHost:
         self._admission = None
 
     def _upgrade(self, connection, request):
+        from websockets.protocol import State
+
         credentials = request.headers.get_all("Authorization")
         with self._lock:
             try:
                 stream = self.offer.open(
-                    request.path, credentials[0] if len(credentials) == 1 else None, connection.send
+                    request.path,
+                    credentials[0] if len(credentials) == 1 else None,
+                    connection.send,
+                    transport_open=lambda: connection.state is State.OPEN,
                 )
             except BandwidthMediaError:
                 return connection.respond(403, "Refused")
@@ -1509,6 +1514,7 @@ class BandwidthSpeechHost:
 
     def _serve(self, connection):
         from websockets.exceptions import ConnectionClosed
+        from websockets.protocol import State
 
         with self._lock:
             admission, self._admission = self._admission, None
@@ -1531,14 +1537,14 @@ class BandwidthSpeechHost:
                     self.readback_decoder,
                     compare_readback_opening=self.compare_readback_opening,
                 )
-                while not stream.closed:
+                while not stream.closed and connection.state is State.OPEN:
                     try:
                         packet = connection.recv(timeout=_TICK_SECONDS)
                     except TimeoutError:
                         call.poll()
                         continue
                     frame = stream.receive(packet)
-                    if not stream.closed:
+                    if not stream.closed and connection.state is State.OPEN:
                         if frame is not None:
                             try:
                                 call.receive(frame)
@@ -1549,11 +1555,16 @@ class BandwidthSpeechHost:
             if call.handoff_completed:
                 self.runtime.adapter.close_call(self.offer.call_id)
                 status = "text-handoff-delivered"
+            elif not stream.closed and connection.state is not State.OPEN:
+                status = "socket-closed"
         except ConnectionClosed:
             status = "socket-closed"
         except (BandwidthMediaError, RecognitionError, ProviderError, TimeoutError) as error:
-            status = "call-ended-by-fence"
-            reason = "speech-timeout" if isinstance(error, TimeoutError) else str(error)
+            if connection.state is State.OPEN:
+                status = "call-ended-by-fence"
+                reason = "speech-timeout" if isinstance(error, TimeoutError) else str(error)
+            else:
+                status = "socket-closed"
         except Exception:
             status = "local-speech-unavailable"
         finally:
