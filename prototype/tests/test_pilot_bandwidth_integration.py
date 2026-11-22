@@ -1640,7 +1640,78 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(self.post([self.terminal(original[0], receipt="message1")]), "200 OK")
         self.assertEqual(self.store.task(original[0])["state"], "delivered")
 
+    def test_status_tracks_protected_multipart_review_delivery_without_starting_work(self):
+        from imperium.pilot.local_voice import LocalVoiceSession
+
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            self.now += 11
+        self.payloads.clear()
+        self.store.set_preferences(
+            "owner",
+            {"communication": {"wording_profile": "robotic", "channel_profiles": {"voice": "butler"}}},
+        )
+        arguments = {"to": "recipient@example.test", "subject": "Exact review", "body": "Private " * 32}
+        action = self.store.propose_from_channel(
+            "owner", "voice-multipart-status", "gmail.send", arguments, current=lambda: True
+        )
+        while self.pilot.run_once():
+            self.now += 11
+        parts = [message["tag"] for message in self.payloads]
+        self.assertGreaterEqual(len(parts), 2)
+        self.assertTrue(all(self.store.task(part)["sms_review_action"] == action for part in parts))
+        initial = self.store.task(action)
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+
+        def speak(text):
+            return session.generate(text, *session.begin(text))
+
+        def deliver(part):
+            external_id = self.store.task(part)["result"]["external_id"]
+            self.assertEqual(self.post([self.terminal(part, receipt=external_id)]), "200 OK")
+
+        target = "STATUS " + action
+        self.assertIn("I have not been able to confirm", speak(target)["text"])
+        deliver(parts[0])
+        self.assertEqual(self.post([self.event(target, "partial-review-status")]), "200 OK")
+        while self.pilot.run_once():
+            self.now += 11
+        saved = self.store.task(identity("owner", "conversation", "partial-review-status"))["result"]
+        self.assertIn("Review delivery unconfirmed", saved["reply"])
+        self.assertEqual(saved["presentation"]["work_status"]["review_delivery"], "unconfirmed")
+        self.assertNotIn(arguments["to"], saved["reply"])
+        self.assertIn("review delivery unconfirmed", speak("STATUS")["text"])
+        self.assertFalse(self.store.approve("owner", action))
+
+        self.assertEqual(self.post([self.event(target, "queued-review-status")]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        pending_status = identity("owner", "conversation", "queued-review-status")
+        old = self.store.task(identity("owner", "sms", pending_status + ":reply:0"))
+        self.assertIn("Review delivery unconfirmed", old["args"]["body"])
+        send_count = len(self.payloads)
+        for part in parts[1:]:
+            deliver(part)
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(old["id"])["error"], "status-replaced")
+        self.assertEqual(len(self.payloads), send_count)
+        while self.pilot.run_once():
+            self.now += 11
+        replacement = " ".join(message["text"] for message in self.payloads[send_count:])
+        self.assertIn("waiting for exact approval", replacement)
+        self.assertNotIn("Review delivery unconfirmed", replacement)
+        confirmed = speak(target)
+        self.assertIn("waiting for exact approval", confirmed["text"])
+        self.assertEqual(confirmed["timing"]["work_status"]["review_delivery"], "delivered")
+        self.assertEqual(self.store.task(action), initial)
+        self.assertEqual([message["tag"] for message in self.payloads[: len(parts)]], parts)
+        self.assertTrue(all(message["tag"] not in parts for message in self.payloads[len(parts) :]))
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 1)
+
     def test_403_during_an_exact_review_cannot_reconcile_as_delivered(self):
+        from imperium.pilot.local_voice import LocalVoiceSession
+
         config = self.bandwidth_check_config()
         self.store.receive("owner", "link", self.store.begin_link("owner"))
         while self.pilot.run_once():
@@ -1738,6 +1809,14 @@ class BandwidthIntegrationTests(unittest.TestCase):
             journal()["submission"],
             {key: value for key, value in report["submission"].items() if key != "provider_error_type"},
         )
+        session_voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session_voice.close)
+        question = "STATUS " + action
+        status = session_voice.generate(question, *session_voice.begin(question))
+        self.assertIn("The full review didn't get through", status["text"])
+        self.assertEqual(status["timing"]["work_status"]["review_delivery"], "failed")
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertEqual(len(session.calls), 2)
 
     def test_early_terminal_callback_cannot_override_403_or_unlock_review(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))

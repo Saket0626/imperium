@@ -62,6 +62,14 @@ def utc(now):
     return datetime.fromtimestamp(now, timezone.utc).isoformat()
 
 
+def review_delivery_parts(db, account_id, task_id):
+    return db.execute(
+        "SELECT state,json_extract(result,'$.retrieved_at'),imessage_native_required FROM tasks "
+        "WHERE account_id=? AND sms_review_action=?",
+        (account_id, task_id),
+    ).fetchall()
+
+
 def expire_carrier_sessions(db, account_id):
     """Retire existing call IDs without allowing old callbacks to reopen them."""
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='voice_sessions'").fetchone():
@@ -367,6 +375,10 @@ class Store:
             db.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS tasks_native_message_id "
                 "ON tasks(account_id,native_message_id) WHERE native_message_id IS NOT NULL"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS tasks_review_delivery "
+                "ON tasks(account_id,sms_review_action) WHERE sms_review_action IS NOT NULL"
             )
             db.execute(
                 "CREATE INDEX IF NOT EXISTS tasks_rcs_open ON tasks(lease_until) "
@@ -1377,11 +1389,7 @@ class Store:
         return "approved" if changed else "unavailable"
 
     def _review_delivery_refusal(self, db, account_id, task_id, provider, event_id, transport, now):
-        reviews = db.execute(
-            "SELECT state,json_extract(result,'$.retrieved_at'),imessage_native_required FROM tasks "
-            "WHERE account_id=? AND sms_review_action=?",
-            (account_id, task_id),
-        ).fetchall()
+        reviews = review_delivery_parts(db, account_id, task_id)
         complete = bool(reviews) and all(review[0] == "delivered" for review in reviews)
         if event_id is None:
             return (None if complete else "unavailable"), now

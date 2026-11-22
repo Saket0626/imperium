@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — explain review delivery and task expiry in status
+
+- Shared SMS, native Messages and voice status use the saved review
+  evidence. A submitted or partly delivered review stays unconfirmed.
+  A rejected review reports failed delivery. Complete review delivery
+  leaves the action waiting for exact approval.
+- A late final callback replaced a stale status reply before SMS
+  dispatch. The 403 fixture rejected a conflicting
+  callback and preserved the unapproved proposal. The native fixture
+  required a separate approval and verified one exact Gmail write.
+- Requests expired before dispatch report expiry both before and after
+  the worker sweep. A stopped issuing attempt stays uncertain. All 678
+  packaged regressions passed. See docs/model-selected-status.md.
+- Owner disabled, $0. The saved Bandwidth outbound HTTP 403 still gates
+  actual handset verification.
+
 ## Active increment — retain Bandwidth submission rejection types
 
 - A new SMS attempt journals its HTTP status and correlation immediately.

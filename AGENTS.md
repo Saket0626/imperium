@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest saved status evidence in docs/model-selected-status.md.
+  Protected review status follows every part's delivery evidence.
+  A task that expires before dispatch is distinct from an uncertain
+  issuing attempt. Owner disabled, $0.
+
 - Latest outbound Bandwidth evidence in docs/bandwidth-provider.md.
   New attempts retain a documented rejection type when it matches the
   saved HTTP status. The owner 403 stayed unchanged. Fresh settings

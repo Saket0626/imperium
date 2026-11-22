@@ -265,6 +265,48 @@ class PilotServiceTests(unittest.TestCase):
         self.assertEqual(self.model.contexts, [])
         self.assertEqual(self.connector.calls, [])
 
+    def test_status_keeps_expired_before_dispatch_distinct_from_uncertain_issuing(self):
+        from imperium.pilot.local_voice import LocalVoiceSession
+
+        saved_args = {"name": "gmail.send", "arguments": {"to": "recipient@example.test", "body": "Draft"}}
+        expires = self.now + 20
+        proposed = self.store.enqueue(
+            "owner", "action", saved_args, "expires-proposal", state="proposed", expires=expires
+        )
+        waiting = self.store.enqueue(
+            "owner", "action", saved_args, "expires-queued", due=expires, expires=expires
+        )
+        issued = self.store.enqueue("owner", "action", saved_args, "expires-issuing", expires=expires)
+        lease = self.store.claim(lease_seconds=5)
+        self.assertEqual(lease["id"], issued)
+        self.assertTrue(self.store.mark_issuing(lease))
+        self.now = expires
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+
+        def speak(task_id):
+            text = "STATUS " + task_id
+            return voice.generate(text, *voice.begin(text))
+
+        for task_id in (proposed, waiting):
+            result = speak(task_id)
+            self.assertIn("expired before it was dispatched", result["text"])
+            self.assertEqual(result["timing"]["work_status"]["resolution"], "expired-before-dispatch")
+        self.assertEqual(self.store.task(proposed)["state"], "proposed")
+        self.assertEqual(self.store.task(waiting)["state"], "waiting")
+        self.assertIn("may have reached the provider", speak(issued)["text"])
+        for seq, task_id in enumerate((proposed, waiting, issued), 10):
+            self.assertEqual(self.post("STATUS " + task_id, seq), "200 OK")
+            self.drain()
+        self.assertIn("expired before it was dispatched", self.sends[0]["body"])
+        self.assertIn("expired before it was dispatched", self.sends[1]["body"])
+        self.assertIn("may have reached the provider", self.sends[2]["body"])
+        self.assertEqual(self.store.task(proposed)["error"], "expired")
+        self.assertEqual(self.store.task(waiting)["error"], "expired")
+        self.assertEqual(self.store.task(issued)["state"], "uncertain")
+        self.assertEqual(self.connector.calls, [])
+        self.assertEqual(self.model.contexts, [])
+
     def test_signed_sms_replay_and_followup_context_survive_restart(self):
         self.assertEqual(self.post("Hello", 2), "200 OK")
         self.drain()

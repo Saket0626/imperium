@@ -251,6 +251,26 @@ _EVENTS = {
         "robotic": "Full review delivery unconfirmed. Approval was not applied.",
         "friend": "I couldn't confirm the full review got through, so I haven't applied your approval.",
     },
+    "status_review_unconfirmed": {
+        "butler": "I have not been able to confirm delivery of the full review. The request is still on hold.",
+        "robotic": "Review delivery unconfirmed. Request on hold.",
+        "friend": "I can't confirm the full review reached you. I'm holding the request for now.",
+    },
+    "status_review_failed": {
+        "butler": "Delivery of the full review failed. I have not carried out the request.",
+        "robotic": "Review delivery failed. Request not dispatched.",
+        "friend": "The full review didn't get through, so I haven't carried out the request.",
+    },
+    "status_review_delivered": {
+        "butler": "Delivery of the full review is confirmed. The request is waiting for exact approval.",
+        "robotic": "Full review delivered. Request is waiting for exact approval.",
+        "friend": "The full review went through. The request is waiting for exact approval.",
+    },
+    "status_request_expired": {
+        "butler": "The request expired before I could dispatch it.",
+        "robotic": "Request expired before dispatch.",
+        "friend": "The request expired before it was dispatched.",
+    },
     "approval_before_review": {
         "butler": "Your approval came before I could confirm delivery. Please read the review and send APPROVE again.",
         "robotic": "Approval preceded confirmed delivery. Review the proposal and send APPROVE again.",

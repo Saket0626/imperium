@@ -4249,13 +4249,13 @@ class BandwidthVoiceTests(unittest.TestCase):
                 release.set()
         if scenario == "completion":
             self.assertEqual(len(speech), 2)
-            self.assertIn("waiting for exact approval", speech[0])
+            self.assertIn("can't confirm the full review reached you", speech[0])
             self.assertIn("Google Calendar last confirmed", speech[1])
             [reply] = host.report["timing"]
             self.assertEqual(reply["status_render_attempts"], 2)
         elif scenario.startswith("completion-"):
             self.assertEqual(len(speech), 2)
-            self.assertIn("waiting for exact approval", speech[0])
+            self.assertIn("can't confirm the full review reached you", speech[0])
             self.assertIn("Google Calendar last confirmed", speech[1])
             self.assertEqual(host.report["withdrawn_status"], 1)
             self.assertEqual(host.report["clear_submissions"], int(during_audio))

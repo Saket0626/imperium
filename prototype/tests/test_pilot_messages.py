@@ -169,6 +169,11 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(self.delivery(review, status="accepted", guid=OTHER_GUID), "refused")
         self.assertEqual(self.delivery(review, guid=OTHER_GUID), "refused")
         self.assertEqual(self.delivery(review, transport="SMS", guid=NATIVE_GUID), "refused")
+        self.intake("status-after-provider-acceptance", f"STATUS {action}")
+        self.drain()
+        self.assertIn("can't confirm the full review reached you", self.outbox[-1][1])
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertEqual(self.http.send_count, 0)
         self.now += 1
         before_delivery = self.now
         self.intake("before-delivery", f"APPROVE {action}", sent_at=before_delivery)
@@ -183,6 +188,11 @@ class SharedMessagesTests(unittest.TestCase):
         self.intake("synced-after-delivery", f"APPROVE {action}", sent_at=before_delivery)
         self.intake("untimed-after-delivery", f"APPROVE {action}")
         self.drain()
+        self.assertEqual(self.http.send_count, 0)
+        self.now += 1
+        self.intake("status-after-delivery", f"STATUS {action}", sent_at=self.now)
+        self.drain()
+        self.assertIn("waiting for exact approval", self.outbox[-1][1])
         self.assertEqual(self.http.send_count, 0)
         self.now += 1
         self.intake("after-delivery", f"APPROVE {action}", sent_at=self.now)

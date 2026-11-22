@@ -1,5 +1,69 @@
 # Model-selected saved work status
 
+## Track review delivery and pre-dispatch expiry
+
+Status now uses the same saved review parts that the protected approval
+path reads. A provider acceptance or a subset of delivered parts keeps
+the full review unconfirmed. A terminal failure of any part is reported
+as a failed review delivery. Only delivery evidence for every part can
+show that the review arrived and still awaits exact approval. Wording
+uses the selected SMS or voice profile. The status reader keeps the
+proposal on hold and supplies no approval or retry authority.
+
+The signed Bandwidth SMS fixture verified a multipart review one part
+at a time. A status queued while delivery was incomplete was replaced
+before transport once the final receipts arrived. A separate HTTP 403
+fixture reported failed review delivery on local voice, rejected a
+conflicting callback, and left the proposal unapproved. The native
+Messages fixture retained the accepted/delivered distinction and made
+one exact Gmail fixture write after a separate, fresh approval.
+
+The expiry fixture reads a proposed and a queued task at the exact
+deadline, before the worker sweeps them, and gets the same answer after
+the worker records expiry. A stopped attempt at the issuing boundary
+stays uncertain. Status reads created no connected action or business
+receipt. The baseline wheel at `0e8ab01` reproduced all four presentation
+failures.
+
+The first updated wheel made a one-task SMS overview long enough to
+split under the Build trial encoding. The final copy keeps the review
+delivery label and shortens the instruction below the list. The legacy
+queued overview fixture verifies that the corrected reply fits a single
+segment and stays bound to the visible task.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/bandwidth-rejection-type/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+$focus = '-k status_tracks_protected -k 403_during_an_exact_review -k expired_before_dispatch -k strict_review_requires_causal test_pilot_bandwidth_integration test_pilot_service test_pilot_messages' -split ' '
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/work-review-status-final
+$wheel = (Get-Item .vance/wheels/work-review-status-final/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k legacy_text_overview_is_replaced @focus
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_service test_pilot_sms_parts test_pilot_profiles test_pilot_profile_threads test_pilot_draft_review test_pilot_reply_evidence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_messages test_pilot_rbm_runtime test_pilot_rbm
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_voice_service test_pilot_local_voice test_pilot_voice_worker_storage
+& $python -m unittest -q -k status -k exact_review -k google_disconnect test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_leads
+```
+
+These are synthetic delivery and work receipts through the real runtime.
+All 678 distinct packaged tests passed, including 13 filtered phone
+cases. The five focused cases passed four additional runs. All 158
+runtime paths matched source. Lint, formatting, targeted typing,
+compilation and dependency checks passed. Local evidence is indexed in
+`.vance/work-review-status-evidence-index.json`.
+
+The owner task stayed disabled and spending was $0. The real handset
+test still needs Bandwidth to confirm outbound access on the existing
+trial after the saved HTTP 403.
+
+## Initial model-selected implementation
+
 Latest measured instruction/evaluation work uses SYSTEM v8 and preserves actual
 v7/v8 failures; see [status model evaluation](status-model-evaluation.md). The
 initial v7 implementation/evidence below is retained as history. Runtime readiness

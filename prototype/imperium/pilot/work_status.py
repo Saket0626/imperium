@@ -6,12 +6,13 @@ import re
 
 from .profiles import effective_profile, render_event
 from .policy import schedule_status
+from .provider_time import parse_provider_time
 from .receipts import render_receipt
-from .store import utc
+from .store import review_delivery_parts, utc
 from .contracts import ProviderError
 
 
-VERSION = "vance-work-status-v4"
+VERSION = "vance-work-status-v5"
 _EXPLICIT = re.compile(
     r"(?:(?:work )?status|what(?: is|'s|’s) the status of)\s+([a-f0-9]{32})", re.IGNORECASE
 )
@@ -114,7 +115,28 @@ def _task(row):
     return task
 
 
-def _render(task, account, now, channel):
+def _expired_before_dispatch(task, now):
+    return task["stage"] == "ready" and (
+        (task["state"] in {"proposed", "waiting"} and task["expires"] <= now)
+        or (task["state"] == "failed" and task["error"] == "expired")
+    )
+
+
+def _review_delivery(db, task, now):
+    if task["sms_provider"] != "bandwidth" and "messages_binding" not in (task["args"] or {}):
+        return None
+    reviews = review_delivery_parts(db, task["account_id"], task["id"])
+    if any(review[0] in {"failed", "undelivered", "cancelled"} for review in reviews):
+        return "failed"
+    if reviews and all(
+        review[0] == "delivered" and (at := parse_provider_time(review[1])) is not None and at <= now
+        for review in reviews
+    ):
+        return "delivered"
+    return "unconfirmed"
+
+
+def _render(db, task, account, now, channel):
     preferences = account["preferences"]
     state, stage = task["state"], task["stage"]
     evidence = {"version": VERSION, "task_id": task["id"], "state": state, "stage": stage, "as_of": utc(now)}
@@ -164,7 +186,16 @@ def _render(task, account, now, channel):
             preferences,
             channel,
         ), evidence
+    if _expired_before_dispatch(task, now):
+        evidence.update(resolution="expired-before-dispatch", expires_at=utc(task["expires"]))
+        return render_event("status_request_expired", preferences=preferences, channel=channel), evidence
     if state == "proposed" and stage == "ready":
+        delivery = _review_delivery(db, task, now)
+        if delivery is not None:
+            evidence["review_delivery"] = delivery
+            return render_event(
+                "status_review_" + delivery, preferences=preferences, channel=channel
+            ), evidence
         return render_event(
             "proposed",
             "The proposal is waiting for exact approval; it has not been dispatched.",
@@ -234,16 +265,19 @@ def _overview(db, account, current, now):
             state = "unconfirmed"
         elif task["state"] == "verified" and task["result"] is None:
             state = "unconfirmed"
-        elif state == "awaiting approval" and task["expires"] <= now:
+        elif _expired_before_dispatch(task, now):
             state = "expired"
+        elif state == "awaiting approval" and (delivery := _review_delivery(db, task, now)) in {
+            "failed",
+            "unconfirmed",
+        }:
+            state = "review delivery " + delivery
         lines.append(f"{task['id']} is {state}.")
         if len(lines) == 4:
             break
     if not lines:
         return "There is no recent work in this context.", evidence
-    return "\n".join(
-        ["Recent saved work", *lines, "Text STATUS followed by a task ID for details."]
-    ), evidence
+    return "\n".join(["Recent saved work", *lines, "Text STATUS with a task ID for details."]), evidence
 
 
 def respond(store, account, text, event_id, *, channel, followup=None, bound_target=None):
@@ -270,7 +304,7 @@ def respond(store, account, text, event_id, *, channel, followup=None, bound_tar
         task = _visible_task(db, account, bound_target)
         if task is None:
             return UNAVAILABLE, evidence | {"resolution": "unavailable"}
-        return _render(task, account, now, channel)
+        return _render(db, task, account, now, channel)
 
 
 def _owner_turn(db, account, event_id, *, include_company=False):
@@ -298,11 +332,11 @@ def _visible_task(db, account, task_id, *, home_draft=None):
     if home_draft is None and private_action(db, account["id"], task_id):
         return None
     row = db.execute(
-        "SELECT t.*,s.kind AS schedule_kind,s.enabled AS schedule_enabled,s.next_at AS schedule_next_at,"
+        "SELECT t.*, a.sms_provider,s.kind AS schedule_kind,s.enabled AS schedule_enabled,s.next_at AS schedule_next_at,"
         "EXISTS(SELECT 1 FROM activity a WHERE a.account_id=t.account_id "
         "AND a.task_id=t.id AND a.event='cancellation-requested') AS cancellation_requested,"
         "EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) AS held_for_revision "
-        "FROM tasks t LEFT JOIN schedules s ON s.id=t.id AND s.account_id=t.account_id "
+        "FROM tasks t JOIN accounts a ON a.id=t.account_id LEFT JOIN schedules s ON s.id=t.id AND s.account_id=t.account_id "
         "AND s.kind=CASE json_extract(t.args,'$.name') "
         "WHEN 'reminder.create' THEN 'reminder' WHEN 'briefing.schedule' THEN 'briefing' END "
         "WHERE t.id=? AND t.account_id=? AND t.epoch=? AND t.kind='action' "
@@ -454,7 +488,7 @@ def _home_status(db, account, turn, draft_id, now, channel):
             return unavailable
     except (KeyError, TypeError, ValueError):
         return unavailable
-    reply, evidence = _render(task, account, now, channel)
+    reply, evidence = _render(db, task, account, now, channel)
     return reply, evidence | {"home_draft_id": draft_id}
 
 
@@ -469,7 +503,7 @@ def refresh(store, db, account, event_id, target_id, *, channel):
     task = _visible_task(db, account, target_id)
     if task is None:
         return UNAVAILABLE, {"version": VERSION, "resolution": "unavailable", "as_of": utc(now)}
-    return _render(task, account, now, channel)
+    return _render(db, task, account, now, channel)
 
 
 def foreground_progress(store, db, account, event_id, task_id, *, earlier=False):
@@ -529,6 +563,8 @@ def resolve(store, account, arguments, event_id, *, channel, context_reduced=Fal
                     tasks.append(task)
             except (KeyError, TypeError, ValueError):
                 continue
+        if len(tasks) == 1:
+            return _render(db, tasks[0], account, store.clock(), channel)
     if not tasks:
         reply = (
             render_event("model_context_reference", preferences=account["preferences"], channel=channel)
@@ -539,9 +575,7 @@ def resolve(store, account, arguments, event_id, *, channel, context_reduced=Fal
             reply,
             {"version": VERSION, "resolution": "unavailable", "as_of": utc(store.clock())},
         )
-    if len(tasks) != 1:
-        return (
-            _AMBIGUOUS,
-            {"version": VERSION, "resolution": "ambiguous", "as_of": utc(store.clock())},
-        )
-    return _render(tasks[0], account, store.clock(), channel)
+    return (
+        _AMBIGUOUS,
+        {"version": VERSION, "resolution": "ambiguous", "as_of": utc(store.clock())},
+    )
