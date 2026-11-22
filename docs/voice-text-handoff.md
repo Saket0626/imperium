@@ -20,6 +20,58 @@ Voice confirms queuing. The outbox then records provider submission and matching
 delivery separately. A missing route or denied contact gives a spoken fallback.
 The standalone browser lab has no message adapter.
 
+## Give a spoken update when the delivery wait ends
+
+The streaming call gives the caller a status when the two-minute wait
+ends. A queued or submitted handoff without a terminal result is
+unconfirmed. An expired, unissued handoff can report a known failure.
+The voice host has an additional eight seconds to read the saved
+outcome and prepare the final notice. It checks that outcome again
+before submitting audio. The bound text task keeps its existing route,
+dispatch rules and receipt state.
+
+Delivery observed within the wait can complete the handoff. Delivery
+observed after the wait gives the caller a choice to keep talking or
+switch to text. If the matching callback arrives during synthesis, the
+newly confirmed delivery replaces the unplayed uncertainty notice.
+New caller speech still takes precedence. A callback that arrives
+after the uncertainty notice begins updates activity while the call
+continues.
+
+The prior wheel played no final notice in either shortened-wait test.
+With the current wheel, a signed SMS fixture accepted one submission,
+played an unconfirmed-delivery notice, and reconciled the same text
+when the callback arrived during the caller's next turn. The signed
+RCS fixture delivered the original message while the uncertainty
+notice was being synthesized. The loopback received the confirmation
+audio and completed another voice turn. Each submitted a single text
+and saved no unplayed voice notice to conversation history. The test
+clock shortened the voice wait to 1.8 seconds.
+
+The first broad run found two older profile assertions that failed on
+both packages. The updated thread tests verify that Wait asks what to
+change in all three styles while the exact draft stays proposed. The
+model-timeout test checks that the first retry gives a single queued
+notice and later reports the terminal timeout after three attempts.
+Both updated tests passed on the preceding and current wheels.
+
+The exact wheel passed 400 checks with two skips. Both deadline cases
+passed three additional packaged repetitions each. All 158 packaged
+runtime paths matched source. The wheel hash, commands, local carrier
+read and fixture results are in `.vance/handoff-receipt-timeout-evidence-index.json`.
+
+The owner journal read verified one earlier outbound attempt with HTTP
+403 and a correlation, and no provider message ID or callback. It also
+confirmed the saved authenticated inbound challenge. The current owner
+RCS route is unconfigured. These runs observed no real handset or
+call audio. The owner runtime stayed disabled and spending was $0.
+
+```powershell
+$wheel = Get-Item .vance/wheels/handoff-receipt-timeout/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v -k handoff test_pilot_bandwidth_voice
+```
+
 ## Phone transition
 
 The Gather/Say adapters keep a speech window open while an eligible handoff

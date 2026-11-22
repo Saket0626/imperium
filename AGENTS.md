@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest streaming handoff timeout evidence in docs/voice-text-handoff.md.
+  The call reports missing delivery proof when its wait ends. A late
+  matching receipt changes the notice and lets the caller keep talking.
+  Saved owner SMS attempt remains 403. Owner disabled, $0.
+
 - Latest private voice close evidence in docs/local-voice-lab.md.
   Closing the socket retires reply publication and fences queued commands.
   A playback report already received can still save its exact prefix.

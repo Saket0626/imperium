@@ -1393,6 +1393,12 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_handoff_notice_yields_to_new_speech_during_synthesis(self):
         self.stream_text_handoff(outcome="uncertain", during_notice="voice")
 
+    def test_streamed_handoff_reports_missing_receipt_when_the_wait_ends(self):
+        self.stream_text_handoff(outcome="no-receipt")
+
+    def test_streamed_handoff_keeps_call_open_if_delivery_arrives_after_wait(self):
+        self.stream_text_handoff(outcome="no-receipt", during_notice="delivery", rcs=True)
+
     def test_streamed_handoff_uses_matching_rcs_receipt_and_continues_the_thread(self):
         self.stream_text_handoff(rcs=True)
 
@@ -1456,6 +1462,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.pilot.sms_adapter.handoff_available = lambda account: account["id"] == "owner"
         texts = self.rcs_review_route() if rcs else self.payloads
         spoken = []
+        wait_ends = outcome == "no-receipt"
         command = "Text me instead."
         next_turn = "Could we keep talking?"
         decoder = SpeechFixture({b"\xa0": command, b"\x92": next_turn})
@@ -1475,6 +1482,8 @@ class BandwidthVoiceTests(unittest.TestCase):
 
         def synthesize(reply, _token):
             spoken.append(reply["text"])
+            if wait_ends and "The text was delivered." in reply["text"]:
+                return b"\x33" * 960
             if any(
                 wording in reply["text"]
                 for wording in ("couldn't confirm", "didn't go through", "The text was delivered.")
@@ -1486,6 +1495,9 @@ class BandwidthVoiceTests(unittest.TestCase):
 
         with (
             patch.object(_Call, "receive", observe_speech),
+            patch("imperium.pilot.bandwidth_speech_host.VOICE_HANDOFF_TTL", 1.8)
+            if wait_ends
+            else nullcontext(),
             self.stream_speech(lambda: decoder, synthesize, simulated_source=True) as (host, client),
             paced_carrier(client) as (send, stop_media),
         ):
@@ -1521,6 +1533,12 @@ class BandwidthVoiceTests(unittest.TestCase):
                 with self.assertRaises(TimeoutError):
                     client.recv(timeout=0)
 
+            def deliver_text():
+                if rcs:
+                    self.rcs_review_delivery(texts, 0)
+                else:
+                    self.deliver(0)
+
             turn(b"\xa0")
             self.assertIn("queued a text", spoken[0])
             if outcome == "uncertain":
@@ -1543,8 +1561,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertEqual(self.store.task(payload["tag"])["state"], "submitted")
                 expect_quiet()
                 if continue_call:
-                    turn(b"\x92", during_speech=lambda: self.deliver(0))
-                elif rcs:
+                    turn(b"\x92", during_speech=deliver_text)
+                elif rcs and not wait_ends:
                     wrong = RbmTests.signed(
                         {
                             "eventType": "DELIVERED",
@@ -1558,35 +1576,46 @@ class BandwidthVoiceTests(unittest.TestCase):
                     expect_quiet()
                     if revoked:
                         self.review_grant = None
-                    self.rcs_review_delivery(texts, 0)
-                else:
+                    deliver_text()
+                elif not wait_ends:
                     self.deliver(0, outcome=outcome)
-                state = "undelivered" if outcome == "failed" else outcome
+                state = "submitted" if wait_ends else "undelivered" if outcome == "failed" else outcome
                 self.assertEqual(self.store.task(payload["tag"])["state"], state)
             if during_notice is not None:
                 try:
                     self.assertTrue(notice_rendering.wait(2))
                     if during_notice == "delivery":
-                        self.deliver(0)
+                        deliver_text()
                         self.assertEqual(self.store.task(payload["tag"])["state"], "delivered")
                     else:
                         turn(b"\x92", during_speech=release_notice.set, allow_clear=True)
                 finally:
                     release_notice.set()
-            elif revoked or outcome != "delivered":
-                receive_audio(b"\x30")
+            if wait_ends or (during_notice is None and (revoked or outcome != "delivered")):
+                late_receipt = wait_ends and during_notice == "delivery"
+                receive_audio(b"\x33" if late_receipt else b"\x30")
+                notice = spoken[2] if late_receipt else spoken[1]
                 if revoked:
                     expected = "The text was delivered."
-                    self.assertIn("thread", spoken[1])
+                    self.assertIn("thread", notice)
+                    self.assertEqual(self.store.task(payload["tag"])["state"], "delivered")
+                elif late_receipt:
+                    expected = "The text was delivered."
                     self.assertEqual(self.store.task(payload["tag"])["state"], "delivered")
                 else:
-                    expected = "couldn't confirm" if outcome == "uncertain" else "didn't go through"
-                self.assertIn(expected, spoken[1])
+                    expected = (
+                        "couldn't confirm" if outcome in {"no-receipt", "uncertain"} else "didn't go through"
+                    )
+                self.assertIn(expected, notice)
                 expect_quiet()
-                turn(b"\x92")
-                self.assertNotIn(spoken[1], [item["content"] for item in self.model.contexts[-1]["history"]])
-            handoff_completed = during_notice == "delivery" or (
-                not continue_call and outcome == "delivered" and not revoked
+                if wait_ends and not late_receipt:
+                    turn(b"\x92", during_speech=deliver_text)
+                    self.assertEqual(self.store.task(payload["tag"])["state"], "delivered")
+                else:
+                    turn(b"\x92")
+                self.assertNotIn(notice, [item["content"] for item in self.model.contexts[-1]["history"]])
+            handoff_completed = not wait_ends and (
+                during_notice == "delivery" or (not continue_call and outcome == "delivered" and not revoked)
             )
             if not handoff_completed:
                 with self.assertRaises(TimeoutError):

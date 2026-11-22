@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Active increment — report a streaming handoff timeout
+
+- A streaming caller hears when text delivery is unconfirmed at the end
+  of the wait. If a matching receipt arrives during synthesis, VANCE
+  confirms delivery and offers voice or text. The call stays available.
+- Signed SMS and RCS fixtures each submitted one text. The saved owner
+  SMS trace still shows one HTTP 403 with no provider ID or callback.
+  The exact wheel passed 400 checks with two skips. Owner RCS
+  unconfigured, runtime disabled, spending $0.
+
 ## Active increment — close a private voice session during a reply
 
 - Normal close and abrupt TCP loss retire a reply without an error-send

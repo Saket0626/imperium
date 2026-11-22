@@ -385,6 +385,11 @@ _EVENTS = {
         "robotic": "Text delivery is unconfirmed. We can continue here.",
         "friend": "I couldn't confirm the text went through. We can keep talking here.",
     },
+    "text_handoff_arrived": {
+        "butler": "The text was delivered. We can continue on this call or in your text thread.",
+        "robotic": "The text was delivered. We can continue by voice or text.",
+        "friend": "The text was delivered. We can keep talking here or pick up by text.",
+    },
     "text_handoff_route_unavailable": {
         "butler": "The text was delivered. I can continue with you on this call while that thread is unavailable.",
         "robotic": "Text delivered. The thread is unavailable. We can continue here.",

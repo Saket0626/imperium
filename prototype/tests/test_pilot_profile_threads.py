@@ -10,7 +10,7 @@ from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.profiles import effective_profile, preview_profile
-from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, review_text, utc
+from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, identity, review_text, utc
 
 
 class ReviewPresentationTests(unittest.TestCase):
@@ -175,13 +175,18 @@ class ProfileThreadTests(unittest.TestCase):
         self.say("Draft a rehearsal email for the crew")
         action = next(task for task in self.store.status("owner")["tasks"] if task["kind"] == "action")
         model_calls = len(self.calls)
-        for profile, reply in (
-            ("butler", "I'll give you a moment."),
-            ("robotic", "I'll wait."),
-            ("friend", "Take your time."),
+        for profile, pause, wait in (
+            ("butler", "I'll give you a moment.", "Of course. What would you like me to change?"),
+            ("robotic", "I'll wait.", "Paused. What should I change?"),
+            ("friend", "Take your time.", "Okay, I'll pause. What should I change?"),
         ):
             self.say("style " + profile)
-            for phrase in ("Hold on.", "Give me a second!", "Just listen."):
+            for phrase, reply in (
+                ("Hold on.", pause),
+                ("Give me a second!", pause),
+                ("Just listen.", pause),
+                ("Wait.", wait),
+            ):
                 with self.subTest(profile=profile, phrase=phrase):
                     self.say(phrase)
                     self.assertEqual(self.sent[-1], reply)
@@ -190,8 +195,6 @@ class ProfileThreadTests(unittest.TestCase):
                     self.assertEqual(pending["state"], "proposed")
                     self.assertEqual(pending["args"]["arguments"], args)
                     self.assertEqual(self.effects, [])
-        self.say("Wait.")
-        self.assertIn("what you'd like changed", self.sent[-1])
         self.say("APPROVE " + action["id"])
         self.assertEqual(self.effects, [("gmail.send", args, action["id"])])
         self.assertEqual(len(self.calls), model_calls)
@@ -244,19 +247,27 @@ class ProfileThreadTests(unittest.TestCase):
         self.sent.clear()
         self.error = ProviderError("reasoning-deadline-exceeded", retryable=True)
         self.say("Tell me about the workshop.")
-        self.assertEqual(self.sent, [])
+        task_id = identity("owner", "conversation", f"thread-{self.index}")
+        notice = "The reply took longer than expected. Your request is queued for another attempt."
+        self.assertEqual(self.sent, [notice])
+        task = self.store.task(task_id)
+        self.assertEqual((task["state"], task["attempts"]), ("waiting", 1))
         now += 2
         self.drain()
-        self.assertEqual(self.sent, [])
+        self.assertEqual(self.sent, [notice])
+        task = self.store.task(task_id)
+        self.assertEqual((task["state"], task["attempts"]), ("waiting", 2))
         now += 4
         self.drain()
-        self.assertEqual(self.sent, ["I could not prepare a reply in time."])
+        self.assertEqual(self.sent, [notice, "I could not prepare a reply in time."])
         self.assertEqual(len(self.calls), 3)
         self.assertEqual(self.effects, [])
         tasks = self.store.status("owner")["tasks"]
         self.assertFalse(any(task["kind"] == "action" for task in tasks))
-        task = next(task for task in tasks if task["error"] == "reasoning-deadline-exceeded")
-        self.assertEqual(task["state"], "failed")
+        task = self.store.task(task_id)
+        self.assertEqual(
+            (task["state"], task["error"], task["attempts"]), ("failed", "reasoning-deadline-exceeded", 3)
+        )
 
     def test_sms_context_limit_asks_for_key_details_without_retrying(self):
         self.say("style butler")

@@ -56,12 +56,15 @@ _TICK_SECONDS = 0.02
 _PLAYBACK_READ_GRACE = 0.25
 _ECHO_TAIL_SECONDS = 0.3
 _HANDOFF_POLL_SECONDS = 0.25
+_HANDOFF_NOTICE_GRACE_SECONDS = 8
+_HANDOFF_PENDING_STATES = {"waiting", "running", "submitted"}
 _HANDOFF_NOTICES = {
     "failed": "text_handoff_failed",
     "undelivered": "text_handoff_failed",
     "expired": "text_handoff_failed",
     "uncertain": "text_handoff_uncertain",
     "unavailable": "text_handoff_unavailable",
+    "delivered-after-wait": "text_handoff_arrived",
     VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE: "text_handoff_route_unavailable",
 }
 _CALLER_FIRST_AUDIO_GRACE = 1.2
@@ -1066,8 +1069,8 @@ class _Call:
         return (
             self.handoff is not None
             and self.handoff.event == status.event
-            and now < self.handoff.deadline
-            and self._handoff_delivery_state(status.event) == status.state
+            and now < self.handoff.deadline + _HANDOFF_NOTICE_GRACE_SECONDS
+            and self._handoff_observation(self.handoff) == status.state
         )
 
     def _submit_audio(self, now):
@@ -1200,14 +1203,19 @@ class _Call:
         self.metrics["submitted_samples"] += len(chunk)
         self.metrics["submission_span_ms"] = (sent_at - self.playback_started_at) * 1000
 
-    def _handoff_delivery_state(self, event):
-        return self.session.pilot.voice_handoff_state(self.session.account_id, event, timeout=0)
+    def _handoff_observation(self, handoff):
+        state = self.session.pilot.voice_handoff_state(self.session.account_id, handoff.event, timeout=0)
+        if time.monotonic() < handoff.deadline:
+            return state
+        if state == "delivered":
+            return "delivered-after-wait"
+        return "uncertain" if state in _HANDOFF_PENDING_STATES else state
 
     def _poll_handoff(self, now):
         handoff = self.handoff
         if handoff is None:
             return
-        if now >= handoff.deadline or self.session.event_id != handoff.event:
+        if now >= handoff.deadline + _HANDOFF_NOTICE_GRACE_SECONDS or self.session.event_id != handoff.event:
             self.handoff = None
             return
         # Let the caller continue and allow the submitted acknowledgment time to play.
@@ -1221,7 +1229,7 @@ class _Call:
             return
         handoff.next_read = now + _HANDOFF_POLL_SECONDS
         try:
-            state = self._handoff_delivery_state(handoff.event)
+            state = self._handoff_observation(handoff)
             if (state == "delivered" or state in _HANDOFF_NOTICES) and self.session.current(self.generation):
                 if state == "delivered":
                     self.handoff_completed = True
@@ -1240,7 +1248,7 @@ class _Call:
             if not _sqlite_busy(error):
                 raise
             return
-        if state not in {"waiting", "running", "submitted"}:
+        if state not in _HANDOFF_PENDING_STATES:
             self.handoff = None
 
     def _cancel_readback(self):
