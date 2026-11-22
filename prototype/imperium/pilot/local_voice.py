@@ -26,6 +26,8 @@ from typing import Any
 
 from .contracts import ProviderError
 from .engine import Pilot
+from .model_readiness import available, guard as model_readiness_guard
+from .presence import _conversation_reasoner
 from .profiles import render_event, validate_communication
 from .reasoning import Cancellation, ChatReasoner
 from .recognition import RecognitionError, RecognitionWorker
@@ -63,6 +65,7 @@ CREW_PRIORITY_POLL_SECONDS = 0.025
 PLAYBACK_PROTOCOL = "vance-status-playback-v1"
 PRESENTATION_PROTOCOL = "vance-reply-presentation-v1"
 WORK_PROGRESS_PROTOCOL = "vance-foreground-work-v1"
+COMPANY_STATUS_PROTOCOL = "vance-company-status-v1"
 WORK_PROGRESS_SECONDS = 2.0
 WORK_POLL_SECONDS = 0.5
 _RECEIVE_NOW = object()
@@ -762,6 +765,20 @@ class BrowserVoiceLab:
                     return
                 connection.send(json.dumps(value, ensure_ascii=False))
 
+        def company_availability(company):
+            snapshot = {"scope": company["scope"], "link": None, "conversation": None}
+            if company["active"] and not company.get("muted"):
+                reasoner = _conversation_reasoner(self.pilot, company)
+                snapshot["link"] = company["link"]
+                snapshot["conversation"] = (
+                    "unavailable"
+                    if reasoner is None or not available(reasoner)
+                    else "unverified"
+                    if getattr(reasoner, "readiness", None) is None
+                    else "ready"
+                )
+            return snapshot
+
         def publish_context_changed(voice_session: LocalVoiceSession, **extra):
             send(
                 {
@@ -1268,9 +1285,11 @@ class BrowserVoiceLab:
             if (
                 type(auth) is not dict
                 or "token" not in auth
-                or set(auth) - {"token", "playback_protocol", "work_progress_protocol"}
+                or set(auth)
+                - {"token", "playback_protocol", "work_progress_protocol", "company_status_protocol"}
                 or auth.get("playback_protocol", PLAYBACK_PROTOCOL) != PLAYBACK_PROTOCOL
                 or auth.get("work_progress_protocol", WORK_PROGRESS_PROTOCOL) != WORK_PROGRESS_PROTOCOL
+                or auth.get("company_status_protocol", COMPANY_STATUS_PROTOCOL) != COMPANY_STATUS_PROTOCOL
                 or type(auth["token"]) is not str
                 or not secrets.compare_digest(auth["token"], self.token)
                 or self.clock() >= self.expires
@@ -1279,6 +1298,7 @@ class BrowserVoiceLab:
                 return
             status_playback = "playback_protocol" in auth
             work_updates = "work_progress_protocol" in auth
+            company_status = "company_status_protocol" in auth
             acquired = self.slot.acquire(blocking=False)
             if (
                 not acquired
@@ -1323,6 +1343,8 @@ class BrowserVoiceLab:
                 priority_id = read_request(signal_path) or saved_priority
                 cleared_priority = retired_priority = saved_priority
             company = company_view(self.pilot.store, self.account_id)
+            availability = company_availability(company) if company_status else None
+            next_availability_poll = self.clock() + 1
             idle_poll = 0.05 if session.crew_profile else (0.1 if self.activity_factory else 1)
             send(
                 {
@@ -1342,6 +1364,7 @@ class BrowserVoiceLab:
                     },
                     "analysis": analysis.snapshot(),
                     "company": company,
+                    **({"company_availability": availability} if company_status else {}),
                     **({"priority_pending": priority_id} if priority_id != saved_priority else {}),
                     "external_execution": False,
                     "voice": validate_communication(
@@ -1431,6 +1454,16 @@ class BrowserVoiceLab:
                     outcome = endpoint.poll()
                     if outcome is not None:
                         publish_end_decision(*outcome)
+                if (
+                    company_status
+                    and priority_id == cleared_priority
+                    and self.clock() >= next_availability_poll
+                ):
+                    next_availability_poll = self.clock() + 1
+                    snapshot = company_availability(company_view(self.pilot.store, self.account_id))
+                    if snapshot != availability:
+                        availability = snapshot
+                        send({"type": "company-availability", **snapshot})
                 if message is None:
                     poll_activity()
                     continue
@@ -1851,6 +1884,9 @@ def main(argv=None):
     parser.add_argument(
         "--no-model", action="store_true", help="Run local controls without an inference endpoint"
     )
+    parser.add_argument(
+        "--model-readiness-state", type=Path, help="Separate trusted model supervisor state directory"
+    )
     parser.add_argument("--asr-model", type=Path)
     parser.add_argument(
         "--activity-model",
@@ -1869,6 +1905,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not 1024 <= args.port <= 65535 or not 1 <= args.minutes <= 30:
         parser.error("Use a port above 1023 and a duration of 1–30 minutes")
+    if args.no_model and args.model_readiness_state is not None:
+        parser.error("Model readiness state requires an inference endpoint")
     from .config import read_config
     from .google import CAPABILITIES
     from websockets.sync.server import serve
@@ -1882,12 +1920,21 @@ def main(argv=None):
         parts = urlsplit(reasoning.get("endpoint", ""))
         if parts.scheme != "http" or parts.hostname not in {"127.0.0.1", "localhost", "::1"}:
             parser.error("An already configured local reasoning endpoint is required unless using --no-model")
+        key = os.environ.get(reasoning.get("api_key_env", "VANCE_LOCAL_MODEL_KEY"))
+        readiness = None
+        if args.model_readiness_state is not None:
+            readiness = model_readiness_guard({"state_directory": args.model_readiness_state}, key)
+            if readiness is None:
+                parser.error("Managed model readiness requires the supervisor instance")
         reasoner = ChatReasoner(
             reasoning["endpoint"],
             reasoning["model"],
-            api_key=os.environ.get(reasoning.get("api_key_env", "VANCE_LOCAL_MODEL_KEY")),
+            api_key=key,
             timeout=reasoning.get("timeout_seconds", 60),
             max_tokens=reasoning.get("max_tokens", 384),
+            system_message_mode=reasoning.get("system_message_mode", "separate"),
+            local_thinking=reasoning.get("local_thinking"),
+            readiness=readiness,
         )
     store = Store(Path(config["state_directory"]) / "pilot.sqlite3")
     if args.crew_timezone:

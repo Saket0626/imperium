@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest browser availability evidence in docs/company-offline-analogs.md.
+  Company shows the simulated link separately from model and microphone
+  readiness. The isolated lab runs local fallback while its model starts
+  or fails; priority mute hides the view. Owner task disabled, $0.
+
 - Latest browser priority mute evidence in docs/drycrew-contact-loss.md.
   The browser holds media while the journal saves the mute or asks for a
   retry. The saved mute applies before Company, survives mode changes and

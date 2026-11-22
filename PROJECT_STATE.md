@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — show analog availability during model loss
+
+- The lab opens after the isolated model supervisor publishes its identity.
+  Company shows simulated link, model readiness and independent microphone
+  status. The browser reads the proof while idle. Missing or expired proofs show
+  the local fallback. A manual endpoint remains marked unverified.
+- Three exact-wheel Chrome runs and two actual Windows launcher runs
+  exercised readiness loss, local fallback, restore and priority mute
+  with synthetic inputs. No inference requests, provider writes or spend.
+- Next rehearse an extended offline crew session with a saved draft and
+  independent human communication. Actual crew/audio sessions and carrier
+  handset acceptance remain open. The owner task remains disabled.
+
 ## Active increment — hold browser priority mute before journal confirmation
 
 - The Human channel button now immediately holds playback and microphone

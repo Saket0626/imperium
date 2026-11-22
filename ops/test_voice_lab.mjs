@@ -41,6 +41,7 @@ assert.equal(element('voice').value,'installed');
 const socket=sockets[0];socket.onopen();
 assert.equal(events.at(-1).token,'test-token');
 assert.equal(events.at(-1).work_progress_protocol,'vance-foreground-work-v1');
+assert.equal(events.at(-1).company_status_protocol,'vance-company-status-v1');
 const receive=value=>socket.onmessage({data:JSON.stringify(value)});
 receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',work_speech:true,expires_in:60});
 element('voice').onchange();assert.equal(events.at(-1).type,'voice-select');
@@ -149,14 +150,36 @@ receive({type:'turn',generation:7,text:'Company erase'});
 assert.equal(element('speak').checked,false);
 assert.equal(element('thread').children.length,1);
 assert.equal(element('thread').children[0].textContent,'You: Company erase');
-receive({type:'ready',asr:false,work_speech:true,expires_in:60,company:{active:true,context:'fixture',recall:'facts',checkins:'off'}});
+receive({type:'ready',asr:false,work_speech:true,expires_in:60,
+  company:{active:true,context:'fixture',recall:'facts',checkins:'off',scope:1},
+  company_availability:{scope:1,link:'offline',conversation:'unavailable'}});
 assert.equal(element('recall').value,'facts');assert.equal(element('apply-recall').disabled,false);
+const availability=element('company-availability');
+assert.match(availability.textContent,/simulated link is offline.*unavailable/);
+receive({type:'company-availability',scope:1,link:'offline',conversation:'ready'});
+assert.match(availability.textContent,/simulated link is offline.*local model is ready/);
+assert.equal(element('mic').disabled,true); // Conversation readiness never starts or enables capture.
+receive({type:'company-availability',scope:0,link:'online',conversation:'ready'});
+assert.match(availability.textContent,/simulated link is offline/);
 element('recall').value='off';element('apply-recall').onclick();
 assert.equal(events.at(-1).text,'Company recall off');
 element('checkin-preview').onclick();assert.equal(events.at(-1).text,'Company check-ins preview');
 element('checkin-off').onclick();assert.equal(events.at(-1).text,'Company check-ins off');
-receive({type:'context-changed',generation:8,company:{active:false}});
+receive({type:'context-changed',generation:8,company:{active:false,scope:2}});
 assert.equal(element('apply-recall').disabled,true);
+assert.equal(availability.hidden,true);
+assert.equal(availability.textContent,'');
+receive({type:'company-availability',scope:1,link:'offline',conversation:'ready'});
+assert.equal(availability.hidden,true);
+receive({type:'company-availability',scope:3,link:'online',conversation:'unverified'});
+assert.match(availability.textContent,/simulated link is online.*readiness is unverified/);
+receive({type:'priority-stop',control:'fixture-signal'});
+assert.equal(availability.hidden,true);
+receive({type:'company-availability',scope:4,link:'online',conversation:'ready'});
+assert.equal(availability.textContent,'');
+receive({type:'context-changed',generation:8,control:'fixture-signal',company:{active:false,scope:4,muted:true}});
+receive({type:'context-changed',generation:8,company:{active:false,scope:5,muted:false}});
+assert.equal(availability.hidden,true);
 
 // The same installed voice and unchanged text receive only a bounded rate factor.
 element('speak').checked=true;

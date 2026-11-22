@@ -1,6 +1,7 @@
 """Local voice behavior and real loopback transports; no provider effects."""
 
 from contextlib import nullcontext
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
@@ -57,6 +58,98 @@ class LocalVoiceTests(unittest.TestCase):
         )
         self.session = LocalVoiceSession(self.pilot, "owner")
         self.addCleanup(self.session.close)
+
+    def test_idle_company_status_reads_proof_and_link_without_turns_or_requests(self):
+        from imperium.pilot.model_readiness import TTL, guard
+        from websockets.sync.client import connect
+        from websockets.sync.server import serve
+
+        state = Path(self.store.path).parent / "separate-model-state"
+        proof = state / "runtime" / "model-ready.json"
+        proof.parent.mkdir(parents=True)
+        key, instance = "local-fixture-key", "a" * 32
+        with patch.dict("os.environ", {"VANCE_MANAGED_MODEL_INSTANCE": instance}):
+            ready = guard({"state_directory": state}, key)
+        reasoner = ChatReasoner("http://127.0.0.1:1/v1/chat/completions", "fixture", readiness=ready)
+        self.addCleanup(reasoner.close)
+        self.pilot.reasoner = reasoner
+        self.assertEqual(self.store.receive("owner", "open-company", "Company on habitat"), "accepted")
+        self.assertEqual(self.store.receive("owner", "link-down", "Company offline"), "accepted")
+
+        def publish(age=0, key_value=key, instance_value=instance):
+            now = time.time() - age
+            next_proof = proof.with_suffix(".next")
+            next_proof.write_text(
+                json.dumps(
+                    {
+                        "instance": instance_value,
+                        "key_digest": hashlib.sha256(key_value.encode()).hexdigest(),
+                        "ready": True,
+                        "updated_at": now,
+                        "expires_at": now + TTL,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            next_proof.replace(proof)
+
+        lab = BrowserVoiceLab(self.pilot, "owner", port=0, lifetime=30)
+        with (
+            patch("requests.Session.send", side_effect=AssertionError("unexpected HTTP")) as requests,
+            serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server,
+        ):
+            lab.port = server.socket.getsockname()[1]
+            lab.origin = f"http://127.0.0.1:{lab.port}"
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                with connect(f"ws://127.0.0.1:{lab.port}/session", origin=lab.origin, proxy=None) as ws:
+                    ws.send(
+                        json.dumps({"token": lab.token, "company_status_protocol": "vance-company-status-v1"})
+                    )
+
+                    def recv():
+                        return json.loads(ws.recv(timeout=4))
+
+                    def expect(link, conversation, scope):
+                        self.assertEqual(
+                            recv(),
+                            {
+                                "type": "company-availability",
+                                "link": link,
+                                "conversation": conversation,
+                                "scope": scope,
+                            },
+                        )
+
+                    initial = recv()
+                    scope = initial["company"]["scope"]
+                    self.assertEqual(
+                        initial["company_availability"],
+                        {"scope": scope, "link": "offline", "conversation": "unavailable"},
+                    )
+                    publish()
+                    expect("offline", "ready", scope)
+                    publish(age=TTL + 2)
+                    expect("offline", "unavailable", scope)
+                    publish(key_value="wrong-run-key", instance_value="b" * 32)
+                    with self.assertRaises(TimeoutError):
+                        ws.recv(timeout=1.25)
+                    self.assertEqual(self.store.receive("owner", "link-up", "Company online"), "accepted")
+                    publish()
+                    expect("online", "ready", scope + 1)
+                    self.assertEqual(self.store.receive("owner", "analog-off", "Company off"), "accepted")
+                    expect(None, None, scope + 2)
+                self.assertTrue(lab.idle.wait(3))
+                requests.assert_not_called()
+                with self.store.db() as db:
+                    self.assertEqual(
+                        db.execute("SELECT COUNT(*) FROM tasks WHERE kind!='conversation'").fetchone()[0], 0
+                    )
+                    self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], 0)
+            finally:
+                server.shutdown()
+                thread.join(3)
 
     def turn(self, text="What do you think?"):
         generation, event_id, token = self.session.begin(text)

@@ -112,38 +112,45 @@ if ($FixtureAccount) { $Account = 'lab-fixture' }
 $vanceKey = if (-not $NoModel) {
     [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
 }
-function New-VanceLabChild([string[]]$Arguments) {
+function New-VanceLabChild([string[]]$Arguments, [string]$ModelInstance) {
     $vanceStart = [Diagnostics.ProcessStartInfo]::new($vancePython)
     $vanceStart.UseShellExecute=$false; $vanceStart.CreateNoWindow=$true; $vanceStart.WorkingDirectory=$vanceRepo
     foreach($vanceArg in $Arguments) { $vanceStart.ArgumentList.Add($vanceArg) }
     if ($vanceKey) { $vanceStart.Environment['VANCE_LOCAL_MODEL_KEY']=$vanceKey }
+    if ($ModelInstance) { $vanceStart.Environment['VANCE_MANAGED_MODEL_INSTANCE']=$ModelInstance }
     return [Diagnostics.Process]::Start($vanceStart)
 }
 $vanceRuntime=$null; $vanceLab=$null
+$vanceModelInstance=$null
+$vanceModelState=Join-Path $vanceDirectory 'model-state'
 try {
     if (-not $NoModel) {
         $vanceRuntime=New-VanceLabChild @('-m','imperium.pilot.cli','--config',$vanceModelConfig,'runtime-run','--port','8795')
-        $vanceDeadline=[DateTime]::UtcNow.AddSeconds(120)
-        $vanceReady=$false
+        $vanceDeadline=[DateTime]::UtcNow.AddSeconds(15)
+        $vanceRuntimeStatus=Join-Path $vanceModelState 'runtime/status.json'
         while ([DateTime]::UtcNow -lt $vanceDeadline -and -not $vanceRuntime.HasExited) {
             try {
-                $vanceModels=Invoke-RestMethod -Uri 'http://127.0.0.1:8089/v1/models' -Headers @{Authorization=('Bearer '+$vanceKey)} -TimeoutSec 1
-                if ($vanceModels.data.id -contains 'vance-local') { $vanceReady=$true; break }
+                $vanceStatus=Get-Content -Raw -LiteralPath $vanceRuntimeStatus | ConvertFrom-Json
+                # This directory is unique to this launch. A Windows venv can host Python in a child PID.
+                if ($vanceStatus.instance -cmatch '^[a-f0-9]{32}$') {
+                    if ($vanceStatus.model_managed -eq $true) { $vanceModelInstance=$vanceStatus.instance }
+                    break
+                }
             } catch { }
             Start-Sleep -Milliseconds 250
         }
-        if (-not $vanceReady) { throw 'Managed local model did not become ready. Use -NoModel for local activities and drafts.' }
     }
     $vanceLabArgs=@('-m','imperium.pilot.local_voice','--config',$vanceLabConfig,'--account',$Account,'--minutes',"$Minutes",'--url-file',$vanceUrlFile,'--stop-file',(Join-Path $vanceDirectory 'stop.request'))
     $vanceAsrModel=Join-Path $vanceRepo '.vance\assets\vosk-model-small-en-us-0.15'
-    if (-not $NoModel -or (Test-Path -LiteralPath $vanceAsrModel -PathType Container)) { $vanceLabArgs+=@('--asr-model',$vanceAsrModel) }
-    if ($NoModel) { $vanceLabArgs+=@('--no-model') }
+    if (Test-Path -LiteralPath $vanceAsrModel -PathType Container) { $vanceLabArgs+=@('--asr-model',$vanceAsrModel) }
+    if ($vanceModelInstance) { $vanceLabArgs+=@('--model-readiness-state',$vanceModelState) }
+    else { $vanceLabArgs+=@('--no-model') }
     if ($CrewProfile) { $vanceLabArgs+=@('--crew-timezone',$CrewTimezone) }
     if ($AnalysisFixture) { $vanceLabArgs+=@('--analysis-fixture',$AnalysisFixture) }
-    $vanceLab=New-VanceLabChild $vanceLabArgs
+    $vanceLab=New-VanceLabChild $vanceLabArgs $vanceModelInstance
     Write-Output ('Private session URL file: '+$vanceUrlFile)
     $vanceAccountMode = if ($CrewProfile) { 'private crew profile' } elseif ($FixtureAccount) { 'synthetic account' } else { 'existing owner state' }
-    $vanceReasoningMode = if ($NoModel) { 'local controls, no model' } else { 'local model, proposal-only' }
+    $vanceReasoningMode = if ($vanceModelInstance) { 'local model, proposal-only when verified' } else { 'local controls, no model' }
     Write-Output "Evidence mode: $vanceAccountMode, $vanceReasoningMode"
     while (-not $vanceLab.WaitForExit(1000)) {
         # The lab observes its own stop file and closes playback/turns cooperatively.

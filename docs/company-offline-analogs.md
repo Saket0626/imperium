@@ -76,6 +76,48 @@ Required human dive/mission communications must remain independent of this lab.
 
 ## Local fallback during model loss
 
+### See the simulated link and model readiness
+
+The voice lab shows the simulated link alongside
+the local model's readiness. Microphone status stays independent. The
+link can be unknown, offline or online. The Windows launcher starts the
+lab after it can identify the isolated supervisor, even while the model
+is unavailable. When a fresh inference proof matches that supervisor and
+the per-launch key, the browser reports readiness. An expired or missing
+proof returns the panel to the local routine and game message. A manual
+local endpoint without a supervisor proof is marked unverified.
+
+The browser refreshes from local state about once a second, including
+while idle. The update triggers no model request and never authorizes
+work. Company off, human-channel mute and session close hide it. Restoring
+the simulated link leaves the existing requirements for home-draft
+review and dispatch in force.
+
+The previous wheel rejected the new status subscription. Three Chrome
+runs against the new wheel used a synthetic microphone and a synthetic
+readiness proof. Recognition became available with the model unavailable.
+The browser then showed offline conversation readiness, expiry, link
+restore and priority mute. The nine idle status transitions took
+1.002–1.016 seconds. There were zero model requests or outbound tasks.
+The actual Windows launcher opened the isolated no-model session in
+1.625 seconds and the isolated managed failure session in 2.172 seconds.
+Both served a local routine and cleaned up the session on exit. Managed
+failure was simulated with absent model assets. The source passed 219
+tests. The exact wheel passed 366 tests and matched 158 source paths.
+Eight browser contract suites passed. Physical power loss, carrier
+delivery and participant audio evidence remain open.
+
+```powershell
+./ops/vance-voice-lab.ps1 -FixtureAccount -NoModel -Minutes 15
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_local_voice.LocalVoiceTests.test_idle_company_status_reads_proof_and_link_without_turns_or_requests
+```
+
+See `.vance/analog-availability-evidence-index.json` for the packaged
+run, native samples and remaining acceptance gates.
+
+### Earlier fallback and draft recovery checks
+
 The local voice lab accepts `--no-model`. The Windows launcher exposes
 the same mode through `-NoModel`. With `-FixtureAccount` it opens an
 isolated local account without reading the owner configuration or

@@ -17,6 +17,7 @@ let endpointEnabled=false,endpointSamples=[];
 let replyPresentation=false;
 let workProgressTarget=null,workUtterance=null,workSpeechSupported=false,watchTalkAt=-Infinity;
 let homeScope=null,homeRequest=null,homeDraft=null,homeOffset=0;
+let companyScope=0,availability=null;
 const sampleClocks=new WeakMap();
 const lateActivityAfterMs=250, minimumSpeechResumeMs=24;
 function elapsed(end,start){const value=end-start;return Number.isFinite(end)&&Number.isFinite(start)&&end!==null&&start!==null&&value>=0&&value<=3600000?value:null;}
@@ -194,8 +195,28 @@ function receiveHome(value){
     :'Saved locally. Draft ID '+draft.id;
   if(operation!=='read'){homeOffset=0;sendHome('list',{offset:homeOffset});}
 }
+function renderAvailability(){
+  const node=el('company-availability');
+  const link=availability?.link;
+  const messages={
+    ready:'The local model is ready for conversation.',
+    unverified:'Open conversation is configured. Model readiness is unverified.',
+    unavailable:'Open conversation is unavailable. Try a short routine or a word game.',
+  };
+  const message=messages[availability?.conversation];
+  const visible=connected&&!companyMuted&&availability?.scope>=companyScope
+    &&['online','offline','unknown'].includes(link)&&typeof message==='string';
+  node.hidden=!visible;
+  node.textContent=visible?`The simulated link is ${link}. ${message}`:'';
+}
+function receiveAvailability(value){
+  if(!value||!Number.isSafeInteger(value.scope)||value.scope<companyScope||value.scope<(availability?.scope??0))return;
+  availability=value;renderAvailability();
+}
 function companyPreference(value){
   companyMuted=browserMute||priorityPending!==null||value?.muted===true;
+  if(Number.isSafeInteger(value?.scope))companyScope=Math.max(companyScope,value.scope);
+  renderAvailability();
   homePreference(companyMuted?null:value);
   voiceReviewRequired=value?.active===true&&value.voice_review_required===true;
   if(voiceReviewRequired)el('auto').checked=false;
@@ -408,7 +429,7 @@ async function microphone(){
   }
   finally{if(epoch===micEpoch)micStarting=false;}
 }
-ws.onopen=()=>{if(!closed)send({token,playback_protocol:'vance-status-playback-v1',work_progress_protocol:'vance-foreground-work-v1'});token='';};
+ws.onopen=()=>{if(!closed)send({token,playback_protocol:'vance-status-playback-v1',work_progress_protocol:'vance-foreground-work-v1',company_status_protocol:'vance-company-status-v1'});token='';};
 function clearPrivateMedia(notify=false){
   stopSpeaking(notify);shutdownMic();clearActivity();suspendSpeech();
   heard=0;reply='';el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
@@ -465,13 +486,14 @@ ws.onmessage=({data})=>{
     return;
   }
   if(priorityPending!==null&&value.type!=='recognition-state')return;
+  if(value.type==='company-availability'){receiveAvailability(value);return;}
   if(value.type==='home-drafts-reset'){homePreference(value.company,true);return;}
   if(value.type==='home-drafts'||value.type==='home-drafts-error'){receiveHome(value);return;}
   if(value.type==='ready')endpointEnabled=value.endpoint_protocol==='vance-asr-endpoint-v1';
   if(value.type==='ready')replyPresentation=value.presentation_protocol==='vance-reply-presentation-v1';
   if(value.type==='ready'){workSpeechSupported=value.work_speech===true;el('speak-work').disabled=!workSpeechSupported;}
   if(value.type==='ready')el('activity-state').textContent=value.activity?.mode==='shadow'?'Local speech timing is ready. It observes audio only while your microphone is on.':'Local speech timing is off.';
-  if(value.type==='ready'){connected=true;priorityPending=value.priority_pending??null;recognitionInterruptions=value.interruption_protocol==='vance-recognition-interruption-v1';voicePreference(value.voice);companyPreference(value.company);el('analysis-state').textContent=value.analysis?.mode?.startsWith('fixture:')?`Synthetic local analysis: ${value.analysis.mode.slice(8)}. Type voice analysis on to opt in; voice analysis off stops it. These cues are scripted, not measurements of you.`:'Vocal analysis is off. No audio is uploaded.';el('send').disabled=priorityPending!==null;el('stop').disabled=false;recognitionState({state:value.recognition?.state||(value.asr?'ready':'unavailable'),capture_protocol:value.capture_protocol});setTimeout(()=>ws.close(),value.expires_in*1000);return;}
+  if(value.type==='ready'){connected=true;priorityPending=value.priority_pending??null;recognitionInterruptions=value.interruption_protocol==='vance-recognition-interruption-v1';voicePreference(value.voice);companyPreference(value.company);receiveAvailability(value.company_availability);el('analysis-state').textContent=value.analysis?.mode?.startsWith('fixture:')?`Synthetic local analysis: ${value.analysis.mode.slice(8)}. Type voice analysis on to opt in; voice analysis off stops it. These cues are scripted, not measurements of you.`:'Vocal analysis is off. No audio is uploaded.';el('send').disabled=priorityPending!==null;el('stop').disabled=false;recognitionState({state:value.recognition?.state||(value.asr?'ready':'unavailable'),capture_protocol:value.capture_protocol});setTimeout(()=>ws.close(),value.expires_in*1000);return;}
   if(value.type==='recognition-state'){recognitionState(value);return;}
   if(value.type==='speech-confirmed'){
     if(!wireCapture?.watch||value.capture!==wireCapture.id||value.generation!==generation)return;
@@ -551,7 +573,7 @@ ws.onmessage=({data})=>{
 function retireSession(notify=false){
   if(closed)return;
   closed=true;stopSpeaking(notify);connected=false;recognitionAvailable=false;shutdownMic();suspendSpeech();
-  token='';reply='';heard=0;sample=null;samples=[];clearActivity();metrics();companyPreference(null);
+  token='';reply='';heard=0;sample=null;samples=[];availability=null;clearActivity();metrics();companyPreference(null);
   el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
   for(const id of ['send','mic','stop','text','voice','speak-work','export','priority','leave'])el(id).disabled=true;
   status('Private session ended. Open a new private session to continue.');
