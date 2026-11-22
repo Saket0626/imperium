@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — stop a stale browser voice status reply
+
+- A selected status that changes during browser playback now cancels
+  the old speech and clears the displayed reply. The acknowledged prefix
+  stays in history. A later request and the action keep their own state.
+- Three muted native Chrome trials measured a 105 ms median from the
+  saved change to the browser's cancel call. The prior wheel was still
+  speaking stale status after 650 ms. Acoustic and carrier timing remain
+  unverified. All 1,086 packaged tests and 26 browser checks passed.
+  See docs/local-voice-lab.md. Owner disabled, $0.
+
 ## Active increment — check read access to Bandwidth HTTP Messaging settings
 
 - The read-only preflight distinguishes the catalog's HTTP V2 listing

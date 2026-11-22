@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest browser status playback evidence in docs/local-voice-lab.md.
+  A changed saved result withdraws the matching reply and preserves its
+  acknowledged prefix. Three muted native Chrome trials. Owner disabled, $0.
+
 - Latest HTTP Messaging access evidence in docs/bandwidth-provider.md.
   The live catalog lists SMS and HTTP V2. The new account settings read
   returned 403. Owner disabled, $0.

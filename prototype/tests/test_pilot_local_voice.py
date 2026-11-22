@@ -596,8 +596,41 @@ class LocalVoiceTests(unittest.TestCase):
                     self.assertIn("An attempt may have reached", uncertain["text"])
                     self.assertNotIn(args["summary"], uncertain["text"])
                     self.assertEqual(uncertain["timing"]["work_status"]["state"], "uncertain")
+                    second_generation = second["generation"]
+                    second_prefix = uncertain["text"][:8]
+                    self.now += 1  # A later observation time alone must not interrupt speech.
+                    send({"type": "played", "generation": second_generation, "heard": 8, "complete": False})
+                    with self.assertRaises(TimeoutError):
+                        ws.recv(timeout=0.25)
+                    with self.store.db() as db:
+                        db.execute(
+                            "UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(receipt), target)
+                        )
+                    retired = receive()
+                    self.assertEqual(
+                        (retired["type"], retired["generation"], retired["request"]),
+                        ("status-withdrawn", second_generation, second["request"]),
+                    )
+                    self.assertGreater(retired["next_generation"], second_generation)
+                    send(
+                        {
+                            "type": "played",
+                            "generation": second_generation,
+                            "heard": len(uncertain["text"]),
+                            "complete": True,
+                        }
+                    )
 
-                    final = offer("d" * 24)
+                    fresh = offer("d" * 24)
+                    self.assertEqual(
+                        [row["content"] for row in self.store.history("owner") if row["role"] == "assistant"],
+                        [prefix, second_prefix],
+                    )
+                    send(fresh)
+                    confirmed = receive()
+                    self.assertIn(args["summary"], confirmed["text"])
+                    self.assertEqual(confirmed["timing"]["work_status"]["state"], "verified")
+                    final = offer("e" * 24)
                     self.store.revoke("owner", "google")
                     try:
                         send(final)

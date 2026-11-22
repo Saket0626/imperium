@@ -372,6 +372,26 @@ assert.equal(events.at(-1).text,'Wait');
 const afterWait=events.length;
 queuedSpeech.onstart();queuedSpeech.onboundary({name:'word',charIndex:7});queuedSpeech.onend();
 assert.equal(events.length,afterWait);
+const statusRequest='a'.repeat(24);
+element('speak').checked=true;
+vm.runInContext(`submittedRequest={id:'${statusRequest}'}`,context);
+receive({type:'turn',generation:45,text:'Status',request:statusRequest});
+receive({type:'reply',generation:45,text:'Outdated private status. Never play this part.',request:statusRequest,voice:{},timing:{}});
+const obsolete=utterances.at(-1);
+const beforeWithdrawal=events.length;
+receive({type:'status-withdrawn',generation:44,next_generation:45,request:statusRequest});
+receive({type:'status-withdrawn',generation:45,next_generation:46,request:'b'.repeat(24)});
+assert.equal(events.length,beforeWithdrawal);
+vm.runInContext("submittedRequest={id:'dddddddddddddddddddddddd'}",context);
+receive({type:'status-withdrawn',generation:45,next_generation:46,request:statusRequest});
+assert.equal(events[beforeWithdrawal],'cancel');
+assert.equal(events.length,beforeWithdrawal+1);
+assert.equal(vm.runInContext('submittedRequest.id',context),'d'.repeat(24));
+assert.equal(vm.runInContext('generation',context),46);
+assert.ok(element('thread').children.every(row=>!row.textContent.includes('Outdated private status')));
+const afterWithdrawal=events.length;
+obsolete.onstart();obsolete.onboundary({name:'word',charIndex:9});obsolete.onend();
+assert.equal(events.length,afterWithdrawal);
 function reviewTranscript(capture,text){
   vm.runInContext(`awaitingTranscript='${capture}'`,context);
   receive({type:'transcript',capture,text,final:true,review_required:true});
@@ -395,7 +415,7 @@ element('form').onsubmit({preventDefault(){}});
 assert.equal(events.at(-1).text,'Priority mute');
 assert.equal(events.at(-1).review,'e'.repeat(24));
 assert.equal(element('mic').disabled,true);
-export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','pronunciation-original-prefix-map','pronunciation-longest-name-and-chunk-boundary','exact-status-excludes-pronunciation','voice-save-failure-restores-confirmed-selection','history-save-warning-fences',
+export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','pronunciation-original-prefix-map','pronunciation-longest-name-and-chunk-boundary','exact-status-excludes-pronunciation','voice-save-failure-restores-confirmed-selection','history-save-warning-fences','changed-status-withdrawal-is-request-scoped',
  'queued-context-error-is-request-scoped','type-wait-retires-queued-speech','reviewed-transcript-keeps-capture-through-edit-and-mute',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
  'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',

@@ -3,6 +3,7 @@ const el=id=>document.getElementById(id), status=text=>el('status').textContent=
 let token=location.hash.slice(1); history.replaceState(null,'',location.pathname);
 const ws=new WebSocket(`ws://${location.host}/session`);
 let generation=0, heard=0, reply='', playEpoch=0, pending=false, connected=false;
+let presentedReply=null;
 let stream=null, audio=null, node=null, transcribing=false, voicedMs=0, silenceMs=0, hadSpeech=false;
 let preroll=[], turnStart=0, endSpeech=0, lastVoice=0, samples=[], sample=null, voices=[];
 let preferredVoice=null,confirmedVoice=null;
@@ -88,7 +89,7 @@ function audioPacket(data){
   bytes.set(new Uint8Array(data.pcm),25);ws.send(packet);current.next+=size;if(data.capture===current.id)current.started=true;
 }
 function send(value){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(value));}
-function entry(who,text){const p=document.createElement('div');p.className=`entry ${who==='You'?'owner':''}`;p.textContent=`${who}: ${text}`;el('thread').append(p);p.scrollIntoView({block:'nearest'});}
+function entry(who,text){const p=document.createElement('div');p.className=`entry ${who==='You'?'owner':''}`;p.textContent=`${who}: ${text}`;el('thread').append(p);p.scrollIntoView({block:'nearest'});return p;}
 function metrics(){el('metrics').textContent=JSON.stringify(samples,null,2);}
 function replyIsPlaying(){
   const clock=sample&&sampleClocks.get(sample);
@@ -307,14 +308,19 @@ function speechChunks(text, pronunciations){
   return chunks;
 }
 function acknowledge(complete=false){send({type:'played',generation,heard,complete});}
-function stopSpeaking(notify=true,keepCapture=false){
+function cancelSpeechOutput(includePending=true){
   const began=performance.now(),clock=sample&&sampleClocks.get(sample);++playEpoch;
-  const primaryActive=pending||replyIsPlaying(),active=primaryActive||!!workUtterance;
+  const primaryActive=(includePending&&pending)||replyIsPlaying(),active=primaryActive||!!workUtterance;
   const firstCancel=primaryActive&&clock&&clock.cancelledAt===null;
   if(firstCancel){clock.cancelledAt=began;sample.cancel_requested_at=began;}
   if(workUtterance)stopWorkSpeech();else speechSynthesis.cancel(); // Cancel locally before network I/O.
   clearWorkProgress();
   if(firstCancel)sample.stop_command_to_cancel_return_ms=performance.now()-began;
+  if(sample&&primaryActive){sample.interrupted=true;metrics();}
+  return active;
+}
+function stopSpeaking(notify=true,keepCapture=false){
+  const active=cancelSpeechOutput();
   const request=submittedRequest?.id;
   submittedRequest=null;
   if(keepCapture)awaitingTranscript=null;else cancelCapture();
@@ -322,7 +328,6 @@ function stopSpeaking(notify=true,keepCapture=false){
   if(notify&&connected)send({type:'interrupt',generation,heard,...(keepCapture?{capture:wireCapture.id}:{})});
   if(!keepCapture&&request)send({type:'cancel-reply',request});
   pending=false;
-  if(sample&&primaryActive){sample.interrupted=true;metrics();}
   status('Paused. Pending work has not been cancelled.');
   return active;
 }
@@ -331,8 +336,9 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
   const voice=voices.find(v=>v.voiceURI===el('voice').value);
   const canSpeak=!companyMuted&&el('speak').checked&&!!voice;
   if(replyPresentation)send({type:'reply-presentation',generation,request,mode:canSpeak?'speech':'text'});
-  if(!canSpeak){entry('VANCE · text only',text);status('Reply shown as text; no speech playback recorded.');return;}
-  entry('VANCE · generated reply',text);
+  const line=entry(canSpeak?'VANCE · generated reply':'VANCE · text only',text);
+  presentedReply={request,line};
+  if(!canSpeak){status('Reply shown as text; no speech playback recorded.');return;}
   const bounded=speechChunks(text,applyPronunciations?voiceSettings.pronunciations:null);
   function next(){
     if(epoch!==playEpoch||!connected)return;
@@ -439,7 +445,7 @@ async function microphone(){
 ws.onopen=()=>{if(!closed)send({token,playback_protocol:'vance-status-playback-v1',work_progress_protocol:'vance-foreground-work-v1',company_status_protocol:'vance-company-status-v1'});token='';};
 function clearPrivateMedia(notify=false){
   stopSpeaking(notify);shutdownMic();clearActivity();suspendSpeech();clearTranscriptReview();
-  heard=0;reply='';el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
+  heard=0;reply='';presentedReply=null;el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
 }
 function requestPriorityMute(review=null){
   if(closed||!connected||browserMuteRequest!==null||priorityPending!==null)return;
@@ -539,6 +545,14 @@ ws.onmessage=({data})=>{
   if(value.type==='voice-selected'){voicePreference(value.voice);status('Local voice preference saved.');return;}
   if(value.type==='voice-selection-error'){if(confirmedVoice&&voices.some(v=>v.voiceURI===confirmedVoice))el('voice').value=confirmedVoice;status(value.message);return;}
   if(value.type==='interrupted'){generation=value.generation;heard=0;reply='';if(value.context_saved===false||value.journal_saved===false)status("Speech stopped. Part of this conversation couldn't be saved.");return;}
+  if(value.type==='status-withdrawn'){
+    const request=value.request??null;
+    if(!presentedReply||value.generation!==generation||request!==presentedReply.request||!Number.isSafeInteger(value.next_generation)||value.next_generation<=generation)return;
+    if(request===(submittedRequest?.id??null))stopSpeaking(false);else cancelSpeechOutput(false);
+    generation=value.next_generation;heard=0;reply='';
+    presentedReply.line.textContent='VANCE: That saved status has changed.';
+    presentedReply=null;status('Saved work changed. Ask for its current status.');return;
+  }
   if(value.type==='history-unavailable'){if(value.generation===generation)status(value.message);return;}
   if(value.type==='mic-stop'){transcribing=false;captureId=null;extraSilence=0;endSpeech=lastVoice||performance.now();el('finish').disabled=true;if(!el('barge').checked)shutdownMic();return;}
   if(value.type==='transcript'){
@@ -566,7 +580,7 @@ ws.onmessage=({data})=>{
     if(/^company erase[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);shutdownMic();clearActivity();suspendSpeech();}
     if(/^company (on(?: [a-z0-9_-]{1,32})?|off|clear|erase)[.! ]*$/i.test(value.text.trim()))el('thread').replaceChildren();
     if(/^(priority mute|human channel)[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);shutdownMic();suspendSpeech();}
-    generation=value.generation;heard=0;reply='';pending=true;entry('You',value.text);el('partial').textContent='';
+    generation=value.generation;heard=0;reply='';presentedReply=null;pending=true;entry('You',value.text);el('partial').textContent='';
     endSpeech=endSpeech||performance.now();sample=newSample(generation);samples.push(sample);if(samples.length>100)samples.shift();status('Thinking locally…');beginWatch();return;
   }
   if(value.type==='playback-pending'){
@@ -600,7 +614,7 @@ ws.onmessage=({data})=>{
 function retireSession(notify=false){
   if(closed)return;
   closed=true;stopSpeaking(notify);connected=false;recognitionAvailable=false;shutdownMic();suspendSpeech();
-  token='';reply='';heard=0;sample=null;samples=[];availability=null;clearActivity();clearTranscriptReview();metrics();companyPreference(null);
+  token='';reply='';presentedReply=null;heard=0;sample=null;samples=[];availability=null;clearActivity();clearTranscriptReview();metrics();companyPreference(null);
   el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
   for(const id of ['send','mic','stop','text','voice','speak-work','export','priority','leave'])el(id).disabled=true;
   status('Private session ended. Open a new private session to continue.');

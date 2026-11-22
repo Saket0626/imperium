@@ -1,5 +1,64 @@
 # Local browser voice lab — partial Batch B evidence
 
+## Stop speaking a saved status that has changed
+
+The loopback host monitors a selected status reply after handing it to
+the browser. While it is queued or playing, the host checks the saved
+task and receipt about every 100 ms. A new observation timestamp alone
+has no effect. If the selected result changes, the host retires the old
+generation and the browser cancels local synthesis and replaces that
+reply's text. Only the acknowledged prefix stays in history. An older
+withdrawal cannot stop a later reply, and withdrawing a reply leaves
+the newer request and the underlying action intact. The monitoring ends
+when speech completes, the browser presents the reply as text, or the
+turn ends.
+
+The earlier wheel kept speaking and displaying a withdrawn Calendar
+fixture 650 ms after the database update in all three muted Chrome
+trials. In the updated wheel, all three trials stopped local synthesis
+and cleared the stale text. The time from SQLite commit to the browser's
+cancel call had a median of 105 ms and a maximum of 115 ms across the
+three trials. These are browser events from an installed local voice and
+real loopback WebSockets. They do not measure audible stop time or
+carrier playback. The separate loopback check verified a fresh status
+request after withdrawal, kept the exact acknowledged prefix, and
+rejected a late completion acknowledgment for the withdrawn reply.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/bandwidth-http-access/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v -k loopback_status_waits test_pilot_local_voice
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/browser-status-withdrawal
+$wheel = (Get-Item .vance/wheels/browser-status-withdrawal/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k loopback_status_waits -k revoke_expiry test_pilot_local_voice
+& $python -m unittest -q test_pilot_voice_service test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_voice_contention test_pilot_voice_capture test_pilot_voice_analysis
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_leads test_pilot_calendar_plan test_pilot_receipts
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_service test_pilot_sms_parts test_pilot_profiles test_pilot_profile_threads test_pilot_draft_review test_pilot_reply_evidence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_messages test_pilot_rbm_runtime test_pilot_rbm
+& $python -m unittest -q test_pilot_adversarial test_pilot_number_verification test_pilot_readiness
+
+# Run the browser contract against source in Node. For the package,
+# run the same script in a mirror with voice_lab extracted from the wheel.
+node ops/test_voice_lab.mjs
+foreach ($mode in 'prior','current') {
+    $env:PYTHONPATH = if ($mode -eq 'prior') { $prior } else { $wheel }
+    & $python .vance/probe-browser-status-withdrawal.py $mode ".vance/NEW-browser-withdrawal-$mode.json"
+}
+```
+
+All 1,086 distinct packaged tests passed, including 175 tests of the
+Bandwidth phone path. The two focused tests passed four packaged runs.
+The packaged browser assets passed 26 contract checks, and all 158
+packaged runtime files matched source byte for byte. The owner task
+stayed disabled, no provider was called and spending was $0. The saved
+Bandwidth 403 still gates the physical handset round trip.
+
 ## End a private session during a reply
 
 The lab checks the browser's WebSocket state before admitting commands

@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS local_voice_turns (
 CONTROL_WRITE_TIMEOUT = 0.05
 CREW_PRIORITY_POLL_SECONDS = 0.025
 PLAYBACK_PROTOCOL = "vance-status-playback-v1"
+BROWSER_STATUS_POLL_SECONDS = 0.1
 PRESENTATION_PROTOCOL = "vance-reply-presentation-v1"
 WORK_PROGRESS_PROTOCOL = "vance-foreground-work-v1"
 COMPANY_STATUS_PROTOCOL = "vance-company-status-v1"
@@ -99,6 +100,16 @@ class _TranscriptReview:
     context: int
 
 
+@dataclass(frozen=True)
+class _BrowserStatus:
+    generation: int
+    request: str | None
+    event_id: str
+    target: str
+    text: str
+    evidence: dict[str, Any]
+
+
 class LocalVoiceSession:
     """One owner, one active generation; bounded and independently cancellable."""
 
@@ -121,6 +132,7 @@ class LocalVoiceSession:
         self.reply = None
         self.reply_uses_journal = False
         self.playback_offer: tuple[str, dict[str, Any]] | None = None
+        self.browser_status: _BrowserStatus | None = None
         self.request_id = None
         self.pilot.sync_google_disconnect(account_id)
         account = self.store.account(account_id)
@@ -228,6 +240,7 @@ class LocalVoiceSession:
             event_id = self.event_id
             self.reply = None
             self.playback_offer = None
+            self.browser_status = None
             self.generation += 1
             self.event_id = None
             self.request_id = None
@@ -448,12 +461,17 @@ class LocalVoiceSession:
         """Read saved evidence and the pending disconnect marker without waiting on writers."""
         return self._read_status(generation, event_id, target, timeout=0)
 
-    def prepare_playback(self, generation, request_id, *, include_binding=False):
+    def prepare_playback(self, generation, request_id, *, include_binding=False, monitor_browser=False):
         """Release a status once, using the latest saved state of its selected task."""
         with self.lock:
             offer = self.playback_offer
             event_id = self.event_id
-            if offer is None or generation != self.generation or request_id != self.request_id:
+            if (
+                offer is None
+                or event_id is None
+                or generation != self.generation
+                or request_id != self.request_id
+            ):
                 return None
         started = time.perf_counter()
         self.pilot.sync_google_disconnect(self.account_id)
@@ -484,7 +502,40 @@ class LocalVoiceSession:
             }
             if include_binding:
                 value["status_target"] = offer[0]
+            if monitor_browser:
+                self.browser_status = _BrowserStatus(
+                    generation, request_id, event_id, offer[0], reply, evidence
+                )
             return value
+
+    def withdraw_changed_browser_status(self):
+        with self.lock:
+            published = self.browser_status
+        if published is None:
+            return None
+        try:
+            latest = self.status_at_submission(published.generation, published.event_id, published.target)
+        except ProviderError:
+            latest = None
+        except sqlite3.OperationalError as error:
+            if not _sqlite_busy(error):
+                raise
+            return None  # The next bounded poll can observe the committed state.
+        if latest is not None:
+            text, evidence, _ = latest
+            original = {key: value for key, value in published.evidence.items() if key != "as_of"}
+            current = {key: value for key, value in evidence.items() if key != "as_of"}
+            if text == published.text and current == original:
+                return None
+        with self.lock:
+            if self.browser_status is not published:
+                return None
+            return {
+                "type": "status-withdrawn",
+                "generation": published.generation,
+                "request": published.request,
+                "next_generation": self.interrupt(),
+            }
 
     def work_progress(self, work):
         from .work_status import foreground_progress
@@ -558,6 +609,7 @@ class LocalVoiceSession:
             self.history_persisted = True
             if complete:
                 self.reply = None
+                self.browser_status = None
             return True
 
     def close(self):
@@ -566,6 +618,7 @@ class LocalVoiceSession:
             self.closed = True
             self.reply = None
             self.playback_offer = None
+            self.browser_status = None
             self.event_id = self.request_id = None
             self.generation += 1
             self.close_persisted = False
@@ -1440,6 +1493,7 @@ class BrowserVoiceLab:
             company = company_view(self.pilot.store, self.account_id)
             availability = company_availability(company) if company_status else None
             next_availability_poll = self.clock() + 1
+            next_status_poll = self.clock()
             idle_poll = 0.05 if session.crew_profile else (0.1 if self.activity_factory else 1)
             send(
                 {
@@ -1477,12 +1531,11 @@ class BrowserVoiceLab:
             while self.clock() < self.expires:
                 from .presence import current as company_current
 
+                timeout = min(idle_poll, BROWSER_STATUS_POLL_SECONDS) if session.browser_status else idle_poll
+                if endpoint.pending is not None or (recognizer and recognizer.pending()):
+                    timeout = 0.02
                 try:
-                    message = connection.recv(
-                        timeout=0.02
-                        if endpoint.pending is not None or (recognizer and recognizer.pending())
-                        else idle_poll
-                    )
+                    message = connection.recv(timeout=timeout)
                 except TimeoutError:
                     message = None
                 if connection.state is not State.OPEN:
@@ -1547,6 +1600,13 @@ class BrowserVoiceLab:
                     abandon()
                     echo_reply = None
                     publish_context_changed(session)
+                if session.browser_status and self.clock() >= next_status_poll:
+                    next_status_poll = self.clock() + BROWSER_STATUS_POLL_SECONDS
+                    withdrawn = session.withdraw_changed_browser_status()
+                    if withdrawn is not None:
+                        abandon()
+                        echo_reply = None
+                        send(withdrawn)
                 poll_progress()
                 if work_updates:
                     poll_work_progress()
@@ -1754,7 +1814,7 @@ class BrowserVoiceLab:
                 ):
                     generation, request_id = value["generation"], value["request"]
                     try:
-                        reply = session.prepare_playback(generation, request_id)
+                        reply = session.prepare_playback(generation, request_id, monitor_browser=True)
                     except ProviderError:
                         if session.current(generation):
                             send(
@@ -1785,6 +1845,10 @@ class BrowserVoiceLab:
                     ):
                         continue
                     presentation = (generation, value["mode"])
+                    if value["mode"] == "text":
+                        with session.lock:
+                            if session.browser_status and session.browser_status.generation == generation:
+                                session.browser_status = None
                     if value["mode"] == "text" and watch is not None and watch_generation == generation:
                         watch.contaminated = False
                 elif kind == "played" and set(value) == played_fields:
