@@ -91,7 +91,7 @@ Run all direct Python subcommands with the same `--config pilot.local.json` pref
 - `CANCEL <task-id>` takes effect at signed intake and cancels pending descendants. Already issuing work may be irreversible. `STOP` disables the route and invalidates old approvals; a fresh local challenge is required to link again.
 - Requests such as “remind me tomorrow at 9 am” and “give me a daily briefing at 7 am” can produce explicit schedule proposals. The worker persists the schedule occurrence before executing it. Daily timing uses the account timezone and DST rules. A wake-up schedule is supported; no actual phone-alarm connection is claimed.
 - Common contact instructions are parsed from authenticated owner messages at receipt time. Quiet hours, urgent categories/value thresholds, temporary expiry and preferred channels are evaluated again at dispatch. See [policy semantics](policy.md). Urgency is not an arbitrary model label or a universal dollar threshold.
-- Briefings currently retrieve permitted Calendar records and verified action history. Their source timestamps, calendar coverage and missing news/markets/business coverage are explicit. No lead estimate is counted as realized revenue or profit. Long briefings use uniquely journaled message parts.
+- Briefings can include permitted Calendar records, verified completions, recent lead counts, and opt-in Federal Reserve releases and daily Treasury yields. They show source dates and missing coverage. Long briefings use uniquely journaled message parts. [Briefing sources and preferences](policy.md#add-public-releases-and-daily-treasury-yields)
 
 ## Lead and voice controls
 

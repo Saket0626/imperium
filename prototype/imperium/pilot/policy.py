@@ -596,6 +596,14 @@ def _record_text(category: str, record: Any, source: dict[str, Any]) -> str:
             return f"{symbol or title or 'Quoted value'}: {currency} {value}"
         except ValueError:
             return ""
+    if category == "markets" and source.get("provider") == "treasury_yields" and title:
+        return f"{title} {_text(record.get('percent'), 12)}% on {_text(record.get('observed_on'), 10)}"
+    if category == "news" and source.get("provider") == "fed_releases" and title:
+        try:
+            published = _stamp(_timestamp(record.get("published_at")))[:10]
+        except (ValueError, OverflowError, OSError):
+            return ""
+        return f"{title} ({published})"
     if category == "meetings" and title:
         start = _text(record.get("start"), 45)
         return title + (f" at {start}" if start else " (time unavailable)")

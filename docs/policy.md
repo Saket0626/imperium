@@ -1,5 +1,71 @@
 # Contact policy, schedules and briefings
 
+## Add public releases and daily Treasury yields
+
+The owner can enable the two public sources in account preferences.
+Each requires its corresponding `news` or `markets` section. An empty
+source list disables public retrieval. The default is empty.
+
+```text
+preferences aarav --set '{"briefing_categories":["news","markets","meetings","business","completed"],"briefing_public_sources":["fed_releases","treasury_yields"]}'
+```
+
+`fed_releases` reads the Federal Reserve Board's official press-release
+feed. The briefing shows up to three releases published within 48 hours.
+The activity record keeps the exact title, publisher link, publication
+time and retrieval time. [Federal Reserve feed directory](https://www.federalreserve.gov/feeds/feeds.htm)
+
+`treasury_yields` reads the Board's H.15 daily 2- and 10-year constant
+maturity yields distributed by FRED. Each available percentage shows
+its observation date. The worker declines observations older than four
+calendar days and identifies a missing maturity. These are daily
+Treasury yield observations. Equity and live quote sources remain
+unconfigured. [FRED 2-year series](https://fred.stlouisfed.org/series/DGS2) · [FRED 10-year series](https://fred.stlouisfed.org/series/DGS10) · [Treasury methodology](https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics/treasury-yield-curve-methodology)
+
+The worker uses fixed HTTPS endpoints and sends no account information.
+It rejects unreadable, redirected and oversized responses and shows
+unavailable coverage. Each selected source is read once per eligible
+briefing. Pickup and dispatch recheck saved preferences and age without
+refetching. A release that ages out or a removed source retires the
+unsent parts. Financial and private account sources are separate.
+
+The packaged probe ran a signed fixture schedule after a worker restart
+on November 22 at 17:23 UTC. Both public GETs returned HTTP 200. The
+saved briefing had one press release published November 20 and two
+yields with November 19 observations. SMS transport used a fixture
+receipt. Earlier direct Treasury XML and CSV probes timed out, so the
+worker uses FRED's public download. The owner task stayed disabled,
+the saved 403 matched and spending was $0. [Treasury XML feed](https://home.treasury.gov/treasury-daily-interest-rate-xml-feed)
+
+A separate fixture put all five sections into one outbox reply after
+reopening the journal. The packaged preferences command also enabled
+and disabled both source IDs in a temporary account.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/lead-journal-briefing/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v -k opted_in -k both_opt_in test_pilot_public_briefing
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/public-briefing
+$wheel = (Get-Item .vance/wheels/public-briefing/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..4 | ForEach-Object { & $python -m unittest -q test_pilot_public_briefing }
+& $python .vance/probe-public-briefing.py
+& $python .vance/probe-public-briefing-combined.py
+```
+
+The regression commands below also apply to this package. Add
+`test_pilot_public_briefing` to the policy group and use the Bandwidth
+phone filter `-k handoff -k private -k rcs -k status`.
+All 1,154 distinct packaged tests passed across the initial run and
+timing-case reruns. The six public-source tests passed four packaged
+runs. All 159 runtime files matched source. The initial parallel run
+had a loopback timeout and three timing-sensitive voice and phone
+failures. All four cases passed subsequent runs. Targeted typing
+retained the existing `engine.py` diagnostic.
+
 ## Report recent lead intake in the business briefing
 
 When `business` is selected, the worker uses the local lead journal to
@@ -52,8 +118,9 @@ files matched source. Ruff, compilation and dependency checks passed.
 Targeted mypy reported the same existing `engine.py` diagnostic.
 
 Live briefing delivery still depends on the saved outbound Bandwidth 403.
-News, markets and financial records remain unavailable. The owner task
-stayed disabled and spending was $0.
+At that checkpoint, news, markets and financial records remained
+unavailable. The current section above records the public sources.
+The owner task stayed disabled and spending was $0.
 
 ## Apply briefing preferences at retrieval and delivery
 

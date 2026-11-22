@@ -2542,7 +2542,7 @@ class Store:
             and categories
             and result.get("categories") == categories
             and briefing_time_current(result.get("generated_at"), now)
-            and self._briefing_sources_current(db, account_id, result, categories, now)
+            and self._briefing_sources_current(db, account_id, result, preferences, categories, now)
         ):
             return False
         unsent = task["id"] if before_post else None
@@ -2561,19 +2561,26 @@ class Store:
         )
         return True
 
-    def _briefing_sources_current(self, db, account_id, result, categories, now):
+    def _briefing_sources_current(self, db, account_id, result, preferences, categories, now):
         from .leads import briefing_source
         from .policy import briefing_time_current
+        from .public_briefing import current as public_source_current, enabled_providers
 
         sources = result.get("sources")
-        if not isinstance(sources, list) or len(sources) > 2:
+        if not isinstance(sources, list) or len(sources) > 4:
             return False
-        remaining = {"meetings", "business"}.intersection(categories)
+        remaining = {"meetings", "business", "news", "markets"}.intersection(categories)
         for source in sources:
             category = source.get("category") if isinstance(source, dict) else None
             if not isinstance(category, str) or category not in remaining:
                 return False
             remaining.remove(category)
+            if category in {"news", "markets"}:
+                if source.get("provider") not in enabled_providers(preferences, categories):
+                    return False
+                if not public_source_current(source, now):
+                    return False
+                continue
             if category == "business":
                 if source != briefing_source(db, self, account_id, result["generated_at"]):
                     return False

@@ -30,7 +30,7 @@ from .profiles import (
     render_event,
 )
 from .receipts import render_receipt
-from . import contacts, leads, privacy, revisions
+from . import contacts, leads, privacy, public_briefing, revisions
 from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
 from .work_status import HOME_STATUS_TOOL, UNCONFIRMED_WRITE_DETAIL, google_write_issuing
 
@@ -935,16 +935,19 @@ class Pilot:
             "time_max": (start + timedelta(days=1)).isoformat(),
         }
 
-        def selected_categories(db):
+        def briefing_preferences(db):
             row = db.execute("SELECT preferences FROM accounts WHERE id=?", (account_id,)).fetchone()
-            return briefing_categories(json.loads(row["preferences"]).get("briefing_categories"))
+            return json.loads(row["preferences"])
+
+        def selected_categories(preferences):
+            return briefing_categories(preferences.get("briefing_categories"))
 
         def authorized():
             if not route_current():
                 return False
             with self.store.read_db() as db:
                 return (
-                    "meetings" in selected_categories(db)
+                    "meetings" in selected_categories(briefing_preferences(db))
                     and self.store.current(task, _db=db)
                     and self.store.permitted(account_id, "calendar.list", args, _db=db)
                 )
@@ -956,6 +959,22 @@ class Pilot:
                     evidence = connector.execute("calendar.list", args, task["id"], authorized)
             except ProviderError:
                 pass
+        with self.store.read_db() as db:
+            preferences = briefing_preferences(db)
+            enabled = public_briefing.enabled_providers(preferences, selected_categories(preferences))
+        snapshots = []
+        for provider in enabled:
+            if not route_current():
+                break
+            with self.store.read_db() as db:
+                preferences = briefing_preferences(db)
+                if not self.store.current(task, _db=db):
+                    break
+                if provider not in public_briefing.enabled_providers(
+                    preferences, selected_categories(preferences)
+                ):
+                    continue
+            snapshots.append(public_briefing.retrieve(provider, self.store.clock))
         with self.store.db() as db:
             db.execute("BEGIN IMMEDIATE")
             if not self.store.current(task, _db=db):
@@ -965,7 +984,8 @@ class Pilot:
                 self.store.finish(task, "failed", error="scheduled-route-unavailable", _db=db)
                 return
             now = self.store.clock()
-            categories = selected_categories(db)
+            preferences = briefing_preferences(db)
+            categories = selected_categories(preferences)
             source = (
                 calendar_briefing_source(evidence, args["calendar_id"], now)
                 if "meetings" in categories
@@ -975,6 +995,12 @@ class Pilot:
                 [source] if source and self.store.permitted(account_id, "calendar.list", args, _db=db) else []
             )
             has_calendar = bool(sources)
+            enabled = public_briefing.enabled_providers(preferences, categories)
+            sources.extend(
+                snapshot
+                for snapshot in snapshots
+                if snapshot["provider"] in enabled and public_briefing.current(snapshot, now)
+            )
             generated_at = utc(now)
             if "business" in categories:
                 business = leads.briefing_source(

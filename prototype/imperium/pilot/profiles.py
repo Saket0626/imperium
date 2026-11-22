@@ -155,6 +155,10 @@ def update_preferences(preferences, patch):
         from .policy import briefing_categories
 
         briefing_categories(changes["briefing_categories"])
+    if "briefing_public_sources" in changes:
+        from .public_briefing import selected_providers
+
+        selected_providers(changes["briefing_public_sources"])
     if "communication" in changes:
         update = changes.pop("communication")
         if type(update) is not dict:

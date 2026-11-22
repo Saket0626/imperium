@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — ground news and yield briefings in public sources
+
+- The briefing worker can use Federal Reserve Board releases and FRED
+  daily 2- and 10-year Treasury yields. Both are opt-in. It keeps
+  publication or observation dates separate from retrieval times.
+- A signed fixture schedule ran after worker restart and made two
+  public HTTPS reads, both HTTP 200. The delivery receipt was synthetic.
+  Local regressions covered outage, stale data and disabling a source
+  during retrieval or while a reply was queued. All 1,154 packaged
+  cases passed across the initial run and timing-case reruns. See
+  docs/policy.md. Owner disabled, $0, saved outbound 403 unchanged.
+
 ## Active increment — summarize recent lead intake in scheduled briefings
 
 - Business briefings show counts and saved qualifications for recent

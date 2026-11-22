@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest public briefing evidence in docs/policy.md. Both open feeds
+  use fixed HTTPS endpoints and account opt-in. Two live public reads,
+  synthetic SMS receipt, owner disabled, $0.
+
 - Latest business briefing evidence in docs/policy.md. The scheduled
   worker uses scoped lead counts and rechecks the saved journal window
   before delivery. Owner disabled, $0.
