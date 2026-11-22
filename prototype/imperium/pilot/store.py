@@ -2681,20 +2681,13 @@ class Store:
                             ),
                         )
                         return "held"
-                    candidate = db.execute(
-                        "SELECT json_extract(detail,'$.external_id') FROM activity "
-                        "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
-                        "AND json_extract(detail,'$.phase')='response-object' "
-                        "AND COALESCE(json_extract(detail,'$.attempt'),?)=? ORDER BY id DESC LIMIT 1",
-                        (account_id, row["id"], row["attempts"], row["attempts"]),
-                    ).fetchone()
-                    if (response and response[0] == 429) or (
-                        candidate and candidate[0] not in (None, receipt)
+                    # An HTTP 202 candidate is journaled before the adapter validates
+                    # the response's route, operation, exact text and segment count.
+                    if response and (
+                        response[0] == 429 or (response[0] == 202 and result.get(receipt_key) != receipt)
                     ):
                         return "refused"
-                    if recovering and (
-                        not response or response[0] == 202 and not (candidate and candidate[0])
-                    ):
+                    if recovering and not response:
                         return "refused"
             result.update(
                 {

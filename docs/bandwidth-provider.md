@@ -1,5 +1,46 @@
 # Bandwidth Build pilot
 
+## Save validated acceptance before usage accounting
+
+The adapter reads the HTTP 202 body before validating the application's
+route, operation tag, exact text and segment count. That early journal
+can hold a candidate ID. A 202 now needs a validated message ID saved on
+the task before a terminal callback can settle delivery. An authenticated
+early callback stays held until the adapter's result is available. An
+unvalidated 202 stays uncertain, including after lease recovery. This
+prevents an exact review from inheriting proof from a mismatched reply.
+
+In the prior wheel, a matching signed callback marked an SMS delivered
+even though the 202 response echoed different text. The fixed fixture
+kept that SMS uncertain and the Gmail action proposed. Valid acceptance
+now persists the ID and submission state before recording usage. A
+child process that exited during usage accounting left one fixture POST
+and a queryable 202, request correlation and native ID. Only the matching
+callback settled it on reopen and its duplicate had no effect. A later
+delivery after local receipt expiry can still settle an already validated
+submission.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-validated-acceptance
+$wheel = (Get-Item .vance/wheels/bandwidth-validated-acceptance/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -v -k invalid_202_body test_pilot_bandwidth_integration
+& $python -m unittest -v -k validated_acceptance test_pilot_bandwidth_integration
+```
+
+The source suite passed 96 cases and the exact wheel passed 285 distinct
+cases. Three focused cases passed three repeats and all 158 runtime files
+matched the wheel. The local evidence index is
+`.vance/bandwidth-validated-acceptance-evidence-index.json`.
+
+The read-only owner journal still shows one later attempt rejected with
+HTTP 403, without a native ID or callback. The original probe remains
+unknown. Carrier investigation must confirm that the trial number is
+SMS-enabled and identify the minimum outbound access. The owner runtime
+stayed disabled and spending was $0.
+[Build trial requirements](https://dev.bandwidth.com/docs/messaging/build-free-trial/).
+
 ## November 22 read-only access checks
 
 The configured Build credential still reads the SMS application,
@@ -1117,14 +1158,11 @@ A final rejection leaves the review blocked, and a 429 in conflict with
 a held callback cannot retry the message. HTTP evidence is scoped to its
 attempt so a prior 429 without a callback does not affect a later attempt.
 
-After worker loss, recovery can use the held callback once compatible
-HTTP evidence is available. An observed 202 needs a matching candidate
-ID in the saved response object. In the recovery tests, a missing HTTP
-head, rejected response, incomplete 202 and different ID each remained
-uncertain. A matching response and authenticated callback settled once
-after the database reopened. Holding a callback never unlocks an exact
-action approval. The review still needs evidence for every message part,
-followed by a fresh authenticated approval.
+The earlier recovery implementation treated a matching response-object
+candidate as compatible HTTP 202 evidence. The current rule requires
+the adapter's saved validated acceptance, as described above. Holding
+a callback never unlocks an exact action approval. The review still
+needs evidence for every message part and a fresh authenticated approval.
 
 The source and wheel probes each ran three loopback cases. They held
 each POST open while a separate callback listener processed delivery.

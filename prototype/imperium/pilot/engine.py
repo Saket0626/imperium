@@ -1002,10 +1002,10 @@ class Pilot:
             raise ProviderError("sms-submission-uncertain", uncertain=True) from None
         if receipt is None:
             raise ProviderError("sms-submission-uncertain", uncertain=True)
-        self.store.record_usage(
-            task, provider, units=1, unit="message", latency_ms=(time.monotonic() - started) * 1000
-        )
-        self.store.finish(task, "submitted", result={"external_id": receipt, "delivery": "unknown"})
+        latency_ms = (time.monotonic() - started) * 1000
+        # Keep validated acceptance available even if the worker exits during usage accounting.
+        if self.store.finish(task, "submitted", result={"external_id": receipt, "delivery": "unknown"}):
+            self.store.record_usage(task, provider, units=1, unit="message", latency_ms=latency_ms)
 
     def _send_message(self, task):
         channel = self.messages.get(task["account_id"])

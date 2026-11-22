@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Bandwidth acceptance evidence in docs/bandwidth-provider.md.
+  An HTTP 202 needs the validated saved message before a callback can
+  settle delivery. Valid acceptance persists before usage accounting.
+  Owner disabled, $0. The live 403 remains open.
+
 - Latest phone timing evidence in docs/speech-pipeline-timing.md.
   The Calendar correction fixture measures its quiet gap from the
   final clock-reply packet. Each caller clear reports local playback

@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — bind SMS delivery to validated acceptance
+
+- Bandwidth HTTP 202 metadata can contain a candidate ID before exact
+  response validation. A matching callback now waits for the validated
+  acceptance. Wrong response text stays uncertain and blocks review.
+- Valid acceptance saves the native ID before usage accounting. A
+  worker exit preserved the submission across reopen, and the matching
+  receipt settled it without another POST. The owner journal still
+  shows the original unknown probe and later 403 with no native ID or
+  callback. Owner disabled, $0.
+
 ## Active increment — isolate late phone audio from a post-reply status question
 
 - Delaying the second clock-reply chunk reproduced the earlier third

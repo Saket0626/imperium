@@ -132,6 +132,22 @@ class BandwidthIntegrationTests(unittest.TestCase):
         )
         return session
 
+    def accepted_response(self, response, payload, *, receipt="native-id", text=None):
+        accepted = Response(
+            response.status_code,
+            payload
+            | {
+                "id": receipt,
+                "owner": payload["from"],
+                "direction": "out",
+                "segmentCount": 1,
+                "text": TRIAL_PREFIX + (payload["text"] if text is None else text),
+            },
+        )
+        accepted.headers = response.headers
+        response.close()
+        return accepted
+
     def test_authenticated_link_persists_parts_and_duplicate_does_not_resend(self):
         challenge = self.store.begin_link("owner")
         self.assertTrue(self.post([self.event(challenge)]).startswith("200"))
@@ -1614,17 +1630,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
             self.assertEqual(self.post([self.terminal(operation, "unrelated-id")]), "200 OK")
             payload = kwargs["json"]
             response = post(url, **kwargs)
-            return Response(
-                response.status_code,
-                payload
-                | {
-                    "id": "accepted-id",
-                    "owner": payload["from"],
-                    "direction": "out",
-                    "segmentCount": 1,
-                    "text": TRIAL_PREFIX + payload["text"],
-                },
-            )
+            return self.accepted_response(response, payload, receipt="accepted-id")
 
         session.post = post_with_callback
         self.assertTrue(self.pilot.run_once())
@@ -1699,12 +1705,12 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 "uncertain",
             ),
             (
-                "accepted-matching-id",
+                "unvalidated-matching-id",
                 (
                     {"phase": "http-response", "status": 202},
                     {"phase": "response-object", "status": 202, "external_id": "native-id"},
                 ),
-                "delivered",
+                "uncertain",
             ),
         ):
             with self.subTest(case=case):
@@ -1720,6 +1726,74 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 self.assertIsNone(self.store.claim())
                 self.assertEqual(self.store.task(operation)["state"], expected)
                 self.assertFalse(self.pilot.run_once())
+
+    def test_invalid_202_body_keeps_matching_callbacks_from_unlocking_review(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            self.now += 11
+        action = self.store.propose_from_channel(
+            "owner",
+            "unvalidated-review-response",
+            "gmail.send",
+            {"to": "recipient@example.test", "subject": "Exact review", "body": "Reviewed body"},
+            current=lambda: True,
+        )
+        session = self.transport(202)
+        post = session.post
+
+        def wrong_text_response(url, **kwargs):
+            response = post(url, **kwargs)
+            if "json" not in kwargs:
+                return response
+            payload = kwargs["json"]
+            self.assertEqual(self.post([self.terminal(payload["tag"])]), "200 OK")
+            return self.accepted_response(response, payload, text="The response contains different text.")
+
+        session.post = wrong_text_response
+        self.assertTrue(self.pilot.run_once())
+        operation = session.calls[-1][1]["json"]["tag"]
+        self.assertEqual(self.store.task(operation)["state"], "uncertain")
+        self.assertIsNone(self.store.task(operation)["result"])
+        self.assertEqual(self.post([self.terminal(operation)]), "403 Forbidden")
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(len(session.calls), 2)
+
+    def test_validated_acceptance_survives_an_exit_before_usage_accounting(self):
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            self.now += 11
+        operation = self.store.enqueue("owner", "sms", {"body": "Short test"}, "validated-before-accounting")
+        session = self.transport(202)
+        post = session.post
+
+        def validated_response(url, **kwargs):
+            response = post(url, **kwargs)
+            if "json" not in kwargs:
+                return response
+            return self.accepted_response(response, kwargs["json"])
+
+        session.post = validated_response
+        with (
+            patch.object(self.store, "record_usage", side_effect=SystemExit(23)),
+            self.assertRaises(SystemExit),
+        ):
+            self.pilot.run_once()
+        self.now += 121
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertFalse(self.pilot.run_once())
+        task = self.store.task(operation)
+        self.assertEqual(task["state"], "submitted")
+        self.assertEqual(task["result"], {"external_id": "native-id", "delivery": "unknown"})
+        expired = self.terminal(operation, "native-id", "message-failed") | {"errorCode": 9902}
+        self.assertEqual(self.post([expired]), "200 OK")
+        self.assertEqual(self.store.task(operation)["state"], "uncertain")
+        self.assertEqual(self.post([self.terminal(operation, "other-id")]), "403 Forbidden")
+        self.assertEqual(self.post([self.terminal(operation)]), "200 OK")
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(len(session.calls), 2)
 
     def test_previous_rate_limit_does_not_block_a_later_distinct_attempt(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
@@ -2222,6 +2296,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 self.assertEqual(held["callback"]["stage"], "held")
                 self.assertIsNone(held["submission"])
                 self.assertIsNone(held["provider_message_id"])
+                return self.accepted_response(post(url, **kwargs), kwargs["json"], receipt="message1")
             return post(url, **kwargs)
 
         session.post = post_with_callback
