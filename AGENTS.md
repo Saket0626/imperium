@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest Bandwidth receipt evidence in docs/bandwidth-provider.md.
+  The read-only trace exposes a bounded native cause for the exact
+  held or applied callback. A late delivery stays separate from its
+  earlier timeout. The dashboard requires sign-in and the existing
+  outbound 403 remains open. Owner disabled, $0.
+
 - Latest early phone cue evidence in docs/recognition-interruption.md.
   The shadow runner replays matching raw and filtered frames. Fast
   activity cues also flag acknowledgments. Local lexical candidates

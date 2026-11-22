@@ -1,5 +1,71 @@
 # Bandwidth Build pilot
 
+## Retain the carrier cause in the read-only callback trace
+
+The SMS journal reports an optional `callback.provider_error_code`
+when the exact current attempt has a held or applied callback with a
+known native code. A code must fit the permitted numeric range and the
+recorded outcome. The trace omits descriptions and message text. Older
+applied rows can recover their cause from a matching current task result
+when the saved native message ID and terminal state are present.
+
+Bandwidth uses 9902 when the delivery receipt expires. The trace
+shows that as an uncertain callback with its native cause. A later
+matching delivery supplies the current callback outcome and leaves the
+past expiry in the private task evidence. A definitive failure such as
+the 4404 fixture reports undelivered with its code. The code provides
+diagnostic evidence and grants no approval or retry authority.
+[Bandwidth Messaging errors](https://dev.bandwidth.com/docs/messaging/errors/).
+
+Bandwidth announced that final callbacks may arrive up to 73 hours
+after submission. The operation can reconcile a matching late receipt
+while the expired action review keeps its original deadline.
+[Bandwidth delivery callback announcement](https://www.bandwidth.com/support/en/articles/15606778-changes-to-message-delivery-callbacks-and-dlr-wait-time).
+
+The earlier wheel omitted the code for a held failure and an applied
+expiry. The current package exercised both, recovery of a held expiry
+after a worker exited, an older applied row and a matching late
+delivery. The exact action review stayed blocked during uncertainty.
+Every journal read left the fixture DB byte-for-byte intact.
+
+The owner recheck still shows one attributable HTTP 403 with a request
+correlation, with no message ID or callback. The Build credential
+read the application, assigned location, scoped number and product
+catalog. The account Messaging settings, general number details and
+location SMS feature each returned 403. The existing browser window
+showed Passport sign-in. The saved inbound route proof remains, the
+public origin is unset and the SMS allowance is zero. The existing
+private support draft contains the exact refusal and fresh correlations.
+The next dependency is a Bandwidth determination of SMS enablement and
+the minimum outbound access for the existing trial number.
+[Bandwidth Build trial prerequisites](https://dev.bandwidth.com/docs/messaging/build-free-trial/) ·
+[Bandwidth support intake](https://www.bandwidth.com/support/en/articles/12988357-bandwidth-s-new-support-experience-faq).
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-receipt-reason
+$wheel = (Get-Item .vance/wheels/bandwidth-receipt-reason/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k expired_delivery_receipt_blocks -k definite_failure_retains -k local_sms_journal -k held_receipt_expiry -k validated_acceptance_recovers_after_exit test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_number_verification test_pilot_service
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q test_pilot_privacy test_pilot_revisions test_pilot_presence test_pilot_company_controls test_pilot_context_handoff
+& $python -m unittest -q test_pilot_bandwidth_voice
+$freshReport = '.vance/NEW-bandwidth-access-check.json'
+& pwsh -NoProfile -Command "& './ops/vance-local.ps1' -PilotArguments @('bandwidth-sms-access-check','aarav','--read-products')" > $freshReport
+& $python -m imperium.pilot.cli --config pilot.local.json bandwidth-sms-check aarav --outbound-task $taskId --journal-only
+```
+
+The original uncertain probe and owner database were preserved.
+The two read-only access checks each used one OAuth exchange and seven
+GETs. The owner service stayed disabled and spending was $0.
+
+All 580 distinct packaged tests passed. The five focused checks passed
+four packaged runs. Lint, formatting, targeted typing, compilation and
+dependency checks passed. All 158 runtime files matched the wheel.
+Evidence is indexed in `.vance/bandwidth-receipt-reason-evidence-index.json`.
+
 ## Recheck the original probe without a message ID
 
 `bandwidth-sms-check <account> --probe-journal <private-file>` uses the saved

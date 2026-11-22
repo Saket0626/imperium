@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — retain the Bandwidth callback cause in the trace
+
+- The read-only journal reports the bounded carrier error code for the
+  current held or applied callback. Older applied receipts can recover
+  their reason from the exact task. A late delivery supersedes a prior
+  expiry in the current trace while the prior evidence stays saved.
+  All 580 distinct packaged tests passed.
+- The live read confirmed the SMS application and number location.
+  Messaging settings, general number details and location SMS settings
+  still returned 403. The browser reached Passport sign-in. The private
+  draft has fresh read correlations and the saved outbound rejection.
+- Next get Bandwidth's decision on SMS enablement and the minimum
+  outbound access for the current trial. Owner disabled, $0.
+  See docs/bandwidth-provider.md.
+
 ## Active increment — compare early phone interruption cues
 
 - The signed holdout records aligned raw and echo-filtered frames of

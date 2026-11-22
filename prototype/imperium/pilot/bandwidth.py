@@ -72,6 +72,14 @@ def valid_message_id(value):
     return _matches(_IDENTIFIER, value)
 
 
+def delivery_error_code(value, delivery):
+    """Keep the bounded native code only for the outcome it describes."""
+    if type(value) is not int or not (4000 <= value < 6000 or 9000 <= value < 10000):
+        return None
+    expected = "uncertain" if value == _DELIVERY_RECEIPT_EXPIRED else "undelivered"
+    return value if delivery == expected else None
+
+
 def final_submission_rejection(status):
     return type(status) is int and 400 <= status < 500 and status not in (408, 429)
 
@@ -941,11 +949,14 @@ class BandwidthAdapter:
             "operation": message["tag"],
             "state": state,
         }
-        code = event.get("errorCode")
-        if state == "failed" and type(code) is int and (4000 <= code < 6000 or 9000 <= code < 10000):
-            result["error_code"] = code
-            if code == _DELIVERY_RECEIPT_EXPIRED:
-                result["state"] = "uncertain"
+        if state == "failed":
+            code = event.get("errorCode")
+            delivery = "uncertain" if code == _DELIVERY_RECEIPT_EXPIRED else "undelivered"
+            code = delivery_error_code(code, delivery)
+            if code is not None:
+                result["error_code"] = code
+                if delivery == "uncertain":
+                    result["state"] = delivery
         return result
 
 

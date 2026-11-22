@@ -2876,6 +2876,10 @@ class Store:
         recovering=False,
         _db=None,
     ):
+        if bandwidth and bandwidth_error_code is not None:
+            from .bandwidth import delivery_error_code
+
+            bandwidth_error_code = delivery_error_code(bandwidth_error_code, status)
         with self.db() if _db is None else nullcontext(_db) as db:
             if _db is None:
                 db.execute("BEGIN IMMEDIATE")
@@ -3057,6 +3061,11 @@ class Store:
                                 "phase": "terminal-applied",
                                 "attempt": row["attempts"],
                                 "delivery": status,
+                                **(
+                                    {"bandwidth_error_code": bandwidth_error_code}
+                                    if bandwidth_error_code is not None
+                                    else {}
+                                ),
                             }
                         ),
                         self.clock(),

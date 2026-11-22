@@ -2002,6 +2002,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
         for case, early_id, after_recovery in (
             ("no-callback", None, "submitted"),
             ("same-callback", "configured-1", "delivered"),
+            ("expired-receipt", "configured-1", "uncertain"),
             ("other-callback", "wrong-id", "submitted"),
         ):
             with self.subTest(case=case):
@@ -2011,7 +2012,12 @@ class BandwidthIntegrationTests(unittest.TestCase):
 
                 def post_with_callback(url, **kwargs):
                     if "json" in kwargs and early_id is not None:
-                        self.assertEqual(self.post([self.terminal(op, early_id)]), "200 OK")
+                        event = (
+                            self.terminal(op, early_id, "message-failed") | {"errorCode": 9902}
+                            if case == "expired-receipt"
+                            else self.terminal(op, early_id)
+                        )
+                        self.assertEqual(self.post([event]), "200 OK")
                     return original(url, **kwargs)
 
                 session.post = post_with_callback
@@ -2027,6 +2033,12 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 recovered = reopened.task(op)
                 self.assertEqual(recovered["state"], after_recovery)
                 self.assertEqual(recovered["result"]["external_id"], "configured-1")
+                if case == "expired-receipt":
+                    trace = self.read_callback_trace(op)
+                    self.assertEqual(
+                        (trace["stage"], trace["delivery"], trace.get("provider_error_code")),
+                        ("applied", "uncertain", 9902),
+                    )
                 self.assertEqual(self.post([self.terminal(op, "wrong-id")]), "403 Forbidden")
                 self.assertEqual(self.post([self.terminal(op, "configured-1")]), "200 OK")
                 self.assertEqual(reopened.task(op)["state"], "delivered")
@@ -2137,6 +2149,25 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(saved["result"]["external_id"], "message1")
         self.assertEqual(saved["result"]["bandwidth_error_code"], 9902)
         self.assertNotIn("Private phone", json.dumps(saved))
+        trace = self.read_callback_trace(operation)
+        self.assertEqual(
+            (trace["stage"], trace["delivery"], trace.get("provider_error_code")),
+            ("applied", "uncertain", 9902),
+        )
+        with self.store.db() as db:
+            details = db.execute(
+                "SELECT detail FROM activity WHERE task_id=? AND event='provider-boundary' "
+                "AND json_extract(detail,'$.phase')='terminal-applied'",
+                (operation,),
+            ).fetchone()
+            self.assertEqual(json.loads(details[0]).get("bandwidth_error_code"), 9902)
+            # Simulate an older journal whose applied row did not carry the reason.
+            db.execute(
+                "UPDATE activity SET detail=json_remove(detail,'$.bandwidth_error_code') WHERE task_id=? "
+                "AND event='provider-boundary' AND json_extract(detail,'$.phase')='terminal-applied'",
+                (operation,),
+            )
+        self.assertEqual(self.read_callback_trace(operation), trace)
         self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
         self.now += 121
         self.assertEqual(self.post([expired]), "200 OK")
@@ -2149,6 +2180,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(self.post([expired]), "200 OK")
         self.assertEqual(self.store.task(operation)["state"], "delivered")
         self.assertEqual(self.store.task(operation)["result"]["bandwidth_error_code"], 9902)
+        delivered = self.read_callback_trace(operation)
+        self.assertEqual(delivered["delivery"], "delivered")
+        self.assertNotIn("provider_error_code", delivered)
         while self.pilot.run_once():
             self.now += 11
         for index, payload in enumerate(self.payloads[1:], start=2):
@@ -2206,6 +2240,11 @@ class BandwidthIntegrationTests(unittest.TestCase):
             "description": "Private phone, address and reason",
         }
         self.assertEqual(self.post([callback]), "200 OK")
+        held = self.read_callback_trace(task["id"])
+        self.assertEqual(
+            (held["stage"], held["delivery"], held.get("provider_error_code")),
+            ("held", "undelivered", 4404),
+        )
         self.assertTrue(self.store.finish(task, "submitted", result={"external_id": "native-id"}))
         failed = self.store.task(task["id"])
         self.assertEqual((failed["state"], failed["result"]["bandwidth_error_code"]), ("undelivered", 4404))
@@ -2213,6 +2252,8 @@ class BandwidthIntegrationTests(unittest.TestCase):
         with self.store.db() as db:
             records = db.execute("SELECT detail FROM activity WHERE task_id=?", (task["id"],)).fetchall()
         self.assertNotIn("Private phone", json.dumps([row[0] for row in records]))
+        applied = self.read_callback_trace(task["id"])
+        self.assertEqual(applied, held | {"stage": "applied"})
         self.assertEqual(self.post([self.terminal(task["id"], "native-id")]), "403 Forbidden")
 
     def test_concurrent_conflicting_callbacks_keep_one_terminal_receipt(self):
@@ -2404,6 +2445,30 @@ class BandwidthIntegrationTests(unittest.TestCase):
             encoding="utf-8",
         )
         return config
+
+    def read_callback_trace(self, operation):
+        config = self.bandwidth_check_config()
+        original = self.path.read_bytes()
+        command = [
+            "--config",
+            str(config),
+            "bandwidth-sms-check",
+            "owner",
+            "--outbound-task",
+            operation,
+            "--journal-only",
+        ]
+        with (
+            patch("imperium.pilot.bandwidth.BandwidthClient") as client,
+            patch("imperium.pilot.cli.Store") as store,
+            redirect_stdout(StringIO()) as stdout,
+        ):
+            self.assertEqual(main(command), 0)
+            client.assert_not_called()
+            store.assert_not_called()
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertNotIn("Private phone", stdout.getvalue())
+        return json.loads(stdout.getvalue())["callback"]
 
     def test_sms_metadata_check_uses_bound_ids_and_cannot_unlock_review(self):
         config = self.bandwidth_check_config()

@@ -161,7 +161,7 @@ def _lead_command(args, config, store):
 
 
 def _bandwidth_sms_journal(db, account_id, task_id, row):
-    from .bandwidth import request_correlations, valid_message_id
+    from .bandwidth import delivery_error_code, request_correlations, valid_message_id
     from .store import utc
 
     scoped = (
@@ -193,18 +193,31 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
         "AND json_extract(detail,'$.attempt')=:attempt ORDER BY id DESC LIMIT 1",
         keys,
     ).fetchone()
+    message_id = row["message_id"]
     callback = None
     terminal_detail = None
     if terminal is not None:
         terminal_detail = json.loads(terminal["detail"])
         delivery = terminal_detail.get("delivery")
         if delivery in ("delivered", "undelivered", "uncertain"):
+            stage = terminal_detail["phase"].removeprefix("terminal-")
             callback = {
-                "stage": terminal_detail["phase"].removeprefix("terminal-"),
+                "stage": stage,
                 "delivery": delivery,
                 "recorded_at": utc(terminal["created"]),
             }
-    message_id = row["message_id"]
+            code = terminal_detail.get("bandwidth_error_code")
+            if (
+                "bandwidth_error_code" not in terminal_detail
+                and stage == "applied"
+                and row["state"] == delivery
+                and valid_message_id(message_id)
+            ):
+                # Older applied rows left the reason on the exact task result.
+                code = row["bandwidth_error_code"]
+            reason = delivery_error_code(code, delivery)
+            if reason is not None:
+                callback["provider_error_code"] = reason
     report = {
         "evidence": "local-sms-journal",
         "local_state": row["state"],
@@ -303,7 +316,8 @@ def _bandwidth_check(args, config, database):
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='privacy_items'"
                 ).fetchone()
                 row = db.execute(
-                    "SELECT json_extract(t.result,'$.external_id') AS message_id,t.state,t.stage,t.attempts "
+                    "SELECT json_extract(t.result,'$.external_id') AS message_id,t.state,t.stage,t.attempts,"
+                    "json_extract(t.result,'$.bandwidth_error_code') AS bandwidth_error_code "
                     "FROM tasks t "
                     "WHERE t.id=? AND t.account_id=? AND t.epoch=? AND t.kind='sms' "
                     "AND json_type(t.args,'$.messages_binding') IS NULL",
