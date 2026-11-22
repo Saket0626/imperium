@@ -298,6 +298,79 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertFalse(thread.is_alive())
                 self.assertTrue(finished or host.done.is_set(), host.report)
 
+    def test_streamed_listening_only_holds_speech_until_explicit_resume(self):
+        from imperium.pilot.voice_analysis import CaptureAnalysis
+
+        decoder = SpeechFixture(
+            {
+                b"\xa0": "Just listen.",
+                b"\x92": "Send my private thought to Joe.",
+                b"\x93": "You can answer now.",
+            }
+        )
+        discarded = threading.Event()
+        clear = _Call._clear
+        rendered = []
+        analysis_captures = []
+        start_analysis = CaptureAnalysis.start
+
+        def observe_analysis(analysis, *args, **options):
+            analysis_captures.append(options.get("context"))
+            return start_analysis(analysis, *args, **options)
+
+        def observe_clear(call, reason, **options):
+            result = clear(call, reason, **options)
+            if reason == "listen-only":
+                discarded.set()
+            return result
+
+        def synthesize(reply, token):
+            token.check()
+            rendered.append(reply["text"])
+            return b"\x89" * 320
+
+        def expect_audio(client):
+            while True:
+                frame = json.loads(client.recv(timeout=3))
+                if frame["eventType"] != "clear":
+                    self.assertEqual(frame["eventType"], "playAudio")
+                    return
+
+        with (
+            patch.object(_Call, "_clear", observe_clear),
+            patch.object(CaptureAnalysis, "start", observe_analysis),
+            self.stream_speech(
+                lambda: decoder, synthesize, simulated_source=True, analysis_fixture="confusion"
+            ) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+            send(b"\xa0" * (14 * 160))
+            expect_audio(client)
+            send(b"\xff" * (30 * 160))
+            send(b"\x92" * (14 * 160))
+            self.assertTrue(discarded.wait(3))
+            self.assertEqual(len(rendered), 1)
+            send(b"\x93" * (14 * 160))
+            expect_audio(client)
+            stop_media()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+
+        self.assertEqual(host.report["turns"], 2)
+        self.assertEqual(analysis_captures, [0])
+        self.assertEqual(
+            rendered,
+            [
+                render_event(event, channel="voice")
+                for event in ("listen_only_started", "listen_only_resumed")
+            ],
+        )
+        with self.store.read_db() as db:
+            turns = {row[0] for row in db.execute("SELECT content FROM messages WHERE role='user'")}
+        self.assertEqual(turns, {"Just listen.", "You can answer now."})
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
+
     def test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval(self):
         self.stream_calendar_work(delay_clock_tail=True)
 
@@ -3570,6 +3643,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 b"\x83": "wait",
                 b"\x86": clock_question,
                 b"\x84": status_question,
+                b"\x8e": "You can answer now.",
             }
         )
         if native:
@@ -3604,7 +3678,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             if clock_before_progress:
                 chunks_by_turn[3], chunks_by_turn[4] = chunks_by_turn[4], chunks_by_turn[3]
             if listen_during_work:
-                chunks_by_turn[3], chunks_by_turn[4] = chunks_by_turn[4], chunks_by_turn[5]
+                chunks_by_turn[3], chunks_by_turn[4] = chunks_by_turn[4], (b"\x7a", 2)
             code, chunks = chunks_by_turn[len(speech)]
             audio = code * 320 * chunks
             rendered.append(audio)
@@ -3822,7 +3896,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                     feed((b"\xff", 22), (b"\x86", 14))
                     receive_reply(client, 2, b"\x99", complete=True)
                     if listen_during_work:
-                        self.assertEqual(speech[2], "I'll wait.")
+                        self.assertEqual(speech[2], render_event("listen_only_started", channel="voice"))
                         with self.assertRaises(TimeoutError):
                             client.recv(timeout=3)
                     else:
@@ -3852,6 +3926,12 @@ class BandwidthVoiceTests(unittest.TestCase):
                 release.set()
                 self.assertTrue(worker.result(timeout=4))
                 release_render.set()
+                if listen_during_work:
+                    self.assertEqual(self.store.task(new["id"])["state"], "verified")
+                    self.assertEqual(len(speech), 3)
+                    feed((b"\xff", 22), (b"\x8e", 14))
+                    receive_reply(client, 3, b"\x7a", complete=True)
+                    self.assertEqual(speech[3], render_event("listen_only_resumed", channel="voice"))
                 self.model.plan = {
                     "reply": "The model answer is not evidence.",
                     "action": {"name": "task.status", "arguments": {"family": "calendar"}},
@@ -3861,7 +3941,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 feed((b"\xff", silence_frames), (b"\x84", 14))
                 receive_reply(
                     client,
-                    3 if finish_during_synthesis or listen_during_work else 4,
+                    3 if finish_during_synthesis else 4,
                     b"\x99" if finish_during_synthesis else b"\x89",
                     complete=True,
                 )
@@ -3885,6 +3965,8 @@ class BandwidthVoiceTests(unittest.TestCase):
         transcripts = [thursday, friday]
         if not finish_during_synthesis:
             transcripts.append(clock_question)
+        if listen_during_work:
+            transcripts.append("You can answer now.")
         transcripts.append(status_question)
         self.assertEqual(sum(host.report["clear_reasons"].values()), host.report["clear_submissions"])
         expected_clears = 1 if finish_during_synthesis or clock_before_progress or listen_during_work else 2

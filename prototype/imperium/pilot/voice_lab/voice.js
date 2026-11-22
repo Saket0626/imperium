@@ -554,6 +554,12 @@ ws.onmessage=({data})=>{
     presentedReply=null;status('Saved work changed. Ask for its current status.');return;
   }
   if(value.type==='history-unavailable'){if(value.generation===generation)status(value.message);return;}
+  if(value.type==='listening-only'){
+    if(value.request&&value.request!==submittedRequest?.id)return;
+    if(!Number.isInteger(value.generation)||value.generation<generation)return;
+    cancelSpeechOutput();generation=value.generation;pending=false;submittedRequest=null;awaitingTranscript=null;heard=0;reply='';presentedReply=null;
+    el('partial').textContent='';status('Listening. Say “you can answer now” when you want a reply.');beginWatch();return;
+  }
   if(value.type==='mic-stop'){transcribing=false;captureId=null;extraSilence=0;endSpeech=lastVoice||performance.now();el('finish').disabled=true;if(!el('barge').checked)shutdownMic();return;}
   if(value.type==='transcript'){
     if(value.capture!==(wireCapture?.id||awaitingTranscript))return;

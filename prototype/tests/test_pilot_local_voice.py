@@ -19,7 +19,7 @@ from unittest.mock import patch
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.local_voice import PLAYBACK_PROTOCOL, BrowserVoiceLab, LocalVoiceSession, _WorkProgress
-from imperium.pilot.profiles import preview_profile
+from imperium.pilot.profiles import preview_profile, render_event
 from imperium.pilot.reasoning import Cancellation, ChatReasoner
 from imperium.pilot.service import Application
 from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, encode, utc
@@ -418,6 +418,88 @@ class LocalVoiceTests(unittest.TestCase):
         self.session.interrupt()
         self.assertEqual(self.store.task(task["id"])["state"], "proposed")
         self.assertIsNone(self.pilot.connector)
+
+    def test_listening_only_preserves_review_and_discards_unaddressed_speech(self):
+        self.model.plan = {
+            "reply": "I'll prepare that.",
+            "action": {"name": "calendar.create", "arguments": {"summary": "Thursday"}},
+        }
+        task_id = self.turn("Propose Thursday")["action_id"]
+        start = self.turn("Please just listen.")
+        self.assertEqual(start["text"], render_event("listen_only_started", channel="voice"))
+        self.assertTrue(self.session.listening_only(self.session.context_generation()))
+
+        ignored = ("Actually, Friday.", "Send my private thought to Joe.")
+        for text in ignored:
+            self.assertEqual(self.turn(text)["type"], "listening-only")
+        self.assertEqual(
+            self.turn("Resume conversation.")["text"], render_event("listen_only_resumed", channel="voice")
+        )
+        self.assertFalse(self.session.listening_only(self.session.context_generation()))
+        self.assertEqual(len(self.model.contexts), 1)
+        self.assertEqual(self.store.task(task_id)["state"], "proposed")
+        with self.store.read_db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM local_voice_turns").fetchone()[0], 3)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM action_revisions").fetchone()[0], 0)
+            texts = {row[0] for row in db.execute("SELECT content FROM messages WHERE role='user'")}
+            self.assertTrue(texts.isdisjoint(ignored))
+
+        self.model.plan = {"reply": "We can talk about your project.", "action": None}
+        self.assertEqual(self.turn()["text"], self.model.plan["reply"])
+        self.assertEqual(len(self.model.contexts), 2)
+
+    def test_listening_only_is_scoped_to_the_live_voice_session_and_context(self):
+        self.turn("Just listen.")
+        context = self.session.context_generation()
+        self.assertTrue(self.session.listening_only(context))
+        self.assertEqual(self.store.receive("owner", "new-scope", "Company on habitat"), "accepted")
+        self.assertNotEqual(self.session.context_generation(), context)
+        self.assertFalse(self.session.listening_only(self.session.context_generation()))
+        self.assertEqual(self.turn("Just listen.")["type"], "reply")
+        self.assertEqual(self.turn("Company off.")["type"], "reply")
+        self.assertFalse(self.session.listening_only(self.session.context_generation()))
+        self.turn("Just listen.")
+        self.session.close()
+        reopened = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(reopened.close)
+        self.assertFalse(reopened.listening_only(reopened.context_generation()))
+
+    def test_listening_only_browser_omits_turn_and_reply_frames(self):
+        from websockets.sync.client import connect
+        from websockets.sync.server import serve
+
+        lab = BrowserVoiceLab(self.pilot, "owner", port=0, lifetime=30)
+        with serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server:
+            lab.port = server.socket.getsockname()[1]
+            lab.origin = f"http://127.0.0.1:{lab.port}"
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                with connect(f"ws://127.0.0.1:{lab.port}/session", origin=lab.origin, proxy=None) as ws:
+
+                    def recv():
+                        return json.loads(ws.recv(timeout=3))
+
+                    ws.send(json.dumps({"token": lab.token}))
+                    self.assertEqual(recv()["type"], "ready")
+                    ws.send(json.dumps({"type": "text", "text": "Just listen"}))
+                    self.assertEqual(recv()["type"], "turn")
+                    self.assertEqual(recv()["text"], render_event("listen_only_started", channel="voice"))
+                    ws.send(json.dumps({"type": "text", "text": "A private thought", "request": "b" * 24}))
+                    withheld = recv()
+                    self.assertEqual(withheld["type"], "listening-only")
+                    self.assertEqual(withheld["request"], "b" * 24)
+                    self.assertEqual(set(withheld), {"generation", "request", "type"})
+                    ws.send(json.dumps({"type": "text", "text": "You can answer now"}))
+                    resumed = recv()
+                    if resumed["type"] == "waiting":
+                        resumed = recv()
+                    self.assertEqual(resumed["type"], "turn")
+                    self.assertEqual(recv()["text"], render_event("listen_only_resumed", channel="voice"))
+                    self.assertEqual(self.model.contexts, [])
+            finally:
+                server.shutdown()
+                thread.join(3)
 
     def test_late_model_result_cannot_propose_or_enter_history(self):
         entered, released = threading.Event(), threading.Event()

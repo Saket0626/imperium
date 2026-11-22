@@ -1,5 +1,50 @@
 # Local browser voice lab — partial Batch B evidence
 
+## Keep listening until the user asks for a reply
+
+In the browser and the Bandwidth streaming voice path, say **Just listen**
+to stay quiet for the current voice session and conversation context. Say
+**You can answer now** to resume. Both commands have a short acknowledgment
+in the selected wording profile. Priority mute, a context change, **Let's
+drop it** and **Text me instead** keep their existing control paths.
+The mode ends when the session closes. Gather/Say uses its existing
+single-turn pause.
+
+Between the controls, local recognition still listens for a resume or
+priority command. Other utterances create no conversation row, model call,
+draft, or saved voice turn. Transcript preview in the local browser may
+appear briefly and is cleared when the turn is discarded. Expression
+analysis is skipped for captures opened while listening. The mode change
+leaves the approval and execution state of earlier work in place.
+
+A signed loopback test verified one approved Calendar action while the
+call remained quiet. After an explicit resume, the caller requested the
+saved result and the fixture text matched it. Two separate runs passed
+synthetic 8 kHz phone audio through real Vosk and Windows synthesis on
+the built wheel. Four utterances were recognized, three were recorded and
+replied to, and every byte of the three replies matched at the receiving
+WebSocket. The discarded utterance produced no speech or saved transcript.
+Actual carrier playback and independent listener feedback remain open.
+
+All 416 distinct packaged tests passed. Both browser contracts passed in
+Node, and all 159 runtime files in the wheel matched source. The prior
+wheel failed the sustained-listening tests. Local evidence is indexed in
+`.vance/voice-listen-only-evidence-index.json`.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+& $python -m unittest -v -k listening_only -k listen_request -k company_wait test_pilot_local_voice test_pilot_bandwidth_voice test_pilot_presence
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-listen-only
+$wheel = (Get-Item .vance/wheels/voice-listen-only/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_local_voice test_pilot_readiness test_pilot_voice_capture test_pilot_voice_interruption test_pilot_voice_analysis test_pilot_voice_worker_storage test_pilot_context_handoff test_pilot_presence test_pilot_company_controls test_pilot_revisions test_pilot_profiles test_pilot_profile_threads test_pilot_privacy
+& $python -m unittest -q -k listen -k handoff -k priority -k analysis test_pilot_bandwidth_voice
+node ops/test_voice_lab.mjs
+node ops/test_voice_capture.mjs
+```
+
 ## Stop speaking a saved status that has changed
 
 The loopback host monitors a selected status reply after handing it to

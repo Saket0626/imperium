@@ -25,7 +25,9 @@ adds signed phone-to-text evidence for carrying an exact draft through a
 fresh review and verified fixture booking. The
 [Calendar time handoff](voice-text-handoff.md#carry-a-calendar-time-question-into-the-text-thread)
 also verifies a short time answer against its delivered text and the
-original request date. All three batches remain open.
+original request date. The [listening-only rehearsal](local-voice-lab.md#keep-listening-until-the-user-asks-for-a-reply)
+kept an approved action running under a quiet voice session and verified
+the saved result after an explicit resume. All three batches remain open.
 
 ## November 16 handoff record
 

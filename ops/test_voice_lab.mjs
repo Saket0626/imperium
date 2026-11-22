@@ -410,12 +410,25 @@ element('text').value='Company status';
 element('form').onsubmit({preventDefault(){}});
 assert.equal(events.at(-1).text,'Company status');
 assert.equal('review' in events.at(-1),false);
+const listeningRequest='f'.repeat(24);
+vm.runInContext(`pending=true; submittedRequest={id:'${listeningRequest}'}`,context);
+const listeningGeneration=vm.runInContext('generation+1',context);
+element('partial').textContent='Private speech';
+const listeningThreadSize=element('thread').children.length;
+receive({type:'listening-only',generation:listeningGeneration,request:statusRequest});
+assert.equal(element('partial').textContent,'Private speech');
+assert.equal(vm.runInContext('pending',context),true);
+receive({type:'listening-only',generation:listeningGeneration,request:listeningRequest});
+assert.equal(element('partial').textContent,'');
+assert.equal(element('thread').children.length,listeningThreadSize);
+assert.equal(vm.runInContext('pending',context),false);
+assert.match(element('status').textContent,/you can answer now/);
 reviewTranscript('e'.repeat(24),'Priority mute');
 element('form').onsubmit({preventDefault(){}});
 assert.equal(events.at(-1).text,'Priority mute');
 assert.equal(events.at(-1).review,'e'.repeat(24));
 assert.equal(element('mic').disabled,true);
-export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','pronunciation-original-prefix-map','pronunciation-longest-name-and-chunk-boundary','exact-status-excludes-pronunciation','voice-save-failure-restores-confirmed-selection','history-save-warning-fences','changed-status-withdrawal-is-request-scoped',
+export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','pronunciation-original-prefix-map','pronunciation-longest-name-and-chunk-boundary','exact-status-excludes-pronunciation','voice-save-failure-restores-confirmed-selection','history-save-warning-fences','changed-status-withdrawal-is-request-scoped','listening-only-clears-matching-preview-without-adding-a-turn',
  'queued-context-error-is-request-scoped','type-wait-retires-queued-speech','reviewed-transcript-keeps-capture-through-edit-and-mute',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
  'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',

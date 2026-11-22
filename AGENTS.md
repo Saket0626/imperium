@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest session listening evidence in docs/local-voice-lab.md. Browser
+  and Bandwidth streaming accept an explicit resume, discard ordinary
+  utterances and leave earlier approved work in place. Owner disabled, $0.
+
 - Latest Calendar refresh messaging evidence in docs/action-corrections.md.
   One completed refresh supplies one outcome or exact review. Pending
   acknowledgments recheck the same work before dispatch. Owner disabled, $0.

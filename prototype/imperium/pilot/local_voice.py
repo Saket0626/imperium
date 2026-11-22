@@ -28,10 +28,11 @@ from .audio import TurnBinding
 from .contracts import ProviderError
 from .engine import Pilot
 from .model_readiness import available, guard as model_readiness_guard
-from .presence import _conversation_reasoner
+from .presence import _COMPANY_ON, _conversation_reasoner, bind_turn
 from .profiles import render_event, validate_communication
 from .reasoning import Cancellation, ChatReasoner
 from .recognition import RecognitionError, RecognitionWorker
+from .revisions import DROP_CONTROLS, control_name, control_text
 from .store import Store
 from .voice_conversation import respond
 from .company_controls import acknowledged_request, local_crew_mute_pending, settle_local_crew_mute
@@ -71,6 +72,17 @@ COMPANY_STATUS_PROTOCOL = "vance-company-status-v1"
 WORK_PROGRESS_SECONDS = 2.0
 WORK_POLL_SECONDS = 0.5
 _RECEIVE_NOW = object()
+_LISTEN_START = {"just listen", "please just listen"}
+_LISTEN_RESUME = {"you can answer now", "you can speak now", "resume conversation"}
+_LISTEN_CONTROLS = _LISTEN_START | _LISTEN_RESUME
+_LISTEN_EXIT = DROP_CONTROLS | {
+    "priority mute",
+    "human channel",
+    "text me instead",
+    "company off",
+    "company clear",
+    "company erase",
+}
 
 
 def _sqlite_busy(error):
@@ -134,6 +146,7 @@ class LocalVoiceSession:
         self.playback_offer: tuple[str, dict[str, Any]] | None = None
         self.browser_status: _BrowserStatus | None = None
         self.request_id = None
+        self.listening_context: int | None = None
         self.pilot.sync_google_disconnect(account_id)
         account = self.store.account(account_id)
         self.crew_profile = account["sms_provider"] == "local"
@@ -269,6 +282,9 @@ class LocalVoiceSession:
             ).fetchone()
             return row[0] if row else 0
 
+    def listening_only(self, context):
+        return self.listening_context is not None and self.listening_context == context
+
     def begin(self, text, *, expected_context=None, received_at=_RECEIVE_NOW, intake_context=None):
         if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
             raise ValueError("local-voice-text-bounds")
@@ -295,6 +311,8 @@ class LocalVoiceSession:
 
         if not valid_intake():
             raise ProviderError("voice-intake-time-unavailable")
+        command = control_name(control_text(text, channel="voice")) if text is not None else None
+        context_selection = command is not None and _COMPANY_ON.fullmatch(command) is not None
         if text is not None and intake_context is None:
             intake_context = self.store.intake_context(self.account_id)
         with self.lock:
@@ -317,21 +335,25 @@ class LocalVoiceSession:
                         raise ProviderError("voice-priority-mute-pending")
                     if not valid_intake():
                         raise ProviderError("voice-intake-time-unavailable")
+                    if self.listening_only(expected_context) and not (
+                        command in _LISTEN_CONTROLS | _LISTEN_EXIT or context_selection
+                    ):
+                        self.event_id = None
+                        return generation, None, self.token
                     db.execute(
                         "INSERT INTO local_voice_turns(event_id,session_id,account_id,generation,state,created) "
                         "VALUES(?,?,?,?,'generating',?)",
                         (self.event_id, self.id, self.account_id, generation, self.store.clock()),
                     )
-                    if text is None:
-                        from .presence import bind_turn
-
-                        bind_turn(self.store, db, self.account_id, self.event_id, "", channel="voice")
-                    else:
+                    if text is not None:
                         db.execute(
                             "INSERT INTO messages(account_id,event_id,role,content,created,intake_timezone,prior_message_id) "
                             "VALUES(?,?,'user',?,?,?,?)",
                             (self.account_id, self.event_id, text, received_at, *intake_context),
                         )
+                    if text is None or command in _LISTEN_CONTROLS:
+                        bind_turn(self.store, db, self.account_id, self.event_id, text or "", channel="voice")
+                    else:
                         from .revisions import prepare as prepare_revision
 
                         prepare_revision(
@@ -344,6 +366,14 @@ class LocalVoiceSession:
                 if isinstance(error, sqlite3.OperationalError) and _sqlite_busy(error):
                     raise ProviderError("voice-journal-busy", retryable=True) from None
                 raise
+            if command in _LISTEN_START:
+                self.listening_context = expected_context
+            elif (
+                command in _LISTEN_RESUME | _LISTEN_EXIT
+                or context_selection
+                or not self.listening_only(expected_context)
+            ):
+                self.listening_context = None
             self.generation_cleanup = "saved"
             self.busy = True
             return generation, self.event_id, self.token
@@ -351,11 +381,24 @@ class LocalVoiceSession:
     def generate(
         self, text, generation, event_id, token, *, defer_status_playback=False, analysis_delivery=None
     ):
+        if event_id is None:
+            if not self.current(generation):
+                raise ProviderError("voice-turn-interrupted")
+            return {"type": "listening-only", "generation": generation}
         started = time.perf_counter()
         timings: dict[str, Any] = {}
         try:
             account = self.store.account(self.account_id)
-            if text is None:
+            command = control_name(control_text(text, channel="voice")) if text is not None else None
+            if command in _LISTEN_CONTROLS:
+                reply = render_event(
+                    "listen_only_started" if command in _LISTEN_START else "listen_only_resumed",
+                    preferences=account["preferences"],
+                    channel="voice",
+                )
+                action_id = None
+                timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, suppress_work_progress=True)
+            elif text is None:
                 reply = render_event(
                     "transcript_readback", preferences=account["preferences"], channel="voice"
                 )
@@ -609,6 +652,7 @@ class LocalVoiceSession:
         with self.lock:
             # The live fence and private RAM cleanup cannot depend on a writer lock.
             self.closed = True
+            self.listening_context = None
             self.reply = None
             self.playback_offer = None
             self.browser_status = None
@@ -1327,6 +1371,18 @@ class BrowserVoiceLab:
                                     }
                                 )
                                 continue
+                            if event_id is None:
+                                reply_work = foreground_work = echo_reply = None
+                                if analysis is not None and capture == analysis.binding:
+                                    analysis.invalidate()
+                                send(
+                                    {
+                                        "type": "listening-only",
+                                        "generation": generation,
+                                        "request": request_id,
+                                    }
+                                )
+                                continue
                             session.request_id = request_id
                             reply_work = (generation, request_id, self.clock())
                             send(
@@ -1927,7 +1983,9 @@ class BrowserVoiceLab:
                     captures.add(capture)
                     # A room transcript can contain people who did not opt in.
                     binding = analysis.start(
-                        communication, allow_analysis=not review_required, context=capture_context
+                        communication,
+                        allow_analysis=not review_required and not session.listening_only(capture_context),
+                        context=capture_context,
                     )
                     try:
                         media = CaptureStream(capture, binding, value["format"], clock=self.clock)

@@ -448,6 +448,16 @@ _EVENTS = {
         "robotic": "Paused. What should I change?",
         "friend": "Okay, I'll pause. What should I change?",
     },
+    "listen_only_started": {
+        "butler": "I'll listen. Say you can answer now whenever you'd like me to respond.",
+        "robotic": 'Listening. Say "you can answer now" to resume replies.',
+        "friend": 'I\'ll wait and listen. Say "you can answer now" when you want a reply.',
+    },
+    "listen_only_resumed": {
+        "butler": "I'm ready to respond.",
+        "robotic": "Replies resumed.",
+        "friend": "I'm here and ready to reply.",
+    },
     "text_handoff": {
         "butler": "We can continue our conversation here.",
         "robotic": "You can continue here by text.",

@@ -630,7 +630,7 @@ class _Call:
             )
             self.recognition.start(capture.id, frame.binding, ordered_host=False)
             self.capture = capture
-            if self.analysis is not None:
+            if self.analysis is not None and not self.session.listening_only(context):
                 capture.analysis_communication = communication
                 capture.analysis_binding = self.analysis.start(communication, context=context)
             for packet in self.preroll:
@@ -1578,6 +1578,9 @@ class _Call:
                 raise
             if self.analysis is not None:
                 self.analysis.invalidate(capture.analysis_binding)
+            return
+        if event is None:
+            self._clear("listen-only", force=True)
             return
         if text is not None:
             if self.compare_readback_opening and capture.awaiting_restatement:

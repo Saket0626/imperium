@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Active increment — keep voice quiet until the user asks for a reply
+
+- “Just listen” now stays in effect for the current browser or Bandwidth
+  streaming voice session and context. “You can answer now” resumes
+  replies in the selected profile. Other utterances bypass the model,
+  saved history and action preparation. Captures opened in this state
+  also skip expression analysis. Existing approved work can complete.
+- The signed Calendar fixture verified one approved write while the call
+  stayed quiet. It checked the later spoken status against the verified
+  result and matching follow-up text. Two exact-wheel Vosk and Windows
+  synthesis runs each recognized four synthetic utterances and matched
+  all three transmitted replies byte for byte. Only the three addressed
+  turns entered the journal. See docs/local-voice-lab.md.
+- All 416 distinct packaged tests passed, along with both browser
+  contracts. All 159 packaged runtime files matched source. Lint, format,
+  targeted typing, compilation and dependency checks passed.
+- Browser transcript preview is local and can appear briefly. Gather/Say
+  remains a single-turn pause. Live handset and call acceptance still
+  require Bandwidth access. Owner disabled, journal unchanged, $0.
+
 ## Active increment — send one outcome for a completed Calendar refresh
 
 - If the Calendar read has already produced a reply or a fresh review
