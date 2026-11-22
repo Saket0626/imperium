@@ -888,9 +888,7 @@ class _Call:
             text, generation, event, token, defer_status_playback=True, analysis_delivery=adapt
         )
         if reply["type"] == "playback-pending":
-            reply = self.session.prepare_playback(
-                generation, None, include_binding=True, analysis_delivery=adapt
-            )
+            reply = self.session.prepare_playback(generation, None, include_binding=True)
         if not reply or not self.session.current(generation):
             raise ProviderError("voice-turn-interrupted")
         kind = "reply" if text is not None else "transcript-readback"
@@ -945,8 +943,7 @@ class _Call:
                     reply["apply_pronunciations"],
                 )
                 communication = validate_communication(preferences.get("communication", {}))
-                delivery = adapt(communication) if adapt is not None else {}
-                reply = reply | {"text": message, "voice": communication["voice"]} | delivery
+                reply = reply | {"text": message, "voice": communication["voice"]}
                 (reference, audio, elapsed), speed_factor = render(reply)
                 synthesis_ms += elapsed
                 metrics["status_render_attempts"] = 2

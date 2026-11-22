@@ -96,12 +96,13 @@ function statusOffer(h,generation){
   assert.equal(prepares[0].request,request);
   assert.equal(h.utterances.length,0);
   assert.equal(h.element('thread').children.length,1);
-  return {type:'reply',request,generation,text:'The fixture event was verified.',voice:{speed:1},timing:{playback_refresh_ms:3.5}};
+  return {type:'reply',request,generation,text:'The fixture event was verified.',voice:{speed:1.1},timing:{playback_refresh_ms:3.5}};
 }
 
 const gated=make();const fresh=statusOffer(gated,1);gated.advance(7);gated.receive(fresh);
 assert.equal(gated.utterances.length,1);
 assert.equal(gated.utterances[0].text,fresh.text);
+assert.equal(gated.utterances[0].rate,1.1);
 assert.equal(samples(gated)[0].playback_request_to_reply_ms,7);
 assert.equal(samples(gated)[0].playback_refresh_ms,3.5);
 gated.receive(fresh);assert.equal(gated.utterances.length,1);

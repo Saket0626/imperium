@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — use saved voice settings for spoken work status
+
+- The phone and browser use the saved voice speed for journal-backed
+  work status. The browser loads it when releasing the playback offer.
+  A scripted cue can still adjust an ordinary clock reply.
+- The matched Calendar comparison checks byte-identical final receipt
+  audio and exact approved work. The local recognizer matched all
+  eight final openings. Human listening, live Hume and the physical
+  handset remain open. See docs/voice-analysis-lab.md.
+- All 754 packaged cases passed with a rerun of the 193-test voice
+  group after an existing ordinary-analysis failure. A diagnostic
+  captured SQLite recovery contention followed by neutral delivery.
+- Owner disabled, $0. The saved outbound SMS result is still HTTP 403.
+
 ## Active increment — honor analysis preferences at phone playback
 
 - Phone playback rechecks current opt-in and explicit speed. When

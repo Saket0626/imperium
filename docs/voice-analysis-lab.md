@@ -1,5 +1,73 @@
 # Expression sidecar in the local voice lab
 
+## Use the saved voice speed for work status
+
+The previous wheel used 0.9 speed for the final verified Calendar
+reply in both fresh-cue replays. In both cases, the local recognizer
+missed the expected opening. The browser also held an outdated
+1.0 setting when the owner had saved 1.1 before releasing playback.
+Both cases failed their targeted tests against the prior wheel.
+
+Journal-backed status uses the saved voice settings. The playback
+offer refresh reads the status and preferences together. The phone
+uses those settings again if verified evidence replaces an earlier
+status during synthesis. The rule uses the host's work-status
+evidence. A scripted cue can still change the cadence of the
+ordinary clock answer, including during the Calendar tool wait.
+
+The paired replay requires byte-identical completed receipt audio
+and the same connector outcome in both conditions. The browser
+socket fixture confirms that a new explicit speed applies to the
+deferred status. The browser timing fixture checks the rate passed
+to the speech synthesis API. It uses simulated playback events.
+
+Two blinded pairs and a four-condition fault comparison all
+verified the same approved Friday fixture event and matching text.
+The recognizer matched the final status opening in all eight calls.
+The first packet containing a recognized status word arrived in
+1,340 ms median and 1,378 ms nearest-rank p95 from estimated speech
+end. The receipt waveform matched within both pairs. The fresh cue
+still selected 0.9 speed for the clock in both adapted calls. The
+lag, loss and throttle cases matched the completed analysis-off
+audio. The local player is
+`.vance/voice-receipt-cadence-pair/listener/index.html`. Human ratings
+and audible carrier playback remain open.
+
+The first broad browser suite had one intermittent failure in the
+existing ordinary opt-in test. Isolated runs passed four of five
+times on both wheels. An instrumented rerun captured
+`SQLITE_BUSY_RECOVERY` during the nonblocking context read. The
+analysis sidecar retired the cue and the reply used normal speed.
+The entire 193-test browser and voice group passed on rerun.
+
+No provider traffic or spending occurred. The owner task stayed
+disabled and the saved Bandwidth HTTP 403 was preserved.
+
+Packaged verification covered 754 distinct passing cases, including
+the voice-group rerun above. Four focused checks passed three repeats.
+Three browser mock suites, Ruff, targeted mypy, compilation and
+dependency checks passed. All 158 packaged runtime files matched
+source.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-receipt-cadence
+$wheel = (Get-Item .vance/wheels/voice-receipt-cadence/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --grade-openings --clock-before-progress --endpoint-ms 720 --listener-output .vance/voice-receipt-cadence-pair
+& $python ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --grade-openings --clock-before-progress --endpoint-ms 720 --listener-output .vance/voice-receipt-cadence-repeat
+& $python ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --grade-openings --clock-before-progress --endpoint-ms 720 --compare-analysis-faults
+& $python -m unittest -q -k calendar_status_uses_saved_voice_speed -k loopback_status_waits_for_playback -k streamed_status_replaces_a_proposal -k streamed_status_recovers_when_work_verifies_before_first_audio test_pilot_bandwidth_voice test_pilot_local_voice
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_voice_service test_pilot_voice_capture test_pilot_voice_interruption test_pilot_voice_analysis test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_voice_contention test_pilot_voice_intake_time
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_profiles test_pilot_reply_evidence test_pilot_service
+& $python -m unittest -q test_pilot_voice_evaluation test_pilot_expression test_pilot_recognition_worker
+```
+
+Evidence is indexed in `.vance/voice-receipt-cadence-evidence-index.json`.
+
 ## Keep the owner's speed choice through phone playback
 
 The previous wheel sent the slowed waveform if the owner opted out

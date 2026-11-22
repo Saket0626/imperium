@@ -304,6 +304,9 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_progress_follows_an_unrelated_question_during_verification(self):
         self.stream_calendar_work(clock_before_progress=True)
 
+    def test_streamed_calendar_status_uses_saved_voice_speed_with_analysis_enabled(self):
+        self.stream_calendar_work(clock_before_progress=True, analysis_mode="confusion")
+
     def test_streamed_listen_request_silences_progress_without_cancelling_work(self):
         self.stream_calendar_work(listen_during_work=True)
 
@@ -2880,10 +2883,15 @@ class BandwidthVoiceTests(unittest.TestCase):
         delay_clock_tail=False,
         clock_before_progress=False,
         listen_during_work=False,
+        analysis_mode=None,
     ):
         from websockets.exceptions import ConnectionClosed
 
         http = self.calendar_fixture()
+        if analysis_mode is not None:
+            self.store.set_preferences(
+                "owner", {"communication": {"analysis": {"enabled": True, "provider": "hume-expression"}}}
+            )
         texts = self.rcs_review_route() if rcs_review else self.payloads
         thursday = (
             "Create Radio practice on Thursday December 3, 2026, "
@@ -2959,6 +2967,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         def synthesize(reply, token):
             token.check()
             speech.append(reply["text"])
+            speeds.append(reply["voice"]["speed"])
             if len(speech) == 1 and not native:
                 decoder.utterances[decode_mulaw(b"\x85")[0]] = reply["text"]
             if not listen_during_work and len(speech) == (4 if clock_before_progress else 3):
@@ -2967,7 +2976,6 @@ class BandwidthVoiceTests(unittest.TestCase):
                     self.assertTrue(release_render.wait(7))
             if native:
                 self.assertEqual(reply["voice"]["voice_id"], "sapi:Microsoft David Desktop")
-                speeds.append(reply["voice"]["speed"])
                 audio = native.synthesize(reply, token)
                 rendered.append(audio)
                 if resume_during_reply and len(rendered) == 1:
@@ -3101,7 +3109,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.stream_speech(
                 lambda: decoder,
                 synthesize,
-                analysis_fixture=native.analysis if native else None,
+                analysis_fixture=native.analysis if native else analysis_mode,
                 simulated_source=native is None,
             ) as (host, client),
             paced_carrier(
@@ -3247,6 +3255,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                 )
                 self.assertIn("Google Calendar last confirmed", speech[-1])
                 self.assertIn("Friday, December 4th, 2026", speech[-1])
+                if analysis_mode is not None:
+                    self.assertEqual(speeds[2], 0.9)
+                    self.assertEqual(speeds[-1], 1.0)
             finally:
                 release.set()
                 release_first.set()

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest spoken receipt evidence in docs/voice-analysis-lab.md.
+  Saved work status uses the selected voice speed. The browser reads
+  the latest preference when preparing playback. Ordinary conversation
+  can use opted-in cadence. Owner disabled, $0.
+
 - Latest phone analysis evidence in docs/voice-analysis-lab.md.
   Opt-out or an explicit speed choice can retire adapted audio before
   playback. The corrected Calendar call has a blind comparison and

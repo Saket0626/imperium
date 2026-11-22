@@ -399,7 +399,7 @@ class LocalVoiceSession:
                 if defer_status_playback and target is not None:
                     self.playback_offer = (target, value)
                     return {"type": "playback-pending", "generation": generation}
-                if analysis_delivery is not None:
+                if analysis_delivery is not None and not self.reply_uses_journal:
                     value.update(analysis_delivery(communication))
                 # The carrier cannot acknowledge playback and owns its transient audio.
                 self.reply = reply if self._carrier_live is None else None
@@ -448,7 +448,7 @@ class LocalVoiceSession:
         """Read saved evidence and the pending disconnect marker without waiting on writers."""
         return self._read_status(generation, event_id, target, timeout=0)
 
-    def prepare_playback(self, generation, request_id, *, analysis_delivery=None, include_binding=False):
+    def prepare_playback(self, generation, request_id, *, include_binding=False):
         """Release a status once, using the latest saved state of its selected task."""
         with self.lock:
             offer = self.playback_offer
@@ -471,9 +471,11 @@ class LocalVoiceSession:
                 return None
             self.playback_offer = None
             self.reply = reply if self._carrier_live is None else None
+            communication = validate_communication(preferences.get("communication", {}))
             value = offer[1] | {
                 "text": reply,
                 "request": request_id,
+                "voice": communication["voice"],
                 "timing": offer[1]["timing"]
                 | {
                     "work_status": evidence,
@@ -482,9 +484,6 @@ class LocalVoiceSession:
             }
             if include_binding:
                 value["status_target"] = offer[0]
-            if analysis_delivery is not None:
-                communication = validate_communication(preferences.get("communication", {}))
-                value.update(analysis_delivery(communication))
             return value
 
     def work_progress(self, work):
@@ -1311,9 +1310,7 @@ class BrowserVoiceLab:
                                 analysis_delivery=adapt,
                             )
                             if reply["type"] == "playback-pending" and not status_playback:
-                                reply = session.prepare_playback(
-                                    generation, request_id, analysis_delivery=adapt
-                                )
+                                reply = session.prepare_playback(generation, request_id)
                         except ProviderError as error:
                             if session.current(generation):
                                 send(

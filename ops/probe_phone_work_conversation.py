@@ -149,11 +149,24 @@ def contract(result):
     }
 
 
+def complete_waveforms(result):
+    starts, wire = result["reply_starts"], result["wire"]
+    return [
+        None
+        if reply["cleared"]
+        else b"".join(data for _, kind, data in wire[begin:end] if kind == "playAudio")
+        for begin, end, reply in zip(starts, starts[1:] + [len(wire)], result["replies"], strict=True)
+    ]
+
+
 def inspect_pair(results, *, expected_clears):
     off, adjusted = (results[key] for key in ("analysis-off", "fixture-analysis"))
     assert contract(off) == contract(adjusted)
     assert off["clear_submissions"] == adjusted["clear_submissions"] == expected_clears
     assert off["playback_evidence"] == adjusted["playback_evidence"] == "unavailable"
+    assert off["replies"][-1]["speed"] == adjusted["replies"][-1]["speed"] == 1.0
+    saved_receipt_waveform = complete_waveforms(off)[-1]
+    assert saved_receipt_waveform and saved_receipt_waveform == complete_waveforms(adjusted)[-1]
     for neutral, active in zip(off["replies"], adjusted["replies"], strict=True):
         intended_ratio = active["samples"] / neutral["samples"]
         assert neutral["speed"] == 1 and active["speed"] in {0.9, 1.0}
@@ -167,15 +180,6 @@ def inspect_pair(results, *, expected_clears):
 
 
 def inspect_faults(results, *, expected_clears):
-    def complete_waveforms(result):
-        starts, wire = result["reply_starts"], result["wire"]
-        return [
-            None
-            if reply["cleared"]
-            else b"".join(data for _, kind, data in wire[begin:end] if kind == "playAudio")
-            for begin, end, reply in zip(starts, starts[1:] + [len(wire)], result["replies"], strict=True)
-        ]
-
     neutral = results["analysis-off"]
     waveforms = complete_waveforms(neutral)
     for result in results.values():

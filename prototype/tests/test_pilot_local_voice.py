@@ -557,6 +557,9 @@ class LocalVoiceTests(unittest.TestCase):
                         db.execute(
                             "UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(receipt), target)
                         )
+                    self.store.set_preferences(
+                        "owner", {"communication": {"voice": {"speed": 1.1, "speed_explicit": True}}}
+                    )
                     send(first)
                     reply = receive()
                     self.assertEqual((reply["type"], reply["generation"]), ("reply", generation))
@@ -564,6 +567,8 @@ class LocalVoiceTests(unittest.TestCase):
                     self.assertIn("Friday, December 4th", reply["text"])
                     self.assertNotIn("waiting for exact approval", reply["text"])
                     self.assertEqual(reply["timing"]["work_status"]["state"], "verified")
+                    self.assertEqual(reply["voice"]["speed"], 1.1)
+                    self.assertTrue(reply["voice"]["speed_explicit"])
                     self.assertGreaterEqual(reply["timing"]["playback_refresh_ms"], 0)
                     send(first)
                     prefix = reply["text"][:18]
