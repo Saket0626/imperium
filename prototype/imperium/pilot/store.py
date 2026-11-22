@@ -2672,6 +2672,24 @@ class Store:
             db.execute(
                 "UPDATE tasks SET state=?,result=?,lease=NULL WHERE id=?", (status, encode(result), row["id"])
             )
+            if bandwidth:
+                db.execute(
+                    "INSERT INTO activity(account_id,task_id,event,detail,created) "
+                    "VALUES(?,?,'provider-boundary',?,?)",
+                    (
+                        account_id,
+                        row["id"],
+                        encode(
+                            {
+                                "provider": "bandwidth",
+                                "phase": "terminal-applied",
+                                "attempt": row["attempts"],
+                                "delivery": status,
+                            }
+                        ),
+                        self.clock(),
+                    ),
+                )
             return "reconciled"
 
     def record_sms_boundary(self, account_id, operation, record, *, provider="bandwidth"):

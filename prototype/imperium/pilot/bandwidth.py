@@ -7,6 +7,7 @@ message submission. An authenticated callback, not HTTP 202, proves delivery.
 
 import base64
 import binascii
+from collections.abc import Mapping
 import hmac
 import json
 import re
@@ -46,6 +47,28 @@ _MESSAGE_LOG_STATES = {
     "ACCEPTED",
     "UNDELIVERED",
 }
+_CORRELATION_HEADERS = (
+    "X-Request-Id",
+    "X-Bandwidth-Request-Id",
+    "X-Amzn-Requestid",
+    "X-Correlation-Id",
+)
+
+
+def request_correlations(headers):
+    """Allow only the provider's bounded, opaque correlation fields."""
+    result = {}
+    if isinstance(headers, Mapping):
+        for name in _CORRELATION_HEADERS:
+            key = name.lower()
+            value = headers.get(name, headers.get(key))
+            if type(value) is str and re.fullmatch(r"[A-Za-z0-9_:\-]{1,128}", value):
+                result[key] = value
+    return result
+
+
+def valid_message_id(value):
+    return _matches(_IDENTIFIER, value)
 
 
 def final_submission_rejection(status):
@@ -323,19 +346,14 @@ class BandwidthClient:
             response = self._session.post(url, allow_redirects=False, stream=True, timeout=(5, 15), **kwargs)
             status = response.status_code
             if writing:
-                correlations = {}
-                for name in (
-                    "X-Request-Id",
-                    "X-Bandwidth-Request-Id",
-                    "X-Amzn-Requestid",
-                    "X-Correlation-Id",
-                ):
-                    value = getattr(response, "headers", {}).get(name)
-                    if type(value) is str and re.fullmatch(r"[A-Za-z0-9_:\-]{1,128}", value):
-                        correlations[name.lower()] = value
                 # Persist status/correlation before body parsing or adapter validation.
                 self._observe(
-                    operation, {"phase": "http-response", "status": status, "correlations": correlations}
+                    operation,
+                    {
+                        "phase": "http-response",
+                        "status": status,
+                        "correlations": request_correlations(getattr(response, "headers", {})),
+                    },
                 )
             expected = 202 if writing else 200
             if status != expected:
@@ -428,16 +446,9 @@ class BandwidthClient:
                 allow_redirects=False,
             ) as response:
                 result["http_status"] = response.status_code
-                for name in (
-                    "X-Request-Id",
-                    "X-Bandwidth-Request-Id",
-                    "X-Amzn-Requestid",
-                    "X-Correlation-Id",
-                ):
-                    value = response.headers.get(name)
-                    if type(value) is str and re.fullmatch(r"[A-Za-z0-9_:\-]{1,128}", value):
-                        result["request_id"] = value
-                        break
+                correlations = request_correlations(response.headers)
+                if correlations:
+                    result["request_id"] = next(iter(correlations.values()))
                 if response.status_code != 200:
                     return result, None
                 raw = bytearray()
@@ -463,7 +474,7 @@ class BandwidthClient:
     def inspect_message(self, message_id, sender, recipient, *, direction):
         """Report exact provider log metadata without changing delivery or approval."""
         if (
-            not _matches(_IDENTIFIER, message_id)
+            not valid_message_id(message_id)
             or not _matches(_PHONE, sender)
             or not _matches(_PHONE, recipient)
             or direction not in ("INBOUND", "OUTBOUND")

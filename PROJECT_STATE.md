@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — read exact Bandwidth submission and callback evidence
+
+- The journal-only check reports submission status, allowed request
+  correlation fields, saved native ID and callback stage for one outbound
+  task. The check uses the existing owner/account scope.
+- A current owner review confirmed the prior welcome's single 403
+  and correlation without altering the database. The authenticated
+  inbound proof remains. No send, callback change or spend.
+- Live handset work needs Bandwidth to confirm that the trial number is
+  SMS-enabled and identify the minimum credential grant for the saved
+  denial. Next distinct authorized probe collects local trace, callback
+  and actual handset observation. Owner task remains disabled.
+
 ## Active increment — preserve choice when pausing or asking for a person
 
 - Company offers human-contact guidance on direct requests. Quoted,

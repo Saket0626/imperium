@@ -2122,6 +2122,120 @@ class BandwidthIntegrationTests(unittest.TestCase):
             },
         )
         self.assertEqual(self.path.read_bytes(), original)
+        with (
+            patch("imperium.pilot.bandwidth.BandwidthClient") as client,
+            redirect_stdout(StringIO()) as stdout,
+        ):
+            self.assertEqual(
+                main(
+                    [
+                        "--config",
+                        str(config),
+                        "bandwidth-sms-check",
+                        "owner",
+                        "--outbound-task",
+                        task["id"],
+                        "--journal-only",
+                    ]
+                ),
+                0,
+            )
+            client.assert_not_called()
+        report = json.loads(stdout.getvalue())
+        self.assertEqual(report["submission"]["http_status"], 403)
+        self.assertEqual(report["submission"]["correlations"], {"x-request-id": "fixture-request-1"})
+        self.assertIsNone(report["provider_message_id"])
+        self.assertIsNone(report["callback"])
+        self.assertFalse(report["handset_verified"])
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_local_sms_journal_distinguishes_early_callback_from_submission_and_handset(self):
+        config = self.bandwidth_check_config()
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            self.now += 11
+        operation = self.store.enqueue("owner", "sms", {"body": "Private draft fixture"}, "journal-reply")
+        self.payloads.clear()
+        session = self.transport(202)
+        post = session.post
+        command = [
+            "--config",
+            str(config),
+            "bandwidth-sms-check",
+            "owner",
+            "--outbound-task",
+            operation,
+            "--journal-only",
+        ]
+
+        def journal():
+            with (
+                patch("imperium.pilot.bandwidth.BandwidthClient") as client,
+                patch("imperium.pilot.cli.Store") as store,
+                redirect_stdout(StringIO()) as stdout,
+            ):
+                self.assertEqual(main(command), 0)
+                client.assert_not_called()
+                store.assert_not_called()
+            result = json.loads(stdout.getvalue())
+            self.assertFalse(result["handset_verified"])
+            self.assertNotIn("Private draft fixture", stdout.getvalue())
+            return result
+
+        def post_with_callback(url, **kwargs):
+            if "json" in kwargs:
+                self.assertEqual(self.post([self.terminal(operation, "message1")]), "200 OK")
+                held = journal()
+                self.assertEqual(held["local_state"], "running")
+                self.assertEqual(held["callback"]["stage"], "held")
+                self.assertIsNone(held["submission"])
+                self.assertIsNone(held["provider_message_id"])
+            return post(url, **kwargs)
+
+        session.post = post_with_callback
+        self.assertTrue(self.pilot.run_once())
+        before = self.store.task(operation)
+        self.assertEqual((before["state"], before["result"]["external_id"]), ("delivered", "message1"))
+        # A retired HTTP response and a disallowed stored field cannot masquerade
+        # as the current attempt's correlation.
+        with self.store.db() as db:
+            db.execute(
+                "INSERT INTO activity(account_id,task_id,event,detail,created) "
+                "VALUES('owner',?,'provider-boundary',?,?)",
+                (
+                    operation,
+                    encode({"provider": "bandwidth", "phase": "http-response", "attempt": 0, "status": 429}),
+                    self.now,
+                ),
+            )
+            db.execute(
+                "UPDATE activity SET detail=json_set(detail,'$.correlations.authorization','secret-fixture') "
+                "WHERE account_id='owner' AND task_id=? AND event='provider-boundary' "
+                "AND json_extract(detail,'$.phase')='http-response'",
+                (operation,),
+            )
+        original = self.path.read_bytes()
+        summary = journal()
+        self.assertEqual(summary["evidence"], "local-sms-journal")
+        self.assertEqual(summary["attempt"], 1)
+        self.assertEqual(summary["submission"]["http_status"], 202)
+        self.assertEqual(summary["submission"]["correlations"], {"x-request-id": "fixture-request-1"})
+        self.assertEqual(summary["provider_message_id"], "message1")
+        self.assertEqual(summary["callback"]["stage"], "applied")
+        self.assertEqual(summary["callback"]["delivery"], "delivered")
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(self.store.task(operation), before)
+        self.assertEqual(self.post([self.terminal(operation, "message1")]), "200 OK")
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM activity WHERE task_id=? AND event='provider-boundary' "
+                    "AND json_extract(detail,'$.phase')='terminal-applied'",
+                    (operation,),
+                ).fetchone()[0],
+                1,
+            )
+        self.assertEqual(journal(), summary)
 
     def test_voice_check_reads_the_configured_number_without_opening_a_mutable_store(self):
         config = self.bandwidth_check_config()

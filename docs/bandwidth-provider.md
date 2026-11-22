@@ -1,5 +1,54 @@
 # Bandwidth Build pilot
 
+## Read the local submission and callback trace
+
+Use the exact outbound task ID to collect evidence from the local journal.
+This works without a Bandwidth credential and opens the database read-only.
+The output gives the current attempt, an attributable submission HTTP
+status with allowed correlation fields, the saved native message ID when
+present, and the callback stage and outcome. A callback can be held while
+the POST is still in flight. An applied callback means its outcome made
+it into the durable task state. Both use the local journal timestamp.
+Set `$taskId` to the saved outbound task before running the command.
+
+```powershell
+./.venv/Scripts/python.exe -m imperium.pilot.cli --config pilot.local.json bandwidth-sms-check aarav --outbound-task $taskId --journal-only
+```
+
+Legacy one-attempt submissions can report an HTTP response without an
+attempt field. A missing or ambiguous submission shows up as null.
+Older terminal task states may lack a callback event. The trace omits
+message content and phone numbers. Compare it with the provider log
+when the task has a saved native ID. Record what appeared on the handset
+separately. Bandwidth returns a message ID on acceptance and uses
+callbacks for subsequent delivery status.
+[Sending messages](https://dev.bandwidth.com/docs/messaging/createMessage/)
+· [Message information](https://dev.bandwidth.com/docs/messaging/getMessage/).
+
+The fixture saw a callback arrive before HTTP 202. The trace showed it
+held with no saved native ID. It then showed an applied delivery for the
+same attempt after acceptance. A callback duplicate left one applied
+event. A retired attempt and an injected authorization field stayed out
+of the trace. An older 403 journal showed its HTTP status and one
+correlation, without a callback or native ID.
+The source passed 165 tests, the exact wheel passed 225, and all 158
+packaged runtime paths matched source. Commands, wheel hash and the
+current read summary are recorded in
+`.vance/bandwidth-sms-journal-evidence-index.json`.
+
+The current owner recheck again found HTTP 200 for the application,
+location association and account product catalog, and 403 for messaging
+settings and the location SMS feature. The existing inbound challenge
+is saved locally. The provider's inbound log read returned no rows.
+The owner journal trace verified that the saved welcome's one attempt
+recorded HTTP 403 and one correlation. The original uncertain probe
+and owner configuration remained intact. The owner runtime stayed
+disabled. There were no new sends, calls, account changes or spending.
+The next live dependency is confirmation of SMS eligibility on the
+number and the minimum grant for its existing free Build trial.
+[Build trial requirements](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
+· [Messaging HTTP errors](https://dev.bandwidth.com/docs/messaging/errors/).
+
 ## Compare the provider callbacks with the configured VANCE routes
 
 `bandwidth-sms-access-check` compares the application's inbound and

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Bandwidth trace evidence in docs/bandwidth-provider.md.
+  A read-only task trace reports the attempt's submission status and
+  correlation separately from held or applied callbacks. The current
+  owner welcome still shows 403 with no callback. Owner task disabled, $0.
+
 - Latest companion control evidence in docs/company-offline-analogs.md.
   Direct human-contact requests remain available during model loss.
   Quoted, hypothetical and negated speech stays conversational.

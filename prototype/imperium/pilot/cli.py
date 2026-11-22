@@ -160,11 +160,67 @@ def _lead_command(args, config, store):
     raise ValueError("unknown-lead-operation")
 
 
+def _bandwidth_sms_journal(db, account_id, task_id, row):
+    from .bandwidth import request_correlations, valid_message_id
+    from .store import utc
+
+    scoped = (
+        "SELECT detail,created FROM activity WHERE account_id=:account AND task_id=:task "
+        "AND event='provider-boundary' AND json_valid(detail) "
+        "AND json_extract(detail,'$.provider')='bandwidth' "
+    )
+    keys = {"account": account_id, "task": task_id, "attempt": row["attempts"]}
+    http = db.execute(
+        scoped + "AND json_extract(detail,'$.phase')='http-response' "
+        "AND (json_extract(detail,'$.attempt')=:attempt OR "
+        "(:attempt=1 AND json_type(detail,'$.attempt') IS NULL)) LIMIT 2",
+        keys,
+    ).fetchall()
+    submission = None
+    if len(http) == 1:
+        detail = json.loads(http[0]["detail"])
+        status = detail.get("status")
+        if type(status) is int and 100 <= status <= 599:
+            submission = {
+                "http_status": status,
+                "correlations": request_correlations(detail.get("correlations")),
+                "recorded_at": utc(http[0]["created"]),
+            }
+    terminal = db.execute(
+        scoped + "AND json_extract(detail,'$.phase') IN ('terminal-held','terminal-applied') "
+        "AND json_extract(detail,'$.attempt')=:attempt ORDER BY id DESC LIMIT 1",
+        keys,
+    ).fetchone()
+    callback = None
+    if terminal is not None:
+        detail = json.loads(terminal["detail"])
+        delivery = detail.get("delivery")
+        if delivery in ("delivered", "undelivered", "uncertain"):
+            callback = {
+                "stage": detail["phase"].removeprefix("terminal-"),
+                "delivery": delivery,
+                "recorded_at": utc(terminal["created"]),
+            }
+    message_id = row["message_id"]
+    return {
+        "evidence": "local-sms-journal",
+        "local_state": row["state"],
+        "attempt": row["attempts"],
+        "submission": submission,
+        "provider_message_id": message_id if valid_message_id(message_id) else None,
+        "callback": callback,
+        "handset_verified": False,
+    }
+
+
 def _bandwidth_check(args, config, database):
     from contextlib import closing
     import sqlite3
 
     from .bandwidth import BandwidthClient, sms_callback_path, valid_callback_origin
+
+    if args.command == "bandwidth-sms-check" and args.journal_only and not args.outbound_task:
+        raise ValueError("bandwidth-journal-requires-outbound-task")
 
     def origin_state(origin):
         if origin is None or origin == "":
@@ -218,6 +274,8 @@ def _bandwidth_check(args, config, database):
                 ).fetchone()
                 if row is None or (has_privacy_items and blocked(db, args.account, args.outbound_task)):
                     raise ValueError("bandwidth-outbound-task-missing")
+                if args.journal_only:
+                    return _bandwidth_sms_journal(db, args.account, args.outbound_task, row)
                 local = {"local_state": row["state"]}
                 if not row["message_id"]:
                     response = db.execute(
@@ -329,6 +387,11 @@ def parser():
         "--verified-inbound", action="store_true", help="Use the saved number challenge receipt"
     )
     message.add_argument("--outbound-task", help="Use a saved outbound SMS task ID")
+    bandwidth_sms.add_argument(
+        "--journal-only",
+        action="store_true",
+        help="Read the outbound task's local evidence without provider access",
+    )
     preferences = sub.add_parser("preferences")
     preferences.add_argument("account")
     preferences.add_argument("--set", dest="update", help="JSON object of owner preferences")
