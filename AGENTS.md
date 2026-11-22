@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Google refusal evidence in docs/home-link-recovery.md.
+  A local proof of no transport retires the reserved operation. A fresh
+  review still needs approval. Transport timeouts preserve reconciliation.
+  Owner disabled, $0.
+
 - Latest Google write boundary evidence in docs/home-link-recovery.md.
   Credential refresh and Calendar preflight stay cancellable. The local
   link-loss fixture preserves the draft and requires fresh approval again.

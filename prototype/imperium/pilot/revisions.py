@@ -1269,11 +1269,16 @@ def reconcile(pilot, job):
             except ProviderError as error:
                 from .google import GoogleConnector
 
-                if error.code != "operation-not-recorded" or not isinstance(connector, GoogleConnector):
+                if error.code not in {"operation-not-recorded", "operation-not-submitted"} or not isinstance(
+                    connector, GoogleConnector
+                ):
                     raise
-                # This adapter reserves its durable operation before every write.
-                # A missing reservation plus a permanently fenced old lease is
-                # stronger than an external GET404. Never retry the old operation.
+                known_unsent = error.code == "operation-not-submitted"
+                reason = "google-write-not-submitted" if known_unsent else "no-connector-write-reservation"
+                proof = (
+                    "google-final-request-refused" if known_unsent else "google-write-journal-not-reserved"
+                )
+                # The connector proof and the permanently fenced lease let a new review proceed.
                 with store.db() as db:
                     db.execute("BEGIN IMMEDIATE")
                     if not current():
@@ -1283,8 +1288,8 @@ def reconcile(pilot, job):
                         raise ProviderError("revision-original-still-running", retryable=True)
                     store._cancel(db, job["account_id"], target_id)
                     db.execute(
-                        "UPDATE tasks SET state='cancelled',approved_until=NULL,error='no-connector-write-reservation' WHERE id=?",
-                        (target_id,),
+                        "UPDATE tasks SET state='cancelled',approved_until=NULL,error=? WHERE id=?",
+                        (reason, target_id),
                     )
                     db.execute(
                         "UPDATE action_revisions SET state='ready',error=NULL WHERE id=?", (revision_id,)
@@ -1295,9 +1300,7 @@ def reconcile(pilot, job):
                         (
                             job["account_id"],
                             target_id,
-                            encode(
-                                {"revision_id": revision_id, "proof": "google-write-journal-not-reserved"}
-                            ),
+                            encode({"revision_id": revision_id, "proof": proof}),
                             store.clock(),
                         ),
                     )

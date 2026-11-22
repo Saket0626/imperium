@@ -182,6 +182,16 @@ class _GoogleAuthority:
         return self.permitted()
 
 
+class _GoogleWriteNotStarted(ProviderError):
+    """The managed write failed a check before the transport was invoked."""
+
+
+def _write_failure_state(error):
+    if error.retryable and not error.uncertain:
+        return "retryable"
+    return "not-submitted" if isinstance(error, _GoogleWriteNotStarted) else "uncertain"
+
+
 def _validate(value, schema):
     kind = schema.get("type")
     if kind == "object":
@@ -400,6 +410,8 @@ class EncryptedTokenStore:
                 return None
             if row[0] != digest:
                 raise ProviderError("operation-id-reused")
+            if row[1] == "not-submitted":
+                raise ProviderError("operation-not-submitted")
             if reserve and row[1] == "retryable":
                 db.execute(
                     "UPDATE operations SET state='reserved' WHERE account=? AND operation_id=?",
@@ -407,6 +419,22 @@ class EncryptedTokenStore:
                 )
                 return {"state": "new"}
             return {"state": row[1], "payload": self._decode(row[2]) if row[2] else None}
+
+    def write_not_submitted(self, account_id, operation_id, operation, args, subject):
+        """Check local proof for exactly the saved operation and Google identity."""
+        digest = _digest({"operation": operation, "args": args, "subject": subject})
+        try:
+            with self._db(timeout=0) as db:
+                return (
+                    db.execute(
+                        "SELECT 1 FROM operations WHERE account=? AND operation_id=? AND digest=? "
+                        "AND state='not-submitted' AND payload IS NULL",
+                        (account_id, operation_id, digest),
+                    ).fetchone()
+                    is not None
+                )
+        except sqlite3.OperationalError:
+            return False
 
     def finish(self, account_id, operation_id, digest, state, payload=None, *, expected_revision=None):
         with self._db() as db:
@@ -428,8 +456,10 @@ class EncryptedTokenStore:
                 "SELECT state FROM operations WHERE account=? AND operation_id=? AND digest=?",
                 (account_id, operation_id, digest),
             ).fetchone()
-            if previous and previous[0] == "verified":
+            if previous and previous[0] in {"verified", "not-submitted"}:
                 return
+            if state == "not-submitted" and (not previous or previous[0] != "reserved"):
+                raise ProviderError("google-write-state-changed")
             changed = db.execute(
                 "UPDATE operations SET state=?,payload=? WHERE account=? AND operation_id=? AND digest=?",
                 (state, self._encode(payload) if payload else None, account_id, operation_id, digest),
@@ -771,13 +801,18 @@ class GoogleConnector:
         return self.tokens.operation(self.account_id, operation_id, digest, reserve=True), credentials
 
     def _call(self, scopes, authorized, method, url, *, mutation=False, credentials=None, **kwargs):
-        record = self._credentials(scopes, authorized) if credentials is None else credentials
-        headers = {"Authorization": "Bearer " + record["access_token"], "Accept": "application/json"}
-        headers.update(kwargs.pop("headers", {}))
-        self._require_connection_ready()
-        if self.tokens.revision(self.account_id) != record["_revision"]:
-            raise ProviderError("connection-changed")
-        _require_authorized(authorized)
+        try:
+            record = self._credentials(scopes, authorized) if credentials is None else credentials
+            headers = {"Authorization": "Bearer " + record["access_token"], "Accept": "application/json"}
+            headers.update(kwargs.pop("headers", {}))
+            self._require_connection_ready()
+            if self.tokens.revision(self.account_id) != record["_revision"]:
+                raise ProviderError("connection-changed")
+            _require_authorized(authorized)
+        except ProviderError as error:
+            if mutation and authorized.before_write is not None:
+                raise _GoogleWriteNotStarted(error.code, retryable=error.retryable) from None
+            raise
         try:
             result = _request(self.session, method, url, mutation=mutation, headers=headers, **kwargs)
         except ProviderError as error:
@@ -1120,7 +1155,7 @@ class GoogleConnector:
                 self.account_id,
                 operation_id,
                 digest,
-                "retryable" if error.retryable and not error.uncertain else "uncertain",
+                _write_failure_state(error),
             )
             raise
         # Any failure from here occurs after a submission. Never report it as a
@@ -1589,7 +1624,7 @@ class GoogleConnector:
                     self.account_id,
                     operation_id,
                     digest,
-                    "retryable" if error.retryable and not error.uncertain else "uncertain",
+                    _write_failure_state(error),
                 )
                 if error.code != "google-conflict" or operation != "calendar.create":
                     raise

@@ -1,5 +1,52 @@
 # Messages home across link loss
 
+## Recover a reserved Google write that never reached transport
+
+The Google connector records `not-submitted` when an action has a write
+reservation and the final authority or connection check refuses it before
+transport. That state is terminal for the original operation. A timeout
+after entry into transport keeps the original uncertain and available
+for reconciliation. A process exit before the connector records proof
+still uses the conservative recovery path.
+
+After reconnect, `HOME REVIEW` can use this local proof to retire the
+old task and open a fresh proposal. The proof matches the owner account,
+operation ID, exact payload and Google subject. The newly proposed task
+still needs delivery and approval. The same proof lets a spoken Calendar
+correction retire the old request and open its exact replacement review.
+Automatic retry of the original operation remains fenced.
+
+The Gmail fixture lost the link immediately after reservation and reopened
+both journals. A changed Google subject or recipient could not use the
+proof. The original ID refused execution and reconciliation before any
+provider request. After a fresh review and approval, one exact fixture
+message reached the verified Sent state. The transport-timeout control
+retained its original review. The phone fixture interrupted Calendar
+after reservation, made one preflight GET and zero original writes, then
+verified one corrected event after fresh RCS review and approval.
+
+The prior wheel reproduced both stuck reviews and passed the timeout
+control. The final wheel passed 586 distinct tests, including 21 phone
+cases. All three focused cases passed three additional packaged runs.
+All 158 runtime files matched source. Lint, formatting, targeted typing,
+compilation and dependency checks passed. Local evidence is indexed in
+`.vance/google-unsent-proof-evidence-index.json`. The owner task stayed
+disabled and spending was $0. Live handset acceptance remains open.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/google-final-write-boundary-fixed/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v -k provably_unsent -k original_after_transport_timeout -k uses_proof_after_google_reserves test_pilot_privacy test_pilot_bandwidth_voice
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-unsent-proof
+$wheel = (Get-Item .vance/wheels/google-unsent-proof/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_privacy test_pilot_presence test_pilot_company_controls test_pilot_management
+& $python -m unittest -q test_pilot_calendar_plan test_pilot_receipts test_pilot_revisions test_pilot_service test_pilot_adversarial test_pilot_draft_review test_pilot_context_handoff
+& $python -m unittest -q -k correction -k clock -k streamed_calendar -k pending_google_disconnect test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_voice_service test_pilot_rbm_runtime test_pilot_bandwidth_integration
+```
+
 ## Keep Google request preparation cancellable
 
 The Google action worker records `issuing` when the prepared Gmail or

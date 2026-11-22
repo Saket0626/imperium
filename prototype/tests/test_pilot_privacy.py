@@ -269,6 +269,89 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual([method for method, _, _ in self.http.calls], ["GET"])
         self.assertEqual(self.http.create_count, 0)
 
+    def test_home_review_recovers_provably_unsent_google_reservation(self):
+        self.exercise_home_reservation_recovery(link_loss=True)
+
+    def test_home_review_keeps_the_original_after_transport_timeout(self):
+        self.exercise_home_reservation_recovery(link_loss=False)
+
+    def exercise_home_reservation_recovery(self, *, link_loss):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        original = self.review()
+        self.assertTrue(self.store.approve("owner", original))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='reserved-send',lease_until=? WHERE id=?",
+                (self.now + 60, original),
+            )
+        reservation = self.tokens.operation
+
+        def reserve(account_id, operation_id, digest, **options):
+            record = reservation(account_id, operation_id, digest, **options)
+            if link_loss and options.get("reserve") and operation_id == original and record["state"] == "new":
+                self.assertEqual(
+                    self.store.receive("owner", "link-after-reserve", "Company offline"), "accepted"
+                )
+            return record
+
+        if not link_loss:
+            self.http.fail_send = "before"  # The fixture transport was called, but observed no acceptance.
+        with patch.object(self.tokens, "operation", side_effect=reserve):
+            self.pilot._run_task(self.store.task(original))
+        self.assertEqual(self.http.send_count, 0)
+        before = len(self.http.calls)
+        self.assertEqual(before, 0 if link_loss else 1)
+
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        self.tokens = self.pilot.local_token_store = EncryptedTokenStore(self.root / "google", self.key)
+        self.connector.tokens = self.tokens
+        self.sms("Company online")
+        [draft] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        self.assertEqual(draft["review_id"], original)
+        self.assertFalse(self.store.approve("owner", original))
+        if link_loss:
+            record = self.tokens.load("owner")
+            self.tokens.save("owner", record | {"subject": "different-subject"})
+            self.assertIsNone(self.sms("HOME REVIEW " + draft["id"])["result"]["action"])
+            self.tokens.save("owner", record)
+        review = self.sms("HOME REVIEW " + draft["id"])["result"]
+        self.assertEqual(len(self.http.calls), before)
+        if not link_loss:
+            self.assertIsNone(review["action"])
+            self.assertIn(original, review["reply"])
+            self.assertEqual(self.store.task(original)["state"], "uncertain")
+            return
+        replacement = review["action"]
+        self.assertIsNotNone(replacement)
+        self.assertNotEqual(replacement, original)
+        self.assertTrue(
+            self.tokens.write_not_submitted("owner", original, "gmail.send", MAIL, record["subject"])
+        )
+        other_payload = MAIL | {"to": "different@example.test"}
+        self.assertFalse(
+            self.tokens.write_not_submitted("owner", original, "gmail.send", other_payload, record["subject"])
+        )
+        for operation in (self.connector.reconcile, self.connector.execute):
+            with self.assertRaisesRegex(ProviderError, "operation-not-submitted"):
+                operation("gmail.send", MAIL, original, lambda: True)
+        self.assertEqual(len(self.http.calls), before)
+        saved = self.store.task(original)
+        self.assertEqual((saved["state"], saved["error"]), ("cancelled", "google-write-not-submitted"))
+        self.assertEqual(self.store.task(replacement)["state"], "proposed")
+        self.assertTrue(self.store.approve("owner", replacement))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='running',lease='fresh-send',lease_until=? WHERE id=?",
+                (self.now + 60, replacement),
+            )
+        self.pilot._action(self.store.task(replacement))
+        self.assertEqual(self.store.task(replacement)["state"], "verified")
+        self.assertEqual(self.http.send_count, 1)
+        sent = self.http.parsed("sent1")
+        self.assertEqual((str(sent["To"]), str(sent["Subject"])), (MAIL["to"], MAIL["subject"]))
+        self.assertEqual(sent.get_body().get_content().rstrip(), MAIL["body"])
+
     def test_copy_waits_for_unconfirmed_send_across_google_reconnect(self):
         self.sms("Company on habitat")
         self.sms("Company online")

@@ -89,6 +89,41 @@ INSTRUCTION = (
 )
 
 
+def _retire_unsent_home_review(pilot, db, account, draft):
+    """Retire a completed attempt only when the connector has exact local proof."""
+    tokens = pilot.local_token_store
+    if tokens is None or draft["epoch"] != account["epoch"]:
+        return False
+    account_id, task_id = account["id"], draft["review_id"]
+    saved = db.execute(
+        "SELECT args FROM tasks WHERE id=? AND account_id=? AND kind='action' AND stage='issuing' "
+        "AND state IN ('failed','uncertain') AND epoch=?",
+        (task_id, account_id, account["epoch"]),
+    ).fetchone()
+    if saved is None:
+        return False
+    args = json.loads(saved["args"])
+    if args.get("name") != "gmail.send" or args.get("arguments") != _payload(draft["payload"]):
+        return False
+    connection = tokens.status(account_id)
+    if not connection["connected"] or not tokens.write_not_submitted(
+        account_id, task_id, args["name"], args["arguments"], connection["subject"]
+    ):
+        return False
+    pilot.store._cancel(db, account_id, task_id)
+    db.execute(
+        "UPDATE tasks SET state='cancelled',stage='ready',approved_until=NULL,lease=NULL,lease_until=NULL,"
+        "error='google-write-not-submitted' WHERE id=? AND account_id=?",
+        (task_id, account_id),
+    )
+    db.execute("UPDATE home_drafts SET state='review-required' WHERE id=?", (draft["id"],))
+    db.execute(
+        "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'not-dispatched',?,?)",
+        (account_id, task_id, encode({"proof": "google-final-request-refused"}), pilot.store.clock()),
+    )
+    return True
+
+
 def _fence_home_reviews(store, db, account_id):
     reviews = db.execute(
         "SELECT d.id AS draft_id,t.id AS task_id,t.stage,t.state FROM home_drafts d "
@@ -1017,12 +1052,13 @@ def respond(
                     draft["state"] == "review-required"
                     and db.execute(
                         "SELECT 1 FROM tasks WHERE id=? AND account_id=? AND kind='action' "
-                        "AND stage!='issuing' AND ((state='cancelled' AND error='home-link-interrupted') "
+                        "AND stage!='issuing' AND ((state='cancelled' AND error IN "
+                        "('home-link-interrupted','google-write-not-submitted')) "
                         "OR (state='failed' AND error='expired'))",
                         (draft["review_id"], account_id),
                     ).fetchone()
                 )
-                if not retired:
+                if not retired and not _retire_unsent_home_review(pilot, db, account, draft):
                     return (
                         f"This draft already has task {draft['review_id']}. Check its status in activity.",
                         None,

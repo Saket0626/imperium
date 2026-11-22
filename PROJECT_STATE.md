@@ -1,5 +1,14 @@
 # VANCE project state
 
+## Active increment — recover Google reservations with proof of no send
+
+- The final connector refusal proves when a reserved write never reached
+  transport. Home reviews and spoken corrections can use that proof to
+  retire the original and request fresh approval. A transport timeout still
+  keeps the original for reconciliation.
+- Local mail and Calendar fixtures verified one exact write each after
+  the replacement was freshly approved. Owner disabled, $0.
+
 ## Active increment — keep Google preparation cancellable through reconnect
 
 - Gmail and Calendar write preparation stays outside the issuing stage.

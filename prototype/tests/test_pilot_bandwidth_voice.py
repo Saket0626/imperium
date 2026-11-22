@@ -677,6 +677,9 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_spoken_calendar_correction_checks_for_unreserved_write_after_issue(self):
         self.stream_text_clock_answer("period", "before", correct=True, race="after-issue")
 
+    def test_spoken_calendar_correction_uses_proof_after_google_reserves(self):
+        self.stream_text_clock_answer("period", "before", correct=True, race="after-reserve")
+
     def test_spoken_calendar_restatement_updates_booking_verified_during_readback(self):
         self.stream_text_clock_answer("period", "before", correct=True, race="before-repeat")
 
@@ -806,6 +809,7 @@ class BandwidthVoiceTests(unittest.TestCase):
     def calendar_worker_at(self, http, action_id, race):
         reached, release = threading.Event(), threading.Event()
         mark_issuing, request = self.store.mark_issuing, http.request
+        tokens = self.pilot.local_token_store
 
         def pause():
             reached.set()
@@ -826,12 +830,20 @@ class BandwidthVoiceTests(unittest.TestCase):
                 pause()
             return result
 
+        def after_reservation(account_id, operation_id, digest, **options):
+            result = reserve(account_id, operation_id, digest, **options)
+            if operation_id == action_id and options.get("reserve") and result["state"] == "new":
+                pause()
+            return result
+
         self.assertTrue(self.pilot.run_once())  # Send the already queued approval acknowledgment.
-        hook = (
-            patch.object(http, "request", after_acceptance)
-            if race == "after-acceptance"
-            else patch.object(self.store, "mark_issuing", around_issue)
-        )
+        if race == "after-reserve":
+            reserve = tokens.operation
+            hook = patch.object(tokens, "operation", after_reservation)
+        elif race == "after-acceptance":
+            hook = patch.object(http, "request", after_acceptance)
+        else:
+            hook = patch.object(self.store, "mark_issuing", around_issue)
         with hook, ThreadPoolExecutor(1) as pool:
             worker = pool.submit(self.pilot.run_once)
 
@@ -970,7 +982,7 @@ class BandwidthVoiceTests(unittest.TestCase):
 
                 held_at = "after-acceptance" if finish_before_repeat else race
                 accepted = held_at == "after-acceptance"
-                reconcile = race in {"after-issue", "after-acceptance"}
+                reconcile = race in {"after-issue", "after-reserve", "after-acceptance"}
                 initial_receipt = None
                 old_work = self.calendar_worker_at(http, old["id"], held_at) if held_at else nullcontext()
                 with old_work as finish:
@@ -1037,12 +1049,17 @@ class BandwidthVoiceTests(unittest.TestCase):
                     self.assertTrue(recovered_requests)
                     self.assertTrue(all(method == "GET" for method, _, _ in recovered_requests))
                 else:
-                    expected_reads = ["GET"] if race in {"before-issue", "after-issue"} else []
+                    expected_reads = (
+                        ["GET"] if race in {"before-issue", "after-issue", "after-reserve"} else []
+                    )
                     self.assertEqual([method for method, _, _ in http.calls], expected_reads)
                     if reconcile:
-                        self.assertEqual(
-                            self.store.task(old["id"])["error"], "no-connector-write-reservation"
+                        expected_error = (
+                            "google-write-not-submitted"
+                            if race == "after-reserve"
+                            else "no-connector-write-reservation"
                         )
+                        self.assertEqual(self.store.task(old["id"])["error"], expected_error)
                 _, replacement = self.actions()
                 self.assertEqual(replacement["state"], "proposed", spoken)
                 task = self.store.task(replacement["id"])
