@@ -75,6 +75,12 @@ def final_submission_rejection(status):
     return type(status) is int and 400 <= status < 500 and status not in (408, 429)
 
 
+def submission_rejection_code(status):
+    if not final_submission_rejection(status):
+        return None
+    return "bandwidth-credit-exhausted" if status == 402 else "bandwidth-rejected"
+
+
 def _gsm_units(text):
     return len(text) + sum(c in _GSM_EXTENSIONS for c in text)
 
@@ -359,10 +365,8 @@ class BandwidthClient:
             if status != expected:
                 if writing and status == 429:
                     raise ProviderError("bandwidth-rate-limited", retryable=True)
-                if writing and final_submission_rejection(status):
-                    raise ProviderError(
-                        "bandwidth-credit-exhausted" if status == 402 else "bandwidth-rejected"
-                    )
+                if writing and (rejection := submission_rejection_code(status)):
+                    raise ProviderError(rejection)
                 raise ProviderError(
                     "bandwidth-submission-uncertain" if writing else "bandwidth-token-unavailable",
                     uncertain=writing,

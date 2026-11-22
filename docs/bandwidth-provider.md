@@ -1,5 +1,51 @@
 # Bandwidth Build pilot
 
+## Preserve a definite rejection during worker recovery
+
+Recovery reads the exact Bandwidth attempt from the journal. An
+unambiguous final rejection restores the same failure that the
+adapter would have reported. HTTP 402 keeps its credit-exhaustion
+reason. A response arriving after erasure fenced a running lease
+can still record the failure and let that erasure complete. A held
+delivery event cannot override the rejection. Conflicting recorded
+HTTP statuses leave the attempt uncertain and block callback
+settlement. A nondefinitive response retains the existing receipt
+reconciliation path.
+
+The prior build left four definite rejection cases uncertain, and
+a held callback incorrectly settled a fifth case with conflicting
+403 and 500 records. The updated fixtures preserved the definite
+failures, completed a local erasure after a late 403, and kept
+conflicting evidence unresolved even after a later callback.
+A separate HTTP 500 case still reconciled from an authenticated
+delivery callback. Recovery made no additional sends.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-rejection-recovery
+$wheel = (Get-Item .vance/wheels/bandwidth-rejection-recovery/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -v -k recorded_response_controls -k held_terminal_recovery -k definitive_bandwidth_response -k validated_acceptance -k configured_invalid_acceptance -k previous_rate_limit test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_bandwidth test_pilot_sms_parts test_pilot_number_verification test_pilot_context_handoff
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_company_controls test_pilot_revisions test_pilot_service
+& $python -m unittest -q -k handoff -k private -k rcs test_pilot_bandwidth_voice
+```
+
+The wheel passed 481 distinct tests, including 36 phone cases. All
+eight focused tests passed four packaged runs. All 158 runtime files
+matched source. Lint, formatting, targeted typing, compilation and
+dependency checks passed.
+
+The packaged journal-only command also read the owner's saved failure.
+It found HTTP 403 and a recorded request correlation, with no accepted
+message ID or handset-delivery proof. The database hash was unchanged.
+The owner runtime stayed disabled and spending was $0. Live outbound
+authorization on the existing trial remains the next carrier dependency.
+Local evidence is indexed in
+`.vance/bandwidth-rejection-recovery-evidence-index.json`.
+
 ## Recover a validated acceptance before task completion
 
 The configured Bandwidth adapter records the accepted message ID for
@@ -1200,7 +1246,8 @@ same status and native ID leaves the receipt unchanged. A conflicting status
 or native ID is refused. Final failed and cancelled tasks are ineligible. An
 already journaled nonretryable Bandwidth rejection also bars reconciliation
 when a worker stops before it saves the task outcome. The rejection evidence
-remains in activity, even if lease recovery labels the task uncertain.
+remains in activity. The newer recovery paths above also restore the task's
+failed state when the current attempt has unambiguous rejection evidence.
 
 Three regressions failed on `316f428` using the actual WSGI callback route and
 temporary SQLite databases. A matching callback replaced an exact-review 403,

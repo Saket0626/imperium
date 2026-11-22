@@ -2553,32 +2553,43 @@ class Store:
             (account_id, operation, attempt),
         ).fetchone()
 
-    def _recover_bandwidth_submission(self, db, account_id, operation, attempt):
-        from .bandwidth import valid_message_id
-
-        accepted = db.execute(
-            "SELECT DISTINCT json_extract(detail,'$.external_id') FROM activity "
+    @staticmethod
+    def _bandwidth_submission_evidence(db, account_id, operation, attempt):
+        evidence = db.execute(
+            "SELECT DISTINCT json_extract(detail,'$.phase') AS phase,"
+            "json_extract(detail,'$.status') AS status,json_extract(detail,'$.external_id') AS external_id "
+            "FROM activity "
             "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
             "AND json_extract(detail,'$.provider')='bandwidth' "
-            "AND json_extract(detail,'$.phase')='validated-acceptance' "
-            "AND json_extract(detail,'$.attempt')=? LIMIT 2",
-            (account_id, operation, attempt),
+            "AND json_extract(detail,'$.phase') IN ('http-response','validated-acceptance') "
+            "AND (json_extract(detail,'$.attempt')=? "
+            "OR (?=1 AND json_type(detail,'$.attempt') IS NULL))",
+            (account_id, operation, attempt, attempt),
         ).fetchall()
-        if (
-            len(accepted) == 1
-            and valid_message_id(accepted[0][0])
-            and self._sms_response_status(db, account_id, operation, attempt) == 202
-        ):
+        responses = [row["status"] for row in evidence if row["phase"] == "http-response"]
+        accepted = [row["external_id"] for row in evidence if row["phase"] == "validated-acceptance"]
+        return responses, accepted
+
+    def _recover_bandwidth_submission(self, db, account_id, operation, attempt):
+        from .bandwidth import submission_rejection_code, valid_message_id
+
+        responses, accepted = self._bandwidth_submission_evidence(db, account_id, operation, attempt)
+        if len(responses) > 1 or len(accepted) > 1:
+            return
+        status = responses[0] if len(responses) == 1 else None
+        rejection = submission_rejection_code(status)
+        state, result, error = None, None, None
+        if rejection and not accepted:
+            state, error = "failed", rejection
+        elif status == 202 and len(accepted) == 1 and valid_message_id(accepted[0]):
+            state = "submitted"
+            result = encode({"external_id": accepted[0], "delivery": "unknown"})
+        if state:
             db.execute(
-                "UPDATE tasks SET state='submitted',result=?,error=NULL WHERE account_id=? AND id=? "
+                "UPDATE tasks SET state=?,result=?,error=? WHERE account_id=? AND id=? "
                 "AND kind='sms' AND stage='issuing' AND state='uncertain' AND attempts=? "
                 "AND (result IS NULL OR result='null') AND json_type(args,'$.messages_binding') IS NULL",
-                (
-                    encode({"external_id": accepted[0][0], "delivery": "unknown"}),
-                    account_id,
-                    operation,
-                    attempt,
-                ),
+                (state, result, error, account_id, operation, attempt),
             )
         pending = self._bandwidth_pending(db, account_id, operation, attempt)
         if pending:
@@ -2763,7 +2774,15 @@ class Store:
                 from .bandwidth import final_submission_rejection
 
                 # The response is journaled before the worker saves its final task state.
-                response = self._sms_response_status(db, account_id, row["id"], row["attempts"])
+                if bandwidth:
+                    responses, accepted = self._bandwidth_submission_evidence(
+                        db, account_id, row["id"], row["attempts"]
+                    )
+                    if len(responses) > 1 or len(accepted) > 1:
+                        return "refused"
+                    response = responses[0] if responses else None
+                else:
+                    response = self._sms_response_status(db, account_id, row["id"], row["attempts"])
                 if final_submission_rejection(response) and not (native and response == 409):
                     return "refused"
                 if bandwidth:
@@ -2902,7 +2921,7 @@ class Store:
                 self._settle_rcs_submission(db, account_id, operation)
             if (
                 provider == "bandwidth"
-                and record.get("phase") == "validated-acceptance"
+                and record.get("phase") in ("http-response", "validated-acceptance")
                 and task["state"] == "uncertain"
             ):
                 self._recover_bandwidth_submission(db, account_id, operation, task["attempts"])

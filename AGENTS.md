@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest Bandwidth rejection recovery evidence in docs/bandwidth-provider.md.
+  The journal restores a definite rejection for the original attempt.
+  Conflicting HTTP records keep the result uncertain. Owner disabled, $0.
+
 - Latest Bandwidth acceptance recovery evidence in docs/bandwidth-provider.md.
   A validated acceptance recorded at the adapter survives worker exit.
   Recovery preserves the original ID and never repeats the POST.

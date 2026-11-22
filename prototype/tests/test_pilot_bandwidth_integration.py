@@ -24,6 +24,7 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.config import Adapters, build
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
+from imperium.pilot.privacy import erase_company
 from imperium.pilot.revisions import link_action
 from imperium.pilot.service import Application
 from imperium.pilot.store import Store, encode, identity, utc
@@ -1727,9 +1728,10 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
         while self.pilot.run_once():
             pass
-        for status, callback_http, final_state in (
-            (403, "403 Forbidden", "uncertain"),
-            (500, "200 OK", "delivered"),
+        for status, recovered_state, recovered_error, callback_http, final_state in (
+            (402, "failed", "bandwidth-credit-exhausted", "403 Forbidden", "failed"),
+            (403, "failed", "bandwidth-rejected", "403 Forbidden", "failed"),
+            (500, "uncertain", "worker-interrupted", "200 OK", "delivered"),
         ):
             with self.subTest(status=status):
                 operation = self.store.enqueue("owner", "sms", {"body": "Short test"}, str(status))
@@ -1741,7 +1743,8 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 self.store = Store(self.path, clock=lambda: self.now)
                 self.pilot.store = self.store
                 self.assertIsNone(self.store.claim())
-                self.assertEqual(self.store.task(operation)["state"], "uncertain")
+                recovered = self.store.task(operation)
+                self.assertEqual((recovered["state"], recovered["error"]), (recovered_state, recovered_error))
                 self.assertEqual(
                     self.post([self.terminal(operation, receipt=f"native-{status}")]), callback_http
                 )
@@ -1755,7 +1758,12 @@ class BandwidthIntegrationTests(unittest.TestCase):
             pass
         for case, records, expected in (
             ("lost-head", (), "uncertain"),
-            ("rejected", ({"phase": "http-response", "status": 403},), "uncertain"),
+            ("rejected", ({"phase": "http-response", "status": 403},), "failed"),
+            (
+                "conflicting-responses",
+                ({"phase": "http-response", "status": 403}, {"phase": "http-response", "status": 500}),
+                "uncertain",
+            ),
             ("accepted-head-only", ({"phase": "http-response", "status": 202},), "uncertain"),
             (
                 "accepted-other-id",
@@ -1786,7 +1794,43 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
                 self.assertIsNone(self.store.claim())
                 self.assertEqual(self.store.task(operation)["state"], expected)
+                if case == "conflicting-responses":
+                    self.assertEqual(self.post([callback]), "403 Forbidden")
+                    self.assertEqual(self.store.task(operation)["state"], "uncertain")
                 self.assertFalse(self.pilot.run_once())
+
+    def test_definitive_bandwidth_response_after_erasure_fences_lease_clears_pending_job(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        for identifier, text, reply in (
+            ("company-start", "Company on habitat", None),
+            ("company-chat", "Can we talk?", "Private fixture note."),
+        ):
+            self.assertEqual(self.post([self.event(text, identifier)]), "200 OK")
+            turn = self.store.claim()
+            self.assertEqual(turn["args"]["text"], text)
+            self.assertTrue(self.store.finish(turn, "verified", reply=reply))
+        message = self.store.claim()
+        session = self.transport(403)
+        original = session.post
+        receipts = {}
+
+        def erase_before_response(url, **kwargs):
+            if "json" in kwargs:
+                receipts.update(erase_company(self.store, "owner", "habitat"))
+            return original(url, **kwargs)
+
+        session.post = erase_before_response
+        self.pilot._run_task(message)
+        self.assertEqual(receipts["unresolved_tasks"], [message["id"]])
+        task = self.store.task(message["id"])
+        self.assertEqual((task["state"], task["error"]), ("failed", "bandwidth-rejected"))
+        self.assertEqual(self.post([self.terminal(message["id"])]), "403 Forbidden")
+        complete = erase_company(self.store, "owner", None, resume_job=receipts["job_id"])
+        self.assertTrue(complete["local_content_erased"])
+        self.assertEqual(self.store.task(message["id"])["args"], {"content_erased": True})
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(len(session.calls), 2)
 
     def test_invalid_202_body_keeps_matching_callbacks_from_unlocking_review(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))

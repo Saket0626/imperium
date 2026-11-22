@@ -1,5 +1,14 @@
 # VANCE project state
 
+## Active increment — preserve definite Bandwidth rejections on recovery
+
+- The journal restores an unambiguous rejection for the same attempt.
+  A held callback cannot settle conflicting HTTP evidence.
+- The fixture recovered HTTP 402 and 403 after worker loss and cleared
+  a pending local erasure when a 403 arrived after its lease was fenced.
+  The owner journal still shows the saved outbound 403 with no handset
+  evidence. Owner disabled, $0. Bandwidth outbound authorization remains open.
+
 ## Active increment — recover a validated Bandwidth acceptance
 
 - The configured adapter journals the exact accepted message ID
