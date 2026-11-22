@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — keep follow-up status tied to its original turn
+
+- An implicit work status request uses owner links from the current
+  conversation and stops at a later correction. A new status request can
+  select the corrected task. Explicit task IDs still select the exact task.
+- Signed SMS, signed phone result and local browser fixtures passed the
+  replacement and context boundaries. All 442 targeted packaged tests
+  passed. There were zero provider writes in the new status fixtures.
+  See docs/current-work-status.md. Owner disabled, saved outbound 403
+  unchanged, $0.
+
 ## Active increment — reflect correction holds in work status
 
 - Text and voice now report the durable correction hold. A delivered

@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest follow-up status evidence in docs/current-work-status.md. A
+  later correction cannot retarget a delayed implicit status, and a
+  fresh question can select the replacement. Owner disabled, $0.
+
 - Latest correction hold status in docs/current-work-status.md. The
   shared status renderer reports held reviews at SMS submission and
   voice playback. Fresh Bandwidth access reads still include 403.

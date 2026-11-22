@@ -406,7 +406,10 @@ class VoiceRuntime:
             return row["content"]
         try:
             snapshot = json.loads(row["detail"])["work_status"]
-            if snapshot.get("resolution") in {"ambiguous", "unavailable"} and "task_id" not in snapshot:
+            if (
+                snapshot.get("resolution") in {"ambiguous", "unavailable", "selection-changed"}
+                and "task_id" not in snapshot
+            ):
                 return row["content"]  # A prepared clarification has no outcome to refresh.
             target_id = snapshot.get("home_draft_id", snapshot.get("task_id"))
         except (AttributeError, KeyError, TypeError, ValueError):

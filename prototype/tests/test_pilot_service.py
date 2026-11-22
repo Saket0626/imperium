@@ -189,6 +189,43 @@ class PilotServiceTests(unittest.TestCase):
         self.assertEqual(self.connector.calls, [])
         self.assertEqual(self.model.contexts, [])
 
+    def test_status_lineage_targetless_reply_reaches_signed_sms_without_selecting_new_task(self):
+        from imperium.pilot.google import CAPABILITIES as GOOGLE_CAPABILITIES
+        from imperium.pilot.local_voice import LocalVoiceSession
+
+        self.pilot.capabilities["gmail.send"] = GOOGLE_CAPABILITIES["gmail.send"]
+        self.assertEqual(self.post("Draft an email to sam@example.test", 106), "200 OK")
+        draft = self.store.claim()
+        args = {"to": "sam@example.test", "subject": "Before correction", "body": "Meet Thursday?"}
+        self.assertTrue(self.store.propose(draft, "gmail.send", args, False))
+        original = self.store.task(draft["id"])["result"]["action"]
+        self.drain()
+        self.sends.clear()
+
+        self.assertEqual(self.post("Where are we with that draft?", 107), "200 OK")
+        question = identity("owner", "conversation", "SM" + f"{107:032x}")
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        correction = f'REVISE {original}: subject exactly: "Changed subject"'
+        self.model.plan = {
+            "action": {"name": "gmail.send", "arguments": args | {"subject": "Changed subject"}},
+            "reply": "Draft.",
+        }
+        replacement = session.generate(correction, *session.begin(correction))["action_id"]
+        self.assertIsNotNone(replacement)
+        self.model.plan = {
+            "action": {"name": "task.status", "arguments": {"task_id": replacement}},
+            "reply": "",
+        }
+        self.drain()
+        # The correction produces its own review. Check the older question's reply.
+        with self.store.read_db() as db:
+            [(old_outbox,)] = db.execute("SELECT id FROM tasks WHERE kind='sms' AND parent=?", (question,))
+        [reply] = [message for message in self.sends if message["status_callback"].endswith(old_outbox)]
+        self.assertEqual(reply["body"], "That request changed. Ask me again for its current status.")
+        self.assertIsNone(self.store.task(replacement)["approved_until"])
+        self.assertEqual(self.connector.calls, [])
+
     def test_proposal_review_expires_at_the_proposal_deadline(self):
         self.store.set_preferences("owner", {"quiet_start": "00:00", "quiet_end": "00:00"})
         self.assertEqual(self.post("Draft the message for review", 90), "200 OK")

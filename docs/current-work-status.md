@@ -35,6 +35,58 @@ the call continue while Calendar verification is pending. The signed phone
 result also [refreshes that exact selection](signed-call-correction.md#status-refreshed-at-phone-result)
 before generating speech.
 
+## Keep follow-up status tied to the request as asked
+
+An implicit reference such as “Where are we with that booking?” uses
+owner turns from the current conversation context. The lookup follows
+corrections already known to that turn. If a correction arrived later,
+VANCE says the request changed and asks for a fresh status question.
+The model's suggested task ID cannot override the authenticated turn.
+Naming an exact task ID still retrieves that task's own status.
+
+The SMS and voice playback boundaries keep the selected task stable.
+If a selected implicit reference is replaced before playback or dispatch,
+the reply gives the change notice. A new follow-up can select the
+replacement when it is already part of the thread. The lookup remains
+read-only and the replacement still requires its own approval.
+
+The previous package failed the five focused cases. A delayed SMS and a
+signed phone turn selected the newer proposal. Browser playback read the
+original's cancellation after its replacement. A broad voice reference
+also selected a task from before a Company context change. The updated
+fixtures cover those boundaries and verify that an exact reference still
+works across a return to the regular assistant. In a separate paired
+SMS replay, a voice correction arrived after the status had reserved
+its outbound submission. The previous build replied about the original
+cancellation. The updated build gave the change notice and left the new
+review unapproved. Both withheld the stale queued message and made zero
+connector calls. Live handset and acoustic acceptance remain open.
+Owner runtime disabled, $0.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/correction-status/*.whl).FullName
+$focus = '-k','status_lineage','test_pilot_revisions','test_pilot_service','test_pilot_voice_service'
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/status-lineage
+$wheel = (Get-Item .vance/wheels/status-lineage/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..4 | ForEach-Object { & $python -m unittest -q @focus }
+& $python -m unittest -q test_pilot_service test_pilot_bandwidth_integration test_pilot_rbm_runtime
+& $python -m unittest -q test_pilot_revisions test_pilot_status_benchmark test_pilot_context_handoff test_pilot_privacy
+& $python -m unittest -q test_pilot_voice_service test_pilot_local_voice test_pilot_reply_evidence
+& $python -m unittest -q -k status -k correction test_pilot_bandwidth_voice
+& $python .vance/probe-status-lineage-sms-boundary.py
+```
+
+All 442 targeted packaged tests passed, including 22 streaming phone
+fixtures. The five focused cases passed four packaged runs. All 159
+runtime files matched source and compiled. Lint, targeted typing and
+dependency checks passed.
+
 ## Show when a correction holds a request
 
 An unresolved correction can hold one or more tasks while the owner

@@ -391,7 +391,7 @@ def respond(store, account, text, event_id, *, channel, followup=None, bound_tar
         task = _visible_task(db, account, bound_target)
         if task is None:
             return UNAVAILABLE, evidence | {"resolution": "unavailable"}
-        return _render(db, task, account, now, channel)
+        return _render_bound(db, task, account, current, now, channel)
 
 
 def _owner_turn(db, account, event_id, *, include_company=False):
@@ -442,25 +442,77 @@ def _visible_task(db, account, task_id, *, home_draft=None):
     return None
 
 
-def _recent_action_links(db, account_id, current):
+def _prior_boundary(current):
     boundary = current["prior_message_id"]
-    if boundary is None:
-        boundary = current["id"] - 1
+    return current["id"] - 1 if boundary is None else min(boundary, current["id"] - 1)
+
+
+def _recent_action_links(db, account_id, current):
     return db.execute(
         "SELECT l.action_id,m.event_id FROM messages m JOIN owner_action_links l "
         "ON l.account_id=m.account_id AND l.event_id=m.event_id "
         "WHERE m.account_id=? AND m.role='user' AND m.id<=? AND m.created>=? "
         "AND NOT EXISTS(SELECT 1 FROM company_turns c WHERE c.account_id=m.account_id AND c.event_id=m.event_id) "
         "ORDER BY m.id DESC LIMIT 6",
-        (account_id, boundary, current["created"] - 900),
+        (account_id, _prior_boundary(current), current["created"] - 900),
     ).fetchall()
+
+
+def _owner_ids(current):
+    return {match.lower() for match in _OWNER_ID.findall(current["content"])}
+
+
+def _in_family(task, kinds):
+    if kinds is None:
+        return True
+    args = task["args"]
+    name = args.get("name") if isinstance(args, dict) else None
+    return isinstance(name, str) and name in kinds
+
+
+def _linked_status_tasks(db, account, current, kinds=None):
+    """Follow only work that the current context could have referred to at intake."""
+    from .presence import current_db
+    from .revisions import latest_target
+
+    account_id = account["id"]
+    boundary = _prior_boundary(current)
+    selected = {}
+    changed = False
+    for link in _recent_action_links(db, account_id, current):
+        if not current_db(db, account_id, link["event_id"]):
+            continue
+        original = _visible_task(db, account, link["action_id"])
+        if original is None or not _in_family(original, kinds):
+            continue
+        target = latest_target(db, account_id, original["id"], before_message_id=boundary)
+        if target is None:
+            changed = True
+            continue
+        task = original if target == original["id"] else _visible_task(db, account, target)
+        if task is not None and _in_family(task, kinds):
+            selected[target] = task
+    return list(selected.values()), changed
+
+
+def _selection_changed(now, task_id=None):
+    evidence = {"version": VERSION, "resolution": "selection-changed", "as_of": utc(now)}
+    if task_id is not None:
+        evidence["task_id"] = task_id
+    return "That request changed. Ask me again for its current status.", evidence
+
+
+def _render_bound(db, task, account, current, now, channel):
+    from .revisions import latest_target
+
+    target = task["id"]
+    if target not in _owner_ids(current) and latest_target(db, account["id"], target) != target:
+        return _selection_changed(now, target)
+    return _render(db, task, account, now, channel)
 
 
 def capture_followup(store, db, account, event_id):
     """Bind scheduling to one active action, even when the answer is a clarification."""
-    from .presence import current_db
-    from .revisions import latest_target
-
     try:
         current = _owner_turn(db, account, event_id, include_company=True)
     except ProviderError as error:
@@ -469,13 +521,9 @@ def capture_followup(store, db, account, event_id):
         return {}
     if current["company_context"] is not None:
         return {}
-    account_id = account["id"]
-    targets = dict.fromkeys(
-        latest_target(db, account_id, link["action_id"])
-        for link in _recent_action_links(db, account_id, current)
-        if current_db(db, account_id, link["event_id"])
-    )
-    plausible = [task for target in targets if (task := _visible_task(db, account, target)) is not None]
+    plausible, changed = _linked_status_tasks(db, account, current)
+    if changed:
+        return {}
     now = store.clock()
     running = [
         task["id"]
@@ -594,7 +642,7 @@ def refresh(store, db, account, event_id, target_id, *, channel):
             if latest is not None:
                 return latest
         return UNAVAILABLE, {"version": VERSION, "resolution": "unavailable", "as_of": utc(now)}
-    return _render(db, task, account, now, channel)
+    return _render_bound(db, task, account, current, now, channel)
 
 
 def _saved_briefing(store, db, account, current, now, *, target_id=None):
@@ -684,7 +732,6 @@ def foreground_progress(store, db, account, event_id, task_id, *, earlier=False)
 def resolve(store, account, arguments, event_id, *, channel, context_reduced=False):
     """Select by the current owner turn or by recent journal links."""
     from .engine import validate_arguments
-    from .revisions import latest_target
 
     validate_arguments(CAPABILITIES["task.status"]["parameters"], arguments)
     kinds = _FAMILIES[arguments.get("family", "any")]
@@ -694,24 +741,17 @@ def resolve(store, account, arguments, event_id, *, channel, context_reduced=Fal
         current = _owner_turn(db, account, event_id)
         # The model may invent a valid-looking ID or copy one from untrusted
         # history. Only the persisted current owner turn can name the target.
-        owner_ids = {_id.lower() for _id in _OWNER_ID.findall(current["content"])}
+        owner_ids = _owner_ids(current)
         if len(owner_ids) > 1:
             return _AMBIGUOUS, {"version": VERSION, "resolution": "ambiguous", "as_of": utc(store.clock())}
         if owner_ids:
-            targets = list(owner_ids)
-        else:
-            rows = _recent_action_links(db, account["id"], current)
-            targets = list(dict.fromkeys(latest_target(db, account["id"], row[0]) for row in rows))
-        tasks = []
-        for target in targets:
+            (target,) = owner_ids
             task = _visible_task(db, account, target)
-            if task is None:
-                continue
-            try:
-                if kinds is None or task["args"]["name"] in kinds:
-                    tasks.append(task)
-            except (KeyError, TypeError, ValueError):
-                continue
+            tasks = [task] if task is not None and _in_family(task, kinds) else []
+        else:
+            tasks, changed = _linked_status_tasks(db, account, current, kinds)
+            if changed:
+                return _selection_changed(store.clock())
         if len(tasks) == 1:
             return _render(db, tasks[0], account, store.clock(), channel)
     if not tasks:

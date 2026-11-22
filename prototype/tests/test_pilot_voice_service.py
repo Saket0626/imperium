@@ -1244,6 +1244,46 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertEqual(self.model.contexts, [])
         self.assertEqual(self.calls, [])
 
+    def test_status_lineage_targetless_reply_reaches_signed_phone_result(self):
+        self.assertEqual(self.store.receive("owner", "draft-before-call", "Draft an email"), "accepted")
+        draft = self.store.claim()
+        args = {"to": "sam@example.test", "subject": "Before correction", "body": "Meet Thursday?"}
+        self.assertTrue(self.store.propose(draft, "gmail.send", args, False))
+        original = self.store.task(draft["id"])["result"]["action"]
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='delivered' WHERE kind='sms' AND state='waiting'")
+
+        self.authenticate()
+        self.model.plan = {"action": {"name": "task.status", "arguments": {}}, "reply": ""}
+        self.model.block = True
+        self.turn("Where are we with that draft?")
+        self.assertTrue(self.model.entered.wait(2))
+        self.assertEqual(
+            self.store.receive(
+                "owner", "concurrent-repair", f'REVISE {original}: subject exactly: "Changed"'
+            ),
+            "accepted",
+        )
+        repair = self.store.claim()
+        self.assertTrue(
+            self.store.propose(
+                repair,
+                "gmail.send",
+                args | {"subject": "Changed"},
+                False,
+                revision_id=repair["args"]["revision_id"],
+            )
+        )
+        replacement = self.store.task(repair["id"])["result"]["action"]
+        self.model.release.set()
+        self.assertEqual(self.wait_turn(), "ready")
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertEqual(status, "200 OK")
+        spoken = ElementTree.fromstring(body).findtext(".//Say")
+        self.assertEqual(spoken, "That request changed. Ask me again for its current status.")
+        self.assertIsNone(self.store.task(replacement)["approved_until"])
+        self.assertEqual(self.calls, [])
+
     def test_cached_normal_phone_reply_cannot_emit_after_company_switch(self):
         self.authenticate()
         self.turn("What project did we discuss?")

@@ -2702,7 +2702,10 @@ class Store:
             and not (parent["journal_reply"] and "approval_for" not in presentation)
         ):
             return False
-        if isinstance(status, dict) and status.get("resolution") in {"ambiguous", "unavailable"}:
+        if isinstance(status, dict) and (
+            status.get("resolution") in {"ambiguous", "unavailable"}
+            or (status.get("resolution") == "selection-changed" and "task_id" not in status)
+        ):
             return False
 
         reply = None
