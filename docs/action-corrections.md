@@ -143,6 +143,59 @@ The [signed phone-audio rehearsal](speech-pipeline-timing.md#correct-a-pending-t
 exercises this correction with playback interruption, an exact bound
 RCS review and a separate tool wait.
 
+## Change a reviewed Calendar booking by phone
+
+After a Calendar booking has an exact review, the owner can say
+“Actually, Saturday of that week, same time.” VANCE resolves the weekday
+against the reviewed booking's local start date. It preserves the event
+title, attendees, time zone and local clock times. If Sunday could refer
+to either end of the week, VANCE asks for a calendar date. The existing
+checks still ask about daylight-saving gaps, folds and duration changes.
+
+The signed loopback started with an RCS booking request, a delivered AM/PM
+question and a spoken answer. It then delivered the Friday review and
+accepted its exact RCS approval before the Calendar worker ran. The
+spoken correction cancelled that queued booking. Repeating the Friday
+approval and approving the Saturday proposal before its own review was
+delivered both left the Calendar fixture empty. The fresh approval after
+delivery created exactly one Saturday event, from 3 to 4 p.m. Central,
+and the verified receipt went to the same RCS route. The previous wheel
+sent the same-week correction to reasoning. With inference disabled in
+the test, the call ended at its reasoning limit.
+
+The Google crash fixture covers the other side of the dispatch boundary.
+After the prior create reached the provider fixture and the worker exited,
+VANCE first recovered the event with provider reads. It proposed an update
+bound to that event and its ETag. Fresh approval produced one update and
+there was still only one event.
+
+Four packaged replays used Windows David and Zira at normal and
+53% correction gain, signed loopback phone media and local Vosk. Three
+accepted the correction on the first pass. The quiet Zira clip asked for
+a fresh utterance. Friday remained queued until the clearer restatement
+was admitted. The fixture deliberately held the worker at this boundary.
+Every replay ultimately wrote one Saturday event, following delivery and
+fresh approval. This is synthetic audio and provider-fixture evidence.
+
+The focused source run passed 121 tests. The exact wheel passed 321 tests,
+including the check on the date in the receipt. All 158 runtime files
+matched source. No owner runtime activation or spending occurred.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_revisions test_pilot_calendar_plan test_pilot_bandwidth_voice.BandwidthVoiceTests.test_correct_approved_calendar_window_during_same_call
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/reviewed-calendar-correction-final
+$wheel = Get-Item .vance/wheels/reviewed-calendar-correction-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_revisions test_pilot_bandwidth_voice test_pilot_calendar_plan test_pilot_messages test_pilot_voice_interruption test_pilot_windows_phone_synth test_pilot_render_grade test_pilot_profiles
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_delivered_calendar_clock.py --source wheel --model .vance/vosk-acoustic-window/6 --output .vance/reviewed-calendar-correction-replay.jsonl --correct-reviewed
+```
+
+The next voice proof is the dispatch race with a permitted human caller
+or an acoustic fixture that gates the worker around recognition and
+restatement. The saved Bandwidth Build SMS 403 and actual carrier-call
+and handset delivery remain open.
+
 ## User behavior
 
 After a request, `actually, Friday`, `make that Friday`, or `change that to Friday`

@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — change an approved Calendar booking during a call
+
+- After approval and before dispatch, a spoken “Saturday of that week,
+  same time” cancelled a Friday booking in the signed local fixture.
+  The earlier approval and an early Saturday approval produced zero
+  Google fixture requests. A fresh approval after the Saturday RCS
+  review was delivered produced one verified Saturday booking and a
+  matching receipt in the same thread.
+- A Sunday boundary that could change the date asks for clarification.
+  If the prior work has already reached Google, recovery reads the actual
+  result before proposing a review for the update to that same event.
+- Three of four synthetic phone runs completed the correction on the first
+  try. Quiet Zira required a clearer restatement. Friday stayed queued
+  until the restatement was admitted. All four verified the Saturday
+  fixture booking after fresh approval. Next, exercise the worker race
+  around an uncertain spoken correction and its restatement.
+- Focused source 121/121 and exact wheel 321/321 passed. All 158 runtime wheel files
+  matched source. $0, owner task disabled. Actual carrier, handset and
+  human speech acceptance remain open.
+  [Calendar correction evidence](docs/action-corrections.md#change-a-reviewed-calendar-booking-by-phone)
+
 ## Active increment — use natural period answers for saved Calendar questions
 
 - The exact Calendar continuation accepts “in the morning,” “in

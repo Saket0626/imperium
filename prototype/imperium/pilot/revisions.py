@@ -7,7 +7,7 @@ authenticated intake transaction, before slow reasoning or an account worker.
 import hashlib
 import json
 import re
-from datetime import datetime, date, timezone
+from datetime import datetime, date, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .contracts import ProviderError
@@ -102,11 +102,18 @@ MATERIAL = re.compile(
     r"(?i)\d|@|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|date|time|subject|body|recipient|attendees?|amount|price|rename)\b|call it"
 )
 _EXACT_MAIL_CHANGE = re.compile(r'(?is)(subject|body)\s+exactly\s*:\s*"(?:[^"\\]|\\.)*"[.!]?')
+_KEEP_CLOCK = (
+    r"[\s,;—–-]*(?:(?:at\s+(?:the\s+)?)?same time|keep (?:the )?time)"
+    r"(?:\s+and (?:keep )?all other details)?[.!]?"
+)
 _DATE_ONLY_REMAINDER = re.compile(
     r"(?:make that\s+|(?:move|change) (?:it|that) to\s+|on\s+)?"
-    r"(?:(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+)?"
-    r"[\s,;—–-]*(?:(?:at\s+(?:the\s+)?)?same time|keep (?:the )?time)"
-    r"(?:\s+and (?:keep )?all other details)?[.!]?",
+    r"(?:(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+)?" + _KEEP_CLOCK,
+    re.IGNORECASE,
+)
+_WEEKDAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
+_SAME_WEEK_DATE = re.compile(
+    r"(?:on\s+)?(" + "|".join(_WEEKDAYS) + r")\s+(?:of\s+)?that\s+week\b" + _KEEP_CLOCK,
     re.IGNORECASE,
 )
 
@@ -725,20 +732,19 @@ def base_arguments(revision):
 
 
 def date_only_plan(revision, text, *, exact=False):
-    """Explicit full date + same clock times: a deterministic, reviewed proposal."""
+    """Use a full date or the reviewed date's week and preserve the clock times."""
     if not revision or not revision["original"]["args"]["name"].startswith("calendar."):
         return None
     if revision["original"]["args"]["name"] not in {"calendar.create", "calendar.update"}:
         return None
-    if exact:
-        command = EXPLICIT.fullmatch(text.strip())
-        repair = REPAIR.fullmatch(text.strip())
-        if command:
-            text = command[2]
-        elif repair:
-            text = repair[1]
-        else:
-            return None
+    command = EXPLICIT.fullmatch(text.strip())
+    repair = REPAIR.fullmatch(text.strip())
+    repair_words = command[2] if command else repair[1] if repair else None
+    if exact and repair_words is None:
+        return None
+    same_week = _SAME_WEEK_DATE.fullmatch(repair_words) if repair_words is not None else None
+    if exact and repair_words is not None:
+        text = repair_words
     if not re.search(r"(?i)\bsame time\b|\bkeep (?:the )?time\b|\bonly (?:the )?date\b", text):
         return None
     months = "january february march april may june july august september october november december".split()
@@ -746,31 +752,35 @@ def date_only_plan(revision, text, *, exact=False):
     named = list(
         re.finditer(r"(?i)\b(" + "|".join(months) + r")\s+(\d{1,2})(?:st|nd|rd|th)?[,\s]+(\d{4})\b", text)
     )
-    if len(matches) + len(named) != 1:
+    if len(matches) + len(named) + int(same_week is not None) != 1:
         return None
-    match = (matches or named)[0]
+    match = same_week or (matches or named)[0]
     try:
-        chosen = (
-            date(int(match[1]), int(match[2]), int(match[3]))
-            if matches
-            else date(int(match[3]), months.index(match[1].lower()) + 1, int(match[2]))
-        )
-        remaining = text[: match.start()] + text[match.end() :]
-        if exact and not _DATE_ONLY_REMAINDER.fullmatch(remaining.strip()):
+        remaining = "" if same_week else text[: match.start()] + text[match.end() :]
+        if exact and not same_week and not _DATE_ONLY_REMAINDER.fullmatch(remaining.strip()):
             return None
         if re.search(
             r"(?i)\b(?:at|start|end)\s+\d|recipient|attendee|subject|body|description|rename|title|send updates|notify|\b[ap]m\b",
             remaining,
         ):
             return None
-        weekdays = "monday tuesday wednesday thursday friday saturday sunday".split()
-        named_days = [word for word in weekdays if re.search(r"(?i)\b" + word + r"\b", remaining)]
-        if named_days and (len(named_days) != 1 or weekdays.index(named_days[0]) != chosen.weekday()):
-            raise ProviderError("revision-weekday-date-conflict")
         before = base_arguments(revision)
         zone = ZoneInfo(before["timezone"])
         old_start = datetime.fromisoformat(before["start"].replace("Z", "+00:00")).astimezone(zone)
         old_end = datetime.fromisoformat(before["end"].replace("Z", "+00:00")).astimezone(zone)
+        if same_week:
+            weekday = _WEEKDAYS.index(same_week[1].lower())
+            if weekday != old_start.weekday() and 6 in (weekday, old_start.weekday()):
+                # Sunday can start or end the week. Ask when that changes the date.
+                raise ProviderError("revision-week-boundary-ambiguous")
+            chosen = old_start.date() + timedelta(days=weekday - old_start.weekday())
+        elif matches:
+            chosen = date(int(match[1]), int(match[2]), int(match[3]))
+        else:
+            chosen = date(int(match[3]), months.index(match[1].lower()) + 1, int(match[2]))
+        named_days = [word for word in _WEEKDAYS if re.search(r"(?i)\b" + word + r"\b", remaining)]
+        if named_days and (len(named_days) != 1 or _WEEKDAYS.index(named_days[0]) != chosen.weekday()):
+            raise ProviderError("revision-weekday-date-conflict")
         span = old_end.date() - old_start.date()
 
         def local(day, old):
@@ -816,6 +826,7 @@ def model_capabilities(revision, capabilities):
 def date_clarification(error):
     return {
         "revision-weekday-date-conflict": "The weekday and date don't match. Which calendar date should I use?",
+        "revision-week-boundary-ambiguous": "Which calendar date should I use? Sunday can start or end the week.",
         "revision-daylight-time-ambiguous": "That clock time is ambiguous or unavailable on that date. Which time or UTC offset should I use?",
         "revision-duration-needs-clarification": "Should I preserve local clock times or elapsed duration across the daylight-saving change?",
     }.get(error.code, "What exact change should I use?")
@@ -1060,6 +1071,7 @@ def _finish_reconciliation(pilot, db, job, original, *, result, reply):
         except ProviderError as error:
             if error.code not in {
                 "revision-weekday-date-conflict",
+                "revision-week-boundary-ambiguous",
                 "revision-daylight-time-ambiguous",
                 "revision-duration-needs-clarification",
             }:

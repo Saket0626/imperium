@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest reviewed Calendar correction evidence in docs/action-corrections.md.
+  A same-week weekday repair uses the prior event's local date. It cancels
+  queued work only after speech is admitted, and the replacement needs its
+  own delivered approval. The crash test reconciles an accepted create
+  before proposing a reviewed update. Owner disabled, $0.
+
 - Latest natural period evidence in docs/calendar-intent-contract.md.
   Morning, afternoon and evening answers require a matching
   saved Calendar question. The acoustic comparison verified each

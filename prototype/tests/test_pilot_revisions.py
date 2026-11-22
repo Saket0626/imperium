@@ -527,6 +527,12 @@ class RevisionTests(unittest.TestCase):
                 self.session = LocalVoiceSession(self.pilot, "owner")
 
     def test_actual_google_connector_reconciles_post_acceptance_crash_without_second_create(self):
+        self.check_google_reconciliation("Wait, actually Friday December 4, 2026, same time.")
+
+    def test_same_week_correction_reconciles_post_acceptance_crash_without_second_create(self):
+        self.check_google_reconciliation("Wait, actually Friday of that week, same time.")
+
+    def check_google_reconciliation(self, correction):
         from prototype.tests import test_pilot_google as fixtures
 
         google = fixtures.GoogleTests()
@@ -553,7 +559,7 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(google.http.create_count, 1)
         self.assertEqual(self.store.task(old)["stage"], "issuing")
         calls = len(self.model.contexts)
-        self.assertIsNone(self.turn("Wait, actually Friday December 4, 2026, same time.")["action_id"])
+        self.assertIsNone(self.turn(correction)["action_id"])
         google.http.request = request
         self.now += 121
         before = len(google.http.calls)
@@ -1005,6 +1011,25 @@ class RevisionTests(unittest.TestCase):
             self.assertIsNone(reply["action_id"])
             self.assertIn(word, reply["text"])
             self.assertEqual(len(self.model.contexts), count)
+
+    def test_same_week_correction_asks_for_full_date_when_sunday_changes_week(self):
+        sunday = THURSDAY | {
+            key: THURSDAY[key].replace("2026-12-03", "2026-12-06") for key in ("start", "end")
+        }
+        for original, target in ((THURSDAY, "Sunday"), (sunday, "Monday")):
+            with self.subTest(target=target):
+                self.model.plan = {
+                    "action": {"name": "calendar.create", "arguments": original},
+                    "reply": "Draft.",
+                }
+                old = self.turn("New request: prepare this explicit event for review")["action_id"]
+                calls = len(self.model.contexts)
+                reply = self.turn(f"Actually, {target} of that week, same time.")
+                self.assertIsNone(reply["action_id"])
+                self.assertIn("Which calendar date", reply["text"])
+                self.assertEqual(self.store.task(old)["state"], "cancelled")
+                self.assertEqual(len(self.model.contexts), calls)
+                self.assertEqual(self.calendar.writes, [])
 
     def test_optional_recipient_or_description_cannot_appear_without_owner_request(self):
         for invented in (

@@ -14,11 +14,13 @@ from imperium.pilot.reasoning import Cancellation
 from imperium.pilot.voice_interruption import words
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
 from probe_phone_date_corrections import whisper_decoder
+from probe_phone_echo import mixed
 from probe_phone_recognition_repeats import RecordedDecoder
 from test_pilot_bandwidth_voice import BandwidthVoiceTests
 
 
 _PHRASES = {"period": "P M.", "window": "From two P M to two thirty P M."}
+_CORRECTION = "Actually, Saturday of that week, same time."
 _DAYPARTS = (
     ("A M.", "am", "initials"),
     ("In the morning.", "am", "phrase"),
@@ -31,12 +33,23 @@ _PERIOD_WORDS = {
 }
 
 
-def replay(model, alternate, synthesize, kind, voice, delivery, *, phrase=None, period="pm"):
+def replay(
+    model, alternate, synthesize, kind, voice, delivery, *, phrase=None, period="pm", correction_gain=None
+):
     phrase = phrase or _PHRASES[kind]
     audio = synthesize(
         {"text": phrase, "voice": {"voice_id": f"sapi:Microsoft {voice} Desktop"}}, Cancellation()
     )
     audio += b"\xff" * (-len(audio) % 160)
+    correction_audio = restatement_audio = b""
+    if correction_gain is not None:
+        correction_audio = synthesize(
+            {"text": _CORRECTION, "voice": {"voice_id": f"sapi:Microsoft {voice} Desktop"}}, Cancellation()
+        )
+        restatement_audio = correction_audio + b"\xff" * (-len(correction_audio) % 160)
+        if correction_gain < 1:
+            correction_audio = mixed(correction_audio, b"", correction_gain)
+        correction_audio += b"\xff" * (-len(correction_audio) % 160)
     decoder = RecordedDecoder(model)
     fixture = BandwidthVoiceTests()
     fixture.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
@@ -44,8 +57,15 @@ def replay(model, alternate, synthesize, kind, voice, delivery, *, phrase=None, 
         result = fixture.stream_text_clock_answer(
             kind,
             delivery,
-            native=SimpleNamespace(decoder=decoder, audio=audio, synthesize=synthesize),
+            native=SimpleNamespace(
+                decoder=decoder,
+                audio=audio,
+                synthesize=synthesize,
+                correction_audio=correction_audio,
+                restatement_audio=restatement_audio,
+            ),
             period=period,
+            correct=bool(correction_audio),
         )
     except (AssertionError, TimeoutError, ConnectionClosed) as error:
         segments = []
@@ -54,10 +74,16 @@ def replay(model, alternate, synthesize, kind, voice, delivery, *, phrase=None, 
                 segments.append(result[0][1])
             elif operation == "flush" and result[0]:
                 segments.append(result[0])
-        result = {"error": type(error).__name__, "transcript": " ".join(segments), "review": None}
+        result = {
+            "error": type(error).__name__,
+            "failure_detail": str(error),
+            "transcript": " ".join(segments),
+            "review": None,
+        }
     finally:
         fixture.doCleanups()
     capture = b"".join(pcm for operation, pcm, _ in decoder.steps if operation == "feed")
+    transcript_observation = alternate(capture) if capture and alternate is not None else None
     return {
         "kind": kind,
         "voice": voice,
@@ -66,10 +92,19 @@ def replay(model, alternate, synthesize, kind, voice, delivery, *, phrase=None, 
         "period": period,
         "pcmu_sha256": sha256(audio).hexdigest(),
         "capture_sha256": sha256(capture).hexdigest(),
-        "whisper_observation": alternate(capture) if capture else "",
+        "whisper_observation": transcript_observation,
         "real_provider_calls": 0,
         "spending_usd": 0,
         **result,
+        **(
+            {
+                "correction_phrase": _CORRECTION,
+                "correction_gain": correction_gain,
+                "correction_pcmu_sha256": sha256(correction_audio).hexdigest(),
+            }
+            if correction_audio
+            else {}
+        ),
     }
 
 
@@ -77,16 +112,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
     parser.add_argument("--model", type=Path, required=True)
-    parser.add_argument("--whisper", type=Path, required=True)
+    parser.add_argument("--whisper", type=Path)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--compare-dayparts", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--compare-dayparts", action="store_true")
+    mode.add_argument("--correct-reviewed", action="store_true")
     args = parser.parse_args()
+    if args.whisper is None and not args.correct_reviewed:
+        parser.error("--whisper is required for the Calendar answer comparisons")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
     from vosk import Model, SetLogLevel
 
     SetLogLevel(-1)
     model = Model(str(args.model))
-    alternate = whisper_decoder(args.whisper)
+    alternate = None if args.correct_reviewed else whisper_decoder(args.whisper)
     cases = (
         ("period", "David", "before", None, "pm", None),
         ("window", "Zira", "before", None, "pm", None),
@@ -103,11 +142,27 @@ def main():
             ("period", "David", "missing", "In the afternoon.", "pm", "phrase"),
             ("period", "Zira", "during", "In the afternoon.", "pm", "phrase"),
         )
+    if args.correct_reviewed:
+        cases = (
+            tuple(("period", voice, "before", "In the afternoon.", "pm", None) for voice in ("David", "Zira"))
+            * 2
+        )
     failed = False
     with WindowsPhoneSynthesizer() as synthesize, args.output.open("x", encoding="utf-8") as output:
         synthesize.prepare()
-        for kind, voice, delivery, phrase, period, form in cases:
-            result = replay(model, alternate, synthesize, kind, voice, delivery, phrase=phrase, period=period)
+        for index, (kind, voice, delivery, phrase, period, form) in enumerate(cases):
+            gain = (1.0 if index < 2 else 0.53) if args.correct_reviewed else None
+            result = replay(
+                model,
+                alternate,
+                synthesize,
+                kind,
+                voice,
+                delivery,
+                phrase=phrase,
+                period=period,
+                correction_gain=gain,
+            )
             if form:
                 accepted = _PERIOD_WORDS[period]
                 result["form"] = form
@@ -122,8 +177,8 @@ def main():
                 kind,
                 voice,
                 delivery,
-                result["transcript"],
-                bool(result["review"]),
+                result.get("transcripts", result.get("transcript")),
+                bool(result.get("review") or result.get("fixture_writes")),
                 result.get("error", ""),
                 flush=True,
             )
