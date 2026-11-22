@@ -16,6 +16,7 @@ from unittest.mock import patch
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
+from imperium.pilot.leads import LeadWorkflow
 from imperium.pilot.policy import contact_decision
 from imperium.pilot.store import Store, encode, utc
 
@@ -613,6 +614,147 @@ assert pilot.run_once()
                         for turn in reopened.history("owner", for_reasoning=True)
                     )
                 )
+
+    def test_lead_briefing_counts_scoped_recent_records_and_keeps_private_fields_local(self):
+        now = self.clock()
+        workflow = LeadWorkflow(
+            self.store,
+            "owner",
+            {"allowed_sources": ["owner", "gmail"], "service_categories": ["design"]},
+            None,
+        )
+        self.store.grant("owner", "gmail.read", {}, now + 86400)
+        facts = {
+            "email": "private@example.test",
+            "need": "sensitive inquiry",
+            "service": "design",
+            "estimated_value": "95000",
+            "currency": "USD",
+        }
+
+        def intake(target, event, *, source="owner", values=None):
+            provider, operation = ("owner", "lead.intake") if source == "owner" else ("google", "gmail.read")
+            return target.intake(
+                source,
+                event,
+                facts if values is None else values,
+                Evidence(provider, operation, event, utc(self.clock()), {"coverage": "complete"}),
+            )
+
+        self.clock.now = now - 86401
+        intake(workflow, "outside-window")
+        self.clock.now = now
+        intake(workflow, "one")
+        intake(workflow, "one")  # Repeating the same event keeps a single journal record.
+        intake(workflow, "needs-details", values={"service": "design"})
+        intake(workflow, "not-matching", values={**facts, "service": "repair"})
+        intake(workflow, "mail-allowed", source="gmail")
+        intake(workflow, "mail-excluded", source="gmail")
+        self.store.grant("owner", "gmail.read", {"message_id": "mail-allowed"}, now + 86400)
+        expired = LeadWorkflow(self.store, "owner", {"workflow_id": "expired", "expires_at": now + 1}, None)
+        intake(expired, "expired-workflow")
+        self.store.register("other", "+15555550103", "+15555550204", "AC" + "a" * 32, "UTC")
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='other'")
+        intake(LeadWorkflow(self.store, "other", {}, None), "other-account")
+
+        self.clock.now += 2
+        clock = self.clock
+
+        class Calendar:
+            def execute(self, name, args, operation, authorized):
+                if not authorized():
+                    raise ProviderError("revoked")
+                return Evidence(
+                    "google",
+                    name,
+                    "primary",
+                    utc(clock()),
+                    {"events": [{"summary": "Fixture review", "start": {"dateTime": utc(clock() + 3600)}}]},
+                )
+
+        self.pilot.connector = lambda _: Calendar()
+        self.pilot.capabilities["calendar.list"] = CAPABILITIES["calendar.list"]
+        self.store.grant("owner", "calendar.list", {"calendar_id": "primary"}, now + 60)
+        self.store.set_preferences("owner", {"briefing_categories": ["meetings", "business"]})
+        target = self.store.enqueue("owner", "briefing", {}, "lead-briefing")
+        self.assertTrue(self.pilot.run_once())
+        result = self.store.task(target)["result"]
+        self.assertEqual([item["category"] for item in result["sources"]], ["meetings", "business"])
+        source = result["sources"][1]
+        self.assertEqual(source["retrieved_at"], utc(self.clock()))
+        self.assertEqual(source["window_start"], utc(self.clock() - 86400))
+        self.assertTrue(source["uses_google"])
+        self.assertEqual(
+            source["records"],
+            [
+                {
+                    "kind": "lead_intake_counts",
+                    "total": 4,
+                    "qualified": 2,
+                    "needs_information": 1,
+                    "disqualified": 1,
+                }
+            ],
+        )
+        self.clock.now += 15
+        with patch.object(self.pilot, "store", Store(self.store.path, clock=self.clock)):
+            while self.pilot.run_once():
+                pass
+        [sent] = self.sms.sent
+        self.assertIn("Fixture review", sent["body"])
+        self.assertIn(
+            "4 new lead records in the last 24 hours (2 qualified, 1 needing details, 1 disqualified)",
+            sent["body"],
+        )
+        for private in (
+            "private@example.test",
+            "sensitive inquiry",
+            "95000",
+            "mail-allowed",
+            "mail-excluded",
+        ):
+            self.assertNotIn(private, sent["body"] + encode(source))
+
+    def test_lead_briefing_distinguishes_available_but_empty_from_no_scope(self):
+        self.store.set_preferences("owner", {"briefing_categories": ["business"]})
+        LeadWorkflow(self.store, "owner", {"allowed_sources": ["gmail"]}, None)
+        self.store.enqueue("owner", "briefing", {}, "business-no-scope")
+        while self.pilot.run_once():
+            pass
+        self.assertIn("Business: unavailable", self.sms.sent[-1]["body"])
+        LeadWorkflow(self.store, "owner", {}, None)
+        self.store.enqueue("owner", "briefing", {}, "business-empty")
+        while self.pilot.run_once():
+            pass
+        self.assertIn("0 new lead records", self.sms.sent[-1]["body"])
+
+    def test_lead_briefing_waiting_for_quiet_hours_retires_expired_workflow(self):
+        now = self.clock()
+        workflow = LeadWorkflow(self.store, "owner", {"expires_at": now + 7}, None)
+        workflow.intake(
+            "owner",
+            "recent-lead",
+            {"email": "fixture@example.test", "need": "fixture request"},
+            Evidence("owner", "lead.intake", "recent-lead", utc(now), {}),
+        )
+        self.store.set_preferences(
+            "owner",
+            {
+                "briefing_categories": ["business"],
+                "temporary_restriction": {"until": now + 10, "channels": ["sms"], "allow_urgent": False},
+            },
+        )
+        target = self.store.enqueue("owner", "briefing", {}, "lead-before-expiry")
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(target)["result"]["sources"][0]["records"][0]["total"], 1)
+        self.clock.now += 11
+        while self.pilot.run_once():
+            pass
+        self.assertEqual(self.sms.sent, [])
+        with self.store.read_db() as db:
+            task = db.execute("SELECT state,error FROM tasks WHERE parent=?", (target,)).fetchone()
+        self.assertEqual(tuple(task), ("cancelled", "briefing-no-longer-current"))
 
     def test_policy_change_before_dispatch_marker_prevents_send(self):
         target = self.store.enqueue("owner", "sms", {"body": "Routine reply"}, "policy-dispatch-race")

@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — summarize recent lead intake in scheduled briefings
+
+- Business briefings show counts and saved qualifications for recent
+  owner and currently permitted Gmail lead records. They retain source
+  scope and snapshot time. Contacts and estimates stay in the journal.
+- A signed schedule and reopened worker produced one aggregate from
+  a fixture Gmail discovery and an owner record. The dispatch check
+  blocked an obsolete aggregate after Bandwidth authentication.
+  Google disconnect cleared imported results and retained the owner
+  record and the issued delivery receipt. All 1,148 packaged tests
+  passed. See docs/policy.md. Owner disabled, $0, saved outbound 403
+  unchanged.
+
 ## Active increment — honor the owner's briefing categories at dispatch
 
 - Scheduled briefings collect Calendar only when meetings are selected.

@@ -2542,27 +2542,9 @@ class Store:
             and categories
             and result.get("categories") == categories
             and briefing_time_current(result.get("generated_at"), now)
+            and self._briefing_sources_current(db, account_id, result, categories, now)
         ):
-            sources, query = result.get("sources"), result.get("calendar_query")
-            if sources == []:
-                return False
-            if (
-                isinstance(sources, list)
-                and len(sources) == 1
-                and "meetings" in categories
-                and isinstance(sources[0], dict)
-                and sources[0].get("provider") == "google"
-                and sources[0].get("category") == "meetings"
-                and sources[0].get("calendar_id") == "primary"
-                and sources[0].get("status") == "ok"
-                and briefing_time_current(sources[0].get("retrieved_at"), now)
-                and isinstance(query, dict)
-                and query.get("calendar_id") == "primary"
-                and set(query) == {"calendar_id", "time_min", "time_max"}
-                and all(isinstance(value, str) for value in query.values())
-                and self.permitted(account_id, "calendar.list", query, _db=db)
-            ):
-                return False
+            return False
         unsent = task["id"] if before_post else None
         db.execute(
             "UPDATE tasks SET state='cancelled',lease=NULL,error='briefing-no-longer-current',"
@@ -2577,6 +2559,38 @@ class Store:
             "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'cancelled',?,?)",
             (account_id, task["id"], encode({"error": "briefing-no-longer-current"}), now),
         )
+        return True
+
+    def _briefing_sources_current(self, db, account_id, result, categories, now):
+        from .leads import briefing_source
+        from .policy import briefing_time_current
+
+        sources = result.get("sources")
+        if not isinstance(sources, list) or len(sources) > 2:
+            return False
+        remaining = {"meetings", "business"}.intersection(categories)
+        for source in sources:
+            category = source.get("category") if isinstance(source, dict) else None
+            if not isinstance(category, str) or category not in remaining:
+                return False
+            remaining.remove(category)
+            if category == "business":
+                if source != briefing_source(db, self, account_id, result["generated_at"]):
+                    return False
+                continue
+            query = result.get("calendar_query")
+            if not (
+                source.get("provider") == "google"
+                and source.get("calendar_id") == "primary"
+                and source.get("status") == "ok"
+                and briefing_time_current(source.get("retrieved_at"), now)
+                and isinstance(query, dict)
+                and query.get("calendar_id") == "primary"
+                and set(query) == {"calendar_id", "time_min", "time_max"}
+                and all(isinstance(value, str) for value in query.values())
+                and self.permitted(account_id, "calendar.list", query, _db=db)
+            ):
+                return False
         return True
 
     def _retire_stale_status(self, db, task, row, *, before_post=False):

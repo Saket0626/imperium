@@ -24,6 +24,7 @@ from imperium.pilot.engine import Pilot
 from imperium.pilot.config import Adapters, build
 from imperium.pilot.contracts import Evidence, ProviderError
 from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
+from imperium.pilot.leads import LeadWorkflow
 from imperium.pilot.privacy import erase_company
 from imperium.pilot.revisions import link_action
 from imperium.pilot.service import Application
@@ -1591,6 +1592,39 @@ class BandwidthIntegrationTests(unittest.TestCase):
         saved = self.store.task(notice["id"])
         self.assertEqual((saved["state"], saved["error"]), ("failed", "work-notice-stale"))
         self.assertEqual(self.store.task(action)["state"], "waiting")
+
+    def test_lead_briefing_rechecks_gmail_scope_after_bandwidth_oauth(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        workflow = LeadWorkflow(self.store, "owner", {"allowed_sources": ["gmail"]}, None)
+        self.store.set_preferences("owner", {"briefing_categories": ["business"]})
+        self.store.grant("owner", "gmail.read", {"message_id": "fixture-mail"}, self.now + 60)
+        workflow.intake(
+            "gmail",
+            "fixture-mail",
+            {"email": "source@example.test", "need": "fixture inquiry"},
+            Evidence("google", "gmail.read", "fixture-mail", utc(self.now), {"coverage": "complete"}),
+        )
+        briefing = self.store.enqueue("owner", "briefing", {}, "lead-briefing-before-oauth")
+        self.assertTrue(self.pilot.run_once())
+        message = self.store.claim()
+        self.assertIn("1 new lead record", message["args"]["body"])
+
+        def narrow_scope():
+            self.assertEqual(self.store.task(message["id"])["stage"], "issuing")
+            self.store.grant("owner", "gmail.read", {"message_id": "different-mail"}, self.now + 60)
+
+        pilot, session = self.configured_status_transport(narrow_scope)
+        pilot._run_task(message)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        reopened = Store(self.path, clock=lambda: self.now)
+        self.assertEqual(reopened.task(message["id"])["error"], "briefing-no-longer-current")
+        with reopened.read_db() as db:
+            self.assertEqual(
+                {row[0] for row in db.execute("SELECT state FROM tasks WHERE parent=?", (briefing,))},
+                {"cancelled"},
+            )
+        self.assertIsNone(reopened.claim())
 
     def configured_review_during_oauth(self, correction):
         with self.store.db() as db:

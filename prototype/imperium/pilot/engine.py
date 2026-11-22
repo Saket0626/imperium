@@ -30,7 +30,7 @@ from .profiles import (
     render_event,
 )
 from .receipts import render_receipt
-from . import contacts, privacy, revisions
+from . import contacts, leads, privacy, revisions
 from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
 from .work_status import HOME_STATUS_TOOL, UNCONFIRMED_WRITE_DETAIL, google_write_issuing
 
@@ -974,6 +974,18 @@ class Pilot:
             sources = (
                 [source] if source and self.store.permitted(account_id, "calendar.list", args, _db=db) else []
             )
+            has_calendar = bool(sources)
+            generated_at = utc(now)
+            if "business" in categories:
+                business = leads.briefing_source(
+                    db,
+                    self.store,
+                    account_id,
+                    generated_at,
+                    include_google=privacy.google_reply_current(db, self.local_token_store, account_id),
+                )
+                if business is not None:
+                    sources.append(business)
             activity = []
             if "completed" in categories:
                 activity = [
@@ -988,8 +1000,8 @@ class Pilot:
                     )
                 ]
             reply = render_briefing(sources, activity, now, categories=categories)
-            result = {"sources": sources, "generated_at": utc(now), "categories": categories}
-            if sources:
+            result = {"sources": sources, "generated_at": generated_at, "categories": categories}
+            if has_calendar:
                 result["calendar_query"] = args
             self.store.finish(task, "verified", result=result, reply=reply, _db=db)
 

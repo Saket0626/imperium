@@ -5,7 +5,7 @@ populate facts, never permissions. Writes use the shared action executor.
 """
 
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from email.utils import getaddresses
 import json
@@ -256,6 +256,70 @@ def workflow_dispatch_allowed(store, task):
         )
     except (ValueError, KeyError, TypeError, ProviderError, sqlite3.DatabaseError):
         return False
+
+
+def briefing_source(db, store, account_id, retrieved_at, *, include_google=True):
+    """Report aggregate intake from current lead scopes over a fixed journal window."""
+    from .privacy import _table
+
+    if not _table(db, "lead_records"):
+        return None
+    at, now = _instant(retrieved_at), store.clock()
+    google_current = include_google and store.google_connection_change(account_id, _db=db) is None
+    scopes = [
+        (row["id"], row["revision"], source)
+        for row in db.execute(
+            "SELECT id,revision,config FROM lead_workflows WHERE account_id=? "
+            "AND json_extract(config,'$.enabled')=1 "
+            "AND COALESCE(json_extract(config,'$.expires_at'),?)>? ORDER BY id",
+            (account_id, now + 1, now),
+        )
+        for source in json.loads(row["config"])["allowed_sources"]
+        if source == "owner" or (source == "gmail" and google_current)
+    ]
+    if not scopes:
+        return None
+    rows = db.execute(
+        """SELECT r.id,r.source,r.source_event,json_extract(r.qualification,'$.status') AS qualification
+        FROM lead_records r JOIN json_each(?) scope
+            ON r.workflow_id=json_extract(scope.value,'$[0]') AND r.source=json_extract(scope.value,'$[2]')
+        WHERE r.account_id=? AND r.created>? AND r.created<=?
+          AND json_extract(r.evidence,'$.verified')=1
+          AND json_extract(r.evidence,'$.external_id')=r.source_event
+          AND json_extract(r.evidence,'$.provider')=CASE r.source WHEN 'gmail' THEN 'google' ELSE 'owner' END
+          AND json_extract(r.evidence,'$.operation')=CASE r.source WHEN 'gmail' THEN 'gmail.read' ELSE 'lead.intake' END
+        ORDER BY r.created DESC,r.id LIMIT 101""",
+        (encode(scopes), account_id, at - 86400, at),
+    ).fetchall()
+    counts = {"qualified": 0, "needs_information": 0, "disqualified": 0}
+    accepted = []
+    google_used = False
+    for row in rows[:100]:
+        status, from_google = row["qualification"], row["source"] == "gmail"
+        if status not in counts or (
+            from_google
+            and not store.permitted(account_id, "gmail.read", {"message_id": row["source_event"]}, _db=db)
+        ):
+            continue
+        accepted.append((row["id"], status))
+        counts[status] += 1
+        google_used |= from_google
+    if not accepted and not any(source == "owner" for _, _, source in scopes):
+        return None
+    coverage = "authorized owner and Gmail lead records" if google_used else "owner lead records"
+    if len(rows) > 100:
+        coverage += ", first 100 candidates"
+    return {
+        "category": "business",
+        "provider": "lead-journal",
+        "status": "ok",
+        "retrieved_at": retrieved_at,
+        "window_start": (datetime.fromisoformat(retrieved_at) - timedelta(days=1)).isoformat(),
+        "coverage": coverage,
+        "uses_google": google_used,
+        "scope_digest": identity(account_id, scopes, accepted),
+        "records": [{"kind": "lead_intake_counts", "total": len(accepted), **counts}],
+    }
 
 
 class LeadWorkflow:

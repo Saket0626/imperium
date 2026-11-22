@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS google_disconnects (
 """
 
 # The existing cached_reads_cleared integer stores the cleanup version.
-GOOGLE_REPLY_CACHE_VERSION = 2
+GOOGLE_REPLY_CACHE_VERSION = 3
 
 
 def blocked(db, account_id, item_id):
@@ -516,7 +516,11 @@ def clear_google_reply_caches(db, account_id, *, old_epochs_only=False):
                 OR (kind='revision_reconcile' AND json_type(result,'$.calendar_snapshot')='object')
                 OR (kind='briefing' AND EXISTS (
                     SELECT 1 FROM json_each(tasks.result,'$.sources') AS source
-                    WHERE CASE WHEN source.type='object' THEN json_extract(source.value,'$.category') END='meetings'
+                    WHERE CASE WHEN source.type='object' THEN
+                        json_extract(source.value,'$.category')='meetings'
+                        OR (json_extract(source.value,'$.provider')='lead-journal'
+                            AND json_extract(source.value,'$.uses_google')=1)
+                    END
                 ))
             )
         ), outputs(id) AS MATERIALIZED (

@@ -1,5 +1,60 @@
 # Contact policy, schedules and briefings
 
+## Report recent lead intake in the business briefing
+
+When `business` is selected, the worker uses the local lead journal to
+count records added in the last 24 hours and their last saved
+qualifications. The briefing shows the snapshot time and scope. The
+scope covers active workflows, owner intake and saved Gmail intake
+covered by a current read grant for that message. The worker checks up
+to 100 recent candidates and discloses when there are more. Contact
+details and estimates stay in the lead journal.
+
+The worker rechecks the same journal window at pickup and just before
+transport. An expired workflow or a Gmail grant narrowed during
+Bandwidth authentication retires the pending parts. Disconnecting
+Google clears cached Gmail-derived aggregates and pending text. It
+preserves owner-intake records and the delivery identity of a part
+already submitted. Lead aggregation uses the journal throughout
+generation and delivery, with zero new Gmail requests.
+
+The earlier wheel reported business data as unavailable with an eligible
+lead already in the journal. The packaged scheduled probe used the real
+Gmail connector against an intercepted mailbox, imported one lead through
+the exact query and message grants, and recorded a second lead through
+owner intake. After a signed schedule approval and worker restart, the
+next occurrence produced one text submission for the exact fixture route
+without new chat. It showed one qualified record and one needing details.
+Discovery made three fixture Gmail reads and zero writes. The briefing
+made zero further Gmail requests. The disconnect then removed the saved
+aggregate and preserved the already submitted delivery receipt.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/briefing-category-scope/*.whl).FullName
+$focus = '-k','lead_briefing','test_pilot_adversarial','test_pilot_bandwidth_integration','test_pilot_privacy'
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/lead-journal-briefing
+$wheel = (Get-Item .vance/wheels/lead-journal-briefing/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..4 | ForEach-Object { & $python -m unittest -q @focus }
+& $python .vance/probe-lead-journal-briefing.py
+```
+
+The regression commands below also apply to this package, with the
+Bandwidth phone suite filtered by `-k handoff -k private -k rcs -k status`.
+All 1,148 distinct packaged tests passed, including 48 phone cases. The
+five focused tests passed four packaged runs. All 158 packaged runtime
+files matched source. Ruff, compilation and dependency checks passed.
+Targeted mypy reported the same existing `engine.py` diagnostic.
+
+Live briefing delivery still depends on the saved outbound Bandwidth 403.
+News, markets and financial records remain unavailable. The owner task
+stayed disabled and spending was $0.
+
 ## Apply briefing preferences at retrieval and delivery
 
 The owner can use `preferences aarav --set '{"briefing_categories":["meetings","completed"]}'`
@@ -59,9 +114,9 @@ same existing `engine.py` diagnostic as the previous wheel.
 
 The owner task stayed disabled, the carrier journal matched, and spending
 was $0. Live briefing delivery remains open alongside the outbound
-Bandwidth 403. News, markets and business still disclose unavailable
-coverage when selected. A business-only fixture with a qualified lead
-confirmed that the scheduled worker has yet to use the lead journal.
+Bandwidth 403. At that checkpoint, news, markets and business disclosed
+unavailable coverage when selected. The current section above records
+the later lead journal integration.
 
 `imperium.pilot.policy` contains pure helpers. It does not send messages, run
 jobs, grant action permissions or connect to a phone alarm. The service must

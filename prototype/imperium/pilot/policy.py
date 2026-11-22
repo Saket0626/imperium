@@ -12,7 +12,7 @@ from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from decimal import Decimal, InvalidOperation
 import math
 import re
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .contracts import Evidence
@@ -548,6 +548,18 @@ def _record_text(category: str, record: Any, source: dict[str, Any]) -> str:
         kind = record.get("kind")
         if kind is not None and not isinstance(kind, str):
             return ""
+        if kind == "lead_intake_counts" and source.get("provider") == "lead-journal":
+            counts = [record.get(key) for key in ("total", "qualified", "needs_information", "disqualified")]
+            if any(type(value) is not int or not 0 <= value <= 100 for value in counts):
+                return ""
+            total, qualified, needs_information, disqualified = cast(list[int], counts)
+            if total != qualified + needs_information + disqualified:
+                return ""
+            label = "record" if total == 1 else "records"
+            return (
+                f"{total} new lead {label} in the last 24 hours "
+                f"({qualified} qualified, {needs_information} needing details, {disqualified} disqualified)"
+            )
         if kind == "lead":
             result = "Lead: " + (title or "intake recorded")
             if "value" in record and source.get("authorized") is True and source.get("verified") is True:

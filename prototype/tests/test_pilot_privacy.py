@@ -26,6 +26,7 @@ from imperium.pilot.google import (
     publish_google_connection,
 )
 from imperium.pilot.local_voice import LocalVoiceSession
+from imperium.pilot.leads import LeadWorkflow
 from imperium.pilot import presence, privacy
 from imperium.pilot.store import Store, encode, identity, utc
 from test_pilot_google import GoogleHTTP, Response
@@ -1442,6 +1443,47 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(len(self.http.calls), before)
         self.assertEqual(self.http.send_count, 0)
 
+    def test_lead_briefing_disconnect_clears_gmail_aggregate_and_keeps_owner_record(self):
+        workflow = LeadWorkflow(self.store, "owner", {"allowed_sources": ["owner", "gmail"]}, None)
+        self.store.grant("owner", "gmail.read", {}, self.now + 500)
+        for source, provider, operation in (
+            ("owner", "owner", "lead.intake"),
+            ("gmail", "google", "gmail.read"),
+        ):
+            workflow.intake(
+                source,
+                source + "-fixture",
+                {"email": f"{source}@example.test", "need": "fixture request"},
+                Evidence(provider, operation, source + "-fixture", utc(self.now), {"coverage": "complete"}),
+            )
+        self.store.set_preferences("owner", {"briefing_categories": ["business"]})
+        briefing = self.store.enqueue("owner", "briefing", {}, "google-lead-briefing")
+        self.assertTrue(self.pilot.run_once())
+        [source] = self.store.task(briefing)["result"]["sources"]
+        self.assertTrue(source["uses_google"])
+        self.assertEqual(source["records"][0]["total"], 2)
+        with self.store.read_db() as db:
+            reply = db.execute("SELECT id FROM tasks WHERE parent=? AND kind='sms'", (briefing,)).fetchone()[
+                0
+            ]
+        self.assertIn("2 new lead records", self.store.task(reply)["args"]["body"])
+
+        self.tokens.revoke("owner")
+        reopened = Store(self.store.path, clock=lambda: self.now)
+        self.assertIsNone(reopened.task(briefing)["result"])
+        self.assertEqual(reopened.task(reply)["state"], "cancelled")
+        self.assertNotIn("body", reopened.task(reply)["args"])
+        self.assertNotIn("2 new lead records", self.active_dump())
+        self.assertEqual([record["source"] for record in workflow.records()], ["owner"])
+
+        next_briefing = reopened.enqueue("owner", "briefing", {}, "owner-lead-briefing")
+        with patch.object(self.pilot, "store", reopened):
+            self.assertTrue(self.pilot.run_once())
+        [owner_source] = reopened.task(next_briefing)["result"]["sources"]
+        self.assertFalse(owner_source["uses_google"])
+        self.assertEqual(owner_source["records"][0]["total"], 1)
+        self.assertEqual(self.http.calls, [])
+
     def test_dispatch_repairs_missed_disconnect_before_sending_saved_read(self):
         action = self._cached_calendar_read()
         with self.store.db() as db:
@@ -1586,7 +1628,7 @@ class PrivacyTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(
                 tuple(db.execute("SELECT revision,cached_reads_cleared FROM google_disconnects").fetchone()),
-                (revoke_revision, 2),
+                (revoke_revision, privacy.GOOGLE_REPLY_CACHE_VERSION),
             )
         sent = []
 
@@ -1652,7 +1694,8 @@ class PrivacyTests(unittest.TestCase):
         self.assertTrue(SECRET not in self.active_dump(), "Retry retained a retired reply")
         with self.store.db() as db:
             self.assertEqual(
-                db.execute("SELECT cached_reads_cleared FROM google_disconnects").fetchone()[0], 2
+                db.execute("SELECT cached_reads_cleared FROM google_disconnects").fetchone()[0],
+                privacy.GOOGLE_REPLY_CACHE_VERSION,
             )
 
     def test_disconnect_during_sms_adapter_setup_retires_saved_read(self):

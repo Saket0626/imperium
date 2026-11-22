@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest business briefing evidence in docs/policy.md. The scheduled
+  worker uses scoped lead counts and rechecks the saved journal window
+  before delivery. Owner disabled, $0.
+
 - Latest scheduled briefing evidence in docs/policy.md. Calendar reads
   require the chosen meetings section, and the delivery worker checks
   the same selection before submitting each part. Owner disabled, $0.
