@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — reflect correction holds in work status
+
+- Text and voice now report the durable correction hold. A delivered
+  review keeps its receipt, and status stops prompting for approval while
+  that review is held. Issued work keeps its uncertainty or saved result.
+- The Bandwidth fixture replaced a stale status during OAuth, with zero
+  requests to send its old text. The exact hold survived voice playback
+  refresh. All 430 targeted packaged tests passed. A fresh live read-only
+  check found four HTTP 200s and four HTTP 403s. Owner disabled, saved
+  outbound 403 unchanged, $0.
+  See docs/current-work-status.md and docs/bandwidth-provider.md.
+
 ## Active increment — speak saved Calendar availability and event lists
 
 - Voice status speaks local Calendar times, retains coverage limits and

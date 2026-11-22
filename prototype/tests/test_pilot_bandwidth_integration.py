@@ -1695,6 +1695,49 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 ).fetchone()
             )
 
+    def test_correction_status_after_bandwidth_oauth_withholds_a_delivered_review_prompt(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        targets = []
+        for subject in ("Practice", "Planning"):
+            self.assertEqual(
+                self.post([self.event(f"Draft an email about {subject}", "held-status-" + subject)]), "200 OK"
+            )
+            turn = self.store.claim()
+            args = {"to": "sam@example.test", "subject": subject, "body": "Meet Thursday?"}
+            self.assertTrue(self.store.propose(turn, "gmail.send", args, False))
+            targets.append(self.store.task(turn["id"])["result"]["action"])
+            while self.pilot.run_once():
+                self.now += 11
+        action = targets[0]
+        reviews = [self.store.task(payload["tag"]) for payload in self.payloads]
+        self.assertTrue(reviews)
+        for review in reviews:
+            callback = self.terminal(review["id"], receipt=review["result"]["external_id"])
+            self.assertEqual(self.post([callback]), "200 OK")
+        self.assertEqual(self.post([self.event("STATUS " + action, "held-status-query")]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        stale = self.store.claim()
+        self.assertIn("waiting for exact approval", stale["args"]["body"])
+
+        def capture_correction():
+            self.now += 1
+            self.assertEqual(self.store.task(stale["id"])["stage"], "issuing")
+            self.assertEqual(self.post([self.event("Actually, Friday", "held-status-correction")]), "200 OK")
+
+        configured, session = self.configured_status_transport(capture_correction)
+        configured._run_task(stale)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        self.assertEqual(self.store.task(stale["id"])["error"], "status-replaced")
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        while self.pilot.run_once():
+            self.now += 11
+        messages = [payload["text"] for payload in self.payloads[len(reviews) :]]
+        self.assertTrue(any("while the correction is unresolved" in text for text in messages), messages)
+        self.assertFalse(any("waiting for exact approval" in text for text in messages))
+        self.assertEqual({self.store.task(review["id"])["state"] for review in reviews}, {"delivered"})
+
     def test_configured_status_rechecks_work_that_finishes_during_oauth(self):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")

@@ -25,6 +25,13 @@ The live run used one OAuth exchange and eight GETs. It preserved the
 owner journal and authenticated inbound evidence. No SMS was submitted,
 and no settings, roles or billing changed. Owner runtime disabled, $0.
 
+The November 22 recheck at 18:24 UTC reproduced the four HTTP 200 reads
+and four HTTP 403 reads with one OAuth exchange. The product catalog
+still lists SMS and HTTP V2. Access to the existing number's SMS settings
+and account HTTP Messaging settings still needs provider confirmation.
+The correlation IDs are in the private support draft. Owner runtime
+disabled, $0.
+
 All 865 distinct packaged tests passed. The seven focused tests passed
 four packaged runs, including the denied and malformed response cases.
 All 158 packaged runtime files matched source. Ruff, targeted typing,

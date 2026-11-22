@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest correction hold status in docs/current-work-status.md. The
+  shared status renderer reports held reviews at SMS submission and
+  voice playback. Fresh Bandwidth access reads still include 403.
+  Owner disabled, $0.
+
 - Latest spoken Calendar read evidence in docs/current-work-status.md.
   Voice status uses the saved result, local times and a counted preview.
   Paired signed fixtures and local Windows synthesis. Owner disabled, $0.

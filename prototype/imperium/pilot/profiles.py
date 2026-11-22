@@ -274,6 +274,11 @@ _EVENTS = {
         "robotic": "Full review delivered. Request is waiting for exact approval.",
         "friend": "The full review went through. The request is waiting for exact approval.",
     },
+    "status_correction_hold": {
+        "butler": "I have placed this request on hold while the correction is unresolved.",
+        "robotic": "Request on hold while the correction is unresolved.",
+        "friend": "I'm holding this request while the correction is unresolved.",
+    },
     "status_request_expired": {
         "butler": "The request expired before I could dispatch it.",
         "robotic": "Request expired before dispatch.",

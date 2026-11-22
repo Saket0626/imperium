@@ -152,6 +152,43 @@ class PilotServiceTests(unittest.TestCase):
         self.assertIn("cancelled", message["body"].lower())
         self.assertEqual(self.connector.calls, [])
 
+    def test_correction_status_replaces_stale_approval_prompt_at_sms_submission(self):
+        targets = []
+        for number, name in ((95, "Practice"), (96, "Planning")):
+            self.assertEqual(self.post(f"Prepare {name} for review", number), "200 OK")
+            turn = self.store.claim()
+            self.assertTrue(self.store.propose(turn, "calendar.create", {"summary": name}, False))
+            targets.append(self.store.task(turn["id"])["result"]["action"])
+            self.drain()
+        self.sends.clear()
+        target = targets[0]
+        self.assertEqual(self.post("STATUS " + target, 97), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+
+        def capture_correction(_):
+            self.pilot.sms_adapter = lambda _: self.adapter
+            self.assertEqual(self.post("Actually, Friday", 98), "200 OK")
+            return self.adapter
+
+        self.pilot.sms_adapter = capture_correction
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.sends, [])
+        self.drain()
+        bodies = [item["body"] for item in self.sends]
+        self.assertTrue(any("while the correction is unresolved" in body for body in bodies), bodies)
+        self.assertFalse(any("waiting for exact approval" in body for body in bodies))
+        self.assertEqual(self.post("STATUS", 99), "200 OK")
+        self.drain()
+        overview = self.sends[-1]["body"]
+        for sequence, action_id in enumerate(targets, start=100):
+            self.assertIn(action_id + " is on hold for a correction.", overview)
+            self.assertEqual(self.post("APPROVE " + action_id, sequence), "200 OK")
+            self.drain()
+            self.assertEqual(self.store.task(action_id)["state"], "proposed")
+            self.assertIsNone(self.store.task(action_id)["approved_until"])
+        self.assertEqual(self.connector.calls, [])
+        self.assertEqual(self.model.contexts, [])
+
     def test_proposal_review_expires_at_the_proposal_deadline(self):
         self.store.set_preferences("owner", {"quiet_start": "00:00", "quiet_end": "00:00"})
         self.assertEqual(self.post("Draft the message for review", 90), "200 OK")

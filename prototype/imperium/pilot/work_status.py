@@ -140,6 +140,15 @@ def _expired_before_dispatch(task, now):
     )
 
 
+def _held_before_dispatch(task, now):
+    return (
+        task["held_for_revision"]
+        and task["stage"] == "ready"
+        and task["state"] in {"proposed", "waiting", "running"}
+        and not _expired_before_dispatch(task, now)
+    )
+
+
 def google_write_issuing(task):
     """The local stage allows a Google write to have reached transport."""
     args = task["args"]
@@ -180,14 +189,20 @@ def _render(db, task, account, now, channel):
     preferences = account["preferences"]
     state, stage = task["state"], task["stage"]
     evidence = {"version": VERSION, "task_id": task["id"], "state": state, "stage": stage, "as_of": utc(now)}
+    held = task["held_for_revision"]
+    correction = " A correction to this request is pending." if held else ""
+    if held:
+        evidence["correction_pending"] = True
+    if _held_before_dispatch(task, now):
+        evidence["resolution"] = "held-for-correction"
+        return render_event("status_correction_hold", preferences=preferences, channel=channel), evidence
     if state == "verified":
         if task["schedule_kind"] in {"reminder", "briefing"}:
             enabled = bool(task["schedule_enabled"])
             next_at = task["schedule_next_at"]
             evidence.update(schedule_enabled=enabled, schedule_next_at=utc(next_at) if enabled else None)
-            return schedule_status(
-                task["schedule_kind"], enabled, next_at, now, account["timezone"]
-            ), evidence
+            reply = schedule_status(task["schedule_kind"], enabled, next_at, now, account["timezone"])
+            return reply + correction, evidence
         receipt = task.get("result")
         try:
             retrieved = datetime.fromisoformat(receipt["retrieved_at"].replace("Z", "+00:00"))
@@ -218,8 +233,8 @@ def _render(db, task, account, now, channel):
             )
             evidence["receipt_retrieved_at"] = retrieved.astimezone(timezone.utc).isoformat()
             if spoken_calendar:
-                return reply, evidence
-            return "Last saved result: " + reply + " No new provider check was made.", evidence
+                return reply + correction, evidence
+            return "Last saved result: " + reply + " No new provider check was made." + correction, evidence
         except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             pass
     if (
@@ -228,14 +243,14 @@ def _render(db, task, account, now, channel):
         and task.get("lease_until") is not None
         and now < task["lease_until"]
         and not task.get("cancellation_requested")
-        and not task.get("held_for_revision")
+        and not held
     ):
         evidence["progress"] = "active-lease"
         return render_event("in_progress", preferences=preferences, channel=channel), evidence
     if state == "uncertain" or stage == "issuing" and state not in {"verified", "failed"}:
         return render_event(
             "uncertain",
-            UNCONFIRMED_WRITE_DETAIL,
+            UNCONFIRMED_WRITE_DETAIL + correction,
             preferences,
             channel,
         ), evidence
@@ -249,7 +264,9 @@ def _render(db, task, account, now, channel):
                 "status_write_not_submitted", preferences=preferences, channel=channel
             ), evidence
         evidence["resolution"] = "outcome-unconfirmed"
-        return render_event("uncertain", UNCONFIRMED_WRITE_DETAIL, preferences, channel), evidence
+        return render_event(
+            "uncertain", UNCONFIRMED_WRITE_DETAIL + correction, preferences, channel
+        ), evidence
     if state == "proposed" and stage == "ready":
         delivery = _review_delivery(db, task, now)
         if delivery is not None:
@@ -281,7 +298,7 @@ def _render(db, task, account, now, channel):
         ), evidence
     return render_event(
         "uncertain",
-        "The saved evidence does not establish the result. Check activity before retrying.",
+        "The saved evidence does not establish the result. Check activity before retrying." + correction,
         preferences,
         channel,
     ), evidence
@@ -329,6 +346,8 @@ def _overview(db, account, current, now):
             state = "unconfirmed"
         elif _expired_before_dispatch(task, now):
             state = "expired"
+        elif _held_before_dispatch(task, now):
+            state = "on hold for a correction"
         elif dispatch := _failed_google_dispatch(task):
             state = dispatch
         elif state == "awaiting approval" and (delivery := _review_delivery(db, task, now)) in {
@@ -336,6 +355,8 @@ def _overview(db, account, current, now):
             "unconfirmed",
         }:
             state = "review delivery " + delivery
+        if task["held_for_revision"] and state in {"unconfirmed", "result recorded"}:
+            state += " with a correction pending"
         lines.append(f"{task['id']} is {state}.")
         if len(lines) == 4:
             break

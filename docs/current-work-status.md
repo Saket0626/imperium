@@ -35,6 +35,55 @@ the call continue while Calendar verification is pending. The signed phone
 result also [refreshes that exact selection](signed-call-correction.md#status-refreshed-at-phone-result)
 before generating speech.
 
+## Show when a correction holds a request
+
+An unresolved correction can hold one or more tasks while the owner
+identifies the one to change or the worker checks an earlier attempt.
+`STATUS` and an exact saved-status reply now report that hold. A
+previously delivered review keeps its delivery evidence. VANCE stops
+presenting it as ready for approval while the hold is active. If the
+original write could have reached the provider, status preserves that
+uncertainty and mentions the pending correction. A verified receipt
+still describes the original outcome.
+
+The shared renderer runs again before SMS submission and voice playback.
+In the authenticated Bandwidth fixture, a correction arrived during OAuth
+after every earlier review part had a matching delivery callback. The old
+status made zero send requests. The replacement reported the hold and the
+review receipts stayed delivered. The signed Twilio fixture withheld the
+same stale approval wording and rejected both attempted approvals under
+the ambiguous hold. Local voice read the hold at playback. After selecting
+a target, the unrelated review became available again and the replacement
+required fresh approval. The crash fixture retained one original Calendar
+write and made zero provider requests during status lookup.
+
+The previous package reproduced all four failures. The new cases use
+fixture transports and the existing exact review policy. Live handset
+and carrier acceptance remain open.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/spoken-calendar-read-paced/*.whl).FullName
+$focus = '-k','correction_status','test_pilot_service','test_pilot_revisions','test_pilot_bandwidth_integration'
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/correction-status
+$wheel = (Get-Item .vance/wheels/correction-status/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..4 | ForEach-Object { & $python -m unittest -q @focus }
+& $python -m unittest -q test_pilot_service test_pilot_bandwidth_integration test_pilot_rbm_runtime
+& $python -m unittest -q test_pilot_revisions test_pilot_context_handoff test_pilot_calendar_plan test_pilot_google_review
+& $python -m unittest -q test_pilot_local_voice test_pilot_voice_service test_pilot_profiles test_pilot_status_benchmark
+& $python -m unittest -q -k status -k correction test_pilot_bandwidth_voice
+```
+
+All 430 targeted packaged tests passed, including 22 streaming phone
+fixtures. The four new cases passed four focused runs. All 159 packaged
+runtime files matched source and compiled. Lint, targeted typing and
+dependency checks passed.
+
 ## Speak saved Calendar availability and event lists
 
 Voice status now distinguishes a saved availability result from a new
