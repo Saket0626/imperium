@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest rephrase evidence in docs/speech-pipeline-timing.md.
+  The opt-in phone host asked for different words after a fresh
+  disagreement. The second recording recovered the studio question
+  and two rephrased time questions still entered history with garbled
+  openings. Bound Calendar review passed. Owner disabled, $0.
+
 - Latest opt-in opening comparison evidence in docs/speech-pipeline-timing.md.
   The isolated phone host held both earlier opening errors. Timeout and
   newer-speech fixtures verified the primary fallback and stale-result fence.

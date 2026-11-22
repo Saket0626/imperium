@@ -428,6 +428,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         clipped = native is not None and native.clipped
         repeat = render_event("transcript_readback", channel="voice")
         repeat_louder = render_event("transcript_readback_retry", channel="voice")
+        rephrase = render_event("transcript_readback_rephrase", channel="voice")
         spoken, rendered, received = [], [], []
         preview_received = bytearray()
         returned_preview = getattr(native, "returned_preview", None)
@@ -563,9 +564,11 @@ class BandwidthVoiceTests(unittest.TestCase):
                 repeated_restatement = bool(
                     (native or readback_decoder)
                     and not clipped
-                    and spoken[review_index] in {repeat, repeat_louder}
+                    and spoken[review_index] in {repeat, repeat_louder, rephrase}
                 )
                 if repeated_restatement:
+                    if readback_decoder is not None:
+                        self.assertEqual(spoken[review_index], rephrase)
                     readbacks += 1
                     self.assertEqual(self.store.task(original)["state"], "waiting")
                     assert_no_review()

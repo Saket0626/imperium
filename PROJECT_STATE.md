@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — ask for different words after an unclear repeat
+
+- The opt-in phone host asks for a rephrase after an opening disagreement
+  on a fresh repeat. The replay now waits for each complete prompt and
+  binds recognition to the actual sample window and journal event.
+- Two matched 20-call samples covered both synthetic voices and two echo
+  schedules. A second fresh recording recovered the studio question
+  with different words. Exact admissions were 12 with the same words
+  and 13 with rephrasing. All quiet cancellation and Friday correction
+  cases were exact in both. Two rephrased time questions still entered
+  history with garbled beginnings. A signed Calendar fixture verified
+  one Friday write after delivered RCS review and fresh approval.
+- Source 15/15 and packaged 270/270 passed. Owner disabled, $0. Next,
+  exercise the numeric opening disagreement in a full signed work
+  conversation with the real local model and Calendar/RCS fixtures.
+  Grade the resulting exact review and the uncertainty path. The
+  comparison stays opt-in. Live carrier and handset gates remain open.
+  [Rephrase evidence](docs/speech-pipeline-timing.md#ask-for-a-rephrase-after-a-second-recognition-disagreement)
+
 ## Active increment — ask for fresh words on opening disagreement
 
 - The isolated phone host can compare final openings after mixed playback

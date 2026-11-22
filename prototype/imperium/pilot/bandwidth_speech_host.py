@@ -733,7 +733,7 @@ class _Call:
         binding=None,
         *,
         candidate=None,
-        unclear_restatement=False,
+        retry_event=None,
     ):
         analysis = self.analysis
 
@@ -744,14 +744,14 @@ class _Call:
         adapt = delivery if text is not None and analysis is not None and binding is not None else None
         try:
             return self._generate_reply(
-                text, generation, event, token, carrier_generation, adapt, candidate, unclear_restatement
+                text, generation, event, token, carrier_generation, adapt, candidate, retry_event
             )
         finally:
             if analysis is not None and binding is not None:
                 analysis.invalidate(binding)
 
     def _generate_reply(
-        self, text, generation, event, token, carrier_generation, adapt, candidate, unclear_restatement
+        self, text, generation, event, token, carrier_generation, adapt, candidate, retry_event
     ):
         reply = self.session.generate(
             text, generation, event, token, defer_status_playback=True, analysis_delivery=adapt
@@ -772,11 +772,9 @@ class _Call:
                 channel="voice",
             )
             kind = "candidate-readback"
-        elif unclear_restatement:
+        elif retry_event is not None:
             preferences = self.session.store.account(self.session.account_id)["preferences"]
-            reply["text"] = render_event(
-                "transcript_readback_retry", preferences=preferences, channel="voice"
-            )
+            reply["text"] = render_event(retry_event, preferences=preferences, channel="voice")
 
         def render(value):
             voice = value["voice"]
@@ -1353,6 +1351,11 @@ class _Call:
             if self.compare_readback_opening and capture.awaiting_restatement:
                 self.restatement_until = 0.0
             self.recovery_used = False
+        retry_event = None
+        if asr_timing.get("unclear_restatement"):
+            retry_event = "transcript_readback_retry"
+        elif asr_timing.get("opening_comparison") == "opening-disagreement" and capture.awaiting_restatement:
+            retry_event = "transcript_readback_rephrase"
         self.turns += 1
         future = self.reasoning.submit(
             self._generate,
@@ -1363,7 +1366,7 @@ class _Call:
             self.stream.generation,
             capture.analysis_binding,
             candidate=candidate,
-            unclear_restatement=asr_timing.get("unclear_restatement", False),
+            retry_event=retry_event,
         )
         self.future = future, asr_timing | {"end_of_speech_at": capture.last_voice_at}
 

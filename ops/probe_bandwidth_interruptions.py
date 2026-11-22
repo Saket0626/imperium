@@ -58,14 +58,19 @@ def trial(
     readback_decoder=None,
     compare_readback_opening=False,
     restatement=None,
+    second_restatement=None,
     return_readback_ms=None,
     overlap_readback_ms=None,
     clip_returned_readback=False,
     before_stimulus=None,
     should_restate=None,
+    track_admission=False,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
+
+    if second_restatement is not None and (restatement is None or should_restate is None):
+        raise ValueError("second-restatement-requires-first-and-prompt-gate")
 
     fixture = BandwidthVoiceTests()
     fixture.setUp()
@@ -77,6 +82,8 @@ def trial(
     first_clip = b""
     next_clip = b""
     next_reply = None
+    followup_clips = []
+    restatement_attempts = []
     capture_readback = (
         readback_decoder is not None or restatement is not None or return_readback_ms is not None
     )
@@ -109,6 +116,8 @@ def trial(
         elif capture_readback and not next_clip:
             next_clip = clip
             next_reply = reply["text"]
+        if clips and capture_readback:
+            followup_clips.append((reply["text"], clip))
         clips.append((reply["text"], sha256(clip).hexdigest()))
         if during_render and len(clips) == 1:
             first_rendered.set()
@@ -199,6 +208,18 @@ def trial(
                     offset_seconds = _JITTER_SECONDS[sequence % len(_JITTER_SECONDS)] if jitter else 0
                     time.sleep(max(0, began + supplied / 8000 + offset_seconds - time.monotonic()))
 
+            def send_restatement(pcmu, prompt_audio, prompt_text):
+                restatement_attempts.append(
+                    {
+                        "first_sample": supplied * 2,
+                        "end_sample": (supplied + len(pcmu)) * 2,
+                        "pcmu_sha256": sha256(pcmu).hexdigest(),
+                        "prompt_received_sha256": sha256(prompt_audio).hexdigest(),
+                        "prompt_text": prompt_text,
+                    }
+                )
+                send(pcmu)
+
             reader = pool.submit(receive, client)
             try:
                 send(quiet * 18 + opening + quiet * 35)
@@ -260,7 +281,7 @@ def trial(
                         else:
                             send(returned_readback[:offset])
                             restatement_sent_at = time.monotonic()
-                            send(returned_readback[offset:])
+                            send_restatement(returned_readback[offset:], next_clip, next_reply)
                         send(quiet * 62)
                     if (
                         restatement is not None
@@ -271,11 +292,27 @@ def trial(
                         # Separate the fresh caller turn from the readback's echo tail.
                         send(quiet * 24)
                         restatement_sent_at = time.monotonic()
-                        send(restatement)
+                        send_restatement(restatement, next_clip, next_reply)
                     if restatement_sent_at is not None:
                         deadline = time.monotonic() + 3
                         while restatement_reply_at is None and time.monotonic() < deadline:
                             send(quiet)
+                    if second_restatement is not None and len(restatement_attempts) == 1:
+                        # A second input must follow another complete repeat request.
+                        if len(followup_clips) >= 2 and should_restate(followup_clips[1][0]):
+                            second_prompt = followup_clips[1][1]
+                            expected = next_clip + second_prompt
+                            deadline = time.monotonic() + len(second_prompt) / 8000 + 1
+                            while len(received_after_clear) < len(expected) and time.monotonic() < deadline:
+                                send(quiet)
+                            if received_after_clear == expected:
+                                send(quiet * 24)
+                                send_restatement(second_restatement, second_prompt, followup_clips[1][0])
+                                deadline = time.monotonic() + 3
+                                while (
+                                    len(received_after_clear) == len(expected) and time.monotonic() < deadline
+                                ):
+                                    send(quiet)
                 client.send(json.dumps(stream_event("stop")))
                 assert host.done.wait(4)
             finally:
@@ -287,7 +324,7 @@ def trial(
         assert fixture.actions() == [] and fixture.payloads == []
         assert first_clip.startswith(received_first), "first reply changed order or repeated before clear"
         with fixture.store.db() as db:
-            rows = db.execute("SELECT role,content FROM messages ORDER BY id").fetchall()
+            rows = db.execute("SELECT role,content,event_id FROM messages ORDER BY id").fetchall()
         assert all(row["role"] == "user" for row in rows)
         overlap: dict[str, object] = {}
         if matched_prefix:
@@ -317,7 +354,7 @@ def trial(
                 returned_samples=returned_samples,
                 yielded_after_backchannel=first.get("yielded_after_backchannel", False),
             )
-        return {
+        evidence = {
             "case": case["case"],
             "expected_interrupt": case["expected_interrupt"],
             "diagnostic": case.get("diagnostic", False),
@@ -368,6 +405,7 @@ def trial(
             "returned_readback_sha256": sha256(returned_readback).hexdigest() if returned_readback else None,
             "overlap_readback_ms": overlap_readback_ms,
             "restatement_sent": restatement_sent_at is not None,
+            "restatement_attempts": restatement_attempts,
             "readback_end_to_fresh_reply_ms": (restatement_reply_at - readback_complete_at) * 1000
             if restatement_reply_at is not None and readback_complete_at is not None
             else None,
@@ -375,6 +413,9 @@ def trial(
             "echo": host.report.get("echo"),
             "interruptions": host.report["interruptions"],
         } | overlap
+        if track_admission:
+            evidence["fixture_event_ids"] = [row["event_id"] for row in rows]
+        return evidence
     finally:
         fixture.doCleanups()
 

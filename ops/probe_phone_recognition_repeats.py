@@ -159,6 +159,8 @@ def trace_call(
     readback_decoder=None,
     compare_readback_opening=False,
     restatement=None,
+    second_restatement=None,
+    second_expected=None,
     return_readback_ms=None,
     overlap_readback_ms=None,
     clip_returned_readback=False,
@@ -170,15 +172,15 @@ def trace_call(
     watch_feeds = []
     original_frame = phone_lab.media_frame
     original_decode = bandwidth_speech_host._Call._decode
+    start_turn = bandwidth_speech_host._Call._start_turn
     receive_frame = bandwidth_speech_host._Call.receive
     send_to_decoder = bandwidth_speech_host._Call._send_to_decoder
     provisional_capture = None
     primary_cue = None
     captured_final = None
     playback_pcm = bytearray()
-    fresh_capture = None
-    fresh_pcm = bytearray()
-    fresh_final = None
+    fresh_captures = {}
+    admitted = {}
     raw_frames = []
     decoder_chunks = []
     stimulus_start = None
@@ -203,20 +205,18 @@ def trace_call(
             filtered_tail_frames += call.echo.snapshot()["frames"] - filtered_before
 
     def send(call, capture, frame, size):
-        nonlocal provisional_capture, fresh_capture
+        nonlocal provisional_capture
         collect = (
             capture.watch
             and capture.reference
             and (provisional_capture is None or capture is provisional_capture)
         )
         submitted = bytes(capture.buffer[:size]) if collect else None
-        if (
-            restatement_decoders
-            and capture.awaiting_restatement
-            and (fresh_capture is None or capture is fresh_capture)
-        ):
-            fresh_capture = capture
-            fresh_pcm.extend(capture.buffer[:size])
+        if restatement_decoders and capture.awaiting_restatement:
+            fresh = fresh_captures.setdefault(
+                capture.id, {"first_sample": capture.first_voice_sample, "pcm": bytearray(), "text": None}
+            )
+            fresh["pcm"].extend(capture.buffer[:size])
         send_to_decoder(call, capture, frame, size)
         if submitted is not None:
             provisional_capture = capture
@@ -233,13 +233,13 @@ def trace_call(
         return original_frame(sequence, packet)
 
     def decode(call, result):
-        nonlocal primary_cue, captured_final, fresh_final
+        nonlocal primary_cue, captured_final
         capture = call.capture
         current = capture is not None and call.recognition.current(result)
         watched = current and capture.watch
         original_decode(call, result)
-        if current and capture is fresh_capture and result.kind == "flush":
-            fresh_final = " ".join(capture.segments)
+        if current and capture.id in fresh_captures and result.kind == "flush":
+            fresh_captures[capture.id]["text"] = " ".join(capture.segments)
         if capture is None or not watched or not (result.text or result.kind == "flush" or result.error):
             return
         row = {
@@ -284,10 +284,19 @@ def trace_call(
         ):
             primary_cue = row
 
+    def admit(call, text, capture, timing, **kwargs):
+        turns = call.turns
+        start_turn(call, text, capture, timing, **kwargs)
+        if text is not None and call.turns == turns + 1:
+            admitted[call.session.event_id] = capture.id
+
     with (
         patch.object(phone_lab, "media_frame", frame),
         patch.object(bandwidth_speech_host._Call, "receive", receive),
         patch.object(bandwidth_speech_host._Call, "_decode", decode),
+        patch.object(bandwidth_speech_host._Call, "_start_turn", admit)
+        if final_decoders or restatement_decoders
+        else nullcontext(),
         nullcontext() if attenuation else patch.object(PhoneEcho, "reduce", lambda _, frame, now: frame),
         patch.object(bandwidth_speech_host._Call, "_send_to_decoder", send)
         if provisional_decoders or final_decoders or restatement_decoders or inspect_capture is not None
@@ -308,11 +317,13 @@ def trace_call(
             readback_decoder=readback_decoder,
             compare_readback_opening=compare_readback_opening,
             restatement=restatement,
+            second_restatement=second_restatement,
             return_readback_ms=return_readback_ms,
             overlap_readback_ms=overlap_readback_ms,
             clip_returned_readback=clip_returned_readback,
             before_stimulus=before_stimulus if inspect_capture is not None else None,
             should_restate=should_restate,
+            track_admission=bool(final_decoders or restatement_decoders),
         )
         wall_ms = (perf_counter() - began) * 1000
     steps = tuple(decoder.steps)
@@ -340,13 +351,33 @@ def trace_call(
             "current_decoder_cue": primary_cue,
             "offline_decoders": provisional,
         }
+    event_ids = result.pop("fixture_event_ids", [])
+    admitted_capture = admitted.get(event_ids[1]) if len(event_ids) == 2 else None
     if final_decoders:
         # Compare only complete synthetic captures, after the signed call ends.
         result["final_comparison"] = final_comparison(playback_pcm, captured_final, expected, final_decoders)
+        if provisional_capture is not None and provisional_capture.id == admitted_capture:
+            result["admitted_comparison"] = {"capture": "initial", **result["final_comparison"]}
     if restatement_decoders:
-        result["restatement_comparison"] = final_comparison(
-            fresh_pcm, fresh_final, expected, restatement_decoders
-        )
+        for attempt, window in enumerate(result["restatement_attempts"], start=1):
+            target = second_expected if attempt == 2 and second_expected is not None else expected
+            window["expected_transcript"] = " ".join(target) if target else None
+            window["captures"] = []
+            for capture_id, fresh in fresh_captures.items():
+                if not window["first_sample"] <= fresh["first_sample"] < window["end_sample"]:
+                    continue
+                comparison = final_comparison(fresh["pcm"], fresh["text"], target, restatement_decoders)
+                window["captures"].append(comparison | {"admitted": capture_id == admitted_capture})
+                if capture_id == admitted_capture:
+                    result["admitted_comparison"] = {
+                        "capture": "restatement",
+                        "attempt": attempt,
+                        **comparison,
+                    }
+        # Retain the single-restatement report used by early replay consumers.
+        attempts = result["restatement_attempts"]
+        first = next(iter(attempts[0]["captures"]), None) if attempts else None
+        result["restatement_comparison"] = first or final_comparison(b"", None, expected, ())
     if inspect_capture is not None:
         result["capture_comparison"] = (
             inspect_capture(
@@ -359,6 +390,8 @@ def trace_call(
             if provisional_capture is not None and captured_final is not None
             else None
         )
+    if second_expected is not None and result.get("admitted_comparison", {}).get("attempt") == 2:
+        expected = second_expected
     return result | {
         "trial_ms": wall_ms,
         "whole_wire_sha256": wire.hexdigest(),

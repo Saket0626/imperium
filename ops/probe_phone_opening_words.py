@@ -30,6 +30,13 @@ _HELD_OUT = (
     ("quiet-change-to-friday", "Actually, Friday at half past three.", "Zira", 0.36, "actually friday"),
     ("quiet-confirm-time", "Did you say quarter past three?", "David", 0.32, "did you say"),
 )
+_REPHRASED = {
+    "quiet-studio-question": "Is the studio available?",
+    "quiet-do-not-cancel": "Keep my appointment as it is.",
+    "quiet-keep-thursday": "Leave the Thursday booking in place.",
+    "quiet-change-to-friday": "Move it to Friday at three thirty.",
+    "quiet-confirm-time": "Was that three fifteen?",
+}
 
 
 def raw_span(frames, start, end):
@@ -138,20 +145,20 @@ def compare_openings(result, expected, leading):
         return {"decision": "control"}
     if len(result["fixture_transcripts"]) == 1:
         return {"decision": "no-admission"}
-    capture = "restatement" if result["restatement_sent"] else "initial"
-    values = result["restatement_comparison" if capture == "restatement" else "final_comparison"]
-    alternate = values["alternates"].get("whisper")
+    values = result.get("admitted_comparison", {})
+    origin = {name: values[name] for name in ("capture", "attempt") if name in values}
+    alternate = values.get("alternates", {}).get("whisper")
     turns = [words(text) for text in result["fixture_transcripts"][1:]]
     if not alternate or len(turns) != 1 or words(values["primary_transcript"] or "") != turns[0]:
-        return {"decision": "capture-unavailable", "capture": capture}
+        return {"decision": "capture-unavailable", **origin}
     primary = turns[0]
     second = words(alternate["final_transcript"] or "")
     decision, shared_suffix = opening_comparison(primary, second)
     if decision == "alternate-empty":
-        return {"decision": decision, "capture": capture}
+        return {"decision": decision, **origin}
     return {
         "decision": decision,
-        "capture": capture,
+        **origin,
         "shared_suffix_words": shared_suffix,
         "primary_exact": primary == expected,
         "alternate_exact": second == expected,
@@ -162,9 +169,12 @@ def compare_openings(result, expected, leading):
 def fixtures(args, synthesize):
     if args.held_out:
         for name, text, voice, gain, leading in _HELD_OUT:
-            original = synthesize(
-                {"text": text, "voice": {"voice_id": f"sapi:Microsoft {voice} Desktop"}}, Cancellation()
-            )
+            if args.case_name and name not in args.case_name:
+                continue
+            if args.swap_voices:
+                voice = "Zira" if voice == "David" else "David"
+            voice_settings = {"voice_id": f"sapi:Microsoft {voice} Desktop"}
+            original = synthesize({"text": text, "voice": voice_settings}, Cancellation())
             quiet = mixed(original, b"", gain)
             repeat = original if args.repeat_level == "full" else quiet
             # These fixtures are generated at the phone boundary, already in PCMU.
@@ -176,7 +186,13 @@ def fixtures(args, synthesize):
                 "caller_gain": gain,
                 "voice": voice,
             }
-            yield case, quiet, words(text), words(leading), repeat
+            second = original if args.second_repeat_full else None
+            second_expected = None
+            if args.second_repeat_rephrased:
+                second_text = _REPHRASED[name]
+                second = synthesize({"text": second_text, "voice": voice_settings}, Cancellation())
+                second_expected = words(second_text)
+            yield case, quiet, words(text), words(leading), repeat, second, second_expected
     else:
         for case, wave in load_cases(args.waveforms):
             if case["case"] in _EXPECTED or (args.include_controls and case["case"] in _CONTROLS):
@@ -187,6 +203,8 @@ def fixtures(args, synthesize):
                     _EXPECTED.get(case["case"]),
                     None,
                     stimulus if case["case"] == "quiet" else None,
+                    None,
+                    None,
                 )
 
 
@@ -200,6 +218,13 @@ def main():
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
     parser.add_argument("--echo", choices=("dry", *_ECHO), required=True)
     parser.add_argument("--repeat-level", choices=("same", "full"), default="same")
+    second = parser.add_mutually_exclusive_group()
+    second.add_argument("--second-repeat-full", action="store_true")
+    second.add_argument("--second-repeat-rephrased", action="store_true")
+    parser.add_argument(
+        "--swap-voices", action="store_true", help="Use the other synthetic voice per held-out case"
+    )
+    parser.add_argument("--case-name", choices=tuple(case[0] for case in _HELD_OUT), action="append")
     parser.add_argument("--shadow-whisper", type=Path, help="Compare existing local Whisper offline")
     parser.add_argument(
         "--compare-openings", action="store_true", help="Enable the local phone-host comparison"
@@ -207,12 +232,22 @@ def main():
     parser.add_argument("--include-controls", action="store_true")
     parser.add_argument("--require-accurate-admission", action="store_true")
     args = parser.parse_args()
-    if args.repeat_level != "same" and not args.held_out:
-        parser.error("--repeat-level full requires --held-out")
+    if not args.held_out and (
+        args.repeat_level != "same"
+        or args.second_repeat_full
+        or args.second_repeat_rephrased
+        or args.case_name
+        or args.swap_voices
+    ):
+        parser.error("repeat level, second repeat, case selection and voice swap require --held-out")
     if args.include_controls and args.held_out:
         parser.error("--include-controls uses the original waveform manifest")
     if args.compare_openings and not args.shadow_whisper:
         parser.error("--compare-openings requires --shadow-whisper")
+    if args.second_repeat_rephrased and not args.shadow_whisper:
+        parser.error(
+            "--second-repeat-rephrased requires --shadow-whisper to bind the transcript to its capture"
+        )
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
     from vosk import Model, SetLogLevel
 
@@ -223,7 +258,14 @@ def main():
     with WindowsPhoneSynthesizer() as synthesize, args.output.open("x", encoding="utf-8") as output:
         synthesize.prepare()
         opening = synthesize({"text": "How are you today?", "voice": {}}, Cancellation())
-        for case, stimulus, expected, leading, restatement in fixtures(args, synthesize):
+        repeat_prompts = {
+            render_event("transcript_readback", channel="voice"),
+            render_event("transcript_readback_retry", channel="voice"),
+            render_event("transcript_readback_rephrase", channel="voice"),
+        }
+        for case, stimulus, expected, leading, restatement, second, second_expected in fixtures(
+            args, synthesize
+        ):
             result = trace_call(
                 model,
                 synthesize,
@@ -233,6 +275,8 @@ def main():
                 return_echo=False,
                 fixed_echo=_ECHO.get(args.echo),
                 restatement=restatement,
+                second_restatement=second,
+                second_expected=second_expected,
                 final_decoders=(("whisper", alternate),) if alternate else (),
                 restatement_decoders=(("whisper", alternate),) if alternate else (),
                 readback_decoder=alternate if args.compare_openings else None,
@@ -240,17 +284,20 @@ def main():
                 inspect_capture=None
                 if args.held_out or alternate or expected is None
                 else lambda *capture: compare(model, stimulus, expected, *capture),
-                should_restate=lambda reply: reply == render_event("transcript_readback", channel="voice"),
+                should_restate=repeat_prompts.__contains__,
             )
+            if second_expected is not None and result.get("admitted_comparison", {}).get("attempt") == 2:
+                expected, leading = second_expected, None
+                result["admitted_expected_transcript"] = " ".join(second_expected)
             admission = grade_admission(result, expected)
             failed |= admission not in {"exact-first-capture", "exact-after-repeat", "control-preserved"}
             if alternate:
                 result["opening_agreement"] = compare_openings(result, expected, leading)
-            if leading:
+            if case.get("voice"):
                 turns = [words(text) for text in result["fixture_transcripts"][1:]]
                 result["expected_leading_words"] = leading
                 result["leading_words_preserved"] = (
-                    all(turn[: len(leading)] == leading for turn in turns) if turns else None
+                    all(turn[: len(leading)] == leading for turn in turns) if turns and leading else None
                 )
                 result["synthetic_voice"] = case["voice"]
                 result["caller_gain"] = case["caller_gain"]

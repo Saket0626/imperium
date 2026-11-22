@@ -1,5 +1,76 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Ask for a rephrase after a second recognition disagreement
+
+In the opt-in local phone host, an opening-word disagreement on
+a fresh repeat now asks the caller to put the request another way.
+Butler, Robotic and Friend each have their own wording for this
+recognition prompt. A low-confidence repeat can still ask the caller
+to speak a little louder. Both prompts require fresh words and use
+the existing scope, permission and exact-review checks.
+
+The replay can send two fresh recordings in one signed call, one
+after each fully received repeat prompt. It hashes the prompt audio
+the client received and the PCMU bytes it submitted. The trace ties
+each recognition capture to the corresponding input sample window
+and looks up the capture that wrote the exact event in the SQLite
+journal. This keeps an earlier failed decode from being credited for
+the later successful turn. Recorded fixture text is synthetic.
+
+The shifted-echo studio case failed twice when it repeated the
+same words, even with the second repeat at full level. With the
+new prompt, the second recording asked “Is the studio available?”
+and the host admitted those exact words once. The signed Calendar
+fixture also exercised the rephrase prompt. The Thursday request
+stayed out of review until fresh Friday words arrived. One verified
+Friday Calendar write followed delivered RCS review and fresh
+approval.
+
+| Signed synthetic outcomes | Same words | Rephrased second repeat |
+| --- | ---: | ---: |
+| Calls | 20 | 20 |
+| Exact admission | 12 | 13 |
+| A second fresh response was submitted | 8 | 8 |
+| Exact admission from that second response | 2 | 3 |
+| Further repeat needed | 4 | 3 |
+| Missed turn | 2 | 2 |
+| Inexact admission | 2 | 2 |
+
+The sample covers both Windows voices under steady and shifted echo.
+All four “do not cancel” cases and all four Friday corrections were
+exact in each condition. The Thursday booking remained unresolved in
+the rephrased condition. In two rephrased time-question runs with the
+same voice, Vosk admitted “with the three fifteen” and Whisper
+returned “Was that 315?” The current opening comparison classified
+this as other disagreement and let the primary result through.
+The studio result demonstrates recovery in one case. A reliable
+improvement across phrases or voices remains unproven.
+
+Comparison wait was 187 ms median and 250 ms nearest-rank p95 in both
+conditions, over 16 same-words and 17 rephrased checks. The 15 focused
+source tests and the 270 packaged regression tests passed. The wheel's
+158 runtime files matched source. Ruff, targeted typing, compilation
+and dependency checks passed.
+
+Wheel SHA-256 `4faa5d5a70dd0d4cf5dd25faa65d830d012eacb054a46f4bd4e17e51ed3f13ce`.
+Owner runtime stayed disabled. All calls and connector actions here
+used local fixtures. Spending was $0. Actual carrier playback and
+handset receipt remain unverified.
+
+```powershell
+$old = Get-Item .vance/wheels/signed-opening-comparison/vance_pilot-0.1.0-py3-none-any.whl
+$new = Get-Item .vance/wheels/two-fresh-rephrase/vance_pilot-0.1.0-py3-none-any.whl
+$argsForProbe = @('--source','wheel','--model','.vance/vosk-acoustic-window/6','--shadow-whisper','.vance/whisper-tiny-en-d026532','--compare-openings','--held-out')
+foreach ($echo in @('shifted','steady')) {
+    $env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $old.FullName + ';prototype/tests;ops'
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py @argsForProbe --echo $echo --second-repeat-full --output .vance/NEW-same-$echo.jsonl
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py @argsForProbe --echo $echo --second-repeat-full --swap-voices --output .vance/NEW-same-swapped-$echo.jsonl
+    $env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $new.FullName + ';prototype/tests;ops'
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py @argsForProbe --echo $echo --second-repeat-rephrased --output .vance/NEW-rephrased-$echo.jsonl
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py @argsForProbe --echo $echo --second-repeat-rephrased --swap-voices --output .vance/NEW-rephrased-swapped-$echo.jsonl
+}
+```
+
 ## Ask for fresh words when local decoders disagree about the opening
 
 The signed loopback phone host can opt into a second local decoder
