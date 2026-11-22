@@ -151,8 +151,15 @@ def _fence_home_reviews(store, db, account_id):
             )
 
 
-def recover_home_link(store):
-    """The newly owned worker must revalidate saved analog links before dispatch."""
+def recover_home_link(store, *, local_account: str | None = None):
+    """Revalidate saved links for the worker or one newly owned local profile."""
+    values: tuple[str, ...]
+    if local_account is None:
+        accounts = "SELECT id FROM accounts WHERE sms_provider!='local'"
+        values = ()
+    else:
+        accounts = "SELECT id FROM accounts WHERE id=? AND sms_provider='local' AND enabled=1"
+        values = (local_account,)
     with store.db() as db:
         db.execute("BEGIN IMMEDIATE")
         now = store.clock()
@@ -160,18 +167,21 @@ def recover_home_link(store):
         # restore a saved offline or unknown link either.
         db.execute(
             "UPDATE company_state SET link_changed_at=MAX(COALESCE(link_changed_at,updated),?) "
-            "WHERE account_id IN (SELECT id FROM accounts WHERE sms_provider!='local')",
-            (now,),
+            f"WHERE account_id IN ({accounts})",
+            (now, *values),
         )
         db.execute(
             "UPDATE tasks AS t SET state='uncertain',error='worker-interrupted',"
             "approved_until=NULL,lease=NULL,lease_until=NULL "
             "WHERE t.kind='action' AND t.stage='issuing' AND t.state IN ('running','waiting') "
-            "AND EXISTS(SELECT 1 FROM home_drafts d WHERE d.account_id=t.account_id AND d.review_id=t.id)"
+            f"AND t.account_id IN ({accounts}) "
+            "AND EXISTS(SELECT 1 FROM home_drafts d WHERE d.account_id=t.account_id AND d.review_id=t.id)",
+            values,
         )
         links = db.execute(
-            "SELECT s.account_id,s.generation,s.enabled FROM company_state s JOIN accounts a ON a.id=s.account_id "
-            "WHERE s.link='online' AND a.sms_provider!='local'"
+            "SELECT s.account_id,s.generation,s.enabled FROM company_state s "
+            f"WHERE s.link='online' AND s.account_id IN ({accounts})",
+            values,
         ).fetchall()
         for link in links:
             account_id = link["account_id"]

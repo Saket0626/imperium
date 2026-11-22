@@ -1,5 +1,53 @@
 # Messages home across link loss
 
+## Revalidate a restarted private crew profile
+
+An authenticated local browser session takes an exclusive lock in the
+profile state directory before reading or changing the saved link. An
+admitted session changes a saved `online` link to `unknown`. It keeps
+draft contents, draft versions and priority mute. A competing process for
+the occupied profile is refused, and a separate profile opens normally.
+An old launch token cannot reopen the profile or change its link.
+
+The restart fixture saved a multiline draft, asserted priority mute
+through the trusted local control and killed the real lab process with
+its loopback connection open. A fresh process recovered the same draft
+and mute. After Resume, the test explicitly restored the link and opened
+a local `HOME REVIEW`. The task journal remained empty. The contention
+fixture opened two distinct private profiles concurrently, refused a
+second session for the first profile and confirmed that the other profile
+could not retrieve its draft even with the exact draft identifier.
+
+Both cases failed on the prior wheel at `2df4e33`. It restored `online`
+after process loss and admitted the competing session. Both passed on
+source and in three additional runs of the new package. All 674 distinct
+packaged regression tests passed. All 158 runtime files matched source.
+Lint, formatting, targeted typing, compilation and dependency checks
+passed. The checks used loopback WebSockets and temporary profile
+directories. The owner runtime stayed disabled and spending was $0. The
+local evidence index is `.vance/crew-link-restart-evidence-index.json`.
+Next, repeat the reconnect and priority mute sequence with separate
+operating-system sign-ins and an actual power-loss exercise on an
+approved test device.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/voice-analysis-recovery/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q -k private_crew_process -k competing_private_crew test_pilot_local_voice
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/crew-link-restart
+$wheel = (Get-Item .vance/wheels/crew-link-restart/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k private_crew_process -k competing_private_crew test_pilot_local_voice
+& $python -m unittest -q test_pilot_voice_service test_pilot_voice_capture test_pilot_voice_interruption test_pilot_voice_analysis test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_voice_contention test_pilot_voice_intake_time
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_profiles test_pilot_reply_evidence test_pilot_service
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_management test_pilot_rbm_runtime test_pilot_messages
+& $python -m unittest -q -k context -k mute -k private -k company test_pilot_bandwidth_voice
+```
+
 ## Recover a reserved Google write that never reached transport
 
 The Google connector records `not-submitted` when an action has a write

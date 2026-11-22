@@ -771,6 +771,7 @@ class BrowserVoiceLab:
         from websockets.protocol import State
 
         session, acquired = None, False
+        profile_lock = None
         draft_scope = None
         owns_session = False
         send_lock = threading.Lock()
@@ -1393,6 +1394,15 @@ class BrowserVoiceLab:
             if self._launch_claimed or self.clock() >= self.expires:
                 connection.close(1008, "Unauthorized")
                 return
+            if self.pilot.store.account(self.account_id)["sms_provider"] == "local":
+                from .presence import recover_home_link
+                from .supervision import RuntimeLock
+
+                profile_lock = RuntimeLock(Path(self.pilot.store.path).parent / "crew-voice.lock")
+                if not profile_lock.acquire():
+                    connection.close(1013, "Crew profile occupied")
+                    return
+                recover_home_link(self.pilot.store, local_account=self.account_id)
             self._launch_claimed = True
             session = LocalVoiceSession(
                 self.pilot,
@@ -1994,6 +2004,8 @@ class BrowserVoiceLab:
                 cleanup(
                     "recognition_stats", lambda: setattr(self, "recognition_stats", recognizer.snapshot())
                 )
+            if profile_lock is not None:
+                cleanup("profile_lock", profile_lock.close)
             if acquired:
                 self.slot.release()
             if self.connection is connection:

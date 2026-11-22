@@ -6,7 +6,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 from pathlib import Path
+import secrets
 import socket
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import threading
@@ -830,6 +832,177 @@ class LocalCrewTests(unittest.TestCase):
         self.path = Path(directory.name) / "pilot.sqlite3"
         self.store = Store(self.path)
         self.store.register_local("crew-habitat", "America/Chicago")
+
+    @contextmanager
+    def crew_voice_process(self, state=None, account="crew-habitat"):
+        from imperium.pilot.supervision import python_child
+
+        state = self.path.parent if state is None else state
+        with TemporaryDirectory(dir=self.path.parent) as runtime:
+            config, launch = Path(runtime) / "lab.json", Path(runtime) / "launch.txt"
+            config.write_text(json.dumps({"version": 1, "state_directory": str(state)}), encoding="utf-8")
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                port = listener.getsockname()[1]
+            executable, environment = python_child()
+            process = subprocess.Popen(
+                [
+                    executable,
+                    "-m",
+                    "imperium.pilot.local_voice",
+                    "--config",
+                    str(config),
+                    "--account",
+                    account,
+                    "--port",
+                    str(port),
+                    "--minutes",
+                    "1",
+                    "--no-model",
+                    "--url-file",
+                    str(launch),
+                ],
+                env=environment,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            try:
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline and process.poll() is None:
+                    if launch.exists():
+                        origin, _, token = launch.read_text(encoding="utf-8").partition("#")
+                        if len(token) >= 24:
+                            yield process, origin.rstrip("/"), token
+                            return
+                    time.sleep(0.025)
+                self.fail("The crew voice process did not publish a private link")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=5)
+
+    @staticmethod
+    def crew_message(ws, **command):
+        request = secrets.token_hex(12)
+        ws.send(json.dumps(command | {"request": request}))
+        for _ in range(12):
+            message = json.loads(ws.recv(timeout=4))
+            if message.get("request") == request and message["type"] in {
+                "reply",
+                "home-drafts",
+                "home-drafts-error",
+                "error",
+            }:
+                return message
+        raise AssertionError("The crew session did not answer the matched request")
+
+    def test_private_crew_process_restart_revalidates_the_link_and_keeps_draft(self):
+        from imperium.pilot.company_controls import settle_local_crew_mute, view
+        from imperium.pilot.crew_mute import publish_request, request_path
+        from imperium.pilot.presence import inspect
+        from websockets.exceptions import ConnectionClosedError
+        from websockets.sync.client import connect
+
+        payload = {"to": "home@example.test", "subject": "Check in", "body": "One line.\nAnd another."}
+        with self.crew_voice_process() as (process, origin, token):
+            old_token = token
+            with connect(origin.replace("http:", "ws:") + "/session", origin=origin, proxy=None) as ws:
+                ws.send(json.dumps({"token": token}))
+                self.assertEqual(json.loads(ws.recv(timeout=3))["type"], "ready")
+                self.crew_message(ws, type="text", text="Company on habitat")
+                online = self.crew_message(ws, type="text", text="Company online")
+                self.assertEqual(online["company"]["link"], "online")
+                saved = self.crew_message(
+                    ws,
+                    type="home-drafts",
+                    operation="save",
+                    scope=online["company"]["scope"],
+                    payload=payload,
+                )["draft"]
+                publish_request(request_path(self.path))
+                self.assertTrue(settle_local_crew_mute(self.store, "crew-habitat")[1]["muted"])
+                process.kill()
+                process.wait(timeout=5)
+
+        reopened = Store(self.path)
+        self.assertEqual(inspect(reopened, "crew-habitat", "habitat")["drafts"][0]["payload"], payload)
+        with self.crew_voice_process() as (_, origin, token):
+            with connect(origin.replace("http:", "ws:") + "/session", origin=origin, proxy=None) as stale:
+                stale.send(json.dumps({"token": old_token}))
+                with self.assertRaises(ConnectionClosedError) as refused:
+                    stale.recv(timeout=3)
+                self.assertEqual(refused.exception.rcvd.code, 1008)
+            self.assertEqual(view(reopened, "crew-habitat")["link"], "online")
+            with connect(origin.replace("http:", "ws:") + "/session", origin=origin, proxy=None) as ws:
+                ws.send(json.dumps({"token": token}))
+                ready = json.loads(ws.recv(timeout=3))
+                self.assertEqual(ready["company"]["link"], "unknown")
+                self.assertTrue(ready["company"]["muted"])
+                self.assertFalse(ready["external_execution"])
+                resumed = self.crew_message(ws, type="text", text="Resume company")
+                restored = self.crew_message(
+                    ws,
+                    type="home-drafts",
+                    operation="read",
+                    scope=resumed["company"]["scope"],
+                    id=saved["id"],
+                )
+                self.assertEqual(restored["draft"], saved)
+                matched = self.crew_message(ws, type="text", text="Company online")
+                self.assertEqual(matched["company"]["link"], "online")
+                refusal = self.crew_message(ws, type="text", text="HOME REVIEW " + saved["id"])
+                self.assertIn("remains local", refusal["text"])
+                self.assertIsNone(refusal["action_id"])
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM tasks").fetchone())
+
+    def test_competing_private_crew_link_preserves_the_active_session(self):
+        from websockets.exceptions import ConnectionClosedError
+        from websockets.sync.client import connect
+
+        with self.crew_voice_process() as (_, origin, token):
+            with connect(origin.replace("http:", "ws:") + "/session", origin=origin, proxy=None) as ws:
+                ws.send(json.dumps({"token": token}))
+                self.assertEqual(json.loads(ws.recv(timeout=3))["type"], "ready")
+                self.crew_message(ws, type="text", text="Company on habitat")
+                online = self.crew_message(ws, type="text", text="Company online")
+                private = self.crew_message(
+                    ws,
+                    type="home-drafts",
+                    operation="save",
+                    scope=online["company"]["scope"],
+                    payload={"to": "home@example.test", "subject": "First profile", "body": "Private draft."},
+                )["draft"]
+                with self.crew_voice_process() as (_, second_origin, second_token):
+                    with connect(
+                        second_origin.replace("http:", "ws:") + "/session", origin=second_origin, proxy=None
+                    ) as second:
+                        second.send(json.dumps({"token": second_token}))
+                        with self.assertRaises(ConnectionClosedError) as occupied:
+                            second.recv(timeout=3)
+                        self.assertEqual(occupied.exception.rcvd.code, 1013)
+                other_path = self.path.parent / "other"
+                other = Store(other_path / "pilot.sqlite3")
+                other.register_local("crew-other", "UTC")
+                with self.crew_voice_process(other_path, "crew-other") as (_, other_origin, other_token):
+                    with connect(
+                        other_origin.replace("http:", "ws:") + "/session", origin=other_origin, proxy=None
+                    ) as second:
+                        second.send(json.dumps({"token": other_token}))
+                        self.assertEqual(json.loads(second.recv(timeout=3))["type"], "ready")
+                        active = self.crew_message(second, type="text", text="Company on habitat")
+                        rejected = self.crew_message(
+                            second,
+                            type="home-drafts",
+                            operation="read",
+                            scope=active["company"]["scope"],
+                            id=private["id"],
+                        )
+                        self.assertEqual(rejected["code"], "home-draft-unavailable")
+                        self.assertNotIn("draft", rejected)
+                status = self.crew_message(ws, type="text", text="Company status")
+                self.assertEqual(status["company"]["link"], "online")
+                self.assertEqual(status["company"]["scope"], online["company"]["scope"])
 
     def test_local_identity_has_no_carrier_routes_or_dispatch_permission(self):
         account_id = "crew-habitat"

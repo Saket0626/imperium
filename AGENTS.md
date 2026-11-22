@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest private crew restart evidence in docs/home-link-recovery.md.
+  Authenticated local sessions hold a per-profile lock and revalidate
+  the saved link. Drafts and priority mute survive abrupt process exit.
+  Owner disabled, $0.
+
 - Latest analysis recovery evidence in docs/voice-analysis-lab.md.
   A busy context read leaves speech at normal speed and discards that
   cue. A fresh measurement can be used after a successful context

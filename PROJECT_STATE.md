@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — revalidate the link when a private crew session restarts
+
+- An authenticated browser session holds its local profile exclusively.
+  A fresh session changes a saved online link to unknown and keeps the
+  exact draft and priority mute after a process kill. An old launch
+  token or a competing session leaves the active profile unchanged.
+- After the trusted Resume control, the draft can reopen for local review.
+  Explicitly restoring the link creates no external task. A second
+  profile opened independently and could not retrieve the first draft.
+  All 674 distinct packaged tests passed. See docs/home-link-recovery.md
+  for commands and fixture results.
+- This was a loopback browser protocol test with an actual process kill.
+  Physical power loss and a staffed, private dry crew exercise remain
+  open. Owner disabled, $0. The saved SMS rejection is still HTTP 403.
+
 ## Active increment — recover opted-in cadence after a busy context read
 
 - A nonblocking SQLite busy or locked result discards that cue and
