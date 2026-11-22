@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Active increment — rehearse the exact correction with phone audio
+
+- A signed local call interrupts its style preview while an exact RCS
+  Calendar request is pending. The voice correction retires Thursday and
+  keeps the original 3–4 PM Central slot in Friday's exact review.
+  The correction itself makes zero model requests.
+- Early signed RCS approval is refused. Delivery and fresh approval
+  allow one Calendar fixture write. The client receives a recognizable
+  progress opening and asks the time while fixture verification is held.
+  The verified status and follow-up text match the saved event.
+- Three matched local replays verified the exact result. The median
+  clear was 618 ms. The focused suite passed 256 tests each against
+  source and the exact wheel.
+- The initial split clip asked for a repeat. The continuous clip
+  exercises the exact repair. Next, compare split and clipped speech
+  with matched restatements and grade whether clarification preserves
+  the pending review. Actual handset and call evidence remain open.
+  Owner runtime disabled and spend was $0.
+  [Phone-audio rehearsal](docs/speech-pipeline-timing.md#correct-a-pending-text-request-during-spoken-playback)
+
 ## Active increment — move an exact pending Calendar window in one turn
 
 - A complete pending primary-calendar check or simple booking can keep
@@ -12,8 +32,8 @@
   weekday clarification, and source loss before review and dispatch.
 - Source passed 135 tests and the exact package passed 349. Three
   signed text fixtures verified the exact Friday availability window.
-- Owner disabled, $0. Next, exercise acoustic correction and the review
-  during a tool wait. Live handset and physical call evidence remain open.
+- Owner disabled, $0. The newer acoustic rehearsal is recorded above.
+  Live handset and physical call evidence remain open.
   [Calendar repair evidence](docs/action-corrections.md#correct-an-exact-calendar-date-before-the-first-review)
 
 ## Active increment — correct one exact mail field before the first review

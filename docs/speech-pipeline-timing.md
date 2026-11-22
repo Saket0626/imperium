@@ -1,5 +1,72 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Correct a pending text request during spoken playback
+
+The signed local phone rehearsal starts a Butler style preview and
+queues an authenticated RCS request for Thursday from 3 to 4 PM
+Central while it plays. Before that Calendar request gets a review,
+the simulated caller interrupts with “Wait, actually, Friday of that
+week.” The WebSocket receives a clear during playback. Once the
+words pass recognition, the correction retires the earlier
+conversation request and leaves one Calendar action for review. It
+keeps the exact clock and Central offset with zero model requests
+for the correction.
+
+The fixture rejects a signed RCS approval before review delivery.
+A matching delivery event and fresh signed approval let the connector
+start. While Google fixture verification is held, the client receives
+a progress notice and can interrupt it to ask the time. The Calendar
+receipt and exact follow-up text appear only after verification
+resumes. The Google fixture stores one Friday event. The final spoken
+status uses one model fixture request and the saved receipt. The
+wire checks reject late chunks from either cleared reply.
+
+The initial split recording of “Wait” and “Actually, Friday of that
+week” got a repeat prompt. In an offline decode of the same wording,
+the Zira clip without “Wait” had one low-confidence word despite an
+exact transcript. The matched continuous clip passed the confidence
+check. The existing confidence gate was retained.
+
+One source and two packaged replays used identical audio hashes.
+All three verified one exact Friday event with no Thursday write.
+Each timing row gives the median and nearest-rank p95 for three
+observations. The interrupted preview yielded too few received words
+to verify its opening in all three trials.
+
+| Measurement | Median / p95 |
+| --- | ---: |
+| Caller onset to clear during preview | 618 / 647 ms |
+| Caller onset to clear during progress | 722 / 739 ms |
+| First verified review word from correction end | 1,268 / 1,283 ms |
+| First verified progress word from start of tool verification | 2,593 / 2,875 ms |
+| First verified clock word from question end | 1,116 / 1,131 ms |
+| First verified status word from question end | 1,347 / 1,363 ms |
+
+These are local signed WebSocket, Vosk, Windows synthesis, RCS
+and Google fixture measurements. Clear submission is measured on
+the host clock. The reply grader independently recognizes the PCMU
+packets received by the client. The estimated clear and verified
+clock timings are above the initial lab targets. The phone path
+still lacks playback acknowledgment. Human listening and the actual
+carrier call remain open. The owner runtime stayed disabled and
+spend was $0.
+
+The focused suite passed 256 tests against source and 256 against the
+existing Calendar-repair wheel. All 158 packaged runtime files matched
+source. Ruff lint and format, compilation and dependency checks passed.
+
+```powershell
+$model = '.vance/vosk-acoustic-window/6'
+$suite = @('test_pilot_bandwidth_voice','test_pilot_calendar_plan','test_pilot_messages','test_pilot_voice_interruption','test_pilot_windows_phone_synth','test_pilot_render_grade')
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source source --model $model --before-review --analysis off --grade-openings --progress-audio-ms 1400
+./.vance/activity-env/Scripts/python.exe -m unittest -q @suite
+$wheel = Get-Item .vance/wheels/exact-pending-calendar-repair/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_work_conversation.py --source wheel --model $model --before-review --analysis off --grade-openings --progress-audio-ms 1400
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot as pilot; assert '.whl' in pilot.__file__; unittest.main(module=None)" -q @suite
+```
+
 ## Save how long VANCE waits for the end of a voice turn
 
 Type `voice patience 1200` in an authenticated text thread or in the

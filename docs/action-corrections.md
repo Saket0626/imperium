@@ -139,8 +139,9 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 ./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.calendar_plan as c; assert '.whl' in c.__file__; unittest.main(module=None)" -q test_pilot_calendar_plan test_pilot_revisions test_pilot_draft_review test_pilot_messages test_pilot_service test_pilot_rbm_runtime test_pilot_bandwidth_integration test_pilot_local_voice test_pilot_privacy test_pilot_google_review
 ```
 
-Next, exercise the one-turn correction with phone-quality speech and
-the bound review during tool wait and playback interruption.
+The [signed phone-audio rehearsal](speech-pipeline-timing.md#correct-a-pending-text-request-during-spoken-playback)
+exercises this correction with playback interruption, an exact bound
+RCS review and a separate tool wait.
 
 ## User behavior
 

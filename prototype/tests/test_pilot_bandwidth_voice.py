@@ -50,7 +50,7 @@ from imperium.pilot.sqlite_reads import scoped_readers
 from imperium.pilot.presence import bind_turn
 from imperium.pilot.profiles import preview_profile, render_event
 from imperium.pilot.rbm import RbmChannel, RbmTesterGrant
-from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, utc
+from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, identity, utc
 from imperium.pilot.voice_service import build_voice_services
 from imperium.pilot.voice_analysis import FixtureTransport
 from test_pilot_google import GoogleHTTP
@@ -293,6 +293,9 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_streamed_correction_and_calendar_receipt_use_the_bound_rcs_thread(self):
         self.stream_calendar_work(rcs_review=True)
+
+    def test_streamed_correction_before_review_carries_the_exact_text_window(self):
+        self.stream_calendar_work(rcs_review=True, before_review=True)
 
     def rcs_review_route(self):
         texts = []
@@ -1169,6 +1172,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         resume_during_reply=False,
         native=None,
         rcs_review=False,
+        before_review=False,
     ):
         from websockets.exceptions import ConnectionClosed
 
@@ -1199,7 +1203,15 @@ class BandwidthVoiceTests(unittest.TestCase):
             if acknowledged_correction
             else ("Wait, actually, Friday December 4, 2026, same time.")
         )
+        if before_review:
+            self.assertTrue(rcs_review)
+            thursday = "Preview style Butler."
+            friday = "Wait, actually, Friday of that week."
         start_clock, end_clock = ("15:00", "16:00") if native else ("14:00", "14:30")
+        pending = (
+            "Schedule Radio practice for Thursday, December 3, 2026 "
+            f"from {3 if native else 2} PM to {'4 PM' if native else '2:30 PM'}."
+        )
         self.model.plan = {
             "reply": "",
             "action": {
@@ -1394,15 +1406,28 @@ class BandwidthVoiceTests(unittest.TestCase):
                     self.assertTrue(first_rendered.wait(5))
                 else:
                     receive_reply(client, 0, b"\xa0")
-                [original] = self.actions()
-                self.assertEqual(original["state"], "proposed")
-                expected_review = (
-                    "Approve the exact action in your RCS thread"
-                    if rcs_review
-                    else "Approve the exact action by SMS"
-                )
-                self.assertIn(expected_review, speech[0])
-                if not native:
+                if before_review:
+                    self.assertEqual(speech[0], preview_profile("butler"))
+                    self.assertEqual(self.actions(), [])
+                    self.rcs_text("pending-thursday-rcs", pending)
+                    with self.store.db() as db:
+                        (source,) = db.execute(
+                            "SELECT event_id FROM messages WHERE content=?", (pending,)
+                        ).fetchone()
+                    original = self.store.task(identity("owner", "conversation", source))
+                    self.assertEqual(original["state"], "waiting")
+                else:
+                    [original] = self.actions()
+                    self.assertEqual(original["state"], "proposed")
+                    expected_review = (
+                        "Approve the exact action in your RCS thread"
+                        if rcs_review
+                        else "Approve the exact action by SMS"
+                    )
+                    self.assertIn(expected_review, speech[0])
+                if before_review:
+                    feed((b"\x90", 12))
+                elif not native:
                     if acknowledged_correction:
                         feed((b"\x85", 10), (b"\xff", 48), (b"\x90", 12))
                     else:
@@ -1414,20 +1439,39 @@ class BandwidthVoiceTests(unittest.TestCase):
                 if resume_during_reply:
                     receive_reply(client, 0, b"\xa0")
                 self.assertEqual(receive_until(client, "clear"), {"eventType": "clear"})
-                if native and not acknowledged_correction:
+                if native and not acknowledged_correction and not before_review:
                     feed((b"\xff", 24), (b"\x90", 12))
                 receive_reply(client, 1, b"\x90", complete=True)
-                self.assertIn("old approval doesn't apply", speech[1])
-                old, new = self.actions()
+                if before_review:
+                    self.assertIn(
+                        "The corrected Calendar request is ready for review in your RCS thread",
+                        speech[1],
+                        host.report,
+                    )
+                    (new,) = self.actions()
+                    old = self.store.task(original["id"])
+                    self.assertEqual(old["error"], "request-superseded-by-correction")
+                    self.assertEqual(self.model.contexts, [])
+                else:
+                    self.assertIn("old approval doesn't apply", speech[1])
+                    old, new = self.actions()
                 self.assertEqual(old["state"], "cancelled")
                 self.assertEqual(new["state"], "proposed")
                 self.assertEqual(http.create_count, 0)
                 self.drain()
                 if rcs_review:
                     (review,) = texts
-                    self.assertIn("2026-12-04T14:00:00-06:00", review["text"])
+                    self.assertIn(f"2026-12-04T{start_clock}:00-06:00", review["text"])
+                    self.assertIn(f"2026-12-04T{end_clock}:00-06:00", review["text"])
                     self.assertIn("APPROVE " + new["id"], review["text"])
-                    self.rcs_review_delivery(texts, 0)
+                    if before_review:
+                        self.now += 1
+                        self.rcs_approve("early-approval-for-corrected-rcs", new["id"])
+                        self.drain()
+                        self.assertEqual(self.store.task(new["id"])["state"], "proposed")
+                        self.assertIn("approval is unavailable", texts[-1]["text"])
+                        self.assertEqual(http.create_count, 0)
+                    self.rcs_review_delivery([review], 0)
                 else:
                     self.deliver(0)
                 self.now += 1
@@ -1457,6 +1501,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                 active = self.store.task(new["id"])
                 self.assertEqual(active["state"], "running")
                 self.assertIsNone(active["result"])
+                if before_review:
+                    self.assertNotIn("Confirmed in Google Calendar", "".join(part["text"] for part in texts))
                 self.assertFalse(worker.done())
                 release.set()
                 self.assertTrue(worker.result(timeout=4))
@@ -1538,6 +1584,13 @@ class BandwidthVoiceTests(unittest.TestCase):
             "first_progress_read_busy": busy_read.is_set(),
             "calendar_writes": http.create_count,
         }
+        if before_review:
+            result.update(
+                initial_request=old["state"],
+                approval_route="rcs",
+                correction_model_requests=0,
+                model_requests=len(self.model.contexts),
+            )
         if native:
             sent = []
             sources = (

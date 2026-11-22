@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest phone-audio correction evidence in docs/speech-pipeline-timing.md.
+  A spoken interruption can repair a pending signed RCS request, and
+  a fresh exact RCS review gates the Friday fixture write. A split
+  clip asked for a repeat. Owner disabled, $0.
+
 - Latest exact Calendar repair evidence in docs/action-corrections.md.
   A complete pending Calendar window can carry its clock and zone
   into a verified date correction. Fresh review and both source turns

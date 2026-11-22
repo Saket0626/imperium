@@ -42,6 +42,8 @@ _OPENINGS = (
     ("clock-during-work", "it's twelve"),
     ("verified-status", "google calendar last confirmed"),
 )
+_PENDING_INPUT = "Preview style Butler."
+_PENDING_CORRECTION = "Wait, actually, Friday of that week."
 
 
 def trial(
@@ -53,6 +55,7 @@ def trial(
     acknowledged_correction=False,
     resume_during_reply=False,
     progress_audio_ms=0,
+    before_review=False,
 ):
     case = BandwidthVoiceTests()
     case.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
@@ -67,11 +70,15 @@ def trial(
             },
         )
         transcripts = _TRANSCRIPTS
-        if acknowledged_correction:
+        if before_review:
+            transcripts = ("preview style butler", "wait actually friday of that week", *_TRANSCRIPTS[2:])
+        elif acknowledged_correction:
             transcripts = (_TRANSCRIPTS[0], "mmm actually friday this week same time", *_TRANSCRIPTS[2:])
         return case.stream_calendar_work(
             acknowledged_correction=acknowledged_correction,
             resume_during_reply=resume_during_reply,
+            before_review=before_review,
+            rcs_review=before_review,
             native=SimpleNamespace(
                 analysis=analysis,
                 decoder=OfflineRecognizer(model, include_word_confidence=True),
@@ -212,11 +219,18 @@ def fixture_signal_end(waveform):
     raise ValueError("expected-a-voiced-fixture-input")
 
 
-def grade_openings(model, result):
+def grade_openings(model, result, *, before_review=False):
     wire = result["wire"]
     starts = result["reply_starts"]
     observations = {}
-    ranges = zip(starts, starts[1:] + [len(wire)], result["reply_sources"], _OPENINGS, strict=True)
+    openings = _OPENINGS
+    if before_review:
+        openings = (
+            ("style-preview", "you're free on thursday"),
+            ("corrected-review", "here's the proposed action"),
+            *_OPENINGS[2:],
+        )
+    ranges = zip(starts, starts[1:] + [len(wire)], result["reply_sources"], openings, strict=True)
     for begin, end, source, (label, expected) in ranges:
         if label == "work-progress":
             origin = result["verification_started_at"]
@@ -273,6 +287,11 @@ def main():
         action="store_true",
         help="Resume after a 600 ms gap while the first reply plays",
     )
+    parser.add_argument(
+        "--before-review",
+        action="store_true",
+        help="Interrupt a style preview to correct a pending Calendar request in the bound RCS fixture",
+    )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--analysis", choices=("off", "fixture"))
     mode.add_argument("--listener-output", type=Path, help="New offline A/B bundle using both conditions")
@@ -280,6 +299,8 @@ def main():
     stability_samples = getattr(bandwidth_speech_host, "_BACKCHANNEL_STABILITY_SAMPLES", args.decode_ms * 16)
     if args.resume_during_reply and not args.acknowledged_correction:
         parser.error("--resume-during-reply requires --acknowledged-correction")
+    if args.before_review and (args.acknowledged_correction or args.listener_output):
+        parser.error("--before-review uses its own correction clip and standalone report")
     if not 0 <= args.progress_audio_ms <= 2400:
         parser.error("--progress-audio-ms must be between 0 and 2400")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
@@ -297,11 +318,16 @@ def main():
             patch.object(bandwidth_speech_host, "_PATIENCE_MS", args.endpoint_ms),
         ):
             synthesize.prepare()
+            inputs_text = (
+                _INPUTS | {b"\xa0": _PENDING_INPUT, b"\x90": _PENDING_CORRECTION}
+                if args.before_review
+                else _INPUTS
+            )
             inputs = {
                 code: synthesize(
                     {"text": wording, "voice": {"voice_id": "sapi:Microsoft Zira Desktop"}}, Cancellation()
                 )
-                for code, wording in _INPUTS.items()
+                for code, wording in inputs_text.items()
             }
             if args.acknowledged_correction:
                 backchannel = next(
@@ -321,6 +347,7 @@ def main():
                     acknowledged_correction=bool(args.acknowledged_correction),
                     resume_during_reply=args.resume_during_reply,
                     progress_audio_ms=args.progress_audio_ms,
+                    before_review=args.before_review,
                 )
                 for label, stimulus in conditions.items()
                 if output or (args.analysis == "off") == (stimulus is None)
@@ -328,7 +355,9 @@ def main():
         reports = {label: report(result) for label, result in results.items()}
         if args.grade_openings:
             for label, result in results.items():
-                reports[label]["received_openings"] = grade_openings(model, result)
+                reports[label]["received_openings"] = grade_openings(
+                    model, result, before_review=args.before_review
+                )
         payload = {
             "source": args.source,
             "decode_ms": args.decode_ms,
@@ -336,6 +365,7 @@ def main():
             "backchannel_stability_ms": stability_samples / 16,
             "acknowledged_correction": bool(args.acknowledged_correction),
             "resume_during_reply": args.resume_during_reply,
+            "before_review": args.before_review,
             "progress_audio_ms": args.progress_audio_ms,
             "input_sha256": [sha256(data).hexdigest() for data in inputs.values()],
             "trials": reports,
