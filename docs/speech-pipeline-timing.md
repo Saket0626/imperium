@@ -1,5 +1,67 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Test a short volume reduction during overlap
+
+The signed loopback now compares a shadow activity trigger with a short
+change in outgoing volume. The two arms use the same 8 kHz caller recording
+and the same Windows voice. Three consecutive 32 ms windows at or above
+0.65 on the post-filter input can reduce the next six 40 ms reply packets.
+Their gains are 0.65, 0.35, 0.25, 0.25, 0.35 and 0.65. The original sample
+count and order are preserved. The echo filter sees the bytes actually
+submitted, and the loopback client checks those bytes against the shaped
+render. The ordinary recognizer still owns interruption and admission.
+
+One run uses a fixed 640 ms shifted echo prefix. The other returns the
+wire reply continuously so the change in outgoing volume affects the
+audio mixed back into the call. The fixed arms match the entire presented
+input. In the continuous arms the caller recording is fixed while returned
+playback depends on local packet timing. These are local PCMU measurements.
+
+| Echo return | Arm | First lower-volume packet, median / p95 | Clear submission, median / p95 | Exact caller turns | Controls with lowered volume |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fixed shifted prefix | Shadow | — | 740 / 861 ms, n=2 | 1/2 | 0/3 |
+| Fixed shifted prefix | Lower volume | 154 / 157 ms, n=2 | 724 / 844 ms, n=2 | 1/2 | 3/3 |
+| Continuous | Shadow | — | 740 / 876 ms, n=4 | 4/4 | 0/3 |
+| Continuous | Lower volume | 130 / 166 ms, n=4 | 740 / 860 ms, n=4 | 4/4 | 2/3 |
+
+The time origin is the host's estimated caller onset. The p95 uses nearest
+rank. The first continuous run was on the exact wheel and the repeated
+quiet and correction cases were on source in the reverse arm order.
+Both fixed-prefix quiet cases asked for a repeat. Both continuous arms
+recognized the same exact requests. All 12 control calls received their
+complete reply with zero clears and no extra owner turns. Outgoing volume
+changed on five of six controls in the intervention arm, including two
+backchannels, two returned-speech controls and one noise control. The
+continuous replay showed no median benefit for clear submission. The
+arm remains lab-only. A better early cue needs to distinguish caller
+speech from an acknowledgment and returned audio before it can change
+normal playback. The roughly 300 ms clear target, physical handset timing
+and listener ratings remain open. No real message or call was placed and
+spending was $0.
+
+The focused wheel run collected 130 tests, with 128 passing and two
+skipped. All 158 packaged runtime files matched source. The waveform
+hashes, per-call reports and test log are indexed in
+`.vance/phone-volume-evidence-index.json`.
+
+```powershell
+$wheel = (Get-Item .vance/wheels/retired-carrier-sessions/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+$probe = @('--source','wheel','--model','.vance/vosk-acoustic-window/6','--waveforms','.vance/interruption-baseline-waveforms.json','--activity-model','.vance/assets/silero-vad-066409f/silero_vad.onnx')
+foreach ($condition in @('shadow','attenuate')) {
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_playback_pause.py @probe --condition $condition --output ".vance/NEW-volume-fixed-$condition.jsonl"
+}
+foreach ($condition in @('attenuate','shadow')) {
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_playback_pause.py @probe --return-echo --condition $condition --output ".vance/NEW-volume-dynamic-$condition.jsonl"
+}
+./.venv/Scripts/python.exe -m unittest -q test_pilot_phone_echo test_pilot_voice_interruption test_pilot_recognition_worker test_pilot_voice_service test_pilot_voice_analysis
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+$probe[1] = 'source'
+foreach ($condition in @('shadow','attenuate')) {
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_playback_pause.py @probe --return-echo --case quiet --case correction --condition $condition --output ".vance/NEW-volume-repeat-$condition.jsonl"
+}
+```
+
 ## Measure the quiet gap from the final phone packet
 
 The packaged Calendar fixture had occasionally issued a third playback

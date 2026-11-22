@@ -65,6 +65,7 @@ def trial(
     before_stimulus=None,
     should_restate=None,
     track_admission=False,
+    expected_first_reply=None,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
@@ -322,7 +323,9 @@ def trial(
         assert host.report["outcome"] == "carrier-stop", host.report
         assert clips[0][0] == REPLY, f"fixture-opening-response: {clips[0][0]}"
         assert fixture.actions() == [] and fixture.payloads == []
-        assert first_clip.startswith(received_first), "first reply changed order or repeated before clear"
+        expected_audio = first_clip if expected_first_reply is None else expected_first_reply(first_clip)
+        assert len(expected_audio) == len(first_clip)
+        assert expected_audio.startswith(received_first), "first reply changed order or repeated before clear"
         with fixture.store.db() as db:
             rows = db.execute("SELECT role,content,event_id FROM messages ORDER BY id").fetchall()
         assert all(row["role"] == "user" for row in rows)
@@ -366,7 +369,7 @@ def trial(
             "reply_audio_sha256": clips[0][1],
             "received_before_clear_samples": len(received_first),
             "received_before_clear_sha256": sha256(received_first).hexdigest(),
-            "first_reply_complete": received_first == first_clip,
+            "first_reply_complete": received_first == expected_audio,
             "observed_interrupt": events["clear"] > 0,
             "clear_events": events["clear"],
             "submitted_audio_chunks": events["audio"],

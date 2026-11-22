@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest phone overlap evidence in docs/speech-pipeline-timing.md.
+  The 24-call local volume probe changed five of six controls and left
+  the continuous-echo median clear time at 740 ms. Keep it in the lab.
+  Owner disabled, $0.
+
 - Latest carrier session evidence in docs/drycrew-speech-review.md.
   Priority mute and entry into drycrew expire existing carrier calls.
   Resume allows a fresh call. Late callbacks cannot reopen old sessions.

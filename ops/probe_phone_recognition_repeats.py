@@ -166,6 +166,7 @@ def trace_call(
     clip_returned_readback=False,
     inspect_capture=None,
     should_restate=None,
+    expected_first_reply=None,
 ):
     decoder = RecordedDecoder(model)
     wire = sha256()
@@ -324,6 +325,7 @@ def trace_call(
             before_stimulus=before_stimulus if inspect_capture is not None else None,
             should_restate=should_restate,
             track_admission=bool(final_decoders or restatement_decoders),
+            expected_first_reply=expected_first_reply,
         )
         wall_ms = (perf_counter() - began) * 1000
     steps = tuple(decoder.steps)

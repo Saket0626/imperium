@@ -1,8 +1,9 @@
-"""Measure a reversible playback pause on synthetic signed phone calls."""
+"""Measure a reversible pause or volume reduction on synthetic signed phone calls."""
 
 import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import cache
 import json
 from pathlib import Path
 import time
@@ -15,6 +16,7 @@ from imperium.pilot.voice_activity import SileroActivity, WINDOW_SAMPLES
 from imperium.pilot.voice_interruption import _distinct_mixed_tail, words
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
 from probe_bandwidth_interruptions import voiced_extent
+from probe_phone_echo import mixed
 from probe_phone_recognition_repeats import _CONTROLS, _EXPECTED, trace_call
 from probe_voice_faults import phone
 from probe_voice_interruptions import load_cases
@@ -23,6 +25,12 @@ from websockets.exceptions import ConnectionClosed
 
 _HOLD_SECONDS = 0.30
 _FRESH_ACTIVITY_SECONDS = 0.16
+_REDUCED_GAIN_ENVELOPE = (0.65, 0.35, 0.25, 0.25, 0.35, 0.65)
+
+
+@cache
+def _gain_table(gain):
+    return mixed(bytes(range(256)), b"", gain)
 
 
 @dataclass
@@ -43,8 +51,10 @@ class TimedPause:
 
 
 @contextmanager
-def observe_first_reply(activity, condition, *, hold_seconds=_HOLD_SECONDS):
-    """Pause only unsent first-reply packets in the signed fixture."""
+def observe_first_reply(activity, condition, *, hold_seconds=_HOLD_SECONDS, reductions=None):
+    """Intervene only on unsent first-reply packets in the signed fixture."""
+    if condition == "attenuate" and reductions is None:
+        raise ValueError("attenuation-needs-playback-verification")
     stream = activity.stream()
     buffer = bytearray()
     streak = 0
@@ -53,10 +63,12 @@ def observe_first_reply(activity, condition, *, hold_seconds=_HOLD_SECONDS):
     observed = {}
     first_reply_generation = None
     residual = None
+    attenuation_onset = None
     original_receive = bandwidth_speech_host._Call.receive
     original_reduce = PhoneEcho.reduce
     original_submit = bandwidth_speech_host._Call._submit_audio
     submitted = []
+    reduced = [] if reductions is None else reductions
 
     def reduce(echo, frame, now):
         nonlocal residual
@@ -64,7 +76,7 @@ def observe_first_reply(activity, condition, *, hold_seconds=_HOLD_SECONDS):
         return residual
 
     def receive(call, frame):
-        nonlocal activity_at, streak, residual
+        nonlocal activity_at, attenuation_onset, streak, residual
         residual = None
         original_receive(call, frame)
         if (
@@ -72,6 +84,7 @@ def observe_first_reply(activity, condition, *, hold_seconds=_HOLD_SECONDS):
             or first_reply_generation != call.generation
             or residual is None
             or "pause" in observed
+            or "attenuation" in observed
         ):
             return
         now = time.monotonic()
@@ -92,6 +105,13 @@ def observe_first_reply(activity, condition, *, hold_seconds=_HOLD_SECONDS):
             and _distinct_mixed_tail(words(capture.endpoint.text), (words(capture.reference),))
         ):
             return
+        if condition == "attenuate":
+            attenuation_onset = capture.first_voice_at
+            observed["attenuation"] = {
+                "armed_ms": (now - capture.first_voice_at) * 1000,
+                "estimated_pending_audio_ms": max(0, call.stream.estimated_playback_end - now) * 1000,
+            }
+            return
         observed["pause"] = {
             "detected_onset_to_hold_ms": (now - capture.first_voice_at) * 1000,
             "estimated_pending_audio_ms": max(0, call.stream.estimated_playback_end - now) * 1000,
@@ -108,7 +128,35 @@ def observe_first_reply(activity, condition, *, hold_seconds=_HOLD_SECONDS):
         # Read the metrics from the particular reply being submitted.
         metrics = call.metrics
         samples = metrics.get("submitted_samples", 0)
-        original_submit(call, now)
+        adjustment = observed.get("attenuation")
+        if (
+            adjustment is None
+            or first_reply_generation != call.generation
+            or len(reduced) >= len(_REDUCED_GAIN_ENVELOPE)
+        ):
+            original_submit(call, now)
+        else:
+            original = call.playback
+            chunk = original[: bandwidth_speech_host._PLAY_CHUNK]
+            gain = _REDUCED_GAIN_ENVELOPE[len(reduced)]
+            call.playback = chunk.translate(_gain_table(gain)) + original[len(chunk) :]
+            try:
+                original_submit(call, now)
+            finally:
+                sent = metrics.get("submitted_samples", 0) - samples
+                if sent:
+                    assert sent == len(chunk)
+                    reduced.append((samples, sent, gain))
+                    if len(reduced) == 1:
+                        assert attenuation_onset is not None
+                        adjustment["first_reduced_submission_ms"] = (
+                            time.monotonic() - attenuation_onset
+                        ) * 1000
+                        adjustment["estimated_reduced_playback_ms"] = (
+                            call.stream.estimated_playback_end - sent / 8000 - attenuation_onset
+                        ) * 1000
+                elif len(call.playback) == len(original):
+                    call.playback = original
         if metrics.get("submitted_samples", 0) <= samples:
             return
         if first_reply_generation is None:
@@ -128,12 +176,46 @@ def observe_first_reply(activity, condition, *, hold_seconds=_HOLD_SECONDS):
         gaps = [(right - left) * 1000 for left, right in zip(submitted, submitted[1:])]
         observed["first_reply_max_submission_gap_ms"] = max(gaps, default=None)
         observed.setdefault("pause", None)
+        if "attenuation" in observed:
+            observed["attenuation"]["sample_windows"] = reduced
 
 
-def pause_trial(activity, model, synthesize, opening, case, stimulus, fixed_echo, condition, *, hold_seconds):
-    with observe_first_reply(activity, condition, hold_seconds=hold_seconds) as observed:
+def _expect_reduced(audio, reductions):
+    """Independently transform the expected byte ranges of the original render."""
+    result = bytearray(audio)
+    for offset, samples, gain in reductions:
+        result[offset : offset + samples] = mixed(audio[offset : offset + samples], b"", gain)
+    return bytes(result)
+
+
+def pause_trial(
+    activity,
+    model,
+    synthesize,
+    opening,
+    case,
+    stimulus,
+    fixed_echo,
+    condition,
+    *,
+    hold_seconds,
+    return_echo=False,
+):
+    reductions = []
+    with observe_first_reply(
+        activity, condition, hold_seconds=hold_seconds, reductions=reductions
+    ) as observed:
         result = trace_call(
-            model, synthesize, opening, case, stimulus, return_echo=False, fixed_echo=fixed_echo
+            model,
+            synthesize,
+            opening,
+            case,
+            stimulus,
+            return_echo=return_echo,
+            fixed_echo=fixed_echo,
+            expected_first_reply=(lambda audio: _expect_reduced(audio, reductions))
+            if condition == "attenuate"
+            else None,
         )
     return result | observed
 
@@ -145,9 +227,14 @@ def main():
     parser.add_argument("--waveforms", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
-    parser.add_argument("--condition", choices=("shadow", "activity", "sustained", "words"), required=True)
+    parser.add_argument(
+        "--condition", choices=("shadow", "activity", "sustained", "words", "attenuate"), required=True
+    )
     parser.add_argument("--hold-ms", type=int, choices=(240, 300), default=300)
     parser.add_argument("--echo-gain", type=float, choices=(0.29, 0.46), default=0.46)
+    parser.add_argument(
+        "--return-echo", action="store_true", help="Feed back received reply packets continuously"
+    )
     parser.add_argument("--case", action="append", choices=sorted(_EXPECTED.keys() | _CONTROLS))
     args = parser.parse_args()
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
@@ -162,7 +249,7 @@ def main():
     fixtures = [(case, phone(pcm)) for case, pcm in load_cases(args.waveforms) if case["case"] in selected]
     assert {case["case"] for case, _ in fixtures} == selected
     schedule = "jump-then-hold" if args.echo_gain == 0.46 else "lag-then-catch-up"
-    fixed_echo = (640, args.echo_gain, schedule)
+    fixed_echo = None if args.return_echo else (640, args.echo_gain, schedule)
     failures = 0
     with args.output.open("x", encoding="utf-8") as report, WindowsPhoneSynthesizer() as synthesize:
         synthesize.prepare()
@@ -180,6 +267,7 @@ def main():
                     fixed_echo,
                     args.condition,
                     hold_seconds=args.hold_ms / 1000,
+                    return_echo=args.return_echo,
                 )
             except (AssertionError, TimeoutError, ConnectionClosed) as error:
                 failures += 1
@@ -187,7 +275,11 @@ def main():
             report.write(json.dumps({"condition": args.condition, "fixed_echo": fixed_echo, **result}) + "\n")
             report.flush()
             print(
-                case["case"], args.condition, result.get("pause"), result.get("fixture_failure"), flush=True
+                case["case"],
+                args.condition,
+                result.get("attenuation", result.get("pause")),
+                result.get("fixture_failure"),
+                flush=True,
             )
     if failures:
         raise SystemExit(1)

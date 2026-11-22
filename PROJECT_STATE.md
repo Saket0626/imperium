@@ -1,5 +1,14 @@
 # VANCE project state
 
+## Active increment — measure a brief volume reduction during phone overlap
+
+- The signed local harness verifies outgoing volume and sample order with
+  fixed and continuous returned audio. It completed 24 synthetic calls.
+- Genuine interruptions began reducing volume in 94–166 ms. Continuous
+  echo had the same 740 ms median clear time in both arms. Five of six
+  intervention controls received unwanted volume changes. Keep this arm
+  in the lab. Live carrier verification and the 300 ms target remain open.
+
 ## Active increment — keep retired phone calls closed after resume
 
 - Priority mute and entry into `drycrew` expire existing carrier call
