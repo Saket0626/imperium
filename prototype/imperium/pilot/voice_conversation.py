@@ -175,10 +175,30 @@ def respond(
         return reply, None
     revision = revisions.for_turn(pilot.store, account_id, event_id)
     mail_repair = revisions.preproposal_mail_action(pilot, account_id, event_id, revision, text)
-    if mail_repair is not None:
+    date_repair = None
+    if mail_repair is None and revision and revision["state"] == "before-proposal":
+        from .calendar_plan import clarification, preproposal_date_for_turn
+
+        try:
+            date_repair = preproposal_date_for_turn(pilot, account, event_id, revision)
+        except ProviderError as error:
+            if not current():
+                raise ProviderError("voice-turn-interrupted") from None
+            return clarification(error), None
+    if mail_repair is not None or date_repair is not None:
+        if mail_repair is not None:
+            name, arguments = "gmail.send", mail_repair
+            details = {"mail_repair": True}
+            path, subject = "literal-mail-correction", "draft"
+        else:
+            assert date_repair is not None
+            action, metadata = date_repair
+            name, arguments = action["name"], action["arguments"]
+            details = {"calendar_plan": metadata}
+            path, subject = "calendar-date-correction", "Calendar request"
         began = time.monotonic()
         action_id, transport = _propose_review(
-            pilot, account, event_id, "gmail.send", mail_repair, current=current, mail_repair=True
+            pilot, account, event_id, name, arguments, current=current, **details
         )
         if transport is None:
             return _REVIEW_ROUTE_UNAVAILABLE, None
@@ -186,10 +206,10 @@ def respond(
             raise ProviderError("voice-turn-interrupted")
         if timings is not None:
             timings["proposal_ms"] = (time.monotonic() - began) * 1000
-            timings["planning_path"] = "literal-mail-correction"
+            timings["planning_path"] = path
         review_route = "by SMS" if transport == "SMS" else f"in your {transport} thread"
         return render_event(
-            "proposed", f"The corrected draft is ready for review {review_route}.", preferences, "voice"
+            "proposed", f"The corrected {subject} is ready for review {review_route}.", preferences, "voice"
         ), action_id
     preflight = revisions.reply_before_model(revision, preferences=preferences, channel="voice")
     if preflight is not None:

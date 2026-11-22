@@ -489,6 +489,54 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertFalse(self.store.approve("owner", action))
         self.assertEqual(self.http.calls, [])
 
+    def preproposal_calendar_voice_review(self):
+        self.pilot.reasoner = SimpleNamespace(respond=lambda **_: self.fail("unexpected model request"))
+        original = "Schedule Practice for Thursday, November 19, 2026 from 2 PM to 2:30 PM."
+        self.intake("original-booking", original)
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        correction = "Actually, Friday of that week."
+        response = session.generate(correction, *session.begin(correction))
+        self.assertEqual(response["timing"]["planning_path"], "calendar-date-correction")
+        self.assertIn("iMessage thread", response["text"])
+        return response["action_id"], original
+
+    def test_one_turn_voice_date_correction_uses_a_fresh_native_calendar_review(self):
+        action, _ = self.preproposal_calendar_voice_review()
+        self.drain()
+        ((review, body),) = self.outbox
+        self.assertIn("2026-11-20T14:00:00-06:00", body)
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
+        self.intake("approve-repaired-calendar", f"APPROVE {action}")
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(self.http.create_count, 1)
+        self.assertFalse(self.sms_attempts)
+
+    def test_native_calendar_repair_review_rechecks_its_original_after_preparing_the_route(self):
+        action, original = self.preproposal_calendar_voice_review()
+        erased = []
+
+        def erase_original():
+            with self.store.db() as db:
+                erased.append(
+                    db.execute(
+                        "DELETE FROM messages WHERE account_id='owner' AND role='user' AND content=?",
+                        (original,),
+                    ).rowcount
+                )
+
+        self.prepare_hook = erase_original
+        self.drain()
+        self.assertEqual(erased, [1])
+        self.assertFalse(self.outbox)
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.http.calls, [])
+        self.assertFalse(self.sms_attempts)
+
     def test_calendar_lookup_preserves_exact_window_and_native_receipt(self):
         self.plan = {
             "action": {

@@ -15,6 +15,7 @@ from .contracts import ProviderError
 
 VERSION = 3
 CLOCK_FOLLOWUP_VERSION = 4
+PREPROPOSAL_REPAIR_VERSION = 5
 CLOCK_QUESTION = "calendar-clock-question"
 CLOCK_QUESTION_REPLY = "What are the final start and end times, including AM or PM or 24-hour time? No new calendar action was queued."
 PERIOD_QUESTION = "calendar-period-question"
@@ -105,10 +106,27 @@ _DIRECT_AVAILABILITY = re.compile(
     rf"(?:\s+{_DIRECT_RANGE})?{_DIRECT_ZONE}[.!?]?",
     re.IGNORECASE,
 )
-_ABSOLUTE_AVAILABILITY = re.compile(
-    rf"{_POLITE_REQUEST}check (?:my |the )?(?:primary )?calendar\s+(?:on\s+)?{_DATE_REPAIR.pattern}"
+_ABSOLUTE_WINDOW = (
+    rf"{_DATE_REPAIR.pattern}"
     rf"\s+(?:from|between)\s+(?P<start>{_OWNER_CLOCK})\s+(?:to|until|through|and|[-–—])\s+"
-    rf"(?P<end>{_OWNER_CLOCK}){_DIRECT_ZONE}[.!?]?",
+    rf"(?P<end>{_OWNER_CLOCK}){_DIRECT_ZONE}"
+)
+_ABSOLUTE_AVAILABILITY = re.compile(
+    rf"{_POLITE_REQUEST}check (?:my |the )?(?:primary )?calendar\s+(?:on\s+)?{_ABSOLUTE_WINDOW}[.!?]?",
+    re.IGNORECASE,
+)
+_ABSOLUTE_BOOKING = re.compile(
+    rf"{_POLITE_REQUEST}(?:schedule|book)\s+(?P<title>[\w][\w -]{{0,79}}?)\s+(?:for|on)\s+"
+    rf"{_ABSOLUTE_WINDOW}(?:,\s+no (?:invitees|attendees|notifications))?[.!?]?",
+    re.IGNORECASE,
+)
+_DATE_CHANGE_START = r"(?:(?:on|move (?:it|that) to|change (?:it|that) to)\s+)?"
+_DATE_CHANGE_END = r"(?:(?:[,;]\s*|\s+)(?:at (?:the )?same time|same time|keep (?:the )?time))?[.!?]?"
+_ABSOLUTE_DATE_CHANGE = re.compile(
+    rf"{_DATE_CHANGE_START}{_DATE_REPAIR.pattern}{_DATE_CHANGE_END}", re.IGNORECASE
+)
+_ANCHORED_WEEKDAY_CHANGE = re.compile(
+    rf"{_DATE_CHANGE_START}(?P<weekday>{_WEEKDAYS})\s+(?:of|in)\s+that\s+(?:same\s+)?week{_DATE_CHANGE_END}",
     re.IGNORECASE,
 )
 _DIRECT_BOOKING = re.compile(
@@ -193,6 +211,10 @@ def clarification(error):
         return "Which exact calendar date should I use? The message and its arrival fall on different dates."
     if error.code == "calendar-absolute-date-invalid":
         return "Which exact calendar date should I use? The date or weekday in your request doesn't match."
+    if error.code == "calendar-repair-duration-changed":
+        return "The clock change affects the duration. Which exact start and end times should I use?"
+    if error.code == "calendar-repair-week-boundary-unverified":
+        return "Which exact calendar date do you mean for that week?"
     if error.code == "calendar-plan-timezone-changed":
         return "Your default timezone changed while that request was waiting. Which timezone should I use? No new calendar action was queued."
     if error.code == "calendar-wall-time-needs-clarification":
@@ -1289,6 +1311,27 @@ def clock_answer_action(pilot, account, event_id, text):
     }
 
 
+def _absolute_window_plan(match, operation):
+    try:
+        day = _absolute_date(match)
+    except ValueError:
+        raise ProviderError("calendar-absolute-date-invalid") from None
+    start, end = _owner_clock_range(match["start"], match["end"])
+    fields = {
+        "operation": operation,
+        "day": {"kind": "date", "value": day.isoformat()},
+        "start_time": start,
+        "end_time": end,
+    }
+    if operation == "calendar.create":
+        fields["summary"] = match["title"]
+    else:
+        fields["calendar_ids"] = ["primary"]
+    if match["zone"]:
+        fields["timezone"] = match["zone"]
+    return {"name": NAME, "arguments": fields}
+
+
 def absolute_availability_action(pilot, account, event_id, text):
     """Use a complete absolute primary-calendar read from the current owner turn."""
     match = _ABSOLUTE_AVAILABILITY.fullmatch(text)
@@ -1301,21 +1344,102 @@ def absolute_availability_action(pilot, account, event_id, text):
         return None
     if not 0 <= pilot.store.clock() - source["created"] < 86400:
         raise ProviderError("calendar-plan-needs-fresh-review")
+    return _absolute_window_plan(match, "calendar.availability")
+
+
+def preproposal_date_plan(db, account_id, event_id, owner_timezone, capabilities):
+    """Carry a complete original Calendar window into one explicit date-only repair."""
+    from .revisions import REPAIR, preproposal_source
+
+    correction = source_turn(db, account_id, event_id)
+    if correction is None:
+        return None
+    repair = REPAIR.fullmatch(correction["content"].strip())
+    if repair is None:
+        return None
+    change = _ABSOLUTE_DATE_CHANGE.fullmatch(repair[1].strip())
+    weekday_change = _ANCHORED_WEEKDAY_CHANGE.fullmatch(repair[1].strip())
+    if change is None and weekday_change is None:
+        return None
+    original = preproposal_source(db, account_id, event_id, correction["content"])
+    if original is None:
+        return None
+    operation = "calendar.availability"
+    match = _ABSOLUTE_AVAILABILITY.fullmatch(original["content"].strip())
+    if match is None:
+        operation = "calendar.create"
+        match = _ABSOLUTE_BOOKING.fullmatch(original["content"].strip())
+        if match is None or _OTHER_SCHEDULE.search(match["title"]):
+            return None
+    if not _supports_window(operation, capabilities):
+        return None
+    if not match["zone"] and (
+        original["intake_timezone"] != owner_timezone or correction["intake_timezone"] != owner_timezone
+    ):
+        raise ProviderError("calendar-plan-timezone-changed")
+    proposal = _absolute_window_plan(match, operation)
     try:
-        day = _absolute_date(match)
-    except ValueError:
+        if change is not None:
+            chosen = _absolute_date(change)
+        else:
+            assert weekday_change is not None
+            prior_date = date.fromisoformat(proposal["arguments"]["day"]["value"])
+            old_weekday = prior_date.weekday()
+            chosen_weekday = WEEKDAYS.index(weekday_change["weekday"].casefold())
+            if old_weekday != chosen_weekday and 6 in (old_weekday, chosen_weekday):
+                raise ProviderError("calendar-repair-week-boundary-unverified")
+            chosen = prior_date + timedelta(days=chosen_weekday - old_weekday)
+    except (ValueError, OverflowError):
         raise ProviderError("calendar-absolute-date-invalid") from None
-    start, end = _owner_clock_range(match["start"], match["end"])
-    fields = {
-        "operation": "calendar.availability",
-        "day": {"kind": "date", "value": day.isoformat()},
-        "start_time": start,
-        "end_time": end,
-        "calendar_ids": ["primary"],
-    }
-    if match["zone"]:
-        fields["timezone"] = match["zone"]
-    return {"name": NAME, "arguments": fields}
+    before, _ = compile_plan(
+        proposal,
+        anchor=original["created"],
+        owner_timezone=owner_timezone,
+        event_id=original["event_id"],
+        capabilities=capabilities,
+    )
+    proposal["arguments"]["day"] = {"kind": "date", "value": chosen.isoformat()}
+    planned, metadata = compile_plan(
+        proposal,
+        anchor=correction["created"],
+        owner_timezone=owner_timezone,
+        event_id=event_id,
+        capabilities=capabilities,
+    )
+    keys = ("start", "end") if operation == "calendar.create" else ("time_min", "time_max")
+
+    def duration(action):
+        start, end = (datetime.fromisoformat(action["arguments"][key]).timestamp() for key in keys)
+        return end - start
+
+    if duration(before) != duration(planned):
+        raise ProviderError("calendar-repair-duration-changed")
+    metadata.update(
+        version=PREPROPOSAL_REPAIR_VERSION,
+        source_digest=hashlib.sha256(correction["content"].encode()).hexdigest(),
+        original_source_digest=original["source_digest"],
+    )
+    return planned, metadata
+
+
+def preproposal_date_for_turn(pilot, account, event_id, revision):
+    from .store import encode
+
+    if not revision or revision["state"] != "before-proposal":
+        return None
+    account_id = account["id"]
+    with pilot.store.read_db() as db:
+        planned = preproposal_date_plan(
+            db, account_id, event_id, account["timezone"], pilot.model_capabilities(account_id)
+        )
+    if planned is None:
+        return None
+    action, metadata = planned
+    if len(action["name"] + encode(action["arguments"])) > 1000:
+        return None
+    if not 0 <= pilot.store.clock() - metadata["anchor"] < 86400:
+        raise ProviderError("calendar-plan-needs-fresh-review")
+    return planned
 
 
 def for_turn(store, account, event_id, action, capabilities, *, revision=False, bound_clock_answer=False):
@@ -1611,6 +1735,18 @@ def validate_dispatch(store, task):
                 db, task["account_id"], task["id"], task["args"]["name"], task["args"]["arguments"]
             ):
                 raise ValueError()
+            if metadata["version"] == PREPROPOSAL_REPAIR_VERSION:
+                if not saved or json.loads(saved[0]) != task["args"]:
+                    raise ValueError()
+                store._calendar_proof(
+                    db,
+                    task["account_id"],
+                    metadata["source_event_id"],
+                    task["args"]["name"],
+                    task["args"]["arguments"],
+                    metadata,
+                )
+                return
             followup = (
                 clock_followup(db, task["account_id"], metadata["source_event_id"], account["timezone"])
                 if metadata["version"] == CLOCK_FOLLOWUP_VERSION

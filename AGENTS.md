@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest exact Calendar repair evidence in docs/action-corrections.md.
+  A complete pending Calendar window can carry its clock and zone
+  into a verified date correction. Fresh review and both source turns
+  are required. Owner disabled, $0.
+
 - Latest exact mail repair evidence in docs/action-corrections.md.
   A complete pending draft can carry its address and unchanged field
   into one quoted correction. A fresh review and both owner sources

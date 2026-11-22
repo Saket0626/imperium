@@ -457,6 +457,25 @@ class Pilot:
             return self.store.propose(
                 task, "gmail.send", mail_repair, False, source_current=messages_current, mail_repair=True
             )
+        if revision and revision["state"] == "before-proposal":
+            from .calendar_plan import clarification, preproposal_date_for_turn
+
+            try:
+                date_repair = preproposal_date_for_turn(self, account, task["args"]["event_id"], revision)
+            except ProviderError as error:
+                if not messages_current():
+                    raise ProviderError("text-authority-changed") from None
+                return self._reply(task, clarification(error))
+            if date_repair is not None:
+                action, metadata = date_repair
+                return self.store.propose(
+                    task,
+                    action["name"],
+                    action["arguments"],
+                    False,
+                    source_current=messages_current,
+                    calendar_plan=metadata,
+                )
         preflight = revisions.reply_before_model(revision, preferences=account["preferences"])
         if preflight is not None:
             return self._reply(task, preflight)

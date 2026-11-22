@@ -94,8 +94,53 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 ./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.revisions as r; assert '.whl' in r.__file__; unittest.main(module=None)" -q test_pilot_draft_review test_pilot_revisions test_pilot_messages test_pilot_service test_pilot_rbm_runtime test_pilot_bandwidth_integration test_pilot_local_voice test_pilot_privacy test_pilot_google_review test_pilot_calendar_plan
 ```
 
-Next, carry an exact Calendar window into a date correction before its
-first review, with the same source and approval checks.
+## Correct an exact Calendar date before the first review
+
+A date-only correction can keep the exact times from a pending
+primary-calendar check or a simple booking. The earlier request must
+already name a full date and an unambiguous start and end. The
+correction can give a full date or a weekday anchored to the original
+week, as in `Actually, Friday of that week.` The new review shows the
+exact date, clock times and UTC offsets. A simple booking keeps its original
+title and uses the existing defaults for guests and notifications.
+The new proposal always needs fresh approval.
+
+A bare weekday leaves the full request clarification available.
+Week-boundary ambiguity and a change in elapsed duration across a
+clock change prompt for the exact detail. If the original used the
+account default zone, that zone must still agree with both saved turns.
+The host recompiles the payload from both sources at review, approval
+and dispatch. A deleted source can stop both the queued review and the
+approved operation before provider submission.
+
+The earlier wheel failed to prepare either of the matched text and
+voice reviews. The new source fixtures verified an exact booking and
+an exact availability read after approval. A local voice transcript
+changed Thursday to Friday in one turn, preserved the clock, and
+produced one Calendar fixture event after an exact iMessage review
+and fresh approval. No model request was needed in those fixtures.
+An erased origin held a native review after endpoint resolution, and
+erasure after approval held the provider call. These checks use
+fixture transport and provider state. The actual call and handset
+remain open. Owner task disabled and spend was $0.
+
+Three additional signed Bandwidth fixture runs each retired the
+original request and verified one FreeBusy read for the exact Friday
+window after approval. The local median to delivered fixture review
+was 158 ms with the model unavailable.
+Source passed 135 focused tests and the exact package passed 349.
+All 158 packaged runtime paths matched source.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/exact-pending-calendar-repair
+$wheel = Get-Item .vance/wheels/exact-pending-calendar-repair/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe .vance/benchmark-pending-calendar-repair.py .vance/pending-calendar-repair-repeat.json
+./.vance/activity-env/Scripts/python.exe -c "import unittest, imperium.pilot.calendar_plan as c; assert '.whl' in c.__file__; unittest.main(module=None)" -q test_pilot_calendar_plan test_pilot_revisions test_pilot_draft_review test_pilot_messages test_pilot_service test_pilot_rbm_runtime test_pilot_bandwidth_integration test_pilot_local_voice test_pilot_privacy test_pilot_google_review
+```
+
+Next, exercise the one-turn correction with phone-quality speech and
+the bound review during tool wait and playback interruption.
 
 ## User behavior
 

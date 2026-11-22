@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — move an exact pending Calendar window in one turn
+
+- A complete pending primary-calendar check or simple booking can keep
+  its clock and zone through an explicit date correction before review.
+  An anchored weekday also works when the week boundary is unambiguous.
+  Both sources and a fresh exact review guard dispatch.
+- A local voice transcript moved Thursday to Friday. Fresh approval
+  after the iMessage fixture review produced a single Calendar fixture
+  event. Separate tests verified the exact read, clock-change and
+  weekday clarification, and source loss before review and dispatch.
+- Source passed 135 tests and the exact package passed 349. Three
+  signed text fixtures verified the exact Friday availability window.
+- Owner disabled, $0. Next, exercise acoustic correction and the review
+  during a tool wait. Live handset and physical call evidence remain open.
+  [Calendar repair evidence](docs/action-corrections.md#correct-an-exact-calendar-date-before-the-first-review)
+
 ## Active increment — correct one exact mail field before the first review
 
 - A quoted subject or body edit can complete a pending, fully specified

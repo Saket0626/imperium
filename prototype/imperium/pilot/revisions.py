@@ -201,20 +201,13 @@ def _prepare_unproposed_correction(store, db, account_id, epoch, previous_event,
     return revision_id
 
 
-def preproposal_mail_fields(db, account_id, event_id, text):
-    """Rebuild a single literal mail edit from its two authenticated sources."""
-    from .policy import owner_mail_literals
+def preproposal_source(db, account_id, event_id, text):
+    """Resolve the earlier owner request explicitly retired by this correction."""
     from .presence import current_db
 
-    repair = REPAIR.fullmatch(text.strip())
-    change = _EXACT_MAIL_CHANGE.fullmatch(repair[1].strip()) if repair else None
-    if change is None:
-        return None
-    edits = literal_fields(change[0])
-    if set(edits) != {change[1].casefold()}:
-        return None
     rows = db.execute(
-        "SELECT h.task_id,m.event_id,m.content,json_extract(h.detail,'$.source_digest') AS source_digest "
+        "SELECT h.task_id,m.event_id,m.content,m.created,m.intake_timezone,"
+        "json_extract(h.detail,'$.source_digest') AS source_digest "
         "FROM action_revisions r JOIN accounts a ON a.id=r.account_id "
         "JOIN activity h ON h.account_id=r.account_id AND h.event='cancelled' "
         "AND json_extract(h.detail,'$.correction')=r.event_id "
@@ -235,6 +228,23 @@ def preproposal_mail_fields(db, account_id, event_id, text):
         or not current_db(db, account_id, row["event_id"])
         or not current_db(db, account_id, event_id)
     ):
+        return None
+    return row
+
+
+def preproposal_mail_fields(db, account_id, event_id, text):
+    """Rebuild a single literal mail edit from its two authenticated sources."""
+    from .policy import owner_mail_literals
+
+    repair = REPAIR.fullmatch(text.strip())
+    change = _EXACT_MAIL_CHANGE.fullmatch(repair[1].strip()) if repair else None
+    if change is None:
+        return None
+    edits = literal_fields(change[0])
+    if set(edits) != {change[1].casefold()}:
+        return None
+    row = preproposal_source(db, account_id, event_id, text)
+    if row is None:
         return None
     original = owner_mail_literals(row["content"])
     if set(original) != {"to", "subject", "body"}:

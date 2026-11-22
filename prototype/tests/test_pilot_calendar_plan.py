@@ -101,6 +101,108 @@ class CalendarPlanTests(unittest.TestCase):
         self.assertEqual(current["id"], task["id"])
         return current
 
+    def pending_date_repair(self, original, correction):
+        self.pilot.daily_model_calls = 0
+        self.model.ready = lambda: False
+        self.assertEqual(self.store.receive("owner", "old-window", original), "accepted")
+        self.now += 1
+        self.assertEqual(self.store.receive("owner", "date-correction", correction), "accepted")
+        retired = self.store.task(identity("owner", "conversation", "old-window"))
+        self.assertEqual(retired["state"], "cancelled")
+        self.assertTrue(self.pilot.run_once())
+        repaired = self.store.task(identity("owner", "conversation", "date-correction"))
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.http.calls, [])
+        return repaired["result"]
+
+    def test_preproposal_date_correction_preserves_a_bookings_clock_and_requires_review(self):
+        self.store.grant("owner", "calendar.create", {}, self.now + 3600)
+        result = self.pending_date_repair(
+            "Schedule Practice for Friday, January 1, 2027 from 2 PM to 2:30 PM.",
+            "Actually, Saturday, January 2, 2027 at the same time.",
+        )
+        task = self.store.task(result["action"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertTrue(task["args"]["approval_required"])
+        self.assertEqual(
+            task["args"]["arguments"],
+            {
+                "summary": "Practice",
+                "start": "2027-01-02T14:00:00-06:00",
+                "end": "2027-01-02T14:30:00-06:00",
+                "timezone": "America/Chicago",
+                "calendar_id": "primary",
+                "attendees": [],
+                "send_updates": "none",
+            },
+        )
+        self.pilot._action(self.running(task))
+        self.assertEqual(self.store.task(task["id"])["state"], "verified")
+        self.assertEqual(self.http.create_count, 1)
+        self.assertFalse(self.store.approve("owner", task["id"]))
+
+    def test_preproposal_date_correction_rejects_changes_to_elapsed_duration(self):
+        result = self.pending_date_repair(
+            "Check my calendar March 13, 2027 from 1:30 AM to 3:30 AM in America/Chicago.",
+            "Actually, March 14, 2027 at the same time.",
+        )
+        self.assertNotIn("action", result)
+        self.assertIn("affects the duration", result["reply"])
+
+    def test_preproposal_date_correction_asks_when_the_weekday_conflicts(self):
+        result = self.pending_date_repair(
+            "Check my calendar January 1, 2027 from 9 AM to 10 AM.",
+            "Actually, Friday, January 2, 2027 at the same time.",
+        )
+        self.assertNotIn("action", result)
+        self.assertIn("Which exact calendar date", result["reply"])
+
+    def test_preproposal_date_correction_asks_for_an_anchor_for_a_bare_weekday(self):
+        result = self.pending_date_repair(
+            "Schedule Practice for Friday, January 1, 2027 from 2 PM to 2:30 PM.",
+            "Actually, Saturday.",
+        )
+        self.assertNotIn("action", result)
+        self.assertIn("full updated details", result["reply"])
+
+    def test_preproposal_date_correction_clarifies_an_ambiguous_week_boundary(self):
+        result = self.pending_date_repair(
+            "Schedule Practice for Friday, January 1, 2027 from 2 PM to 2:30 PM.",
+            "Actually, Sunday of that week.",
+        )
+        self.assertNotIn("action", result)
+        self.assertIn("Which exact calendar date", result["reply"])
+
+    def test_preproposal_date_correction_rechecks_source_before_provider_dispatch(self):
+        result = self.pending_date_repair(
+            "Check my calendar January 1, 2027 from 9 AM to 10 AM in America/New_York.",
+            "Actually, January 2, 2027, same time.",
+        )
+        task = self.store.task(result["action"])
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2027-01-02T09:00:00-05:00")
+        claimed = self.running(task)
+        with self.store.db() as db:
+            db.execute("DELETE FROM messages WHERE account_id='owner' AND event_id='old-window'")
+        with self.assertRaisesRegex(ProviderError, "calendar-plan-needs-fresh-review"):
+            self.pilot._action(claimed)
+        self.assertEqual(self.http.calls, [])
+
+    def test_preproposal_date_correction_verifies_the_exact_availability_window(self):
+        result = self.pending_date_repair(
+            "Check my calendar January 1, 2027 from 9 AM to 10 AM in America/New_York.",
+            "Actually, January 3, 2027.",
+        )
+        task = self.store.task(result["action"])
+        self.assertEqual(task["state"], "proposed")
+        self.pilot._action(self.running(task))
+        self.assertEqual(self.store.task(task["id"])["state"], "verified")
+        [(method, url, request)] = self.http.calls
+        self.assertEqual(method, "POST")
+        self.assertTrue(url.endswith("/freeBusy"))
+        self.assertEqual(request["json"]["items"], [{"id": "primary"}])
+        self.assertEqual(request["json"]["timeMin"], "2027-01-03T09:00:00-05:00")
+        self.assertEqual(request["json"]["timeMax"], "2027-01-03T10:00:00-05:00")
+
     def test_date_arithmetic_year_leap_day_and_explicit_calendar_week(self):
         self.assertEqual(self.compiled({"kind": "tomorrow"})["time_min"], "2027-01-01T09:00:00-06:00")
         self.assertEqual(

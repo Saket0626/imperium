@@ -1439,6 +1439,11 @@ class Store:
                     "body": review,
                     **({"mail_repair_review": action_id} if mail_repair else {}),
                     **(
+                        {"calendar_repair_review": action_id}
+                        if calendar_plan and "original_source_digest" in calendar_plan
+                        else {}
+                    ),
+                    **(
                         {
                             "calendar_review_action": action_id,
                             "calendar_review_digest": saved["calendar_plan"]["payload_digest"],
@@ -1521,28 +1526,51 @@ class Store:
         # Older linked actions still have to agree with their original quoted fields.
         return "mail_literal" not in args or proof == {"mail_literal": args["mail_literal"]}
 
-    def _mail_repair_review_current(self, db, account_id, epoch, action_id):
+    def _repair_review_current(self, db, account_id, row):
+        mail, calendar = row["mail_repair_review"], row["calendar_repair_review"]
+        action_id = mail or calendar
         if action_id is None:
             return True
-        row = db.execute(
+        action = db.execute(
             "SELECT args FROM tasks WHERE id=? AND account_id=? AND kind='action' "
             "AND state='proposed' AND epoch=? AND expires>?",
-            (action_id, account_id, epoch, self.clock()),
+            (action_id, account_id, row["epoch"], self.clock()),
         ).fetchone()
-        if row is None:
+        if action is None:
             return False
-        args = json.loads(row[0])
-        proof = args.get("mail_literal")
-        return (
-            type(proof) is dict
-            and "original_source_digest" in proof
-            and self._mail_literal_valid(db, account_id, action_id, args)
-        )
+        args = json.loads(action[0])
+        if mail is not None:
+            proof = args.get("mail_literal")
+            return (
+                type(proof) is dict
+                and "original_source_digest" in proof
+                and self._mail_literal_valid(db, account_id, action_id, args)
+            )
+        from .contracts import ProviderError
+        from .calendar_plan import PREPROPOSAL_REPAIR_VERSION
+
+        proof = args.get("calendar_plan")
+        if type(proof) is not dict or proof.get("version") != PREPROPOSAL_REPAIR_VERSION:
+            return False
+        try:
+            self._calendar_proof(
+                db, account_id, proof["source_event_id"], args["name"], args["arguments"], proof
+            )
+        except (KeyError, ProviderError):
+            return False
+        return True
 
     def _calendar_proof(self, db, account_id, event_id, name, args, metadata):
         if metadata is None:
             return
-        from .calendar_plan import CLOCK_FOLLOWUP_VERSION, clock_followup, source_turn, validate_saved
+        from .calendar_plan import (
+            CLOCK_FOLLOWUP_VERSION,
+            PREPROPOSAL_REPAIR_VERSION,
+            clock_followup,
+            preproposal_date_plan,
+            source_turn,
+            validate_saved,
+        )
         from .google import CAPABILITIES
         from .privacy import blocked
         from .contracts import ProviderError
@@ -1556,6 +1584,11 @@ class Store:
             raise ProviderError("calendar-plan-source-unavailable")
         if not 0 <= self.clock() - source[1] < 86400:
             raise ProviderError("calendar-plan-needs-fresh-review")
+        if type(metadata) is dict and metadata.get("version") == PREPROPOSAL_REPAIR_VERSION:
+            expected = preproposal_date_plan(db, account_id, event_id, account[0], CAPABILITIES)
+            if expected != ({"name": name, "arguments": args}, metadata):
+                raise ProviderError("calendar-plan-needs-fresh-review")
+            return
         validate_saved(
             metadata,
             name,
@@ -1668,6 +1701,9 @@ class Store:
             self._calendar_proof(db, task["account_id"], task["args"]["event_id"], name, args, calendar_plan)
             if calendar_plan and "clock_question" in calendar_plan:
                 review_policy = "calendar-clock-followup-v1"
+            calendar_repair = calendar_plan and "original_source_digest" in calendar_plan
+            if calendar_repair:
+                review_policy = "calendar-before-proposal-repair-v1"
             from .presence import current_db
 
             if not current_db(db, task["account_id"], task["id"]):
@@ -1730,6 +1766,7 @@ class Store:
                 {
                     "body": reply,
                     **({"mail_repair_review": action_id} if mail_repair else {}),
+                    **({"calendar_repair_review": action_id} if calendar_repair else {}),
                     **({"queued_action": action_id} if queued else {}),
                     **(
                         {
@@ -1893,7 +1930,8 @@ class Store:
                     return False
             row = db.execute(
                 "SELECT t.args,t.approved_until,t.approval_binding,t.action_digest,t.epoch,"
-                "json_extract(t.args,'$.mail_repair_review') AS mail_repair_review "
+                "json_extract(t.args,'$.mail_repair_review') AS mail_repair_review,"
+                "json_extract(t.args,'$.calendar_repair_review') AS calendar_repair_review "
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.account_id=? AND t.kind=? AND t.lease=? AND t.state='running' "
                 "AND t.lease_until>? AND a.enabled=1 AND t.epoch=a.epoch "
@@ -1903,9 +1941,7 @@ class Store:
             if row is None:
                 return False
             if task["kind"] == "sms":
-                return self._mail_repair_review_current(
-                    db, task["account_id"], row["epoch"], row["mail_repair_review"]
-                )
+                return self._repair_review_current(db, task["account_id"], row)
             if task["kind"] != "action":
                 return True
             digest = _action_digest(task["account_id"], task["id"], task["args"])
@@ -2003,7 +2039,8 @@ class Store:
             row = db.execute(
                 "SELECT a.preferences,a.sms_provider,a.provider_account,a.provisioned,a.timezone,a.owner,"
                 "t.sms_previous,t.stage,t.sms_review_action,t.expires,t.epoch,"
-                "json_extract(t.args,'$.mail_repair_review') AS mail_repair_review "
+                "json_extract(t.args,'$.mail_repair_review') AS mail_repair_review,"
+                "json_extract(t.args,'$.calendar_repair_review') AS calendar_repair_review "
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.lease=? AND t.state='running' AND t.lease_until>? "
                 "AND a.enabled=1 AND a.epoch=t.epoch",
@@ -2023,9 +2060,7 @@ class Store:
 
             if blocked(db, task["account_id"], task["id"]):
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
-            if not self._mail_repair_review_current(
-                db, task["account_id"], row["epoch"], row["mail_repair_review"]
-            ):
+            if not self._repair_review_current(db, task["account_id"], row):
                 return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
             if (
                 task["args"].get("waiting_for_model")
