@@ -14,6 +14,7 @@ from imperium.pilot.reasoning import Cancellation
 from imperium.pilot.voice_interruption import uncertain_transcript, words
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
 from probe_bandwidth_interruptions import voiced_extent
+from probe_phone_echo import mixed
 from probe_phone_recognition_repeats import _EXPECTED, trace_call
 from probe_voice_faults import phone
 from probe_voice_interruptions import load_cases
@@ -21,6 +22,13 @@ from probe_voice_interruptions import load_cases
 
 _ECHO = {"steady": (640, 0.35, "steady"), "shifted": (640, 0.46, "jump-then-hold")}
 _SUBSTITUTIONS_MS = ((0, 160), (0, 320), (0, 480), (0, 640), (160, 320), (160, 480))
+_HELD_OUT = (
+    ("quiet-studio-question", "Could you check whether the studio is free?", "David", 0.38, "could you"),
+    ("quiet-do-not-cancel", "Please do not cancel my appointment.", "Zira", 0.32, "please do not"),
+    ("quiet-keep-thursday", "No, keep the Thursday booking.", "David", 0.36, "no keep"),
+    ("quiet-change-to-friday", "Actually, Friday at half past three.", "Zira", 0.36, "actually friday"),
+    ("quiet-confirm-time", "Did you say quarter past three?", "David", 0.32, "did you say"),
+)
 
 
 def raw_span(frames, start, end):
@@ -122,15 +130,51 @@ def grade_admission(result, expected):
     return "exact-first-capture" if turns else "missed"
 
 
+def fixtures(args, synthesize):
+    if args.held_out:
+        for name, text, voice, gain, leading in _HELD_OUT:
+            original = synthesize(
+                {"text": text, "voice": {"voice_id": f"sapi:Microsoft {voice} Desktop"}}, Cancellation()
+            )
+            quiet = mixed(original, b"", gain)
+            repeat = original if args.repeat_level == "full" else quiet
+            # These fixtures are generated at the phone boundary, already in PCMU.
+            case = {
+                "case": name,
+                "expected_interrupt": True,
+                "sha256": None,
+                "generated_pcmu_sha256": sha256(original).hexdigest(),
+                "caller_gain": gain,
+                "voice": voice,
+            }
+            yield case, quiet, words(text), words(leading), repeat
+    else:
+        for case, wave in load_cases(args.waveforms):
+            if case["case"] in _EXPECTED:
+                stimulus = phone(wave)
+                yield (
+                    case,
+                    stimulus,
+                    _EXPECTED[case["case"]],
+                    None,
+                    stimulus if case["case"] == "quiet" else None,
+                )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
-    parser.add_argument("--waveforms", type=Path, required=True)
+    corpus = parser.add_mutually_exclusive_group(required=True)
+    corpus.add_argument("--waveforms", type=Path)
+    corpus.add_argument("--held-out", action="store_true", help="Synthesize fresh quiet phrases locally")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
-    parser.add_argument("--echo", choices=tuple(_ECHO), required=True)
+    parser.add_argument("--echo", choices=("dry", *_ECHO), required=True)
+    parser.add_argument("--repeat-level", choices=("same", "full"), default="same")
     parser.add_argument("--require-accurate-admission", action="store_true")
     args = parser.parse_args()
+    if args.repeat_level != "same" and not args.held_out:
+        parser.error("--repeat-level full requires --held-out")
     assert (".whl" in bandwidth_speech_host.__file__) == (args.source == "wheel")
     from vosk import Model, SetLogLevel
 
@@ -140,25 +184,33 @@ def main():
     with WindowsPhoneSynthesizer() as synthesize, args.output.open("x", encoding="utf-8") as output:
         synthesize.prepare()
         opening = synthesize({"text": "How are you today?", "voice": {}}, Cancellation())
-        for case, wave in load_cases(args.waveforms):
-            if case["case"] not in _EXPECTED:
-                continue
-            stimulus = phone(wave)
-            expected = _EXPECTED[case["case"]]
+        for case, stimulus, expected, leading, restatement in fixtures(args, synthesize):
             result = trace_call(
                 model,
                 synthesize,
                 opening,
-                case | {"resume_byte": voiced_extent(stimulus)[0]},
+                case | {"resume_byte": voiced_extent(stimulus)[0], "expected_words": expected},
                 stimulus,
                 return_echo=False,
-                fixed_echo=_ECHO[args.echo],
-                restatement=stimulus if case["case"] == "quiet" else None,
-                inspect_capture=lambda *capture: compare(model, stimulus, expected, *capture),
+                fixed_echo=_ECHO.get(args.echo),
+                restatement=restatement,
+                inspect_capture=None
+                if args.held_out
+                else lambda *capture: compare(model, stimulus, expected, *capture),
                 should_restate=lambda reply: reply == render_event("transcript_readback", channel="voice"),
             )
             admission = grade_admission(result, expected)
             failed |= admission not in {"exact-first-capture", "exact-after-repeat"}
+            if leading:
+                turns = [words(text) for text in result["fixture_transcripts"][1:]]
+                result["expected_leading_words"] = leading
+                result["leading_words_preserved"] = (
+                    all(turn[: len(leading)] == leading for turn in turns) if turns else None
+                )
+                result["synthetic_voice"] = case["voice"]
+                result["caller_gain"] = case["caller_gain"]
+                result["generated_pcmu_sha256"] = case["generated_pcmu_sha256"]
+                result["fixture_repeat_level"] = args.repeat_level
             output.write(
                 json.dumps({"source": args.source, "echo": args.echo, "admission": admission, **result})
                 + "\n"

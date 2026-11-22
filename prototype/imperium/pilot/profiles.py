@@ -297,6 +297,11 @@ _EVENTS = {
         "robotic": "Part of that was unclear. Please repeat your request.",
         "friend": "I missed part of that. Could you say it again?",
     },
+    "transcript_readback_retry": {
+        "butler": "Could you please repeat your request a little louder?",
+        "robotic": "Please repeat your request at a higher volume.",
+        "friend": "Could you say that a little louder?",
+    },
     "transcript_candidate": {
         "butler": "I may have heard ",
         "robotic": "Possible wording ",

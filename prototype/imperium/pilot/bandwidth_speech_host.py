@@ -675,6 +675,10 @@ class _Call:
                     | {
                         "endpoint_ms": (capture.finishing_at - capture.last_voice_at) * 1000,
                         "endpoint_to_transcript_ms": (time.monotonic() - capture.finishing_at) * 1000,
+                        "unclear_restatement": capture.awaiting_restatement
+                        and not capture.watch
+                        and not short_reply
+                        and low_confidence,
                     },
                 )
             elif self.analysis is not None:
@@ -696,7 +700,18 @@ class _Call:
             reference = pronunciation_preview(reference, reply["voice"]["pronunciations"])
         return reference[:2000], audio, elapsed
 
-    def _generate(self, text, generation, event, token, carrier_generation, binding=None, *, candidate=None):
+    def _generate(
+        self,
+        text,
+        generation,
+        event,
+        token,
+        carrier_generation,
+        binding=None,
+        *,
+        candidate=None,
+        unclear_restatement=False,
+    ):
         analysis = self.analysis
 
         def delivery(communication):
@@ -705,12 +720,16 @@ class _Call:
 
         adapt = delivery if text is not None and analysis is not None and binding is not None else None
         try:
-            return self._generate_reply(text, generation, event, token, carrier_generation, adapt, candidate)
+            return self._generate_reply(
+                text, generation, event, token, carrier_generation, adapt, candidate, unclear_restatement
+            )
         finally:
             if analysis is not None and binding is not None:
                 analysis.invalidate(binding)
 
-    def _generate_reply(self, text, generation, event, token, carrier_generation, adapt, candidate):
+    def _generate_reply(
+        self, text, generation, event, token, carrier_generation, adapt, candidate, unclear_restatement
+    ):
         reply = self.session.generate(
             text, generation, event, token, defer_status_playback=True, analysis_delivery=adapt
         )
@@ -730,6 +749,11 @@ class _Call:
                 channel="voice",
             )
             kind = "candidate-readback"
+        elif unclear_restatement:
+            preferences = self.session.store.account(self.session.account_id)["preferences"]
+            reply["text"] = render_event(
+                "transcript_readback_retry", preferences=preferences, channel="voice"
+            )
 
         def render(value):
             voice = value["voice"]
@@ -1303,6 +1327,7 @@ class _Call:
             self.stream.generation,
             capture.analysis_binding,
             candidate=candidate,
+            unclear_restatement=asr_timing.get("unclear_restatement", False),
         )
         self.future = future, asr_timing | {"end_of_speech_at": capture.last_voice_at}
 

@@ -311,6 +311,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         clipped_text = "actually friday of that we"
         clipped = native is not None and native.clipped
         repeat = render_event("transcript_readback", channel="voice")
+        repeat_louder = render_event("transcript_readback_retry", channel="voice")
         spoken, rendered, received = [], [], []
         preview_received = bytearray()
         returned_preview = getattr(native, "returned_preview", None)
@@ -418,7 +419,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                     self.assertIn("The corrected Calendar request is ready for review", spoken[index])
                     review_index = index
                     break
-                self.assertEqual(spoken[index], repeat, (index, host.report))
+                expected_prompt = repeat_louder if code == b"\x86" else repeat
+                self.assertEqual(spoken[index], expected_prompt, (index, host.report))
                 readbacks += 1
                 self.assertEqual(self.store.task(original)["state"], "waiting")
                 assert_no_review()
@@ -433,7 +435,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                 say(b"\x84", quiet=True)
                 review_index = 2 if clipped else len(repeat_inputs) + 1
                 self.assertEqual(receive(client, review_index, done=not clipped), 0)
-                repeated_restatement = bool(native and not clipped and spoken[review_index] == repeat)
+                repeated_restatement = bool(
+                    native and not clipped and spoken[review_index] in {repeat, repeat_louder}
+                )
                 if repeated_restatement:
                     readbacks += 1
                     self.assertEqual(self.store.task(original)["state"], "waiting")

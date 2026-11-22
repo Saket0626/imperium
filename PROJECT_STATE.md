@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — guide a second unclear quiet phone turn
+
+- Five held-out phrases exposed both low confidence on dry speech
+  and missing or substituted leading words during returned audio.
+  A louder clean repeat recovered the Friday phrase in both tested
+  conditions. Some turns still scored inexact or required another
+  repeat. The new corpus grades the signed owner journal.
+- After another low-confidence restatement in a clean gap, the
+  phone asks for a louder repeat. Acknowledgments remain subject
+  to the original repeat prompt. The packaged Calendar replay
+  verified one Friday event after the bound review and fresh RCS
+  approval.
+- Source passed 88 checks and the exact wheel passed 267. Next,
+  compare leading-word agreement on the held-out and control clips
+  before changing first-capture admission. Owner disabled, $0.
+  Live handset and carrier-call evidence remain open.
+  [Quiet phrase evidence](docs/speech-pipeline-timing.md#test-fresh-quiet-phrases-and-guide-an-unclear-repeat)
+
 ## Active increment — grade speech after echo alignment shifts
 
 - The synthetic trace shows where two unfiltered frames enter the

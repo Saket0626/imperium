@@ -337,6 +337,12 @@ def trial(
                 row["kind"] in {"transcript-readback", "candidate-readback"} and row["submitted_samples"] > 0
                 for row in host.report["timing"]
             ),
+            "clearer_restatement_prompts": sum(
+                row["kind"] == "transcript-readback"
+                and row.get("unclear_restatement", False)
+                and row["submitted_samples"] > 0
+                for row in host.report["timing"]
+            ),
             "candidate_readbacks": [
                 {
                     name: row.get(name)

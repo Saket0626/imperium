@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest quiet speech retry evidence in docs/speech-pipeline-timing.md.
+  A second low-confidence phone attempt after playback now asks for
+  a slightly louder repeat. The signed Calendar replay still needs
+  exact review and fresh approval. Held-out first-word errors remain.
+  Owner disabled, $0.
+
 - Latest echo admission evidence in docs/speech-pipeline-timing.md.
   A candidate lowered residual error and admitted a quiet turn with
   a missing opening word. It stays in the lab. The grade checks the

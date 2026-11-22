@@ -1,5 +1,81 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Test fresh quiet phrases and guide an unclear repeat
+
+The quiet corpus adds five new Windows synthetic utterances using
+the David and Zira voices at phone gain 0.32–0.38. It includes a
+question, “please do not cancel,” “no, keep,” a Friday correction,
+and a time readback. The probe compares caller-only, steady return
+and shifted return with matched PCMU input. It records whether the
+opening words survive every admitted turn. A missing turn remains
+visible in the exact-admission grade.
+
+The new corpus grades the signed phone journal and the replay of its
+actual decoder calls. The first shifted attempt exposed a difference
+when replaying an isolated capture on a fresh decoder. The held-out
+grade uses the actual streamed result, including prior decoder
+state. The earlier offline sample-substitution experiment remains
+available in the original waveform mode.
+
+When a fresh multiword restatement again has low confidence after
+the host's playback and echo window end, VANCE asks the caller to
+repeat a little louder. The first repeat still uses the ordinary prompt. A bare
+acknowledgment keeps using that prompt and stays out of the action
+path. The low-confidence words stay out of history, and the exact
+delivery and approval requirements stay in force. The signed
+regression expects one Friday event after a clear correction, exact
+RCS review and fresh approval.
+
+| Original package, five cases per row | Exact turns | Inexact admissions | Still needed a repeat | Missed |
+| --- | ---: | ---: | ---: | ---: |
+| Dry, same-level repeat | 3 | 0 | 2 | 0 |
+| Dry, full-level repeat | 4 | 1 | 0 | 0 |
+| Steady return, same-level repeat | 1 | 1 | 2 | 1 |
+| Shifted return, same-level repeat | 2 | 1 | 2 | 0 |
+| Shifted return, full-level repeat | 3 | 1 | 1 | 0 |
+
+The louder repeat recovered the complete Friday phrase under both
+conditions. “No, keep the Thursday booking” became “no keep a
+Thursday booking” in both full-level runs. The shifted same-level
+run admitted the studio question with “could” missing. The exact
+grade counts both omissions and substitutions. The steady return
+garbled the start of the negated cancellation request and missed
+the time question. The shifted studio case exposes a first-word
+failure before a prompt can be given. The replay checks record some
+differences between live decoder steps and offline reproduction.
+Admission counts come from the signed phone journal.
+
+The updated wheel matched the caller, mixed stimulus and original
+reply hashes in the same-level dry and shifted comparisons. It kept
+the prior exact-admission results and submitted four of the new
+louder prompts, two in each condition. The packaged Calendar replay
+played the new prompt after a bare acknowledgment and an unclear
+restatement. A fresh recording retained the original 3–4 PM Central
+slot on Friday, and one fixture event verified after delivery of the
+RCS review and fresh approval. Source passed 88 focused tests and
+the exact wheel passed 267. All 158 runtime paths matched source.
+Ruff, targeted mypy, compilation and dependency checks passed.
+These are synthetic local calls. The owner runtime stayed disabled,
+and spend was $0. Actual handset and call verification remain open.
+
+```powershell
+$model = '.vance/vosk-acoustic-window/6'
+$wheel = Get-Item .vance/wheels/pending-phone-restatement/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+foreach ($echo in @('dry','steady','shifted')) {
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py --source wheel --model $model --held-out --echo $echo --require-accurate-admission --output .vance/NEW-quiet-$echo.jsonl
+}
+foreach ($echo in @('dry','shifted')) {
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py --source wheel --model $model --held-out --echo $echo --repeat-level full --require-accurate-admission --output .vance/NEW-quiet-full-$echo.jsonl
+}
+$wheel = Get-Item .vance/wheels/quiet-phrase-retry/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+foreach ($echo in @('dry','shifted')) {
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py --source wheel --model $model --held-out --echo $echo --output .vance/NEW-quiet-prompt-$echo.jsonl
+}
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_pending_restatement.py --source wheel --model $model --fault split --returned-preview steady
+```
+
 ## Grade admission after an echo packet shifts
 
 In the shifted quiet fixture, the first frame at the packet skip
