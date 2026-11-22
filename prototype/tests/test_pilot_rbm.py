@@ -752,6 +752,23 @@ class RbmTests(unittest.TestCase):
         self.assertEqual([item[0] for item in self.requests].count(operation), 1)
         self.assertEqual(self.delivery(operation), "reconciled")
         self.assertEqual(self.store.task(operation)["result"]["transport"], "RCS")
+        self.grant = None
+        for remove_route in (False, True):
+            with self.subTest(remove_route=remove_route):
+                if remove_route:
+                    self.pilot.messages.pop("owner")
+                    self.pilot.sms_adapter = SimpleNamespace(handoff_available=lambda _: True)
+                status, _ = voice_respond(
+                    self.pilot,
+                    "owner",
+                    handoff,
+                    turn[1],
+                    self.store.account("owner"),
+                    lambda: voice.current(turn[0]),
+                )
+                self.assertIn("The text was delivered.", status)
+                self.assertIn("thread is unavailable", status)
+        self.assertEqual([item[0] for item in self.requests].count(operation), 1)
         self.assertFalse(self.sms_attempts)
 
     def test_signed_event_fences_owner_agent_content_kind_and_replay(self):

@@ -264,6 +264,49 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 These are local carrier and speech fixtures. A physical call and a native
 handset transcript still require eligible carrier access and approved ingress.
 
+## Keep the original text thread when its route disappears
+
+Each handoff gets one saved task on its original route. If VANCE handles
+the same voice event again, it checks that task before looking up a
+route for a new send. A delivered task can still have a matching
+receipt when its original thread is unavailable. VANCE reports both
+facts and continues on voice.
+
+Streaming and Gather read the same saved handoff. If an undispatched
+task loses its bound thread, the caller hears that the thread is
+unavailable and can keep talking. The receipt check runs again before
+playback or successful handoff. The observation does not change
+the task, and the worker still checks the original native permission
+at dispatch, including after the call ends.
+
+In the previous packaged build, a queued RCS handoff lost its grant and
+the streaming caller heard no update. The same voice turn could lose
+its recorded delivery status or suggest continuing on an unavailable
+thread. The updated signed loopback receives the unavailability update,
+continues speaking, ends the call and then runs the worker. It produces
+zero RCS or SMS submissions. The delivered fixture repeats the same
+event after the grant is lost and again after the route is removed.
+The original receipt stays visible and the text is sent only once to
+the fixture route.
+
+All 168 source checks passed and the exact wheel matched 158 source
+paths. Both focused handoff cases passed three packaged repetitions
+each. The broad packaged run passed 358 of 359 tests. One Calendar
+correction case observed three playback-clear packets where the
+fixture expected two. That case passed all three isolated repeats on
+each of the previous and updated wheels. Targeted typing retained the
+existing engine diagnostic. The wheel, commands and results are in
+`.vance/voice-bound-handoff-evidence-index.json`.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v test_pilot_rbm.RbmTests.test_voice_continues_context_and_handoff_delivers_to_rcs test_pilot_bandwidth_voice.BandwidthVoiceTests.test_streamed_predispatch_route_loss_lets_the_caller_keep_talking
+```
+
+The owner runtime stayed disabled. The real RCS route remains
+unconfigured, with live phone transport and handset evidence open.
+Neither the transport tests nor the local readiness read cost money.
+
 ## Initial handoff verification
 
 The signed Twilio voice fixture uses a six-digit owner PIN and replays a Gather.

@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — preserve the original thread during voice handoff
+
+- A repeated voice event reports the existing handoff before considering
+  a new route. A delivered receipt can stay visible while VANCE keeps the
+  caller on voice because the original thread is unavailable.
+- Gather and streaming read the same task eligibility. Signed fixture
+  media continued when RCS access was lost before dispatch. Closing the
+  call and running the worker produced no RCS or SMS submission.
+- Live verification needs eligible phone ingress, an approved RCS agent
+  and compatible accepted handset. Owner task remains disabled and $0.
+
 ## Active increment — preserve uncertainty after RCS expiry
 
 - A matching signed RCS revocation failure leaves delivery unconfirmed.

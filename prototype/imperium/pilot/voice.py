@@ -612,6 +612,8 @@ class VoiceTurnAdapter(ABC):
                 )
             elif decision == "uncertain":
                 reply = _HANDOFF_UNCERTAIN_REPLY
+            elif decision == "unavailable":
+                reply = "The text thread is unavailable right now. We can stay on the call."
             elif decision not in {None, "listening"}:
                 reply = "The text handoff couldn't go through. We can stay on the call."
             if not _valid_reply(reply):

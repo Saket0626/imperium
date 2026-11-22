@@ -225,7 +225,21 @@ class Pilot:
         channel = self.messages.get(account_id)
         return binding is None or (channel is not None and channel.current(binding))
 
+    def voice_handoff_state(self, account_id, event_id, *, timeout=None):
+        return self.store.voice_handoff_state(
+            account_id,
+            event_id,
+            messages_current=lambda binding: self.messages_binding_current(account_id, binding),
+            timeout=timeout,
+        )
+
     def queue_voice_handoff(self, account, event_id, current):
+        if not current():
+            return None
+        account_id = account["id"]
+        saved = self.voice_handoff_state(account_id, event_id)
+        if saved is not None:
+            return saved if current() else None
         route = self.voice_text_route(account)
         if route is None:
             return None
@@ -234,7 +248,13 @@ class Pilot:
             available = getattr(self.sms_adapter, "handoff_available", None)
             if not callable(available) or not available(account):
                 return None
-        return self.store.queue_voice_handoff(account["id"], event_id, current, binding=binding)
+        return self.store.queue_voice_handoff(
+            account_id,
+            event_id,
+            current,
+            binding=binding,
+            messages_current=lambda saved_binding: self.messages_binding_current(account_id, saved_binding),
+        )
 
     def delivery(self, account_id, request):
         event = self.sms_adapter(account_id).verify_delivery(request)

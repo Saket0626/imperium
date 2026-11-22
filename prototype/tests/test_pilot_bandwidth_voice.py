@@ -1395,6 +1395,55 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_delivered_rcs_handoff_stays_on_the_call_if_the_thread_was_revoked(self):
         self.stream_text_handoff(rcs=True, revoked=True)
 
+    def test_streamed_predispatch_route_loss_lets_the_caller_keep_talking(self):
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        texts = self.rcs_review_route()
+        command, follow_up = "Text me instead.", "Could we keep talking?"
+        decoder = SpeechFixture({b"\xa0": command, b"\x92": follow_up})
+        spoken = []
+
+        def synthesize(reply, _token):
+            spoken.append(reply["text"])
+            sample = b"\x30" if "thread is unavailable" in reply["text"] else b"\x17"
+            return sample * 960
+
+        with (
+            self.stream_speech(lambda: decoder, synthesize, simulated_source=True) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+
+            def audio(sample, *, allow_clear=False):
+                for index in range(3):
+                    packet = json.loads(client.recv(timeout=5))
+                    if index == 0 and allow_clear and packet["eventType"] == "clear":
+                        packet = json.loads(client.recv(timeout=5))
+                    self.assertEqual(packet["eventType"], "playAudio")
+                    self.assertEqual(base64.b64decode(packet["media"]["payload"]), sample * 320)
+
+            send(b"\xa0" * 2240 + b"\xff" * 7360)
+            audio(b"\x17")
+            self.assertIn("queued a text", spoken[0])
+            with self.store.db() as db:
+                [before] = db.execute(
+                    "SELECT id,state FROM tasks WHERE kind='sms' AND json_extract(args,'$.voice_handoff')"
+                ).fetchall()
+            self.assertEqual(before["state"], "waiting")
+            self.review_grant = None
+            audio(b"\x30")
+            self.assertIn("thread is unavailable", spoken[1])
+            self.assertEqual(self.store.task(before["id"])["state"], "waiting")
+            send(b"\x92" * 2240 + b"\xff" * 7360)
+            audio(b"\x17", allow_clear=True)
+            self.assertIn(follow_up, [item["content"] for item in self.model.contexts[-1]["history"]])
+            stop_media()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.drain()
+        self.assertEqual(self.store.task(before["id"])["state"], "failed")
+        self.assertEqual(texts, [])
+        self.assertEqual(self.payloads, [])
+
     def stream_text_handoff(
         self, *, continue_call=False, outcome="delivered", during_notice=None, rcs=False, revoked=False
     ):

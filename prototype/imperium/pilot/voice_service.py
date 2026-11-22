@@ -375,11 +375,7 @@ class VoiceRuntime:
 
     def handoff_state(self, call_sid, sequence):
         event_id = voice_event_id(self.binding["provider_account"], call_sid, sequence)
-        return self.store.voice_handoff_state(
-            self.account_id,
-            event_id,
-            messages_current=lambda expected: self.pilot.messages_binding_current(self.account_id, expected),
-        )
+        return self.pilot.voice_handoff_state(self.account_id, event_id)
 
     def refresh_reply(self, call_sid, sequence):
         """Load the bound assistant reply or refresh its selected task status."""

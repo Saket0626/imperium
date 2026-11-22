@@ -1272,7 +1272,7 @@ class Store:
                 ).fetchone()
             )
 
-    def queue_voice_handoff(self, account_id, event_id, current, *, binding):
+    def queue_voice_handoff(self, account_id, event_id, current, *, binding, messages_current=None):
         """Queue a single owner contact from an explicit normal voice turn."""
         from .policy import contact_decision
         from .presence import alias, current_db
@@ -1300,11 +1300,9 @@ class Store:
                 or not current_db(db, account_id, event_id)
             ):
                 return None
-            old = db.execute(
-                "SELECT state FROM tasks WHERE id=?", (identity(account_id, "sms", key),)
-            ).fetchone()
-            if old:
-                return old[0]
+            old = self._voice_handoff_state(db, account_id, event_id, messages_current)
+            if old is not None:
+                return old
             now, preferences = self.clock(), json.loads(account["preferences"])
             if not contact_decision(preferences, now)["allowed"]:
                 return None
@@ -1316,37 +1314,36 @@ class Store:
             db.execute("UPDATE tasks SET expires=? WHERE id=?", (now + VOICE_HANDOFF_TTL, task_id))
             return "waiting"
 
-    def voice_handoff_state(self, account_id, event_id, *, messages_current=None):
+    def voice_handoff_state(self, account_id, event_id, *, messages_current=None, timeout=None):
+        with self.read_db(timeout=timeout) as db:
+            return self._voice_handoff_state(db, account_id, event_id, messages_current)
+
+    def _voice_handoff_state(self, db, account_id, event_id, messages_current):
         from .policy import contact_decision
+        from .presence import current_db
 
         task_id = identity(account_id, "sms", VOICE_HANDOFF_KEY + event_id)
-        with self.db() as db:
-            row = db.execute(
-                "SELECT t.state,t.stage,t.expires,a.enabled,a.provisioned,a.preferences,t.epoch=a.epoch AS current,"
-                "json_extract(t.args,'$.messages_binding') AS binding "
-                "FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? AND t.account_id=?",
-                (task_id, account_id),
-            ).fetchone()
+        row = db.execute(
+            "SELECT t.state,t.stage,t.expires,a.enabled,a.provisioned,a.preferences,t.epoch=a.epoch AS current,"
+            "json_extract(t.args,'$.messages_binding') AS binding "
+            "FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? AND t.account_id=?",
+            (task_id, account_id),
+        ).fetchone()
         if row is None:
             return None
-        if row["state"] in {"waiting", "running"} and row["stage"] != "issuing":
+        if not (row["enabled"] and row["provisioned"] and row["current"]) or not current_db(
+            db, account_id, task_id
+        ):
+            return "unavailable"
+        state, binding = row["state"], row["binding"]
+        if state in {"waiting", "running"} and row["stage"] != "issuing":
             now = self.clock()
             if row["expires"] <= now:
                 return "expired"
-            binding = row["binding"]
-            if (
-                not (row["enabled"] and row["provisioned"] and row["current"])
-                or not contact_decision(json.loads(row["preferences"]), now)["allowed"]
-                or (binding is not None and not (messages_current and messages_current(binding)))
+            if not contact_decision(json.loads(row["preferences"]), now)["allowed"] or (
+                binding is not None and not (messages_current and messages_current(binding))
             ):
                 return "unavailable"
-        return self._handoff_route_state(row, messages_current)
-
-    @staticmethod
-    def _handoff_route_state(row, messages_current):
-        if row is None:
-            return None
-        state, binding = row["state"], row["binding"]
         if (
             state == "delivered"
             and binding is not None
@@ -1354,18 +1351,6 @@ class Store:
         ):
             return VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE
         return state
-
-    def voice_handoff_delivery_state(self, account_id, event_id, *, messages_current=None):
-        """Observe the exact handoff on the media loop without waiting on a writer."""
-        task_id = identity(account_id, "sms", VOICE_HANDOFF_KEY + event_id)
-        with self.db(timeout=0) as db:
-            row = db.execute(
-                "SELECT t.state,json_extract(t.args,'$.messages_binding') AS binding "
-                "FROM tasks t JOIN accounts a ON a.id=t.account_id "
-                "WHERE t.id=? AND a.id=? AND a.enabled=1 AND a.provisioned=1 AND t.epoch=a.epoch",
-                (task_id, account_id),
-            ).fetchone()
-        return self._handoff_route_state(row, messages_current)
 
     def propose_from_channel(
         self,

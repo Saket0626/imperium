@@ -59,7 +59,9 @@ _HANDOFF_POLL_SECONDS = 0.25
 _HANDOFF_NOTICES = {
     "failed": "text_handoff_failed",
     "undelivered": "text_handoff_failed",
+    "expired": "text_handoff_failed",
     "uncertain": "text_handoff_uncertain",
+    "unavailable": "text_handoff_unavailable",
     VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE: "text_handoff_route_unavailable",
 }
 _CALLER_FIRST_AUDIO_GRACE = 1.2
@@ -1193,14 +1195,7 @@ class _Call:
         self.metrics["submission_span_ms"] = (sent_at - self.playback_started_at) * 1000
 
     def _handoff_delivery_state(self, event):
-        account_id = self.session.account_id
-        return self.session.store.voice_handoff_delivery_state(
-            account_id,
-            event,
-            messages_current=lambda expected: self.session.pilot.messages_binding_current(
-                account_id, expected
-            ),
-        )
+        return self.session.pilot.voice_handoff_state(self.session.account_id, event, timeout=0)
 
     def _poll_handoff(self, now):
         handoff = self.handoff

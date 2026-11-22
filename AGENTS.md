@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest voice handoff evidence in docs/voice-text-handoff.md.
+  Replay uses the saved task before route selection. Rights lost before
+  dispatch produce a call update and no alternate text. Owner disabled, $0.
+
 - Latest native RCS expiry evidence in docs/messaging-channels.md.
   A matching signed revocation failure leaves delivery uncertain.
   Late proof settles the original UUID without replay or new authority.

@@ -390,6 +390,11 @@ _EVENTS = {
         "robotic": "Text delivered. The thread is unavailable. We can continue here.",
         "friend": "The text was delivered. That thread is unavailable right now. We can keep talking here.",
     },
+    "text_handoff_unavailable": {
+        "butler": "That text thread is unavailable at the moment. We can continue on this call.",
+        "robotic": "The text thread is unavailable. We can continue here.",
+        "friend": "The text thread is unavailable right now. We can keep talking here.",
+    },
 }
 
 MODEL_FAILURE_EVENTS = {
