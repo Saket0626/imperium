@@ -2,7 +2,7 @@
 
 from collections import Counter, deque
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import os
 import secrets
@@ -12,7 +12,7 @@ import struct
 import time
 from threading import Event, Lock, Thread
 
-from .audio import PcmFrame, TurnBinding
+from .audio import PcmFrame, SAMPLE_RATE, TurnBinding
 from .bandwidth_media import BandwidthMediaError
 from .bandwidth_speech import pronunciation_preview
 from .company_controls import voice_capture_policy
@@ -100,6 +100,11 @@ _READBACK_SHORT_REPLIES = {
     ("not", "quite"),
     ("that's", "wrong"),
 }
+
+
+def _voiced(frame):
+    energy = sum(sample * sample for (sample,) in struct.iter_unpack("<h", frame.pcm))
+    return energy >= frame.samples * 300**2
 
 
 def _readback_candidate(value, primary, reference):
@@ -344,6 +349,10 @@ class _Call:
             lifetime=min(runtime.max_call_seconds, 1800),
             carrier_live=stream.active,
         )
+        self.context, _, _ = voice_capture_policy(self.session.store, self.session.account_id)
+        self.context_quiet_samples: int | None = None
+        self.context_overlap = False
+        self.context_changes = self.context_discarded_samples = 0
         self.capture: _Capture | None = None
         self.recovery: _CaptureRecovery | None = None
         self.recovery_used = False
@@ -389,6 +398,52 @@ class _Call:
         self.preroll_samples += frame.samples
         while self.preroll_samples - self.preroll[0].samples >= _PREROLL_SAMPLES:
             self.preroll_samples -= self.preroll.popleft().samples
+
+    def _change_context(self, context, now):
+        if context == self.context:
+            return
+        self.context = context
+        self.context_changes += 1
+        self.context_overlap = True
+        if self.capture is not None or self.recovery is not None or now < self.echo_until:
+            # A new context cannot take over the tail of an in-flight utterance or returned playback.
+            self.context_quiet_samples = 0
+        self._cancel_readback()
+        self._reset_capture()
+        self.recovery = None
+        self.recovery_used = False
+        self.clock_prompt = None
+        self.restatement_until = 0.0
+        self._clear("voice-context", force=True)
+
+    def _refresh_context(self, now):
+        context, muted, review_required = voice_capture_policy(self.session.store, self.session.account_id)
+        if muted or review_required:
+            raise BandwidthMediaError("bandwidth-media-session-unavailable")
+        self._change_context(context, now)
+
+    def context_frame(self, frame):
+        """Admit only media eligible for the current capture context."""
+        self._refresh_context(time.monotonic())
+        overlap, self.context_overlap = self.context_overlap, False
+        if self.context_quiet_samples is not None:
+            self.context_discarded_samples += frame.samples
+            self.context_quiet_samples = 0 if _voiced(frame) else self.context_quiet_samples + frame.samples
+            if self.context_quiet_samples >= _RECOVERY_QUIET_SAMPLES:
+                self.context_quiet_samples = None
+            return None
+        if overlap and frame.start_sample:
+            # The converter carries one μ-law sample and its interpolated neighbour across packets.
+            self.context_discarded_samples += min(2, frame.samples)
+            if frame.samples <= 2:
+                return None
+            return replace(
+                frame,
+                start_sample=frame.start_sample + 2,
+                captured_at=frame.captured_at + 2 / SAMPLE_RATE,
+                pcm=frame.pcm[4:],
+            )
+        return frame
 
     def _reset_capture(self):
         self._discard_capture_echo()
@@ -493,8 +548,7 @@ class _Call:
             frame = cleaned
         # Sample-weighted RMS over carrier frames. This is an initial lab
         # endpoint; word recognition still gates interruption during a reply.
-        energy = sum(sample * sample for (sample,) in struct.iter_unpack("<h", frame.pcm))
-        voiced = energy >= frame.samples * 300**2
+        voiced = _voiced(frame)
         if self.recovery is not None:
             self._recover_media(frame, voiced, now)
             return
@@ -529,6 +583,10 @@ class _Call:
             if muted or review_required:
                 self._reset_capture()
                 self._clear("capture-policy")
+                return
+            if context != self.context:
+                self._change_context(context, now)
+                self.context_discarded_samples += frame.samples
                 return
             started = self.session.store.clock()
             intake = self.session.store.intake_context(self.session.account_id)
@@ -610,9 +668,9 @@ class _Call:
         self.clear_reasons[reason] += 1
         return time.monotonic()
 
-    def _clear(self, reason, *, keep_capture_echo=False):
+    def _clear(self, reason, *, keep_capture_echo=False, force=False):
         self.handoff = None
-        if not (self.future or self.playback or self.reference or self.pending):
+        if not (force or self.future or self.playback or self.reference or self.pending):
             if not keep_capture_echo:
                 self._discard_capture_echo()
             return
@@ -1345,6 +1403,8 @@ class _Call:
         if not packet_authorized and not self.stream.active():
             raise BandwidthMediaError("bandwidth-media-session-unavailable")
         now = time.monotonic()
+        if not packet_authorized:
+            self._refresh_context(now)
         self._discard_capture_echo(now)
         self.echo.expire_readback(now)
         if self.recovery is not None and time.monotonic() >= self.recovery.deadline:
@@ -1553,6 +1613,8 @@ class BandwidthSpeechHost:
                     frame = stream.receive(packet)
                     if not stream.closed and connection.state is State.OPEN:
                         if frame is not None:
+                            frame = call.context_frame(frame)
+                        if frame is not None:
                             try:
                                 call.receive(frame)
                             except RecognitionError as error:
@@ -1592,6 +1654,8 @@ class BandwidthSpeechHost:
                 "timing": call.timing if call else [],
                 "interruptions": call.interruptions if call else [],
                 "media_frames": call.received_frames if call else 0,
+                "context_changes": call.context_changes if call else 0,
+                "context_discarded_samples": call.context_discarded_samples if call else 0,
                 "max_local_media_lag_ms": call.max_media_lag_ms if call else None,
                 "recognition": call.recognition.snapshot() if call else None,
                 "recognition_recoveries": call.recognition_recoveries if call else 0,

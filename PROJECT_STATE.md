@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — retire old phone media on a context switch
+
+- The streaming host retires open recognition and old buffered playback
+  when the saved context changes. The same private call accepts a fresh
+  utterance after quiet. An idle switch discards the previous input buffer.
+- Three signed local loopback cases reproduced and closed the gaps. Owner
+  disabled, $0. Physical hearing and carrier acceptance remain open.
+  See docs/drycrew-speech-review.md.
+- All 600 distinct packaged tests passed. In paired synthetic speech
+  replays, both builds completed one exact Calendar fixture write. The
+  new build's interruption clears took 600 and 691 ms, above the 300 ms
+  lab target. The Bandwidth outbound SMS 403 remains open.
+
 ## Active increment — retire expression analysis when context changes
 
 - Browser and phone analysis bind worker checks to the context at capture

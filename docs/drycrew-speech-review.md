@@ -1,5 +1,72 @@
 # Shared-room speech review in the dry-crew analog
 
+## Retire in-flight phone media when context changes
+
+The streaming host checks the saved context before admitting a media
+packet and on idle socket ticks. A context switch retires the old
+recognition, readback, queued reply, expression capture and clock prompt.
+The host clears carrier playback if audio was submitted. An open utterance
+or returned playback needs the existing 720 ms quiet boundary before
+capture resumes in the new context. An idle switch drops the prior
+buffer and the single resampler overlap pair, then accepts fresh speech on
+the same authenticated call. Priority mute and shared-room review still
+retire the carrier session and require a fresh call.
+
+In three signed local loopback cases, the previous package kept feeding an
+old utterance, attached earlier buffered samples to a new utterance, and
+left the last submitted playback packet without a clear on an idle socket.
+The updated cases fed recognition only in the new context, discarded the
+old buffer and submitted one context-related clear. The caller could ask
+a fresh question on the same connection. The only saved spoken turn in the
+open-utterance case was that question. Clearing finished playback left
+separately queued external work unchanged.
+
+A paired signed loopback with local Vosk and Windows SAPI replayed identical
+synthetic input through the previous and current wheels. Each run processed
+four turns, corrected a proposed appointment, produced one Calendar fixture
+write after exact SMS approval, and returned the verified result. Four of
+five openings were recognizable from the returned packets in both runs.
+The first review was interrupted before the grader had enough words.
+
+| Loopback observable | Previous wheel | Current wheel |
+| --- | ---: | ---: |
+| Clock reply, speech end to first recognized word packet | 1,178 ms | 1,069 ms |
+| Estimated interruption onset to clear, two events | 623, 723 ms | 600, 691 ms |
+| Maximum local media lag | 43 ms | 58 ms |
+
+Each build ran once. The clears still exceeded the 300 ms lab target.
+These measurements end at VANCE's socket. Carrier playback stop and what a
+caller hears require a live listening test.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-context-switch
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/phone-context-switch/*.whl).FullName
+$parser = (Resolve-Path .vance/mac-typedstream).Path
+$env:PYTHONPATH = "$wheel;prototype/tests;ops;$parser"
+& $python -m unittest -q -k phone_context_switch -k phone_analysis_cannot -k playback_clear_filters test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_voice_service test_pilot_voice_capture test_pilot_context_handoff test_pilot_company_controls test_pilot_voice_contention test_pilot_local_voice test_pilot_voice_analysis test_pilot_twilio_media test_pilot_voice_interruption
+& $python -m unittest -q test_pilot_privacy test_pilot_bandwidth_integration test_pilot_presence test_pilot_revisions test_pilot_sms_parts
+foreach ($build in 'expression-context', 'phone-context-switch') {
+    $artifact = (Get-Item ".vance/wheels/$build/*.whl").FullName
+    $env:PYTHONPATH = "$artifact;prototype/tests;ops"
+    & $python ops/probe_phone_work_conversation.py --source wheel --model .vance/vosk-acoustic-window/6 --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720
+}
+```
+
+The wheel matched all 158 runtime files. All 600 distinct packaged tests
+passed, including 167 in the phone group, 216 in the voice and context
+group and 217 in the action and privacy group. Six focused tests passed
+four packaged runs. Ruff, targeted mypy, compilation and dependency
+checks passed.
+
+Spending was $0 and the owner runtime stayed disabled. Physical listening
+and a live owner carrier call remain open. Confirm outbound access and
+number eligibility on the existing Bandwidth trial using the saved 403
+correlation before a new handset probe. Run details are indexed in
+`.vance/phone-context-switch-evidence-index.json`.
+
 ## Require a fresh carrier call after mute or shared-room review
 
 Applying priority mute or selecting `drycrew` expires that account's

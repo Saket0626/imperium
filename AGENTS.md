@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest phone context evidence in docs/drycrew-speech-review.md. A switch
+  retires old recognition and submitted playback. Fresh private speech
+  can resume on the same call. Owner disabled, $0.
+
 - Latest capture context evidence in docs/voice-analysis-lab.md. A new
   context cannot authorize the old analysis transport or frame. Cached
   cadence stays neutral if its context expired. Owner disabled, $0.

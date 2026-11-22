@@ -2186,6 +2186,118 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_phone_analysis_cannot_send_queued_audio_after_private_context_change(self):
         self._phone_analysis_context_switch(hold_read=2, expected_opens=1)
 
+    def test_phone_context_switch_discards_an_open_utterance_until_fresh_speech(self):
+        first_feed, changed = threading.Event(), threading.Event()
+        scopes = []
+        feed = _Call._send_to_decoder
+
+        def observe(call, capture, frame, size):
+            if changed.is_set():
+                scopes.append(capture.context)
+            else:
+                first_feed.set()
+            return feed(call, capture, frame, size)
+
+        decoder = SpeechFixture({b"\xa0": "Older private words", b"\xb0": "What time is it?"})
+        with (
+            patch.object(_Call, "_send_to_decoder", observe),
+            self.stream_speech(lambda: decoder, lambda *_: b"\x89" * 320) as (host, client),
+        ):
+            sequence = 0
+
+            def send(code, count):
+                nonlocal sequence
+                for _ in range(count):
+                    sequence += 1
+                    client.send(media_frame(sequence, code * 160))
+                    time.sleep(0.02)
+
+            send(b"\xa0", 10)
+            self.assertTrue(first_feed.wait(2))
+            self.assertEqual(self.store.receive("owner", "private-switch", "Company on personal"), "accepted")
+            changed.set()
+            send(b"\xa0", 15)
+            send(b"\xff", 48)
+            send(b"\xb0", 16)
+            send(b"\xff", 52)
+            message = json.loads(client.recv(timeout=3))
+            self.assertEqual(message["eventType"], "playAudio")
+            self.assertTrue(scopes)
+            self.assertEqual(set(scopes), {1})
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(host.report["turns"], 1)
+        self.assertEqual(host.report["context_changes"], 1)
+        self.assertGreaterEqual(host.report["context_discarded_samples"], 16000 * 720 // 1000)
+        with self.store.db() as db:
+            turns = db.execute(
+                "SELECT content FROM messages WHERE role='user' AND event_id LIKE 'local-voice:%'"
+            ).fetchall()
+        self.assertEqual([row[0] for row in turns], ["What time is it?"])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
+
+    def test_phone_context_switch_keeps_old_preroll_out_of_the_new_utterance(self):
+        remembered = threading.Event()
+        starts = []
+        remember, feed = _Call._remember, _Call._send_to_decoder
+
+        def observe_preroll(call, frame):
+            remember(call, frame)
+            if frame.start_sample == 1278:
+                remembered.set()
+
+        def observe_feed(call, capture, frame, size):
+            starts.append(capture.start)
+            return feed(call, capture, frame, size)
+
+        with (
+            patch.object(_Call, "_remember", observe_preroll),
+            patch.object(_Call, "_send_to_decoder", observe_feed),
+            self.stream_speech(
+                lambda: SpeechFixture({b"\xa0": "What time is it?"}),
+                lambda *_: b"\x89" * 320,
+            ) as (host, client),
+        ):
+            for sequence in range(1, 6):
+                client.send(media_frame(sequence, b"\xfe" * 160))
+                time.sleep(0.02)
+            self.assertTrue(remembered.wait(2))
+            self.assertEqual(self.store.receive("owner", "quiet-switch", "Company on personal"), "accepted")
+            for sequence in range(6, 71):
+                client.send(media_frame(sequence, (b"\xa0" if sequence < 24 else b"\xff") * 160))
+                time.sleep(0.02)
+            self.assertEqual(json.loads(client.recv(timeout=3))["eventType"], "playAudio")
+            self.assertGreaterEqual(starts[0], 1600)
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(host.report["turns"], 1)
+        self.assertEqual(host.report["context_discarded_samples"], 2)
+
+    def test_phone_context_switch_clears_the_last_submitted_playback_packet(self):
+        work = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "gmail.send", "arguments": {"to": "example@example.test", "body": "Queued work"}},
+            "independent-work",
+        )
+        before = self.store.task(work)
+        with self.stream_speech(
+            lambda: SpeechFixture({b"\xa0": "What time is it?"}), lambda *_: b"\x89" * 320
+        ) as (host, client):
+            for sequence in range(1, 64):
+                client.send(media_frame(sequence, (b"\xa0" if sequence < 17 else b"\xff") * 160))
+                time.sleep(0.02)
+            self.assertEqual(json.loads(client.recv(timeout=3))["eventType"], "playAudio")
+            self.assertEqual(
+                self.store.receive("owner", "playback-switch", "Company on personal"), "accepted"
+            )
+            self.assertEqual(json.loads(client.recv(timeout=1)), {"eventType": "clear"})
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(host.report["clear_reasons"], {"voice-context": 1})
+        self.assertEqual(self.store.task(work), before)
+
     def test_streamed_progress_is_withdrawn_if_work_finishes_during_synthesis(self):
         self.stream_calendar_work(finish_during_synthesis=True)
 
