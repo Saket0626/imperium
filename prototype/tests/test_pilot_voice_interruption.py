@@ -9,10 +9,24 @@ import test_pilot_voice_analysis as fixtures
 import test_pilot_revisions as revisions
 from copy import deepcopy
 
-from imperium.pilot.voice_interruption import InterruptionGate
+from imperium.pilot.voice_interruption import InterruptionGate, opening_comparison, words
 
 
 class RecognitionGateTests(unittest.TestCase):
+    def test_clock_format_does_not_hide_a_different_opening(self):
+        for first, second, decision in (
+            ("with the three fifteen", "Was that 315?", "opening-disagreement"),
+            ("did you say 3:45", "is that three forty-five", "opening-disagreement"),
+            ("was that three fifteen", "Was that 3:15?", "equivalent-clock-format"),
+            ("ten thirty", "1030", "equivalent-clock-format"),
+            ("with the three fifteen", "Was that 3:30?", "other-disagreement"),
+            ("three fifteen p m", "315 a m", "other-disagreement"),
+            ("please go check room three fifteen", "did you want room 315", "other-disagreement"),
+        ):
+            with self.subTest(first=first, second=second):
+                self.assertEqual(opening_comparison(words(first), words(second))[0], decision)
+                self.assertEqual(opening_comparison(words(second), words(first))[0], decision)
+
     def test_quiet_recognized_request_needs_no_energy_threshold(self):
         self.assertEqual(InterruptionGate().offer("could you stay")["basis"], "local-recognition")
 

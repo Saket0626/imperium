@@ -1,5 +1,70 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Clarify a garbled opening before using a spoken time
+
+The opt-in phone comparison can align a bounded spoken quarter-hour
+ending such as “three fifteen” with the other decoder's “315” or
+“3:15”. Different short openings still require fresh words. Identical
+openings across those formats continue through the existing speech
+path. This comparison supplies no time, AM/PM, identity or approval
+to the conversation or Calendar executor.
+
+Both prior David-voice time-question cases were replayed through the
+signed PCMU host with real Vosk and local Whisper. Under steady and
+shifted echo, Vosk said “with the three fifteen” and Whisper said
+“Was that 315?”. The updated host asked for a rephrase in both calls
+and kept the garbled words out of the journal.
+
+A separate signed phone and RCS fixture injects those same decoder
+results and uses the pinned local Qwen3-4B, Windows synthesis and
+the real Calendar connector against a local provider fixture. The
+baseline wrote the garbled turn into history and asked Qwen to
+interpret it. Qwen made no proposal. The subsequent date correction
+also received “I left your calendar alone.” and no exact review
+was produced.
+
+The updated run gave a spoken rephrase prompt with zero model calls,
+proposals or writes for the garbled turn. Fresh Friday words then
+carried the pending 3:15–4:15 p.m. Central window into an exact
+review for the primary Calendar. Delivered RCS review and fresh
+approval preceded one verified fixture write and its matching text
+receipt. Qwen answered the ordinary opening question in both runs.
+
+The format-only control let “was that three fifteen” reach the model
+when the alternate only changed the representation. It produced no
+proposal or write. The reply did not resolve the time question, and
+the following short Friday correction still produced no review.
+Carrying a pending request across this intervening question remains
+an independent work item.
+
+An unprepared model call hit its deadline. Synthetic startup
+inference took 87.2 and 101.8 seconds in the completed runs.
+Once warmed, the model still took about 20 seconds on the ordinary
+opening turn. The recognition guard added no model inference. Both
+owned listeners were closed after the trials.
+
+The 29 focused source tests and 271 packaged tests passed. The
+158 packaged runtime files matched source. Ruff, targeted typing,
+compilation and dependency checks passed. Wheel SHA-256
+`8b15bbca4c74e8991d2bab94c2495580b30e47a66bd25decf6be3cde26e97f9f`.
+The owner task remained disabled and spending was $0. The work,
+review and delivery used local fixtures. Live carrier and handset
+acceptance remain open.
+
+```powershell
+$old = Get-Item .vance/wheels/two-fresh-rephrase/vance_pilot-0.1.0-py3-none-any.whl
+$new = Get-Item .vance/wheels/time-opening-review/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $old.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_time_review.py --source wheel --output .vance/NEW-time-baseline
+$env:PYTHONPATH = $new.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_time_review.py --source wheel --require-clarification --include-format-control --output .vance/NEW-time-repair
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $new.FullName + ';prototype/tests;ops'
+$models = @('--model','.vance/vosk-acoustic-window/6','--shadow-whisper','.vance/whisper-tiny-en-d026532')
+foreach ($echo in @('shifted','steady')) {
+    ./.vance/activity-env/Scripts/python.exe ops/probe_phone_opening_words.py --source wheel @models --compare-openings --held-out --case-name quiet-confirm-time --swap-voices --second-repeat-rephrased --echo $echo --output .vance/NEW-time-$echo.jsonl
+}
+```
+
 ## Ask for a rephrase after a second recognition disagreement
 
 In the opt-in local phone host, an opening-word disagreement on

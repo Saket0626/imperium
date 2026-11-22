@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest spoken time evidence in docs/speech-pipeline-timing.md.
+  Both signed acoustic replays held a garbled time question. A full
+  signed call with local Qwen verified one Friday Calendar fixture
+  write after delivered RCS review and fresh approval. A clear
+  format-only question still needs better context. Owner disabled, $0.
+
 - Latest rephrase evidence in docs/speech-pipeline-timing.md.
   The opt-in phone host asked for different words after a fresh
   disagreement. The second recording recovered the studio question

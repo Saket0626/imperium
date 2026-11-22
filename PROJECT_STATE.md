@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — protect a spoken time when the opening changes
+
+- The opt-in speech comparison recognizes bounded quarter-hour format
+  differences across the two local decoders. Both signed acoustic
+  replays now ask for a rephrase and keep the garbled time question
+  out of history.
+- In the full signed work fixture, the baseline sent the garbled
+  turn to the real local Qwen and lost the later short Calendar
+  correction. The updated call held the garbled turn and verified
+  one Friday 3:15–4:15 p.m. Central fixture event after delivered
+  RCS review and fresh approval. A format-only control reached Qwen
+  without proposing work, but it still gave an unhelpful answer.
+- Source 29/29 and packaged 271/271 passed. Model startup was
+  87.2–101.8 seconds and both isolated listeners closed. Owner
+  disabled, $0. Next, preserve the pending request through a clean
+  spoken time question and test a genuine minute or AM/PM disagreement
+  against the exact Calendar review. Live phone and handset still open.
+  [Time question evidence](docs/speech-pipeline-timing.md#clarify-a-garbled-opening-before-using-a-spoken-time)
+
 ## Active increment — ask for different words after an unclear repeat
 
 - The opt-in phone host asks for a rephrase after an opening disagreement

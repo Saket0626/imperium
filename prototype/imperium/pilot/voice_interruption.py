@@ -10,12 +10,35 @@ import re
 VERSION = "vance-recognition-interruption-v1"
 FILLER = {"mm", "mmm", "mhm", "hm", "hmm", "hum", "uh", "um", "huh", "hmmhmm"}
 CONTROLS = {"wait", "stop", "pause", "actually", "no"}
+_CLOCK_HOURS = {
+    word: str(hour)
+    for hour, word in enumerate(
+        "one two three four five six seven eight nine ten eleven twelve".split(), start=1
+    )
+}
+_CLOCK_MINUTES = {("fifteen",): "15", ("thirty",): "30", ("forty", "five"): "45"}
 
 
 def words(text):
     if type(text) is not str or len(text) > 2000 or "\x00" in text:
         raise ValueError("interruption-text-bounds")
     return re.findall(r"[^\W_]+(?:'[^\W_]+)*", text.casefold().replace("’", "'"), re.UNICODE)
+
+
+def _clock_openings(spoken, numeric):
+    """Align a spoken quarter-hour tail with the same decoder-written digits."""
+    for ending, minute in _CLOCK_MINUTES.items():
+        size = len(ending)
+        if len(spoken) <= size or tuple(spoken[-size:]) != ending:
+            continue
+        hour = _CLOCK_HOURS.get(spoken[-size - 1])
+        if hour is None:
+            return None
+        if numeric[-2:] == [hour, minute]:
+            return spoken[: -size - 1], numeric[:-2]
+        if numeric[-1:] == [hour + minute]:
+            return spoken[: -size - 1], numeric[:-1]
+    return None
 
 
 def opening_comparison(primary, alternate):
@@ -33,6 +56,13 @@ def opening_comparison(primary, alternate):
         decision = "opening-disagreement"
     else:
         decision = "other-disagreement"
+        pair = _clock_openings(primary, alternate) or _clock_openings(alternate, primary)
+        if pair is not None:
+            left, right = pair
+            if left == right:
+                decision = "equivalent-clock-format"
+            elif max(len(left), len(right)) <= 3:
+                decision = "opening-disagreement"
     return decision, shared_suffix
 
 
