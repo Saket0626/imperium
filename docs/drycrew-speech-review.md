@@ -1,5 +1,50 @@
 # Shared-room speech review in the dry-crew analog
 
+## Require a fresh carrier call after mute or shared-room review
+
+Applying priority mute or selecting `drycrew` expires that account's
+existing carrier call sessions in the same transaction as the policy
+change. Resume and later context selection leave those call IDs expired.
+Carrier callbacks can no longer add speech from those calls to the
+conversation. The transcript transaction requires a live session even
+when an earlier callback check succeeded. A new call with a fresh PIN
+can proceed once the current policy permits speech.
+
+Three local regressions reproduced the gap on `1ecc397`. The prior package
+admitted a Twilio callback after mute and resume, returned a poll for a
+delayed Bandwidth `Company offline` transcript after changing from
+`drycrew` to `habitat` and reopening the service, and accepted a transcript
+when given a stale successful session check. The updated fixtures left the
+Habitat link unchanged and stored no blocked speech. A fresh signed call
+answered a short arithmetic question. The wheel passed 582 distinct tests.
+All 158 runtime files matched source. The results and package hash are in
+`.vance/retired-carrier-sessions-evidence-index.json`.
+
+A separate read-only Bandwidth check returned HTTP 200 for the application,
+the number in its associated location and the account product catalog.
+Messaging settings, general number details and the location's SMS feature
+still returned HTTP 403. The original journal hash matched and the saved
+authenticated owner text was still present. The next live SMS gate is
+confirmation of the minimum Build trial grant and SMS eligibility for the
+existing number using the saved send correlation. No message or call was
+placed. Spending was $0. Real carrier media needs handset verification.
+[Build trial prerequisites](https://dev.bandwidth.com/docs/messaging/build-free-trial/).
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/phone-capture-policy/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v -k gather_resume test_pilot_bandwidth_voice test_pilot_voice_service
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/retired-carrier-sessions
+$wheel = (Get-Item .vance/wheels/retired-carrier-sessions/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -v -k gather_resume -k gather_capture_policy test_pilot_bandwidth_voice test_pilot_voice_service
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_voice_service test_pilot_voice_capture test_pilot_context_handoff test_pilot_company_controls test_pilot_voice_contention test_pilot_local_voice test_pilot_voice_analysis test_pilot_twilio_media test_pilot_voice_interruption
+& $python -m unittest -q test_pilot_privacy test_pilot_bandwidth_integration test_pilot_presence test_pilot_revisions test_pilot_sms_parts
+.\ops\vance-local.ps1 -PilotArguments @('bandwidth-sms-access-check','aarav','--read-products')
+```
+
 ## Apply the capture policy to carrier speech
 
 The shared phone runtime checks the saved capture policy before opening a

@@ -11,7 +11,7 @@ import time
 
 from .contracts import ProviderError
 from .profiles import effective_profile, is_ending, render_event
-from .store import encode, identity, utc
+from .store import encode, expire_carrier_sessions, identity, utc
 
 
 VERSION = "vance-presence-2026-11-20-v4"
@@ -416,6 +416,8 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
             (account_id, event_id, state["generation"] if state else 0),
         )
         return None
+    if command == "mute" or (command == "on" and context == "drycrew"):
+        expire_carrier_sessions(db, account_id)
     db.execute(
         "INSERT INTO company_turns VALUES(?,?,?,?,?)", (account_id, event_id, context, generation, command)
     )

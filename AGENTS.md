@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest carrier session evidence in docs/drycrew-speech-review.md.
+  Priority mute and entry into drycrew expire existing carrier calls.
+  Resume allows a fresh call. Late callbacks cannot reopen old sessions.
+  Owner disabled, $0.
+
 - Latest carrier speech policy evidence in docs/drycrew-speech-review.md.
   Phone callbacks honor priority mute and shared-room transcript review.
   The journal fences stale session checks before saving speech.

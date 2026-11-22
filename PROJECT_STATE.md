@@ -1,5 +1,14 @@
 # VANCE project state
 
+## Active increment — keep retired phone calls closed after resume
+
+- Priority mute and entry into `drycrew` expire existing carrier call
+  sessions. Resume permits a fresh PIN-authenticated call. The journal
+  rejects delayed speech from the earlier call even if a stale check passed.
+- Three local regressions reproduced the prior behavior. The owner task
+  stayed disabled and spending was $0. Live Bandwidth outbound permission
+  and physical phone evidence are still open.
+
 ## Active increment — enforce the shared-room policy on phone callbacks
 
 - Signed carrier speech is refused during priority mute or required

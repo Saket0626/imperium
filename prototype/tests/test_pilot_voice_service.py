@@ -304,6 +304,33 @@ class VoiceServiceTests(unittest.TestCase):
             )
         self.assertEqual(self.model.contexts, [])
 
+    def test_gather_resume_keeps_pre_mute_call_closed_and_allows_a_fresh_call(self):
+        self.authenticate()
+        self.assertEqual(self.store.receive("owner", "priority", "Priority mute"), "accepted")
+        self.assertEqual(self.store.receive("owner", "resume", "Resume company"), "accepted")
+        self.assertEqual(self.turn("This transcript came from the old call.")[0], "403 Forbidden")
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM voice_events").fetchone()[0], 0)
+        self.assertEqual(self.model.contexts, [])
+
+        self.authenticate(call_sid=CALL2)
+        self.assertEqual(self.turn("123 + 456", call_sid=CALL2)[0], "200 OK")
+        self.assertEqual(self.wait_turn(call_sid=CALL2), "ready")
+        self.assertIn("579", self.request(f"/voice/result?call={CALL2}&turn=1", call_sid=CALL2)[1])
+
+    def test_gather_resume_rejects_retired_call_when_callback_check_was_stale(self):
+        self.authenticate()
+        current = self.runtime.authorized(CALL, "voice.turn")
+        self.assertTrue(current)
+        self.assertEqual(self.store.receive("owner", "priority", "Priority mute"), "accepted")
+        self.assertEqual(self.store.receive("owner", "resume", "Resume company"), "accepted")
+        event = self.runtime.note_turn(CALL, 1)
+        with self.assertRaisesRegex(ProviderError, "voice-turn-interrupted"):
+            self.runtime.handle_turn("Private fixture speech", event, lambda: current)
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM messages WHERE event_id=?", (event,)).fetchone())
+        self.assertEqual(self.model.contexts, [])
+
     def test_signed_call_can_continue_after_the_model_deadline(self):
         self.authenticate()
         with patch.object(self.model, "respond", side_effect=ProviderError("reasoning-deadline-exceeded")):

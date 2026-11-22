@@ -470,7 +470,9 @@ class VoiceRuntime:
             db.execute("BEGIN IMMEDIATE")
             account = self._account(db)
             provenance = db.execute(
-                "SELECT * FROM voice_events WHERE account_id=? AND event_id=?", (self.account_id, event_id)
+                "SELECT v.* FROM voice_events v JOIN voice_sessions s USING(account_id,call_sid) "
+                "WHERE v.account_id=? AND v.event_id=? AND s.expires>?",
+                (self.account_id, event_id, self.store.clock()),
             ).fetchone()
             generation, muted, review_required = voice_capture_policy(self.store, self.account_id, db=db)
             if not account or not provenance or muted or review_required or not current():

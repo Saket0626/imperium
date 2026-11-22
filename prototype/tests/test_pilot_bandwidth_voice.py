@@ -4555,6 +4555,21 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(self.static("initiate"), (status, body))
         self.assertEqual((self.model.contexts, self.actions(), self.payloads), ([], [], []))
 
+    def test_gather_resume_discards_late_shared_room_callback_after_context_reopens(self):
+        old_gather = self.authenticate()
+        self.sms("Company on drycrew", "enter-room")
+        self.sms("Company on habitat", "leave-room")
+        self.services.close()
+        self.services = self.build()
+        self.app = Application(self.pilot, voice=self.services)
+        status, body = self.follow(old_gather, text="Company offline")
+        self.assertEqual(status, "200 OK")
+        self.assertEqual([node.tag for node in ET.fromstring(body)], ["Hangup"])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM voice_events").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT link FROM company_state").fetchone()[0], "unknown")
+        self.assertEqual((self.model.contexts, self.actions(), self.payloads), ([], [], []))
+
     def test_gather_handoff_distinguishes_carrier_silence_from_speech(self):
         self.pilot.sms_adapter.handoff_available = lambda _: True
         entry = self.authenticate()
