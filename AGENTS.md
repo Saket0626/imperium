@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest reconciled notice evidence in docs/model-selected-status.md.
+  A wholly unsent notice can use the new receipt. An already-submitted
+  part keeps its delivery tracking while the stale remainder is retired.
+  Owner disabled, $0.
+
 - Latest Google write status evidence in docs/model-selected-status.md.
   A failed issuing write stays unconfirmed unless saved evidence settles
   its transport or outcome. Owner disabled, $0.

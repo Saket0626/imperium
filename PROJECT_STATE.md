@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — refresh pending action notices when reconciliation verifies a result
+
+- An unsent uncertainty notice is replaced by the current saved receipt.
+  The check runs at pickup and at final transport authorization.
+  An already-submitted part keeps its callback evidence and any unsent
+  remainder is retired.
+- The fixtures preserve prior delivered review parts, use read-only
+  Gmail reconciliation and record one exact mailbox write per case.
+  A receipt removed during OAuth cannot reach the synthetic SMS provider.
+  All 832 packaged tests passed. See docs/model-selected-status.md.
+  Owner disabled, $0. The saved Bandwidth 403 still gates physical
+  handset verification.
+
 ## Active increment — describe failed Google writes from saved evidence
 
 - A worker failure after issuing reports the external outcome as

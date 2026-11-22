@@ -27,7 +27,7 @@ from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, Goo
 from imperium.pilot.privacy import erase_company
 from imperium.pilot.revisions import link_action
 from imperium.pilot.service import Application
-from imperium.pilot.store import Store, encode, identity, utc
+from imperium.pilot.store import Store, encode, identity, review_text, utc
 from imperium.pilot.policy import contact_decision
 from test_pilot_bandwidth import Response, Session, token
 from test_pilot_google import CALENDAR_URL, GoogleHTTP
@@ -1642,6 +1642,189 @@ class BandwidthIntegrationTests(unittest.TestCase):
         sends = len(session.calls)
         self.assertFalse(pilot.run_once())
         self.assertEqual(len(session.calls), sends)
+
+    def reconciled_action_notice_fixture(self, *, multipart=False, with_review=False):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        args = {"to": "crew@example.test", "subject": "Fixture notice", "body": "The slides are ready."}
+        self.store.grant("owner", "gmail.send", args, self.now + 3600)
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        mailbox = GoogleHTTP()
+        mailbox.fail_send = "after"
+        connector = GoogleConnector("owner", tokens, session=mailbox, clock=lambda: self.now)
+        google = Pilot(
+            self.store,
+            reasoner=None,
+            sms_adapter=None,
+            capabilities=CAPABILITIES,
+            connector=lambda _: connector,
+            local_token_store=tokens,
+        )
+        action = self.store.enqueue(
+            "owner",
+            "action",
+            {"name": "gmail.send", "arguments": args},
+            "failed-notice",
+            state="proposed" if with_review else "waiting",
+        )
+        if with_review:
+            exact = review_text("gmail.send", args, action, False, self.store.account("owner")["preferences"])
+            self.store.enqueue("owner", "sms", {"body": exact}, action + ":review", parent=action)
+            while self.pilot.run_once():
+                sent = self.store.task(self.payloads[-1]["tag"])
+                callback = self.terminal(sent["id"], receipt=sent["result"]["external_id"])
+                self.assertEqual(self.post([callback]), "200 OK")
+                self.assertEqual(self.store.task(sent["id"])["state"], "delivered")
+                self.now += 11
+            self.assertTrue(self.store.approve("owner", action))
+        if multipart:
+            finish = self.store.finish
+
+            def long_notice(task, state, **options):
+                if task["id"] == action:
+                    options["reply"] += (
+                        " I will keep the original request available for read-only reconciliation."
+                    )
+                return finish(task, state, **options)
+
+            with patch.object(self.store, "finish", side_effect=long_notice):
+                google._run_task(self.store.claim())
+        else:
+            google._run_task(self.store.claim())
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(mailbox.send_count, 1)
+        notice = self.store.claim()
+        self.assertEqual((notice["kind"], notice["parent"]), ("sms", action))
+        self.assertIn("couldn't verify", notice["args"]["body"])
+        if multipart:
+            with self.store.db() as db:
+                self.assertIsNotNone(
+                    db.execute("SELECT id FROM tasks WHERE sms_previous=?", (notice["id"],)).fetchone()
+                )
+
+        def reconcile():
+            calls = len(mailbox.calls)
+            output, errors = StringIO(), StringIO()
+            with (
+                redirect_stdout(output),
+                redirect_stderr(errors),
+                patch("imperium.pilot.cli.read_config", return_value={"state_directory": self.path.parent}),
+                patch("imperium.pilot.cli.Store", return_value=self.store),
+                patch("imperium.pilot.cli.build", return_value=google),
+            ):
+                self.assertEqual(main(["--config", "fixture.json", "reconcile", "owner", action]), 0)
+            self.assertEqual(errors.getvalue(), "")
+            self.assertEqual(json.loads(output.getvalue())["data"]["to"], args["to"])
+            self.assertTrue(mailbox.calls[calls:])
+            self.assertTrue(all(method == "GET" for method, _, _ in mailbox.calls[calls:]))
+            self.assertEqual(mailbox.send_count, 1)
+
+        return action, notice, mailbox, reconcile
+
+    def assert_reconciled_notice(self, pilot, session, mailbox):
+        for _ in range(8):
+            self.now += 11
+            if not pilot.run_once():
+                break
+        payloads = [kw["json"] for url, kw in session.calls if url == BUILD_URL.format(account="1234567")]
+        contents = json.loads(
+            '"' + "".join(re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in payloads) + '"'
+        )
+        self.assertIn("crew@example.test", contents)
+        self.assertIn("recipient delivery is unconfirmed", contents)
+        self.assertNotIn("couldn't verify", contents)
+        self.assertEqual(len({part["tag"] for part in payloads}), len(payloads))
+        self.assertEqual(mailbox.send_count, 1)
+        self.assertFalse(pilot.run_once())
+
+    def test_reconciled_action_notice_is_refreshed_before_sms_pickup(self):
+        action, notice, mailbox, reconcile = self.reconciled_action_notice_fixture(
+            multipart=True, with_review=True
+        )
+        reviews = [part["tag"] for part in self.payloads]
+        self.assertTrue(reviews)
+        reconcile()
+        pilot, session = self.configured_status_transport(lambda: None)
+        pilot._run_task(notice)
+        self.assertEqual(session.calls, [])
+        self.assertEqual(self.store.task(notice["id"])["error"], "status-replaced")
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assert_reconciled_notice(pilot, session, mailbox)
+        self.assertTrue(all(self.store.task(part)["state"] == "delivered" for part in reviews))
+
+    def test_reconciled_action_notice_is_refreshed_without_an_sms_post_after_oauth(self):
+        _, notice, mailbox, reconcile = self.reconciled_action_notice_fixture()
+
+        def during_oauth():
+            self.assertEqual(self.store.task(notice["id"])["stage"], "issuing")
+            reconcile()
+
+        pilot, session = self.configured_status_transport(during_oauth)
+        pilot._run_task(notice)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        self.assertEqual(self.store.task(notice["id"])["error"], "status-replaced")
+        with self.store.db() as db:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM usage WHERE provider='bandwidth-attempt'").fetchone()[0], 0
+            )
+        self.assert_reconciled_notice(pilot, session, mailbox)
+
+    def test_reconciled_action_notice_retires_only_unsent_suffix_after_first_part(self):
+        action, notice, mailbox, reconcile = self.reconciled_action_notice_fixture(multipart=True)
+        self.pilot._run_task(notice)
+        submitted = self.store.task(notice["id"])
+        self.assertEqual(submitted["state"], "submitted")
+        self.assertEqual(len(self.payloads), 1)
+        reconcile()
+        self.now += 11
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(len(self.payloads), 1)
+        self.assertFalse(self.pilot.run_once())
+        callback = self.terminal(notice["id"], receipt=submitted["result"]["external_id"])
+        self.assertEqual(self.post([callback, callback]), "200 OK")
+        self.assertEqual(self.store.task(notice["id"])["state"], "delivered")
+        with self.store.db() as db:
+            self.assertEqual(
+                {
+                    row[0]
+                    for row in db.execute(
+                        "SELECT error FROM tasks WHERE parent=? AND state='cancelled'", (action,)
+                    )
+                },
+                {"status-no-longer-current"},
+            )
+        self.assertEqual(mailbox.send_count, 1)
+
+    def test_reconciled_action_notice_is_withheld_if_receipt_disappears_during_oauth(self):
+        action, notice, mailbox, reconcile = self.reconciled_action_notice_fixture()
+        reconcile()
+        self.pilot._run_task(notice)
+        replacement = self.store.claim()
+        self.assertIsNotNone(replacement)
+        self.assertIn("crew@example.test", replacement["args"]["body"])
+
+        def remove_receipt():
+            self.assertEqual(self.store.task(replacement["id"])["stage"], "issuing")
+            with self.store.db() as db:
+                db.execute("UPDATE tasks SET result=NULL WHERE id=?", (action,))
+
+        pilot, session = self.configured_status_transport(remove_receipt)
+        pilot._run_task(replacement)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        self.assertEqual(self.store.task(replacement["id"])["error"], "status-no-longer-current")
+        self.assertFalse(pilot.run_once())
+        self.assertEqual(mailbox.send_count, 1)
 
     def test_configured_status_retires_only_unsent_suffix_if_receipt_changes_during_oauth(self):
         target, original = self.status_batch()

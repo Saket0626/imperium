@@ -1,5 +1,55 @@
 # Model-selected saved work status
 
+## Refresh unsent action notices after reconciliation
+
+An uncertainty notice can outlive the provider operation it describes.
+The outbox now checks that operation's exact saved reconciliation receipt
+both at pickup and at the final transport check. If the original notice
+is wholly unsent, the worker replaces it with a receipt-based update.
+If a part could already have reached transport, it retires the stale
+remainder and leaves the issued part's delivery tracking intact. Prior
+review messages are outside the notice's replacement group.
+
+The previous package submitted obsolete text in three fixture paths.
+The updated fixture reached the original Gmail write once, found the
+exact recipient through read-only reconciliation, and delivered the saved
+outcome to the synthetic Bandwidth transport. The replacement still says
+recipient delivery is unconfirmed. Reconciliation during OAuth prevents
+the old SMS POST and returns its unused reservation. A separate case
+removes the saved receipt during a replacement's OAuth step and the
+replacement makes no SMS POST. The multipart fixture preserves the
+signed, duplicate-safe delivery callback for its first submitted part.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/issued-google-status-final/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v -k reconciled_action_notice -k configured_status_rechecks -k replaces_unsent_multipart_status test_pilot_bandwidth_integration
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/reconciled-action-notice
+$wheel = (Get-Item .vance/wheels/reconciled-action-notice/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k reconciled_action_notice -k configured_status_rechecks -k replaces_unsent_multipart_status test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_leads test_pilot_calendar_plan test_pilot_receipts
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_service test_pilot_sms_parts test_pilot_profiles test_pilot_profile_threads test_pilot_draft_review test_pilot_reply_evidence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_messages test_pilot_rbm_runtime test_pilot_rbm
+& $python -m unittest -q test_pilot_voice_service test_pilot_local_voice test_pilot_voice_worker_storage
+& $python -m unittest -q -k status -k exact_review -k google_disconnect test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_adversarial test_pilot_number_verification test_pilot_readiness
+```
+
+All 832 distinct packaged tests passed, including 213 SMS and profile
+cases and 13 filtered phone cases. The six focused cases passed in four
+packaged runs. All 158 packaged runtime files matched source. Ruff,
+targeted typing, compilation and dependency checks passed.
+
+The evidence uses local journals and synthetic Gmail, Bandwidth and
+handset events. The owner runtime stayed disabled and spending was $0.
+The saved outbound Bandwidth 403 still needs a provider determination
+on the trial's SMS access before another live send.
+
 ## Report the outcome of a failed Google write
 
 The local worker can record a failed attempt without establishing whether

@@ -2585,18 +2585,26 @@ class Store:
             (parent_id, account_id),
         ).fetchone()
         digest = task["args"].get("status_reply_digest")
-        result = json.loads(parent["result"] or "null") if parent else None
+        if parent is None:
+            action_reply = self._reconciled_action_reply(db, task, row)
+            if action_reply is None:
+                return False
+            action, reply, parts = action_reply
+            return self._replace_stale_status_reply(
+                db, task, row, action, reply, digest, before_post=before_post, action_parts=parts
+            )
+        result = json.loads(parent["result"] or "null")
         result = result if isinstance(result, dict) else {}
         presentation = result.get("presentation")
         presentation = presentation if isinstance(presentation, dict) else {}
         status = presentation.get("work_status")
-        origin = json.loads(parent["args"]) if parent else {}
+        origin = json.loads(parent["args"])
         overview = is_overview(origin.get("text"))
         if (
             status is None
             and digest is None
             and not overview
-            and not (parent and parent["journal_reply"] and "approval_for" not in presentation)
+            and not (parent["journal_reply"] and "approval_for" not in presentation)
         ):
             return False
         if isinstance(status, dict) and status.get("resolution") in {"ambiguous", "unavailable"}:
@@ -2620,29 +2628,114 @@ class Store:
             except ProviderError as error:
                 if error.code != "work-status-context-changed":
                     raise
-        updated = _reply_digest(reply) if reply is not None else None
         if digest is None and isinstance(result.get("reply"), str):
             digest = _reply_digest(result["reply"])  # Queued by an older build.
+        origin_task = {"account_id": account_id, "id": parent_id, "args": origin}
+        return self._replace_stale_status_reply(
+            db, task, row, origin_task, reply, digest, before_post=before_post
+        )
+
+    def _reconciled_action_reply(self, db, task, row):
+        """Refresh an existing action notice from a current, exact reconciliation receipt."""
+        from .presence import current_db
+        from .profiles import effective_profile
+        from .provider_time import parse_provider_time
+        from .receipts import render_receipt
+        from .revisions import receipt_matches
+
+        if row["sms_review_action"] is not None:
+            return None
+        account_id, action_id = task["account_id"], task["parent"]
+        verified = db.execute(
+            "SELECT t.args,t.result,t.approval_binding FROM tasks t WHERE t.id=? AND t.account_id=? "
+            "AND t.kind='action' AND t.epoch=? AND t.state='verified' AND t.result IS NOT NULL "
+            "AND EXISTS(SELECT 1 FROM activity a WHERE a.task_id=t.id AND a.account_id=t.account_id "
+            "AND a.event='verified' AND json_extract(a.detail,'$.reconciled')=1)",
+            (action_id, account_id, task["epoch"]),
+        ).fetchone()
+        replacement = task["args"].get("reconciled_action_notice") is True
+        if verified is None and not replacement:
+            return None
+        # The original key is stable across older builds. The graph excludes the review itself.
+        parts = [
+            part[0]
+            for part in db.execute(
+                "WITH RECURSIVE parts(id) AS (SELECT :first UNION SELECT id FROM tasks "
+                "WHERE kind='sms' AND account_id=:account AND parent=:action "
+                "AND json_extract(args,'$.reconciled_action_notice')=1 "
+                "UNION SELECT t.id FROM tasks t JOIN parts p ON t.sms_previous=p.id "
+                "WHERE t.kind='sms' AND t.account_id=:account AND t.parent=:action) SELECT id FROM parts",
+                {
+                    "first": identity(account_id, "sms", action_id + ":reply:0"),
+                    "account": account_id,
+                    "action": action_id,
+                },
+            )
+        ]
+        if task["id"] not in parts:
+            return None
+        part_ids = encode(parts)
+        action = {"account_id": account_id, "id": action_id}
+        # A replacement must still have its receipt at the last dispatch check.
+        missing = (action, None, part_ids) if replacement else None
+        if verified is None or not current_db(db, account_id, action_id):
+            return missing
+        args, receipt = json.loads(verified["args"]), json.loads(verified["result"])
+        if (
+            not isinstance(args, dict)
+            or not isinstance(args.get("name"), str)
+            or not isinstance(args.get("arguments"), dict)
+            or not isinstance(receipt, dict)
+            or not receipt_matches({"args": args}, receipt)
+        ):
+            return missing
+        received = parse_provider_time(receipt["retrieved_at"])
+        if received is None or received > self.clock() + 1:
+            return missing
+        reply = render_receipt(
+            args["name"],
+            receipt,
+            args["arguments"],
+            profile=effective_profile(json.loads(row["preferences"]), "sms"),
+            timezone=row["timezone"],
+        )
+        return action | {"args": args, "approval_binding": verified["approval_binding"]}, reply, part_ids
+
+    def _replace_stale_status_reply(
+        self, db, task, row, origin, reply, digest, *, before_post, action_parts=None
+    ):
+        updated = _reply_digest(reply) if reply is not None else None
         if updated is not None and digest == updated and row["expires"] > self.clock():
             return False
 
         # The transport recheck runs before its first write. The current
         # reservation can still be retired as an unsent part.
         unsent_reservation = task["id"] if before_post else None
+        account_id, parent_id = origin["account_id"], origin["id"]
         issued = db.execute(
             "SELECT 1 FROM tasks WHERE account_id=? AND parent=? AND kind='sms' "
             "AND id IS NOT ? "
+            "AND (? IS NULL OR id IN (SELECT value FROM json_each(?))) "
             "AND json_extract(args,'$.waiting_for_model') IS NULL "
             "AND (stage='issuing' OR state IN ('submitted','delivered','undelivered','uncertain')) LIMIT 1",
-            (account_id, parent_id, unsent_reservation),
+            (account_id, parent_id, unsent_reservation, action_parts, action_parts),
         ).fetchone()
         replace = reply is not None and issued is None and row["expires"] > self.clock()
         reason = "status-replaced" if replace else "status-no-longer-current"
         db.execute(
             "UPDATE tasks SET state='cancelled',lease=NULL,error=?,stage=CASE WHEN id=? THEN 'ready' ELSE stage END "
             "WHERE account_id=? AND parent=? AND kind='sms' AND state IN ('waiting','running') "
+            "AND (? IS NULL OR id IN (SELECT value FROM json_each(?))) "
             "AND (stage!='issuing' OR id=?) AND json_extract(args,'$.waiting_for_model') IS NULL",
-            (reason, unsent_reservation, account_id, parent_id, unsent_reservation),
+            (
+                reason,
+                unsent_reservation,
+                account_id,
+                parent_id,
+                action_parts,
+                action_parts,
+                unsent_reservation,
+            ),
         )
         if before_post:
             db.execute(
@@ -2655,12 +2748,15 @@ class Store:
             (account_id, task["id"], encode({"error": reason}), self.clock()),
         )
         if replace:
+            metadata = {"status_reply_digest": updated}
+            if action_parts is not None:
+                metadata["reconciled_action_notice"] = True
             self._enqueue_reply(
                 db,
-                {"account_id": account_id, "id": parent_id, "args": origin},
+                origin,
                 reply,
                 task["id"] + ":refreshed",
-                metadata={"status_reply_digest": updated},
+                metadata=metadata,
                 expires=row["expires"],
             )
         return True
