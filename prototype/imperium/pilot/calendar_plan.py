@@ -139,6 +139,7 @@ _DIRECT_BOOKING = re.compile(
     re.IGNORECASE,
 )
 _PERIOD_ANSWER = re.compile(r"([ap])\.?\s*m\.?(?:\s*,?\s*please)?[.!]?", re.IGNORECASE)
+_DAYPART_ANSWER = re.compile(r"in the (morning|afternoon|evening)(?:\s*,?\s*please)?[.!]?", re.IGNORECASE)
 _PERIOD_DAY = rf"(?P<day>{_RELATIVE_DAY}|\d{{4}}-\d{{2}}-\d{{2}})"
 _PERIOD_RANGE = (
     rf"(?:from|between)\s+(?P<start>{_BARE_CLOCK})\s+(?:to|until|through|and|[-–—])\s+"
@@ -198,6 +199,11 @@ def _create_requested(text, summary):
 def _clock_response(text):
     text = text.strip()
     return _CLOCK_ANSWER.fullmatch(text) or _CLOCK_FRAGMENT.fullmatch(text)
+
+
+def _can_answer_clock(text):
+    text = text.strip()
+    return bool(_clock_response(text) or _PERIOD_ANSWER.fullmatch(text) or _DAYPART_ANSWER.fullmatch(text))
 
 
 def is_clock_confirmation(text):
@@ -1206,8 +1212,10 @@ def _question_proof(db, account_id, source, previous, recent, reply):
     return {"event_id": question_event, "source_digest": source_digest}
 
 
-def _period_followup(db, account_id, source, owner_timezone, pm):
+def _period_followup(db, account_id, source, owner_timezone, pm, *, daypart=False):
     previous, recent = _clock_sources(db, account_id, source, PERIOD_QUESTION)
+    if daypart and (previous is None or recent is None or recent["task_id"] != previous["event_id"]):
+        return None  # A standalone phrase can still be ordinary conversation.
     proof = _question_proof(db, account_id, source, previous, recent, PERIOD_QUESTION_REPLY)
     if not proof or (source["provider_time"] is not None and source["provider_time"] < recent["created"]):
         raise ProviderError("calendar-period-question-unavailable")
@@ -1225,10 +1233,16 @@ def clock_followup(db, account_id, event_id, owner_timezone):
     source = source_turn(db, account_id, event_id)
     if not source:
         return None
-    period = _PERIOD_ANSWER.fullmatch(source["content"].strip())
+    text = source["content"].strip()
+    period = _PERIOD_ANSWER.fullmatch(text)
     if period:
         return _period_followup(db, account_id, source, owner_timezone, period[1].casefold() == "p")
-    if not _clock_response(source["content"]):
+    daypart = _DAYPART_ANSWER.fullmatch(text)
+    if daypart:
+        return _period_followup(
+            db, account_id, source, owner_timezone, daypart[1].casefold() != "morning", daypart=True
+        )
+    if not _clock_response(text):
         return None
     previous, recent = _clock_sources(db, account_id, source, CLOCK_QUESTION)
     corrected = _clock_question_day(previous, owner_timezone) if previous else None
@@ -1316,7 +1330,7 @@ def _clock_effective(action, fields):
 
 def clock_answer_action(pilot, account, event_id, text):
     """An explicit answer fills the clock of an already scoped Calendar request."""
-    if not (_clock_response(text) or _PERIOD_ANSWER.fullmatch(text)):
+    if not _can_answer_clock(text):
         return None
     capabilities = pilot.model_capabilities(account["id"])
     if not any(_supports_window(name, capabilities) for name in ("calendar.availability", "calendar.create")):
@@ -1535,7 +1549,7 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
     if not source:
         raise ProviderError("calendar-plan-source-unavailable")
     followup = None
-    if not revision and (_clock_response(source[0]) or _PERIOD_ANSWER.fullmatch(source[0].strip())):
+    if not revision and _can_answer_clock(source[0]):
         with store.db() as db:
             followup = clock_followup(db, account["id"], event_id, account["timezone"])
     if bound_clock_answer and followup is None:

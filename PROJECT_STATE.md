@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Active increment — use natural period answers for saved Calendar questions
+
+- The exact Calendar continuation accepts “in the morning,” “in
+  the afternoon” and “in the evening” against the immediately
+  preceding saved question. The date and time window remain
+  bound to the source. Following a topic change, the words stay
+  in ordinary conversation.
+- Nine signed synthetic replies with timely delivery reached
+  exact RCS review and verified one Calendar fixture booking
+  each after approval. Whisper read four out of four matched
+  longer morning/afternoon clips and the extra evening clip,
+  and three out of four initials. Vosk got all nine. The
+  missing and late delivery controls started no work.
+- Source 78/78 and exact wheel 318/318 passed, with three more
+  signed RCS checks passing from the wheel.
+- Next, compare matched human or more varied permitted acoustic
+  inputs and exercise a caller's correction of an already-sent
+  review. Owner disabled, $0. Live carrier and handset acceptance
+  remain open.
+  [Natural period evidence](docs/calendar-intent-contract.md#use-natural-morning-or-afternoon-answers-for-a-saved-calendar-question)
+
 ## Active increment — answer a delivered Calendar question by phone
 
 - A short voice answer to a text clarification now requires the

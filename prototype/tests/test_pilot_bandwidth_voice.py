@@ -321,6 +321,20 @@ class BandwidthVoiceTests(unittest.TestCase):
                 finally:
                     case.doCleanups()
 
+    def test_spoken_daypart_preserves_the_exact_review_and_delivery_gate(self):
+        for answer, period, delivery in (
+            ("In the afternoon.", "pm", "before"),
+            ("In the morning, please.", "am", "before"),
+            ("In the evening.", "pm", "missing"),
+        ):
+            with self.subTest(answer=answer, delivery=delivery):
+                case = BandwidthVoiceTests()
+                case.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
+                try:
+                    case.stream_text_clock_answer("period", delivery, answer=answer, period=period)
+                finally:
+                    case.doCleanups()
+
     def test_phone_submitted_question_does_not_supply_playback_evidence(self):
         self.rcs_review_route()
         http = self.calendar_fixture()
@@ -356,12 +370,13 @@ class BandwidthVoiceTests(unittest.TestCase):
         with self.store.read_db() as db:
             self.assertFalse(db.execute("SELECT 1 FROM messages WHERE role='assistant'").fetchone())
 
-    def stream_text_clock_answer(self, kind, delivery, *, native=None):
+    def stream_text_clock_answer(self, kind, delivery, *, native=None, answer=None, period="pm"):
         if kind == "period":
             original = "Schedule Rehearsal on 2026-12-04 at three for one hour."
-            prompt, answer = PERIOD_QUESTION_REPLY, "P M."
+            prompt, answer = PERIOD_QUESTION_REPLY, answer or "P M."
             operation = "calendar.create"
-            expected = ("2026-12-04T15:00:00-06:00", "2026-12-04T16:00:00-06:00")
+            hours = ("03", "04") if period == "am" else ("15", "16")
+            expected = tuple(f"2026-12-04T{hour}:00:00-06:00" for hour in hours)
         else:
             original = "Check my primary calendar this Thursday from 10 AM to 11 AM, actually Friday at four."
             prompt, answer = CLOCK_QUESTION_REPLY, "From two p m to two thirty p m."

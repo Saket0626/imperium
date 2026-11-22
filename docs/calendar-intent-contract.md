@@ -60,6 +60,51 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 The owner task remained disabled and spend was $0. Inference latency
 for model-dependent turns and live handset verification remain open.
 
+## Use natural morning or afternoon answers for a saved Calendar question
+
+A saved AM/PM question now accepts “in the morning,” “in the
+afternoon” and “in the evening.” These short phrases select only
+the period of the immediately preceding Calendar request. The
+saved operation, date, title, time zone and duration still decide
+the review. An unrelated turn leaves the phrase in ordinary
+conversation. A phone answer to a text question still requires the
+exact delivery receipt before speech intake.
+
+The signed replay pairs initials and natural phrases across Windows
+David and Zira. It uses Vosk on the captured phone media and runs
+Whisper offline over the same PCM. The phone host uses the Vosk
+transcript for the candidate review, which still needs independent
+approval. The Whisper run supplies recognition evidence only.
+
+| Delivered answer | Correct Vosk period | Correct shadow Whisper period | Verified fixture bookings |
+| --- | ---: | ---: | ---: |
+| AM or PM initials | 4/4 | 3/4 | 4 |
+| Natural morning, afternoon or evening phrasing | 5/5 | 5/5 | 5 |
+
+Every positive case retained the exact booking title, day, one-hour
+duration and Central time zone. The two afternoon controls without
+a timely delivery receipt stopped before proposal and made zero
+Calendar calls. The previous wheel failed the focused natural-answer
+fixture. The isolated David “P M” again produced “Pf” in shadow
+Whisper. These synthetic results cover two voices. Human speech and
+carrier playback remain open.
+
+The focused source suite passed 78 tests. The exact wheel passed
+318 regressions and three additional signed RCS checks. All 158
+packaged runtime files matched the source. Formatting, lint,
+targeted typing, compilation and dependency checks passed.
+Wheel SHA-256
+`1688d3f348b840c4a07149ca660ed74a80a8fe3646dcaa32626bfd47ed3fc5c4`.
+Spending was $0 and the owner runtime stayed disabled.
+
+```powershell
+$wheel = Get-Item .vance/wheels/natural-calendar-periods/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = '.vance/zipformer-lab/deps;' + $wheel.FullName + ';prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe ops/probe_phone_delivered_calendar_clock.py --source wheel --model .vance/vosk-acoustic-window/6 --whisper .vance/whisper-tiny-en-d026532 --compare-dayparts --output .vance/NEW-calendar-periods.jsonl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest test_pilot_revisions test_pilot_bandwidth_voice test_pilot_calendar_plan test_pilot_messages test_pilot_voice_interruption test_pilot_windows_phone_synth test_pilot_render_grade test_pilot_profiles
+```
+
 ## Continue a delivered Calendar clarification on a phone call
 
 A phone caller can answer a previously delivered text clarification

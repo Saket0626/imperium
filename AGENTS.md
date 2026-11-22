@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest natural period evidence in docs/calendar-intent-contract.md.
+  Morning, afternoon and evening answers require a matching
+  saved Calendar question. The acoustic comparison verified each
+  fixture booking only after delivered exact review and approval.
+  Owner disabled, $0. Actual phone and handset acceptance remain open.
+
 - Latest cross-channel Calendar evidence in docs/calendar-intent-contract.md.
   A short phone answer needs the exact text question delivered before
   speech. Acoustic fixtures verified one create and one availability

@@ -604,6 +604,22 @@ class CalendarPlanTests(unittest.TestCase):
         self.assertEqual(self.model.calls, [])
         self.assertEqual(self.http.calls, [])
 
+    def test_daypart_without_an_adjacent_calendar_question_stays_in_conversation(self):
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        self.model.action = None
+        original = "Schedule Rehearsal tomorrow at three for one hour."
+        question = voice.generate(original, *voice.begin(original))
+        self.assertTrue(voice.acknowledge(question["generation"], len(question["text"]), complete=True))
+        other_topic = "What time is it?"
+        voice.generate(other_topic, *voice.begin(other_topic))
+        for answer in ("In the morning.", "In the afternoon.", "In the evening."):
+            reply = voice.generate(answer, *voice.begin(answer))
+            self.assertIsNone(reply["action_id"])
+            self.assertNotIn("planning_path", reply["timing"])
+        self.assertEqual(len(self.model.calls), 3)
+        self.assertEqual(self.http.calls, [])
+
     def test_period_answer_expires_and_cannot_skip_an_intervening_turn(self):
         voice = LocalVoiceSession(self.pilot, "owner", lifetime=1800)
         self.addCleanup(voice.close)
