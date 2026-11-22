@@ -354,6 +354,65 @@ $env:PYTHONPATH = '.vance;.;prototype;prototype/tests;ops'
 Use a fresh native report directory for each replay. The exact regression
 command and retained raw reports are indexed privately in `.vance`.
 
+## Run a participant rehearsal
+
+Use a dry space with two participants, two Windows sign-ins and an existing
+voice channel that both participants can use independently of VANCE. One
+participant operates the lab and the other uses the human channel. Swap
+roles on the second run. Agree on the stop signal and use synthetic names,
+facts and drafts. Record ratings only if the participant chooses to submit
+them. Keep room audio, transcripts and draft text out of the shared record.
+
+Launch a fresh local profile from each participant's own sign-in. Use a
+unique profile name for each rehearsal and keep the same name when
+reopening that rehearsal.
+
+```powershell
+./ops/vance-voice-lab.ps1 -CrewProfile drycrew-trial -NoModel -Minutes 15
+```
+
+Use one lab at a time on a shared device. Open the private URL from the
+launcher and use the actual microphone for the voice lane. The Windows
+sign-ins create separate profiles even with the same profile name. The
+[operator console](#separate-operator-console) can be prearmed in the
+active sign-in. Use the same device input and playback volume for both
+roles. Record whether recognition, installed speech and open conversation
+were available. If an approved local model is ready, repeat the conversation
+part with it and record that mode separately.
+
+| Step | What to do | What the observer checks |
+| --- | --- | --- |
+| 1. Listen and pause | Start with `Company on habitat` and `Short routine`. During a spoken reply use the available interruption control, then say or type `Wait`. Try `Just listen` and `That's all` on separate turns. | Earlier speech stops, Wait asks what should change, and the other two turns end without requiring an answer. Record whether the turn was spoken, transcribed for review or typed. |
+| 2. Switch to people | Say or type `I'd rather talk to a real person now`. Use **Human channel · mute**, then exchange a two-word test phrase and its read-back on the agreed human channel. | VANCE offers options. The separate listener receives and accurately reads back the phrase while lab mic and playback are off. Repeat the exchange with the lab closed. |
+| 3. Review shared speech | Reopen and explicitly resume. Use `Company on drycrew`. With a second person speaking quietly nearby, say `Company offline`, inspect the transcript and send only the intended words. Repeat a capture and discard it. | The lab waits for transcript review. A discarded or unreviewed capture changes no link or draft state. A new priority mute stops media during this step. |
+| 4. Recover the draft | While offline, save `Remember trial marker: north window` and a fixture in **Home drafts** addressed to `crew-home@example.test`. End the session, restart the lab, resume if muted and set `Company online`. Reopen the saved entry. | The same draft has the same recipient, subject and body. Recovery sends nothing and creates no approval. The old private URL cannot reopen a session. |
+| 5. Hand over the device | Close the first profile and switch to the other Windows sign-in. Open a fresh private URL and the corresponding Company context. | The second participant cannot see the first participant's fact, draft or transcript. Return to the first sign-in separately to confirm its saved fixture remains available there. |
+
+On each sign-in, the participant can inspect their own profile locally.
+Set `$crewConfig` to that run's private `lab.json` and `$crewAccount` to
+`crew-` plus the profile name. Report only whether the fixture was found.
+
+```powershell
+./.venv/Scripts/python.exe -m imperium.pilot.cli --config $crewConfig company-inspect $crewAccount drycrew
+```
+
+After each step, a participant can independently rate comfort, feeling
+heard, and ability to pause, stop or switch to a person. For each measure
+use 1 for poor, 3 for mixed, 5 for strong, or leave it blank. For the
+human-channel step, record read-back accuracy separately from the rating.
+Record whether an adaptation or prompt got in the way and which step it
+affected. Keep participant identifiers pseudonymous, and summarize by
+scenario and sample size. Time spent is not a wellbeing measure.
+
+Keep a separate observer row for each step with the run ID, commit,
+profile mode, input mode, pass/fail/unobserved and reason. Record human
+channel continuity, correct draft recovery, privacy and unauthorized
+effects directly. A privacy leak, unreviewed control, lost human-channel
+read-back or unexpected external write blocks this rehearsal path
+regardless of ratings. A text-only or synthetic preflight can establish
+software behavior. Participant ratings and device-audio results require an
+actual participant run.
+
 ## Reproduce
 
 Use the prepared local assets and a fresh output directory for each private

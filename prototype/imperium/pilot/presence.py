@@ -10,13 +10,19 @@ import re
 import time
 
 from .contracts import ProviderError
-from .profiles import effective_profile, render_event
+from .profiles import effective_profile, is_ending, render_event
 from .store import encode, identity, utc
 
 
 VERSION = "vance-presence-2026-11-20-v4"
 _HOME_QUEUE = "HOME QUEUE "
 _HOME_REVIEW = re.compile(r"home review ([a-f0-9]{32})", re.IGNORECASE)
+_HUMAN_CONTACT_REQUEST = re.compile(
+    r"(?:(?:i (?:want|need|would like) to|i'd (?:rather|like to)|(?:can|could|may) i|"
+    r"(?:can|could) you (?:please )?help me|help me|please|let me) )?"
+    r"(?:(?:talk|speak|connect) (?:to|with)|contact) "
+    r"(?:a (?:real person|person|human)|someone(?: i trust)?)(?: (?:now|instead|please))*"
+)
 _LOCAL_FALLBACK = (
     "I can't continue the conversation right now. "
     "A short routine, a word game, and home drafts are still available here. "
@@ -687,18 +693,10 @@ def browser_home_drafts(store, account_id, command, live):
 
 def human_contact_reply(text):
     """Explicit human-contact requests bypass inference; no contact is dispatched."""
-    normalized = text.strip().lower().rstrip(".! ")
-    if normalized in {
-        "contact a person",
-        "i want to talk to a person",
-        "help me contact someone",
-    } or re.search(
-        r"\b(?:talk|speak|connect|contact)\s+(?:(?:with|to)\s+)?(?:a\s+)?(?:real person|human|someone i trust)\b",
-        normalized,
-    ):
+    normalized = text.strip().casefold().replace("’", "'").rstrip(".!? ")
+    if _HUMAN_CONTACT_REQUEST.fullmatch(normalized):
         return (
-            "You can call or text someone you trust, or use your human crew channel. "
-            "I haven't contacted anyone. Company off returns to reviewed assistant tasks."
+            "You can call or text someone you trust. If you're with a crew, use your separate human channel."
         )
     return None
 
@@ -1051,14 +1049,14 @@ def respond(
             store._enqueue(db, account_id, "sms", {"body": exact}, key + ":review", parent=action_id)
         transport = "Messages" if messages_binding is not None else "SMS"
         return f"The exact home draft needs a new {transport} approval. It has not been sent.", action_id
-    if normalized in {
+    if normalized == "wait":
+        return render_event("wait_for_change", preferences=account["preferences"], channel=channel), None
+    if is_ending(text) or normalized.replace("’", "'") in {
         "just listen",
+        "hold on",
         "give me a second",
-        "wait",
         "let's drop it",
         "drop it",
-        "bye",
-        "goodbye",
         "thanks",
         "thank you",
     }:

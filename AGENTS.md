@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest companion control evidence in docs/company-offline-analogs.md.
+  Direct human-contact requests remain available during model loss.
+  Quoted, hypothetical and negated speech stays conversational.
+  Wait retires queued browser playback and leaves approvals separate.
+  The participant rehearsal is in docs/drycrew-contact-loss.md.
+
 - Latest delayed link-control evidence in docs/home-link-recovery.md.
   Voice loss and worker startup persist a link boundary. A delayed or
   tied timed confirmation cannot restore the link or open a fresh

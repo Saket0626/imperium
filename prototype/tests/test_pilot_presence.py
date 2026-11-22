@@ -1458,6 +1458,63 @@ os._exit(23)
         self.assertEqual(len(self.model.contexts), count)
         self.assertFalse(self.actions())
 
+    def test_only_direct_human_contact_requests_bypass_company_conversation(self):
+        self.sms("Company on habitat")
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        for text in (
+            "Contact a person.",
+            "I’d rather talk to a real person now.",
+            "Could you help me speak with someone I trust?",
+        ):
+            with self.subTest(request=text):
+                self.assertIn("someone you trust", self.sms(text)["result"]["reply"])
+                self.assertIn("someone you trust", voice.generate(text, *voice.begin(text))["text"])
+        self.assertEqual(self.model.contexts, [])
+
+        for text in (
+            "I don't want to talk to a real person right now.",
+            'Write a line where the character says "I want to speak to a real person now."',
+            "If I talk to a real person later, what could I tell them about tonight?",
+        ):
+            with self.subTest(conversation=text):
+                self.assertEqual(self.sms(text)["result"]["reply"], self.model.plan["reply"])
+                self.assertEqual(voice.generate(text, *voice.begin(text))["text"], self.model.plan["reply"])
+        self.assertEqual(len(self.model.contexts), 6)
+        self.assertEqual(self.mailbox.send_attempts, [])
+        self.assertFalse(self.actions())
+
+    def test_company_wait_asks_what_to_change_and_leaves_approved_work_separate(self):
+        self.store.set_preferences(
+            "owner",
+            {"communication": {"wording_profile": "butler", "channel_profiles": {"voice": "robotic"}}},
+        )
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        action = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+        self.assertTrue(self.store.approve("owner", action))
+        before = self.store.task(action)
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        self.pilot.reasoner = None
+
+        def speech(text):
+            return voice.generate(text, *voice.begin(text))["text"]
+
+        sms_wait = self.sms("Wait")["result"]["reply"]
+        voice_wait = speech("Wait")
+        self.assertIn("change?", sms_wait)
+        self.assertIn("change?", voice_wait)
+        self.assertNotEqual(sms_wait, voice_wait)
+        quiet = speech("Just listen")
+        self.assertNotIn("?", quiet)
+        self.assertEqual(speech("Hold on"), quiet)
+        self.assertEqual(speech("That’s all"), quiet)
+        self.assertIn("someone you trust", speech("Contact a person"))
+        self.assertEqual(self.store.task(action), before)
+        self.assertEqual(self.mailbox.send_attempts, [])
+
     def test_company_model_outage_has_a_terminal_local_reply_and_no_external_work(self):
         self.sms("Company on habitat")
         self.sms("Company offline")

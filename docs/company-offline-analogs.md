@@ -61,6 +61,7 @@ remains disabled; these commands have not been verified on the real handset.
 | `Company clear` | Delete this context's facts, conversation rows and local home drafts; turn company off. Refuse while a home review has pending/uncertain work. |
 | `Short routine` / `Short game` | Optional, deterministic nonclinical grounding/word-chain starters, also available without a model. |
 | `Just listen` / `Give me a second` / `Bye` | Brief acknowledgment, no follow-up question or scheduled check-in. |
+| `Wait` | Pause the voice reply and ask what should change. Existing approvals and external task state are separate. |
 | `Contact a person` / `I'd rather talk to a real person now` | Explain human-contact options; never claim to connect or call someone. |
 | `Priority mute` / `Human channel` | Pause company responses; invalidate prior company generation. Existing external work is separate. |
 | `Resume company` | Resume company; browser speech/microphone require explicit human toggles after priority mute. |
@@ -73,6 +74,44 @@ connected. Context changes from SMS notify the browser through its existing
 one-second receive polling loop; they stop playback/mic and clear the pane.
 Those are control/transport observations, not measured acoustic stop times.
 Required human dive/mission communications must remain independent of this lab.
+
+Direct requests for a person get this guidance with or without a model.
+Quotations, hypothetical questions and statements declining contact stay in
+ordinary conversation. The [participant rehearsal](drycrew-contact-loss.md#run-a-participant-rehearsal)
+records whether people felt heard and retained control, alongside separate
+checks for privacy, draft recovery and the independent human channel.
+
+### Check pause and human-contact requests
+
+The prior wheel sent human-contact guidance for a statement declining
+contact, a quoted line and a hypothetical question. Those replies now
+use the ordinary conversation path. A direct request still gets human
+options during an outage. It issues no contact request and leaves the
+option to mute with the participant.
+
+The prior browser sent a typed Wait before stopping speech that had
+queued but had yet to start. The browser now cancels that reply before
+it sends Wait. The next reply asks what should change using the
+channel's wording profile. Just listen, Hold on and standalone
+endings can finish without a question. The Store regression checks
+that a pending exact approval keeps the same state throughout.
+
+Three native Chrome runs used the packaged lab, an authenticated
+WebSocket and a controlled speech queue. Each cancelled before sending
+Wait, ignored the old playback events and kept the unplayed reply out
+of saved conversation history. Synthetic playback events established
+the ordering. Device audio and participant ratings remain open.
+The source passed 224 tests, the exact package passed 421 and all
+eight browser suites passed. The package matched 158 source paths.
+Targeted typing retained the existing engine diagnostic.
+The [local evidence index](../.vance/companion-wait-evidence-index.json)
+records the wheel hash and fixture runs.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v test_pilot_presence.PresenceTests.test_only_direct_human_contact_requests_bypass_company_conversation test_pilot_presence.PresenceTests.test_company_wait_asks_what_to_change_and_leaves_approved_work_separate
+node ops/test_voice_lab.mjs
+```
 
 ## Local fallback during model loss
 

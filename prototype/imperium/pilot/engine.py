@@ -393,10 +393,7 @@ class Pilot:
         if control in {"hold on", "give me a second", "just listen"}:
             return self._reply(task, render_event("pause", preferences=account["preferences"]))
         if control == "wait":
-            return self._reply(
-                task,
-                "I'll pause here. Pending external work hasn't been cancelled. Tell me what you'd like changed.",
-            )
+            return self._reply(task, render_event("wait_for_change", preferences=account["preferences"]))
         if control in {"let's drop it", "drop it"}:
             return self._reply(
                 task,

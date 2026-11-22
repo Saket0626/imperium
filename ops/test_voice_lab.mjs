@@ -330,8 +330,23 @@ assert.equal(element('speak').checked,false);
 element('text').value='Another old draft';element('partial').textContent='Another partial';
 receive({type:'context-changed',generation:43,company:{active:false}});
 assert.equal(element('text').value,'');assert.equal(element('partial').textContent,'');
+element('speak').checked=true;
+turn(44,'Queued speech has not started.');
+const queuedSpeech=utterances.at(-1);
+assert.equal(context.speechSynthesis.speaking,false);
+assert.equal(queuedSpeech.text,'Queued speech has not started.');
+const waitAt=events.length;
+element('text').value='Wait';
+element('form').onsubmit({preventDefault(){}});
+assert.equal(events[waitAt],'cancel');
+assert.equal(events[waitAt+1].type,'interrupt');
+assert.equal(events[waitAt+1].heard,0);
+assert.equal(events.at(-1).text,'Wait');
+const afterWait=events.length;
+queuedSpeech.onstart();queuedSpeech.onboundary({name:'word',charIndex:7});queuedSpeech.onend();
+assert.equal(events.length,afterWait);
 export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','pronunciation-original-prefix-map','pronunciation-longest-name-and-chunk-boundary','exact-status-excludes-pronunciation','voice-save-failure-restores-confirmed-selection','history-save-warning-fences',
- 'queued-context-error-is-request-scoped',
+ 'queued-context-error-is-request-scoped','type-wait-retires-queued-speech',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
  'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',
  'same-local-voice-bounded-delivery-rate','scoped-work-update-with-no-playback','fresh-interruptible-work-playback',

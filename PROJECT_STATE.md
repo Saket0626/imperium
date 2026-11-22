@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — preserve choice when pausing or asking for a person
+
+- Company offers human-contact guidance on direct requests. Quoted,
+  hypothetical and negated language stays on the conversation path.
+- Wait cancels queued browser playback before the new turn asks what
+  should change. An existing exact approval remains untouched.
+- The dry-crew participant rehearsal now specifies separate human-channel
+  read-back, shared speech review, device handover, saved draft recovery
+  and participant ratings. Participant and physical audio evidence remain
+  open, along with carrier handset acceptance. Owner task disabled, $0.
+
 ## Active increment — require fresh confirmations after simulated link loss
 
 - Timestamped phone confirmations must follow the latest link boundary

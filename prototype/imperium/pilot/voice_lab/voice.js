@@ -235,7 +235,7 @@ function submitText(text){
   clearWorkProgress();
   // Retire unfinished microphone setup before admitting the typed turn.
   if(micStarting)shutdownMic();
-  if(pending||speechSynthesis.speaking)stopSpeaking();else cancelCapture();
+  if(pending||replyIsPlaying()||speechSynthesis.speaking)stopSpeaking();else cancelCapture();
   endSpeech=performance.now();turnStart=0;
   const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
   submittedRequest={id,auto:true,timing:{kind:'text',sentAt:endSpeech}};pending=true;send({type:'text',text,request:id});

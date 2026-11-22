@@ -209,7 +209,7 @@ def respond(
                 timings["apply_pronunciations"] = True
         return presentation["reply"], None
     if normalized == "wait":
-        return "I'll pause here. Pending work hasn't been cancelled. What would you like changed?", None
+        return render_event("wait_for_change", preferences=preferences, channel="voice"), None
     if normalized in {"hold on", "give me a second", "just listen"}:
         return "I'll wait.", None
     if is_ending(text):
