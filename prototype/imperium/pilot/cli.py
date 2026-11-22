@@ -35,7 +35,8 @@ def _reconcile_google_action(pilot, store, account_id, task_id):
 
     task = store.task(task_id)
     account = store.account(account_id)
-    if task["account_id"] != account_id or task["kind"] != "action" or task["state"] != "uncertain":
+    unresolved = task["state"] == "uncertain" or task["state"] == "failed" and task["stage"] == "issuing"
+    if task["account_id"] != account_id or task["kind"] != "action" or not unresolved:
         raise ValueError("uncertain-connected-action-required")
     tokens = pilot.local_token_store
     if not account["enabled"] or pilot.connector is None or tokens is None:
@@ -52,7 +53,7 @@ def _reconcile_google_action(pilot, store, account_id, task_id):
     def current(db=None):
         with store.db() if db is None else nullcontext(db) as journal:
             row = journal.execute(
-                "SELECT a.enabled,a.epoch,t.state,t.args FROM tasks t JOIN accounts a ON a.id=t.account_id "
+                "SELECT a.enabled,a.epoch,t.state,t.stage,t.args FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.account_id=? AND t.kind='action'",
                 (task_id, account_id),
             ).fetchone()
@@ -60,7 +61,8 @@ def _reconcile_google_action(pilot, store, account_id, task_id):
                 row is None
                 or not row["enabled"]
                 or row["epoch"] != account["epoch"]
-                or row["state"] != "uncertain"
+                or row["state"] != task["state"]
+                or row["stage"] != task["stage"]
                 or json.loads(row["args"]) != task["args"]
             ):
                 return False

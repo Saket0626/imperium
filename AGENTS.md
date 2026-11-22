@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest copied draft recovery evidence in docs/home-link-recovery.md.
+  An issued failure still holds matching copies until a receipt or exact
+  no-send proof clears it. Owner disabled, $0.
+
 - Latest home review expiry evidence in docs/home-link-recovery.md.
   An explicit review can replace an expired, unissued send while the
   link stays online. The old lease is retired and the new proposal still

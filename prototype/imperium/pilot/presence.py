@@ -89,15 +89,13 @@ INSTRUCTION = (
 )
 
 
-def _retire_unsent_home_review(pilot, db, account, draft):
+def _retire_unsent_home_review(pilot, db, account_id, draft):
     """Retire the exact review using its deadline or proof from the connector."""
-    if draft["epoch"] != account["epoch"]:
-        return False
-    account_id, task_id = account["id"], draft["review_id"]
+    task_id = draft["review_id"]
     saved = db.execute(
         "SELECT args,state,stage,error,expires FROM tasks "
         "WHERE id=? AND account_id=? AND kind='action' AND epoch=?",
-        (task_id, account_id, account["epoch"]),
+        (task_id, account_id, draft["epoch"]),
     ).fetchone()
     if saved is None:
         return False
@@ -1086,7 +1084,7 @@ def respond(
                     "Account permission changed after this draft. Queue a new exact draft before review.",
                     None,
                 )
-            if draft["review_id"] and not _retire_unsent_home_review(pilot, db, account, draft):
+            if draft["review_id"] and not _retire_unsent_home_review(pilot, db, account_id, draft):
                 return (
                     f"This draft already has task {draft['review_id']}. Check its status in activity.",
                     None,
@@ -1113,16 +1111,20 @@ def respond(
             payload = _payload(draft["payload"])
             # An exact copy can outlive the approval epoch, but must wait for its original send to resolve.
             origin = draft["copy_origin"] or draft["id"]
-            conflict = db.execute(
-                "SELECT t.state,t.stage FROM home_drafts d JOIN tasks t ON t.id=d.review_id "
+            conflicts = db.execute(
+                "SELECT d.*,t.state AS task_state,t.stage AS task_stage FROM home_drafts d JOIN tasks t ON t.id=d.review_id "
                 "AND t.account_id=d.account_id AND t.kind='action' "
                 "WHERE d.account_id=? AND d.context=? AND d.id!=? AND (d.id=? OR d.copy_origin=?) "
-                "AND d.payload=? AND t.state IN ('proposed','waiting','running','uncertain') "
-                "ORDER BY (t.state='uncertain' OR t.stage='issuing') DESC LIMIT 1",
+                "AND d.payload=? AND (t.state IN ('proposed','waiting','running','uncertain') "
+                "OR (t.state='failed' AND t.stage='issuing')) "
+                "ORDER BY (t.state='uncertain' OR t.stage='issuing') DESC",
                 (account_id, context, draft["id"], origin, origin, draft["payload"]),
-            ).fetchone()
-            if conflict:
-                if conflict["state"] == "uncertain" or conflict["stage"] == "issuing":
+            ).fetchall()
+            for conflict in conflicts:
+                # An older epoch can supply evidence, since the new draft and approval use the current epoch.
+                if _retire_unsent_home_review(pilot, db, account_id, conflict):
+                    continue
+                if conflict["task_state"] == "uncertain" or conflict["task_stage"] == "issuing":
                     return (
                         "The matching draft's send is unconfirmed. Check its outcome in activity before reviewing this copy.",
                         None,

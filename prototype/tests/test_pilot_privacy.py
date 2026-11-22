@@ -598,6 +598,114 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(self.store.task(fresh)["args"]["arguments"], MAIL)
         self.assertEqual(self.http.send_count, 1)
 
+    def copy_home_draft(self, draft_id, request, *, payload=MAIL):
+        common = {"type": "home-drafts", "scope": presence._state(self.store, "owner")["generation"]}
+        frozen = presence.browser_home_drafts(
+            self.store,
+            "owner",
+            common | {"operation": "read", "request": "a" * 24, "id": draft_id},
+            lambda _: True,
+        )["draft"]
+        copy = common | {
+            "operation": "copy",
+            "request": request,
+            "id": draft_id,
+            "version": frozen["version"],
+            "payload": payload,
+        }
+        return presence.browser_home_drafts(self.store, "owner", copy, lambda _: True)["draft"]["id"]
+
+    def test_copy_waits_for_failed_issued_send_until_read_only_reconciliation(self):
+        draft, original = self.open_short_home_review()
+        request = self.http.request
+
+        def contradict_mailbox_acceptance(method, url, **kwargs):
+            response = request(method, url, **kwargs)
+            if method == "POST" and url == GMAIL_URL + "/messages/send":
+                response.close()
+                return Response(status=400)
+            return response
+
+        with patch.object(self.http, "request", side_effect=contradict_mailbox_acceptance):
+            self.pilot._run_task(original)
+        saved = self.store.task(original["id"])
+        self.assertEqual(
+            (saved["state"], saved["stage"], saved["error"]), ("failed", "issuing", "google-http-error")
+        )
+        self.assertEqual(self.http.send_count, 1)
+
+        record = self.tokens.load("owner")
+        self.tokens.revoke("owner")
+        publish_google_connection(self.store, self.tokens, "owner", record, self.tokens.revision("owner"))
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        copied = self.copy_home_draft(draft, "b" * 24)
+        descendant = self.copy_home_draft(copied, "c" * 24)
+        before = len(self.http.calls)
+        for candidate in (copied, descendant):
+            answer = self.sms("HOME REVIEW " + candidate)["result"]
+            self.assertIn("send is unconfirmed", answer["reply"])
+            self.assertIsNone(answer["action"])
+        self.reconcile(original["id"], account="other", expected=2)
+        self.assertEqual(len(self.http.calls), before)
+        self.assertEqual(self.store.task(original["id"])["state"], "failed")
+
+        evidence = self.reconcile(original["id"])
+        self.assertEqual(evidence["data"]["to"], MAIL["to"])
+        self.assertEqual(self.store.task(original["id"])["state"], "verified")
+        self.assertTrue(self.http.calls[before:])
+        self.assertTrue(all(call[0] == "GET" for call in self.http.calls[before:]))
+        new_review = self.sms("HOME REVIEW " + descendant)["result"]["action"]
+        saved = self.store.task(new_review)
+        self.assertEqual(
+            (saved["state"], saved["approved_until"], saved["args"]["arguments"]), ("proposed", None, MAIL)
+        )
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_copy_retires_failed_reservation_only_with_exact_unsent_proof(self):
+        draft, original = self.open_short_home_review()
+        operation = self.tokens.operation
+
+        def expire_reserved(account_id, operation_id, digest, **options):
+            saved = operation(account_id, operation_id, digest, **options)
+            if operation_id == original["id"] and options.get("reserve"):
+                self.now = original["expires"]
+            return saved
+
+        with patch.object(self.tokens, "operation", side_effect=expire_reserved):
+            self.pilot._run_task(original)
+        retired = self.store.task(original["id"])
+        self.assertEqual(
+            (retired["state"], retired["stage"], retired["error"]),
+            ("failed", "issuing", "action-expired-before-dispatch"),
+        )
+        self.assertEqual(self.http.calls, [])
+
+        record = self.tokens.load("owner")
+        self.tokens.revoke("owner")
+        publish_google_connection(self.store, self.tokens, "owner", record, self.tokens.revision("owner"))
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        self.assertGreater(self.store.account("owner")["epoch"], original["epoch"])
+        copied = self.copy_home_draft(draft, "b" * 24)
+        self.tokens.save("owner", record | {"subject": "other-google-subject"})
+        refused = self.sms("HOME REVIEW " + copied)["result"]
+        self.assertIn("send is unconfirmed", refused["reply"])
+        self.assertIsNone(refused["action"])
+        self.assertIn("operation-id-reused", self.reconcile(original["id"], expected=2))
+        self.tokens.save("owner", record)
+        self.assertIn("operation-not-submitted", self.reconcile(original["id"], expected=2))
+
+        new_review = self.sms("HOME REVIEW " + copied)["result"]["action"]
+        self.assertIsNotNone(new_review)
+        self.assertNotEqual(new_review, original["id"])
+        retired = self.store.task(original["id"])
+        self.assertEqual((retired["state"], retired["error"]), ("cancelled", "google-write-not-submitted"))
+        self.assertFalse(self.store.approve("owner", original["id"]))
+        saved = self.store.task(new_review)
+        self.assertEqual(
+            (saved["state"], saved["approved_until"], saved["args"]["arguments"]), ("proposed", None, MAIL)
+        )
+        self.assertEqual(self.http.calls, [])
+
     def erase(self, context="habitat", tokens=True):
         return privacy.erase_company(
             self.store, "owner", context, token_store=self.tokens if tokens else None

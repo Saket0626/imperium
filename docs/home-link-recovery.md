@@ -1,5 +1,61 @@
 # Messages home across link loss
 
+## Hold matching copies after an unresolved send failure
+
+An exact linked copy now checks for failed attempts that reached the
+issuing stage as well as active reviews and uncertain sends. The check
+covers the original, copies and descendants in the same account and
+Company context. The earlier wheel opened a second review for both
+failed issuing fixtures before the original outcome was established.
+
+In the first fixture the mailbox accepted the original message and the
+transport returned a deliberately conflicting error. Both a copy and
+its descendant stayed on hold after reconnection. The existing owner
+`reconcile` command read the original mailbox result and verified the
+one exact message. Verification used only GETs. An explicit request then
+opened one fresh proposal with its own approval still required.
+
+The second fixture ended before transport and recorded `not-submitted`.
+A new Google subject could neither reconcile the old operation nor use
+its proof to review the copy. With the matching Google subject, the
+same exact receipt retired the old operation across the permission
+epoch change. The fresh review made no provider request and carried
+no old approval. A materially changed draft still has its own review
+path.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/home-review-expiry-final/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v -k copy_waits_for_failed_issued -k copy_retires_failed_reservation -k copy_waits_for_unconfirmed_send -k matching_draft_review test_pilot_privacy test_pilot_presence
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-copy-failed-issued
+$wheel = (Get-Item .vance/wheels/home-copy-failed-issued/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k copy_waits_for_failed_issued -k copy_retires_failed_reservation -k copy_waits_for_unconfirmed_send -k matching_draft_review -k provably_unsent_google -k home_review_replaces_unissued_expiry test_pilot_privacy test_pilot_presence
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_leads test_pilot_calendar_plan test_pilot_receipts
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_service test_pilot_sms_parts test_pilot_profiles test_pilot_profile_threads test_pilot_draft_review test_pilot_reply_evidence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_messages test_pilot_rbm_runtime test_pilot_rbm
+& $python -m unittest -q test_pilot_voice_service test_pilot_local_voice test_pilot_voice_worker_storage
+& $python -m unittest -q -k status -k exact_review -k google_disconnect test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_adversarial test_pilot_number_verification test_pilot_readiness
+```
+
+All 822 tests passed against the packaged runtime. That includes 208 SMS
+and profile tests, 122 native messaging tests, 187 privacy and recovery
+tests, 88 local voice tests, 13 filtered phone tests, 163 Google tests and
+41 authorization and readiness tests. The six focused cases also passed
+four repeat runs. Ruff checks, package integrity and dependency checks
+passed. Mypy reproduced five CLI diagnostics already present in the
+previous commit and found none in the changed presence module.
+
+The Gmail scenarios ran against a synthetic mailbox. The owner runtime
+stayed disabled and spending was $0. The physical handset path still
+needs Bandwidth outbound access on the existing trial after the saved
+HTTP 403.
+
 ## Request a fresh home review after an unissued send expires
 
 An explicit `HOME REVIEW` can replace an expired send while the analog

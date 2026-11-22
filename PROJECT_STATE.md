@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — hold matching home drafts after an unresolved send failure
+
+- A linked copy or copy of a copy stays on hold if a matching original
+  failed after reaching the issuing stage. Recovery needs a verified
+  mailbox result or proof that transport never started.
+- The existing owner reconciliation command can now verify that
+  original through provider reads. The fixture found its one saved
+  message and released a fresh, unapproved review. The wrong owner
+  and Google subject could not reconcile it.
+- An exact `not-submitted` receipt can also retire the original and
+  clear the copy for review across an account epoch change. That path
+  made zero provider requests. All 822 packaged tests passed. See
+  docs/home-link-recovery.md. Owner disabled, $0. The saved Bandwidth 403
+  still gates handset verification.
+
 ## Active increment — reopen an expired home send for exact review
 
 - An explicit `HOME REVIEW` can replace a send that expired before it
