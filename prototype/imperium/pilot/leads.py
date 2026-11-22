@@ -13,10 +13,11 @@ import math
 import re
 import sqlite3
 import time
+from zoneinfo import ZoneInfo
 
 from .contracts import Evidence, ProviderError
 from .google import CAPABILITIES, _validate
-from .store import encode, identity
+from .store import APPROVAL_SECONDS, encode, identity
 
 
 SCHEMA = """
@@ -240,6 +241,7 @@ def workflow_dispatch_allowed(store, task):
             or task["epoch"] != account["epoch"]
             or not config["enabled"]
             or now >= config.get("expires_at", float("inf"))
+            or now < action["due"]
             or task["expires"] <= now
             or not _destination_allowed(config, current["name"], current["arguments"])
         ):
@@ -598,7 +600,8 @@ class LeadWorkflow:
 
     def _propose(self, lead, name, args, request_id, *, due=None, availability=None, config_revision=None):
         self._require_active()
-        epoch = self.store.account(self.account_id)["epoch"]
+        account = self.store.account(self.account_id)
+        epoch = account["epoch"]
         _text(request_id, 128)
         _validate(args, CAPABILITIES[name]["parameters"])
         revision, config = self._current_config()
@@ -669,9 +672,13 @@ class LeadWorkflow:
                 "UPDATE lead_records SET stage=?,updated=? WHERE id=?", (kind + "_proposed", now, lead["id"])
             )
             reply = ("Queued" if allowed else "Proposed") + " lead " + kind + ": " + name + " " + encode(args)
+            if due > now:
+                zone = ZoneInfo(account["timezone"])
+                send_at = datetime.fromtimestamp(due, zone).isoformat(sep=" ")
+                reply += f"\nScheduled for {send_at} ({zone.key})."
             reply += f"\nTask {task_id}." if allowed else f"\nReply APPROVE {task_id} or CANCEL {task_id}."
-            if not allowed and due > now + 600:
-                reply += " Approval must still be fresh at the scheduled time; otherwise it will not send."
+            if not allowed and due >= now + APPROVAL_SECONDS:
+                reply += " Approve less than ten minutes before the scheduled time."
             parts = [reply[index : index + 1300] for index in range(0, len(reply), 1300)]
             for index, part in enumerate(parts):
                 body = part if len(parts) == 1 else f"({index + 1}/{len(parts)}; task {task_id}) " + part

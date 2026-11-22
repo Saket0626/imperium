@@ -114,7 +114,7 @@ class ManagementTests(unittest.TestCase):
             self.cli("lead-intake", "owner", "--file", self.fields_file, "--event-id", "test-input")
         )
 
-    def propose(self, lead):
+    def propose(self, lead, *options):
         return json.loads(
             self.cli(
                 "lead-followup",
@@ -125,6 +125,7 @@ class ManagementTests(unittest.TestCase):
                 "--new-message",
                 "--request-id",
                 "test-followup",
+                *options,
             )
         )
 
@@ -154,6 +155,43 @@ class ManagementTests(unittest.TestCase):
         result = json.loads(self.cli("lead-list", "owner"))[0]
         self.assertEqual(result["stage"], "followup_verified")
         self.assertTrue(result["actions"][0]["provider_verified"])
+
+    def test_scheduled_lead_review_and_restart_preserve_the_exact_send_time(self):
+        lead = self.intake()
+        due = self.now + 900
+        task = self.propose(lead, "--due", utc(due))
+        self.now += 1
+        self.drain()
+        operation = task["id"]
+        review = "".join(message["body"] for message in self.sent)
+        self.assertIn("2026-11-16 10:15:00-06:00 (America/Chicago)", review)
+        self.assertIn(f"APPROVE {operation}", review)
+
+        self.assertEqual(self.store.receive("owner", "early", f"APPROVE {operation}"), "accepted")
+        self.now = due - 100  # Processing delay cannot renew an approval sent too early.
+        self.drain()
+        self.assertEqual(self.store.task(operation)["state"], "proposed")
+        self.assertIsNone(self.store.task(operation)["approved_until"])
+        self.assertIn("closer to", self.sent[-1]["body"])
+        self.assertEqual(self.calls, [])
+
+        self.assertEqual(self.store.receive("owner", "fresh", f"APPROVE {operation}"), "accepted")
+        self.drain()
+        self.assertEqual(self.store.task(operation)["state"], "waiting")
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now, operation))
+        self.pilot.store = self.store = Store(self.directory / "pilot.sqlite3", clock=lambda: self.now)
+        self.drain()
+        self.assertEqual(self.store.task(operation)["state"], "waiting")
+        self.assertEqual(self.calls, [])
+
+        self.now = due
+        self.drain()
+        self.assertEqual(self.calls, [("gmail.send", task["args"]["arguments"], operation)])
+        self.assertEqual(self.store.task(operation)["state"], "verified")
+        self.assertEqual(self.store.receive("owner", "fresh", f"APPROVE {operation}"), "duplicate")
+        self.drain()
+        self.assertEqual(len(self.calls), 1)
 
     def test_configuration_revocation_blocks_already_queued_standing_action(self):
         lead = self.intake()

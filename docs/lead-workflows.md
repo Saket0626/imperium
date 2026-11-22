@@ -88,7 +88,24 @@ Meeting proposals require a qualified lead, its contact among the attendees, an 
 
 The Python proposal APIs accept an optional `due` Unix timestamp. The existing durable task queue stores the schedule. A stable `request_id` identifies one action per account/workflow: identical retries, including retries after the due time, return the same task. Reusing the ID for changed arguments, lead, configuration revision or explicit due time is rejected. A new request cannot be scheduled in the past or more than 366 days ahead.
 
-Scheduling does not extend authorization. Exact action approval lasts the existing 600 seconds. A later scheduled action requires fresh approval at dispatch or an applicable, unexpired scoped standing grant; workflow/account/task expiry and revocation also apply. Meeting availability must still be fresh at dispatch, so a stale future meeting proposal needs a new availability check and reviewed request. An expired/denied task is never made sendable merely by replaying its request ID.
+For `lead-followup`, `--due` takes an ISO 8601 time with an explicit UTC
+offset. The text review shows the date, local time, UTC offset and account
+time zone. Approve a scheduled proposal less than ten minutes before its
+scheduled time. VANCE leaves it open if the approval would expire before
+it can run and asks for another approval closer to the time. For an
+approval arriving by text, its authenticated receipt anchors the existing
+600-second window. A processing delay does not move that window. An older
+unissued job with approval that expired by its scheduled time can take a
+fresh approval for the same saved details.
+
+Before approval, the queue time must match the lead's saved schedule.
+After approval, the worker and provider authorization both use the saved
+schedule as the earliest allowed time. Retry delays can move a queue slot
+later. A late attempt still needs current approval or an applicable,
+unexpired scoped standing grant. Meeting availability must remain fresh at
+dispatch, so a stale future meeting proposal needs a new availability
+check and reviewed request. Workflow, account and task revocation and
+expiry still apply.
 
 `sync` reads the matching stored task outcomes. A queued request, provider acceptance, failed action or uncertain result never counts as completed provider work. Stage advances to `followup_verified` only for verified sent-mail evidence, and to `meeting_verified` only for verified current-event evidence with matching recipient/event fields. A sent-mail result still reports recipient delivery as unknown. An uncertain provider write stays uncertain until the shared executor's read-only reconciliation supplies matching verified evidence.
 
@@ -121,5 +138,37 @@ Every provider boundary for a task carrying `args.lead_workflow` must combine `w
 The durable tables are `lead_workflows` (account, ID, revision, config), `lead_records` (source facts/evidence and projected status), and `lead_actions` (task link, request ID, exact action, revision, due time and availability proof). Configuration stays outside model tools. Runtime instances use `load`, preventing an old configuration snapshot from overwriting a concurrent owner's edit.
 
 ## Verification boundary
+
+The scheduled follow-up fixture used the existing CLI and simulated
+owner messages. The previous wheel omitted the time from the review,
+queued a delayed approval sent outside its window, and dispatched a lead
+early after the queue date moved in a temporary database. The updated run
+showed the exact scheduled time, refused the early approval and waited for
+the original time across restart after a timely approval. The fixture
+observed one exact recipient, subject and body at the original time, with
+no duplicate from approval replay. Another fixture renewed an older
+unissued approval for the same proposal. The owner database contained no
+lead actions and was read only. There were zero live sends and $0 spent.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/lead-schedule-review
+$wheel = (Get-Item .vance/wheels/lead-schedule-review/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k scheduled_lead_review -k old_proposal_keeps -k unissued_scheduled_approval -k management_to_exact -k exact_approval_must_follow test_pilot_management test_pilot_leads test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_calendar_plan test_pilot_privacy
+& $python -m unittest -q test_pilot_management test_pilot_leads test_pilot_draft_review test_pilot_revisions test_pilot_service test_pilot_presence test_pilot_bandwidth_integration test_pilot_profiles test_pilot_profile_threads
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q -k approve -k handoff -k correction -k rcs test_pilot_bandwidth_voice test_pilot_voice_service
+```
+
+The exact wheel passed 632 distinct tests, including the 55-case phone
+group. Five focused tests passed four packaged runs. All 158 runtime
+files matched source. Lint, formatting, targeted typing, compilation and
+dependency checks passed. Run details are indexed in
+`.vance/lead-schedule-review-evidence-index.json`.
+The saved Bandwidth outbound HTTP 403 still requires free-trial outbound
+access and number eligibility confirmation before a distinct handset test.
 
 `prototype/tests/test_pilot_leads.py` exercises deduplication/restart, provenance, configurable thresholds, unauthorized recipients, exact approval and standing grants, expiry/revocation, malformed availability, scheduled replay, configuration loading and provider-evidence stage progression. These tests use explicit synthetic provider responses and temporary databases. They demonstrate automated behavior, not live mailbox discovery, email delivery, Calendar creation, sales or revenue. Live verification still needs the owner's configured accounts, current grants, and confirmed test destinations.

@@ -241,6 +241,11 @@ _EVENTS = {
         "robotic": "Review details unverified. Request a fresh review.",
         "friend": "I couldn't verify what that approval covered. Ask me for a fresh review.",
     },
+    "approval_too_early": {
+        "butler": "The approval would expire before the scheduled time. Please approve closer to that time.",
+        "robotic": "Approval expires before dispatch. Approve closer to the scheduled time.",
+        "friend": "That approval would expire before the scheduled time. Send it again closer to then.",
+    },
     "review_delivery_unconfirmed": {
         "butler": "I could not confirm delivery of the full review. I have not applied your approval.",
         "robotic": "Full review delivery unconfirmed. Approval was not applied.",

@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — keep scheduled lead work at its reviewed time
+
+- Scheduled lead reviews show the exact date, time and offset. Too-early
+  approval stays unqueued, even if the worker handles it after a delay.
+  The worker and final authorization enforce the original schedule.
+- The fixture resumed after a queue date was moved earlier, sent one
+  exact message at the original time and ignored the duplicate approval.
+  A read-only owner check found no saved lead actions. Owner disabled, $0.
+  Live handset verification still needs the Bandwidth outbound 403
+  resolved. See docs/lead-workflows.md.
+- All 632 distinct packaged tests passed, including the phone group.
+
 ## Active increment — match older proposals to their original reviews
 
 - Approval binds an older proposal only after its exact details match the

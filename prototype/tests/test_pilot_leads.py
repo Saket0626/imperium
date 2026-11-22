@@ -263,7 +263,26 @@ class LeadWorkflowTests(unittest.TestCase):
         with self.store.db() as db:
             db.execute("UPDATE tasks SET due=? WHERE id=?", (task["due"], task["id"]))
         self.assertTrue(self.store.approve("owner", task["id"]))
+        self.assertFalse(workflow_dispatch_allowed(self.store, self.store.task(task["id"])))
+        self.now = task["due"]
         self.assertTrue(workflow_dispatch_allowed(self.store, self.store.task(task["id"])))
+
+    def test_existing_unissued_scheduled_approval_can_be_renewed_after_reopen(self):
+        due = self.now + 900
+        task = self.followup(self.intake(), "earlier-pilot-schedule", due=due)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='waiting',approved_until=? WHERE id=?",
+                (self.now + 600, task["id"]),
+            )
+        self.now = due - 1
+        self.store = Store(self.path, clock=self.clock)
+        self.assertTrue(self.store.approve("owner", task["id"]))
+        resumed = self.store.task(task["id"])
+        self.assertEqual(resumed["due"], due)
+        self.assertFalse(workflow_dispatch_allowed(self.store, resumed))
+        self.now = due
+        self.assertTrue(workflow_dispatch_allowed(self.store, resumed))
 
     def test_scheduled_request_replay_after_due_does_not_create_another_action(self):
         lead = self.intake()

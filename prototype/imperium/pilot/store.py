@@ -35,6 +35,12 @@ STYLE_PREVIEW_REFERENCE = (
 VOICE_HANDOFF_TTL = 120
 VOICE_HANDOFF_KEY = "voice-handoff:"
 VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE = "delivered-route-unavailable"
+APPROVAL_SECONDS = 600
+# A prior build could queue approvals that would expire before an unissued lead task was due.
+_APPROVAL_CANDIDATE = (
+    "(t.state='proposed' OR (t.state='waiting' AND t.stage='ready' AND t.attempts=0 "
+    "AND t.approved_until<=t.due AND json_type(t.args,'$.lead_workflow')='object'))"
+)
 OPT_OUT_WORDS = {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}
 _NO_PROVIDER_TIME = object()
 LEGACY_APPROVAL_NOTICES = (
@@ -127,19 +133,6 @@ def _legacy_review_matches(db, proposal, arguments):
     name, payload = arguments.get("name"), arguments.get("arguments")
     if type(name) is not str or type(payload) is not dict:
         return False
-    if "lead_workflow" in arguments:
-        # Leads preserve an independent copy of the exact action and schedule.
-        if not db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='lead_actions'"
-        ).fetchone():
-            return False
-        lead = db.execute(
-            "SELECT action,due FROM lead_actions WHERE account_id=? AND task_id=?", (account_id, action_id)
-        ).fetchone()
-        return lead is not None and tuple(lead) == (
-            encode({"name": name, "arguments": payload}),
-            proposal["due"],
-        )
     if len(name + encode(payload)) > 1000:
         return False
 
@@ -209,6 +202,28 @@ def _legacy_review_matches(db, proposal, arguments):
             if parts == bodies:
                 return True
     return False
+
+
+def _has_lead_actions(db):
+    return (
+        db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lead_actions'").fetchone()
+        is not None
+    )
+
+
+def _lead_approval_problem(db, proposal, arguments, deadline):
+    if not _has_lead_actions(db):
+        return "approval_payload_unverified"
+    lead = db.execute(
+        "SELECT action,due FROM lead_actions WHERE account_id=? AND task_id=?",
+        (proposal["account_id"], proposal["id"]),
+    ).fetchone()
+    exact = {"name": arguments.get("name"), "arguments": arguments.get("arguments")}
+    if lead is None or lead["action"] != encode(exact) or lead["due"] != proposal["due"]:
+        return "approval_payload_unverified"
+    if lead["due"] >= deadline:
+        return "approval_too_early"
+    return None
 
 
 SCHEMA = """
@@ -1274,7 +1289,7 @@ class Store:
             frozen = db.execute(
                 "SELECT t.id,t.account_id,t.args,t.action_digest,t.parent,t.epoch,t.due,a.sms_provider "
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
-                "WHERE t.account_id=? AND t.id=? AND t.kind='action' AND t.state='proposed' "
+                "WHERE t.account_id=? AND t.id=? AND t.kind='action' AND " + _APPROVAL_CANDIDATE + " "
                 "AND t.expires>? AND t.epoch=a.epoch",
                 (account_id, task_id, now),
             ).fetchone()
@@ -1310,8 +1325,9 @@ class Store:
             provider = frozen["sms_provider"]
             if provider == "local":
                 return "unavailable"
+            approved_at = now
             if provider == "bandwidth" or "messages_binding" in arguments:
-                refusal = self._review_delivery_refusal(
+                refusal, approved_at = self._review_delivery_refusal(
                     db, account_id, task_id, provider, source_event_id, source_transport, now
                 )
                 if refusal is not None:
@@ -1326,17 +1342,37 @@ class Store:
                     return refusal
             if source_current is not None and not source_current():
                 return "unavailable"
-            if frozen["action_digest"] is None and not _legacy_review_matches(db, frozen, arguments):
+            deadline = now + APPROVAL_SECONDS
+            if "lead_workflow" in arguments:
+                if (
+                    source_event_id is not None
+                    and provider != "bandwidth"
+                    and "messages_binding" not in arguments
+                ):
+                    receipt = db.execute(
+                        "SELECT created FROM receipts WHERE account_id=? AND event_id=?",
+                        (account_id, source_event_id),
+                    ).fetchone()
+                    if receipt is None:
+                        return "unavailable"
+                    approved_at = min(approved_at, receipt["created"])
+                deadline = approved_at + APPROVAL_SECONDS
+                problem = _lead_approval_problem(db, frozen, arguments, deadline)
+                if problem is not None:
+                    return problem
+                if deadline <= self.clock():
+                    return "unavailable"
+            elif frozen["action_digest"] is None and not _legacy_review_matches(db, frozen, arguments):
                 return (
                     "unavailable"
                     if private_action(db, account_id, task_id)
                     else "approval_payload_unverified"
                 )
             changed = db.execute(
-                "UPDATE tasks SET state='waiting',approved_until=?,approval_binding=?,action_digest=? "
-                "WHERE id=? AND account_id=? "
-                "AND state='proposed' AND expires>? AND epoch=(SELECT epoch FROM accounts WHERE id=?)",
-                (now + 600, source_messages_binding, digest, task_id, account_id, now, account_id),
+                "UPDATE tasks AS t SET state='waiting',approved_until=?,approval_binding=?,action_digest=? "
+                "WHERE id=? AND account_id=? AND " + _APPROVAL_CANDIDATE + " "
+                "AND expires>? AND epoch=(SELECT epoch FROM accounts WHERE id=?)",
+                (deadline, source_messages_binding, digest, task_id, account_id, now, account_id),
             ).rowcount
         return "approved" if changed else "unavailable"
 
@@ -1348,15 +1384,15 @@ class Store:
         ).fetchall()
         complete = bool(reviews) and all(review[0] == "delivered" for review in reviews)
         if event_id is None:
-            return None if complete else "unavailable"
+            return (None if complete else "unavailable"), now
         approval = db.execute(
             "SELECT created,bandwidth_created_at,rcs_sent_at,imessage_sent_at FROM receipts "
             "WHERE account_id=? AND event_id=?",
             (account_id, event_id),
         ).fetchone()
         if approval is None:
-            return "unavailable"
-        earliest = approval["created"]
+            return "unavailable", now
+        earliest = min(now, approval["created"])
         approval_clock = None
         if transport == "RCS":
             approval_clock = "rcs_sent_at"
@@ -1369,15 +1405,15 @@ class Store:
         if approval_clock:
             sent_at = approval[approval_clock]
             if not fresh_provider_time(sent_at, now):
-                return "unavailable"
+                return "unavailable", now
             # Provider time and local arrival both follow the review.
             earliest = min(earliest, sent_at)
         delivered = [parse_provider_time(review[1]) for review in reviews]
         if not complete or any(at is None for at in delivered):
-            return "review_delivery_unconfirmed"
+            return "review_delivery_unconfirmed", earliest
         if any(at is not None and at >= earliest for at in delivered):
-            return "approval_before_review"
-        return None
+            return "approval_before_review", earliest
+        return None, earliest
 
     def cancel(self, account_id, task_id):
         with self.db() as db:
@@ -1969,27 +2005,34 @@ class Store:
                 "UPDATE tasks SET state='failed',error='expired' WHERE state IN ('waiting','proposed') AND expires<=?",
                 (now,),
             )
+            lead_schedule = (
+                "AND NOT EXISTS(SELECT 1 FROM lead_actions l WHERE l.task_id=t.id "
+                "AND l.account_id=t.account_id AND l.due>:now) "
+                if _has_lead_actions(db)
+                else ""
+            )
             row = db.execute(
                 "SELECT t.id,t.kind,t.account_id,t.epoch,t.attempts,a.epoch AS live_epoch "
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
-                "WHERE t.state='waiting' AND t.due<=? AND a.enabled=1 AND a.sms_provider!='local' "
-                "AND (? OR t.kind!='action') "
-                "AND (t.kind IN ('conversation','sms') OR t.account_id NOT IN (SELECT value FROM json_each(?))) "
+                "WHERE t.state='waiting' AND t.due<=:now AND a.enabled=1 AND a.sms_provider!='local' "
+                + lead_schedule
+                + "AND (:allow_actions OR t.kind!='action') "
+                "AND (t.kind IN ('conversation','sms') OR t.account_id NOT IN (SELECT value FROM json_each(:active))) "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.sms_review_action) "
                 "AND NOT EXISTS(SELECT 1 FROM home_drafts d LEFT JOIN company_state s ON s.account_id=d.account_id "
                 "WHERE d.account_id=t.account_id AND d.review_id=t.id AND s.link IS NOT 'online') "
                 "AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.account_id=t.account_id AND r.state='running' "
-                "AND NOT (? AND r.kind='action' AND t.kind IN ('conversation','sms'))) "
+                "AND NOT (:parallel AND r.kind='action' AND t.kind IN ('conversation','sms'))) "
                 "AND (t.sms_previous IS NULL OR EXISTS(SELECT 1 FROM tasks p WHERE p.id=t.sms_previous "
                 "AND p.account_id=t.account_id AND p.state IN ('submitted','delivered'))) "
                 "ORDER BY t.due,t.created,t.rowid LIMIT 1",
-                (
-                    now,
-                    action_slots is None or action_slots > 0,
-                    encode(active_action_accounts),
-                    action_slots is not None,
-                ),
+                {
+                    "now": now,
+                    "allow_actions": action_slots is None or action_slots > 0,
+                    "active": encode(active_action_accounts),
+                    "parallel": action_slots is not None,
+                },
             ).fetchone()
             if row is None:
                 return None
@@ -2184,7 +2227,7 @@ class Store:
 
         now = self.clock()
         pending = db.execute(
-            "SELECT approved_until,args,action_digest FROM tasks WHERE id=? AND account_id=? AND epoch=? "
+            "SELECT approved_until,args,action_digest,due FROM tasks WHERE id=? AND account_id=? AND epoch=? "
             "AND kind='action' AND state='waiting' AND attempts=0 AND expires>?",
             (notice_for, account_id, task["epoch"], now),
         ).fetchone()
@@ -2194,7 +2237,9 @@ class Store:
                 approval_for
                 and (
                     pending["action_digest"] is None
-                    or not (pending["approved_until"] and pending["approved_until"] > now)
+                    or not (
+                        pending["approved_until"] and pending["approved_until"] > max(now, pending["due"])
+                    )
                 )
             )
             or blocked(db, account_id, notice_for)

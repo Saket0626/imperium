@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest scheduled lead evidence in docs/lead-workflows.md. Review shows
+  the exact time and offset. Approval received too early stays unqueued,
+  and restart preserves the original earliest dispatch time. Owner
+  disabled, $0. The Bandwidth outbound 403 remains open.
+
 - Latest legacy proposal approval evidence in docs/batch-a-evidence.md.
   Exact saved review details can restore older proposals. A mismatch or
   missing saved review requires a fresh review. Owner disabled, $0.
