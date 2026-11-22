@@ -5325,7 +5325,10 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_mounted_pin_selects_one_stream_and_keeps_the_private_listener_separate(self):
         self.mounted_speech_roundtrip()
 
-    def mounted_speech_roundtrip(self, *, vosk_model=None, utterance=None):
+    def test_mounted_keypad_stop_is_fenced_to_active_playback(self):
+        self.mounted_speech_roundtrip(keypad_stop=True)
+
+    def mounted_speech_roundtrip(self, *, vosk_model=None, utterance=None, keypad_stop=False):
         from websockets.exceptions import ConnectionClosedError, InvalidStatus
         from websockets.sync.client import connect
 
@@ -5341,12 +5344,17 @@ class BandwidthVoiceTests(unittest.TestCase):
             "port": self.voice_port,
             "streaming": {"port": audio_port, "vosk_model": str(vosk_model or self.directory)},
         }
+        if keypad_stop:
+            options["streaming"]["keypad_stop"] = True
+            scheduled = self.store.enqueue("owner", "briefing", {}, "independent-keypad-test-work")
+            saved_work = self.store.task(scheduled)
+        keypad_clear_ms = []
         speech = []
 
         def synthesize(reply, token):
             token.check()
             speech.append(reply["text"])
-            return b"\x89" * 1920
+            return b"\x89" * (48000 if keypad_stop else 1920)
 
         synthesize.prepare = lambda: None
         with ExitStack() as stack:
@@ -5388,8 +5396,11 @@ class BandwidthVoiceTests(unittest.TestCase):
             self.assertEqual(status, "200 OK")
             self.assertEqual(self.follow(link, digits=number), (status, xml))
             bxml = ET.fromstring(xml)
-            self.assertEqual([node.tag for node in bxml], ["StartStream", "StopStream", "Hangup"])
-            info = bxml[0].attrib
+            expected_verbs = ["StartStream", "StopStream", "Hangup"]
+            if keypad_stop:
+                expected_verbs.insert(0, "StartGather")
+            self.assertEqual([node.tag for node in bxml], expected_verbs)
+            info = bxml.find("StartStream").attrib
             provider_route = urlsplit(info["destination"])
             self.assertEqual(provider_route.netloc, urlsplit(VOICE_BASE).netloc)
             self.assertEqual(provider_route.scheme, "wss")
@@ -5441,17 +5452,27 @@ class BandwidthVoiceTests(unittest.TestCase):
                 other_pin = self.services.issue_pin("owner", call_sid=concurrent)
                 busy = ET.fromstring(self.follow(other_link, callId=concurrent, digits=other_pin)[1])
                 self.assertEqual([node.tag for node in busy], ["SpeakSentence", "Hangup"])
-                started = time.monotonic()
                 waveform = utterance if native else b"\xa0" * 2240
                 audio = b"\xff" * 3200 + waveform + b"\xff" * 9000
-                for sequence, offset in enumerate(range(0, len(audio), 160), 1):
-                    client.send(media_frame(sequence, audio[offset : offset + 160]))
-                    time.sleep(max(0, started + sequence / 50 - time.monotonic()))
-                chunks = []
-                for _ in range(6):
+                sequence = 0
+
+                def feed():
+                    nonlocal sequence
+                    started = time.monotonic()
+                    for index, offset in enumerate(range(0, len(audio), 160), 1):
+                        sequence += 1
+                        client.send(media_frame(sequence, audio[offset : offset + 160]))
+                        time.sleep(max(0, started + index / 50 - time.monotonic()))
+
+                def receive_audio():
                     play = json.loads(client.recv(timeout=4))
                     self.assertEqual(play["eventType"], "playAudio")
-                    chunks.append(base64.b64decode(play["media"]["payload"], validate=True))
+                    return base64.b64decode(play["media"]["payload"], validate=True)
+
+                feed()
+                chunks = []
+                for _ in range(6):
+                    chunks.append(receive_audio())
                 received = b"".join(chunks)
                 self.assertEqual(len(received), 1920)
                 if native:
@@ -5459,6 +5480,50 @@ class BandwidthVoiceTests(unittest.TestCase):
                 else:
                     self.assertEqual(received, b"\x89" * 1920)
                     self.assertRegex(speech[0], r"\d+:\d+")
+                if keypad_stop:
+                    keypad = bxml.find("StartGather").attrib
+                    keypad_url = keypad["dtmfUrl"]
+                    keypad_auth = basic(keypad["username"], keypad["password"])
+                    key = self.voice_event("dtmf", digit="*")
+                    self.assertEqual(self.post(keypad_url, key, carrier_auth)[0], "403 Forbidden")
+                    self.assertEqual(
+                        self.post(keypad_url, key | {"callId": concurrent}, keypad_auth)[0], "403 Forbidden"
+                    )
+                    wrong_query = f"call={CALL}&offer={'1' * 32}"
+                    wrong_auth = basic(*self.runtime.adapter._credentials("keypad", wrong_query))
+                    for target, event, auth in (
+                        (keypad_url, key | {"digit": "#"}, keypad_auth),
+                        (keypad_url, key | {"eventTime": utc(self.now - 3)}, keypad_auth),
+                        (f"{VOICE_BASE}{PREFIX}keypad?{wrong_query}", key, wrong_auth),
+                    ):
+                        self.assertEqual(self.post(target, event, auth), ("204 No Content", ""))
+                    for _ in range(5):
+                        receive_audio()
+
+                    def press_and_clear(event):
+                        began = time.perf_counter()
+                        self.assertEqual(self.post(keypad_url, event, keypad_auth), ("204 No Content", ""))
+                        for _ in range(50):
+                            message = json.loads(client.recv(timeout=2))
+                            if message["eventType"] == "clear":
+                                keypad_clear_ms.append((time.perf_counter() - began) * 1000)
+                                return
+                            self.assertEqual(message["eventType"], "playAudio")
+                        self.fail("Keypad press did not clear active playback")
+
+                    press_and_clear(key)
+                    with self.assertRaises(TimeoutError):
+                        client.recv(timeout=0.15)
+                    self.now += 1.7
+                    feed()
+                    receive_audio()
+                    self.assertEqual(self.post(keypad_url, key, keypad_auth), ("204 No Content", ""))
+                    delayed = key | {"eventTime": utc(self.now - 1.5)}
+                    self.assertEqual(self.post(keypad_url, delayed, keypad_auth), ("204 No Content", ""))
+                    for _ in range(5):
+                        receive_audio()
+                    press_and_clear(self.voice_event("dtmf", digit="*"))
+                    self.assertEqual(self.store.task(scheduled), saved_work)
                 self.assertEqual(self.static("disconnect"), ("204 No Content", ""))
                 with self.assertRaises(ConnectionClosedError):
                     for _ in range(64):
@@ -5508,18 +5573,23 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertTrue(all(item["external_id"] == "s-fixture-stream" for item in original_call))
         self.assertTrue(all(not item["data"]["conversation_verified"] for item in records))
         self.assertEqual(original_call[-1]["data"]["source"], "local-socket")
-        self.assertEqual(original_call[-1]["data"]["turns"], 1)
+        self.assertEqual(original_call[-1]["data"]["turns"], 2 if keypad_stop else 1)
+        if keypad_stop:
+            self.assertEqual(original_call[-1]["data"]["keypad_stops"], 2)
+        else:
+            self.assertNotIn("keypad_stops", original_call[-1]["data"])
         with self.store.db() as db:
             rows = db.execute("SELECT role,content FROM messages").fetchall()
         self.assertEqual(
-            [tuple(row) for row in rows], [("user", "what time is it" if native else "What time is it?")]
+            [tuple(row) for row in rows],
+            [("user", "what time is it" if native else "What time is it?")] * (2 if keypad_stop else 1),
         )
         return {
             "native": native,
             "reply_bytes": len(received),
             "wsgirequest_media_handoff": True,
             "managed_stop_closes_media_ms": shutdown_ms,
-        }
+        } | ({"keypad_clear_ms": keypad_clear_ms} if keypad_stop else {})
 
     def test_mount_validates_ports_and_leaves_existing_listener_owned(self):
         with socket.socket() as occupied:

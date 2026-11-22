@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest keypad and speech timing evidence in docs/recognition-interruption.md.
+  The optional mounted keypad callback clears only the active reply,
+  with offer and timing fences. Actual carrier timing remains open.
+  Owner disabled, $0.
+
 - Latest voice work evidence in docs/local-model-device.md and
   docs/action-corrections.md. Date-only “this week” and “next week”
   corrections use the authenticated intake and preserve the clock times.

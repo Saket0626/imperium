@@ -4,7 +4,7 @@ from contextlib import suppress
 import socket
 from threading import Condition, Thread
 
-from .bandwidth_media import BandwidthMediaError
+from .bandwidth_media import MEDIA_PATH, BandwidthMediaError
 from .bandwidth_speech_host import BandwidthSpeechHost, _listen_loopback
 from .contracts import Evidence, ProviderError
 
@@ -12,9 +12,10 @@ from .contracts import Evidence, ProviderError
 class BandwidthStreamIngress:
     """Give one authorized call at a time access to the local speech runtime."""
 
-    def __init__(self, runtime, port, *, decoder, synthesize):
+    def __init__(self, runtime, port, *, decoder, synthesize, keypad_stop=False):
         self.runtime, self.decoder, self.synthesize = runtime, decoder, synthesize
         self.port = port
+        self._keypad_stop = keypad_stop
         self._condition = Condition()
         self._current: BandwidthSpeechHost | None = None
         self._admitted = None
@@ -84,13 +85,29 @@ class BandwidthStreamIngress:
             try:
                 if host is None:
                     host = BandwidthSpeechHost(
-                        self.runtime, call_id, decoder=self.decoder, synthesize=self.synthesize
+                        self.runtime,
+                        call_id,
+                        decoder=self.decoder,
+                        synthesize=self.synthesize,
+                        keypad_stop=self._keypad_stop,
                     )
                     self._current = host
                 return host.offer.bxml(wait_if_claimed=True)
             except (BandwidthMediaError, ProviderError):
                 self.runtime.adapter.close_call(call_id)
                 return self.runtime.adapter._hangup("I couldn't open the audio stream.")
+
+    def request_keypad_stop(self, call_id, offer_id, created):
+        with self._condition:
+            host = self._current
+            if (
+                not self._stopping
+                and self._handling
+                and host is not None
+                and host.offer.call_id == call_id
+                and host.offer.path == MEDIA_PATH + offer_id
+            ):
+                host.request_keypad_stop(created)
 
     def _upgrade(self, connection, request):
         with self._condition:
@@ -127,6 +144,11 @@ class BandwidthStreamIngress:
                         "outcome": report["outcome"],
                         "media_frames": report["media_frames"],
                         "turns": report["turns"],
+                        **(
+                            {"keypad_stops": report["clear_reasons"].get("keypad-stop", 0)}
+                            if self._keypad_stop
+                            else {}
+                        ),
                         "conversation_verified": False,
                     },
                 )

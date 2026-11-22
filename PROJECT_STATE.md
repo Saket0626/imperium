@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — clear streamed speech with a fresh keypad press
+
+- The optional PIN-authenticated Bandwidth path accepts `*` for the
+  active reply. It binds the callback to the exact media offer and
+  ignores stale, duplicate and previous-reply events. The media loop
+  clears playback without changing the scheduled task.
+- Eight authenticated local presses cleared correctly. Fixture HTTP
+  start to WebSocket clear was 25.4 ms median and 33.0 ms p95. Two
+  presses were measured with a real Vosk and Windows SAPI conversation.
+  Spoken controls reached a 620 ms median source time with 20 ms
+  decoder packets and none reached 300 ms. See docs/recognition-interruption.md.
+- All 447 related packaged tests passed. Actual carrier callback and
+  handset playback timing remain open. The owner runtime is disabled
+  and the earlier outbound 403 and uncertain SMS are preserved. $0.
+
 ## Active increment — resolve Calendar correction weeks and rehearse the call
 
 - “Friday this week, same time” and the explicit next-week form now

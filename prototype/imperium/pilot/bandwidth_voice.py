@@ -17,6 +17,7 @@ from .voice import VoiceTurnAdapter, _xml
 _CALL = re.compile(r"c-[A-Za-z0-9-]{1,94}")
 _USER = re.compile(r"[A-Za-z0-9_-]{1,63}")
 _PASSWORD = re.compile(r"[A-Za-z0-9_-]{24,63}")
+_KEYPAD_DIGIT = re.compile(r"[0-9*#]")
 BANDWIDTH_VOICE_PREFIX = "/voice/bandwidth/"
 _CALL_QUERY = r"call=(" + _CALL.pattern + ")"
 _TURN_QUERY = _CALL_QUERY + r"&turn=([1-9][0-9]?)"
@@ -38,6 +39,7 @@ _ROUTES = {
     "result": (re.compile(_TURN_QUERY), "redirect"),
     "disconnect": (re.compile(r""), "disconnect"),
     "media-status": (re.compile(_CALL_QUERY + r"&offer=([a-f0-9]{32})"), None),
+    "keypad": (re.compile(_CALL_QUERY + r"&offer=([a-f0-9]{32})"), "dtmf"),
 }
 
 
@@ -70,7 +72,7 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
         password = hmac.digest(self._password.encode("ascii"), identity.encode("ascii"), "sha256").hex()
         return "vance-call", password[:48]
 
-    def prepare_media(self, call_id):
+    def prepare_media(self, call_id, *, keypad_stop=False):
         """Reserve the streaming lane for an explicit host after the owner PIN."""
         return BandwidthMediaOffer(
             "wss://" + self.base_url.removeprefix("https://"),
@@ -80,6 +82,11 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
             stream_status=lambda offer: self._callback_attributes(
                 "media-status", f"call={call_id}&offer={offer}", "streamEvent"
             ),
+            keypad=(
+                lambda offer: self._callback_attributes("keypad", f"call={call_id}&offer={offer}", "dtmf")
+            )
+            if keypad_stop
+            else None,
         )
 
     def authenticates(self, endpoint, query, authorization):
@@ -156,7 +163,18 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
         )
         return _xml(root)
 
-    def receive(self, endpoint, event_type, match, event, *, note_turn, verify_replay, on_authenticated=None):
+    def receive(
+        self,
+        endpoint,
+        event_type,
+        match,
+        event,
+        *,
+        note_turn,
+        verify_replay,
+        on_authenticated=None,
+        on_keypad_stop=None,
+    ):
         call_id = event.get("callId")
         created = parse_provider_time(event.get("eventTime"))
         if (
@@ -173,6 +191,12 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
             return self._disconnect(call_id, created, event)
         if endpoint == "media-status":
             return self._media_status(call_id, match[2], created, event)
+        if endpoint == "keypad":
+            if not _matches(_KEYPAD_DIGIT, event.get("digit")) or on_keypad_stop is None:
+                raise ProviderError("bandwidth-voice-invalid-keypad")
+            if event["digit"] == "*":
+                on_keypad_stop(call_id, match[2], created)
+            return None
         if endpoint == "initiate":
             return self._initiate(call_id)
         if endpoint == "result":
@@ -281,14 +305,14 @@ class BandwidthVoiceAdapter(VoiceTurnAdapter):
         )
 
 
-def dispatch_bandwidth_voice(runtimes, environ, *, on_authenticated=None):
+def dispatch_bandwidth_voice(runtimes, environ, *, on_authenticated=None, on_keypad_stop=None):
     path = environ.get("PATH_INFO", "")
     if not path.startswith(BANDWIDTH_VOICE_PREFIX) or environ.get("SCRIPT_NAME", ""):
         return "404 Not Found", None, b""
     endpoint = path.removeprefix(BANDWIDTH_VOICE_PREFIX)
     query = environ.get("QUERY_STRING", "")
     route = _ROUTES.get(endpoint)
-    if route is None or type(query) is not str:
+    if route is None or type(query) is not str or (endpoint == "keypad" and on_keypad_stop is None):
         return "404 Not Found", None, b""
     match = route[0].fullmatch(query)
     if match is None:
@@ -337,9 +361,12 @@ def dispatch_bandwidth_voice(runtimes, environ, *, on_authenticated=None):
             note_turn=runtime.note_turn,
             verify_replay=runtime.verify_pin_replay,
             on_authenticated=on_authenticated,
+            on_keypad_stop=on_keypad_stop,
         )
         if endpoint in {"disconnect", "media-status"}:
             runtime.record_status(result)
+            return "204 No Content", None, b""
+        if endpoint == "keypad":
             return "204 No Content", None, b""
         return "200 OK", "application/xml; charset=utf-8", result.encode("utf-8")
     except ProviderError:

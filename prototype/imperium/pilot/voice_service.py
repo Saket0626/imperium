@@ -723,7 +723,7 @@ class VoiceServices:
         start_response(status, headers)
         return [body] if body else []
 
-    def bandwidth_ingress(self, options, *, on_authenticated=None):
+    def bandwidth_ingress(self, options, *, on_authenticated=None, on_keypad_stop=None):
         """Return a dedicated loopback listener target for one Bandwidth owner."""
         if options is None:
             return None
@@ -738,7 +738,9 @@ class VoiceServices:
 
         def callback(environ, start_response):
             result = (
-                dispatch_bandwidth_voice((runtime,), environ, on_authenticated=on_authenticated)
+                dispatch_bandwidth_voice(
+                    (runtime,), environ, on_authenticated=on_authenticated, on_keypad_stop=on_keypad_stop
+                )
                 if environ.get("REQUEST_METHOD") == "POST"
                 else ("404 Not Found", None, b"")
             )
@@ -759,7 +761,8 @@ class VoiceServices:
         settings = options["streaming"]
         if (
             type(settings) is not dict
-            or set(settings) != {"port", "vosk_model"}
+            or not {"port", "vosk_model"} <= set(settings) <= {"port", "vosk_model", "keypad_stop"}
+            or type(settings.get("keypad_stop", False)) is not bool
             or type(settings["port"]) is not int
             or not 1 <= settings["port"] <= 65535
             or len({callbacks["port"], settings["port"], private_port}) != 3
@@ -778,6 +781,7 @@ class VoiceServices:
 
         runtime = self.runtimes[callbacks["account"]]
         model = Model(settings["vosk_model"])
+        keypad_stop = settings.get("keypad_stop", False)
         with WindowsPhoneSynthesizer() as synthesize:
             synthesize.prepare()
             with BandwidthStreamIngress(
@@ -785,10 +789,15 @@ class VoiceServices:
                 settings["port"],
                 decoder=lambda: OfflineRecognizer(model, include_word_confidence=True),
                 synthesize=synthesize,
+                keypad_stop=keypad_stop,
             ) as stream:
                 self._streaming_account = runtime.account_id
                 try:
-                    yield self.bandwidth_ingress(callbacks, on_authenticated=stream.answer)
+                    yield self.bandwidth_ingress(
+                        callbacks,
+                        on_authenticated=stream.answer,
+                        on_keypad_stop=stream.request_keypad_stop if keypad_stop else None,
+                    )
                 finally:
                     self._streaming_account = None
 

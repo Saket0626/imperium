@@ -35,7 +35,17 @@ class BandwidthMediaError(ValueError):
 class BandwidthMediaOffer:
     """A single-use authenticated WebSocket destination."""
 
-    def __init__(self, origin, account_id, call_id, *, authorized, clock=time.monotonic, stream_status=None):
+    def __init__(
+        self,
+        origin,
+        account_id,
+        call_id,
+        *,
+        authorized,
+        clock=time.monotonic,
+        stream_status=None,
+        keypad=None,
+    ):
         route = urlsplit(origin)
         if (
             route.scheme != "wss"
@@ -55,6 +65,7 @@ class BandwidthMediaOffer:
         self.path = MEDIA_PATH + offer_id
         self.url = origin.rstrip("/") + self.path
         self._stream_status = stream_status(offer_id) if stream_status is not None else {}
+        self._keypad = keypad(offer_id) if keypad is not None else None
         self.account_id, self.call_id = account_id, call_id
         self._authorized, self.clock = authorized, clock
         self._username, self._password = "vance-stream", secrets.token_hex(24)
@@ -81,6 +92,8 @@ class BandwidthMediaOffer:
                 raise BandwidthMediaError("bandwidth-media-offer-unavailable")
             root = ET.Element("Response")
             if not self._claimed:
+                if self._keypad is not None:
+                    ET.SubElement(root, "StartGather", **self._keypad)
                 ET.SubElement(
                     root,
                     "StartStream",

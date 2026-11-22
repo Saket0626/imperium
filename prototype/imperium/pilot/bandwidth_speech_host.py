@@ -53,6 +53,7 @@ _TURN_SAMPLES = 16000 * 30
 _PLAY_CHUNK = 320
 _PLAY_MAX_BYTES = 8000 * 45
 _TICK_SECONDS = 0.02
+_KEYPAD_STOP_SECONDS = 2
 _PLAYBACK_READ_GRACE = 0.25
 _ECHO_TAIL_SECONDS = 0.3
 _HANDOFF_POLL_SECONDS = 0.25
@@ -387,6 +388,7 @@ class _Call:
         self.handoff: _TextHandoff | None = None
         self.handoff_completed = False
         self.playback = b""
+        self.playback_started_at: float | None = None
         self.playback_yield: _PlaybackYield | None = None
         self.reference = ""
         self.submitted_reference = ""
@@ -690,7 +692,7 @@ class _Call:
         self.clear_reasons[reason] += 1
         return time.monotonic()
 
-    def _clear(self, reason, *, keep_capture_echo=False, force=False):
+    def _clear(self, reason, *, keep_capture_echo=False, preserve_echo_tail=False, force=False):
         self.handoff = None
         if reason != "caller-interruption":
             self.work = None
@@ -704,19 +706,20 @@ class _Call:
         self.status = None
         self.adapted_reply = None
         self.playback, self.reference = b"", ""
-        self.submitted_reference = ""
         self.playback_yield = None
-        self.echo_until = 0.0
+        if not preserve_echo_tail:
+            self.submitted_reference = ""
+        self.echo_until = submitted_at + _ECHO_TAIL_SECONDS if preserve_echo_tail and submitted_at else 0.0
         capture = self.capture
-        if keep_capture_echo and capture and capture.finishing_at is None and self.echo.reference:
-            # Already-submitted packets can still return while the caller
-            # finishes this utterance. Never carry them into a new capture.
-            capture.cleared_echo_until = (submitted_at or time.monotonic()) + _ECHO_TAIL_SECONDS
-        else:
-            if capture:
-                capture.cleared_echo_until = 0.0
-            self.echo.reset()
-            self.last_filtered_sample = 0
+        if not preserve_echo_tail:
+            if keep_capture_echo and capture and capture.finishing_at is None and self.echo.reference:
+                # Already-submitted packets can still return while the caller finishes this utterance.
+                capture.cleared_echo_until = (submitted_at or time.monotonic()) + _ECHO_TAIL_SECONDS
+            else:
+                if capture:
+                    capture.cleared_echo_until = 0.0
+                self.echo.reset()
+                self.last_filtered_sample = 0
         if self.analysis is not None:
             self.analysis.invalidate()
         self.session.interrupt()
@@ -1500,7 +1503,7 @@ class _Call:
                 decision = "heard"
         self._start_turn(None, capture, timing | {"clock_answer_check": decision}, clock_answer=answer)
 
-    def poll(self, *, packet_authorized=False):
+    def poll(self, *, packet_authorized=False, keypad_at=None):
         # receive() checks the live grant before accepting the packet. Idle
         # ticks have no such check. Playback and turn admission still recheck.
         if not packet_authorized:
@@ -1508,6 +1511,19 @@ class _Call:
         now = time.monotonic()
         if not packet_authorized:
             self._refresh_context(now)
+        if (
+            keypad_at is not None
+            and self.playback_started_at is not None
+            and self.playback_started_at <= keypad_at <= now
+            and now - keypad_at <= _KEYPAD_STOP_SECONDS
+            and (self.playback or self.stream.estimated_playback_end > now)
+        ):
+            self._cancel_readback()
+            self._reset_capture()
+            self.clock_prompt = None
+            self.recovery = None
+            # The stopped reply can still echo into the new capture for a short period.
+            self._clear("keypad-stop", force=True, preserve_echo_tail=True)
         self._discard_capture_echo(now)
         self.echo.expire_readback(now)
         if self.recovery is not None and time.monotonic() >= self.recovery.deadline:
@@ -1647,6 +1663,7 @@ class BandwidthSpeechHost:
         analysis_fixture=None,
         readback_decoder=None,
         compare_readback_opening=False,
+        keypad_stop=False,
     ):
         if runtime.provider != "bandwidth" or not callable(decoder) or not callable(synthesize):
             raise ValueError("bandwidth-speech-host-configuration")
@@ -1665,11 +1682,29 @@ class BandwidthSpeechHost:
         prepare = getattr(self.decoder, "prepare", None)
         if callable(prepare):
             prepare()
-        self.offer = runtime.adapter.prepare_media(call_id)
+        self.offer = runtime.adapter.prepare_media(call_id, keypad_stop=keypad_stop)
         self.report: dict | None = None
         self.done = Event()
         self._lock = Lock()
         self._admission = None
+        self._keypad_stop = keypad_stop
+        self._pending_keypress = None
+        self._last_keypress = None
+
+    def request_keypad_stop(self, created):
+        """Publish one fresh key press to the serial media loop."""
+        age = self.runtime.adapter.clock() - created
+        if not self._keypad_stop or not 0 <= age <= _KEYPAD_STOP_SECONDS:
+            return
+        with self._lock:
+            if not self.done.is_set() and (self._last_keypress is None or created > self._last_keypress):
+                self._last_keypress = created
+                self._pending_keypress = time.monotonic() - age
+
+    def _take_keypress(self):
+        with self._lock:
+            pending, self._pending_keypress = self._pending_keypress, None
+            return pending
 
     def _upgrade(self, connection, request):
         from websockets.protocol import State
@@ -1717,7 +1752,7 @@ class BandwidthSpeechHost:
                     try:
                         packet = connection.recv(timeout=_TICK_SECONDS)
                     except TimeoutError:
-                        call.poll()
+                        call.poll(keypad_at=self._take_keypress() if self._keypad_stop else None)
                         continue
                     frame = stream.receive(packet)
                     if not stream.closed and connection.state is State.OPEN:
@@ -1729,7 +1764,10 @@ class BandwidthSpeechHost:
                             except RecognitionError as error:
                                 if not call._recover_recognition(str(error), frame):
                                     raise
-                        call.poll(packet_authorized=True)
+                        call.poll(
+                            packet_authorized=True,
+                            keypad_at=self._take_keypress() if self._keypad_stop else None,
+                        )
             if call.handoff_completed:
                 self.runtime.adapter.close_call(self.offer.call_id)
                 status = "text-handoff-delivered"

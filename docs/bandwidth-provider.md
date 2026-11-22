@@ -1097,6 +1097,13 @@ web, model and SMS listeners outside this Voice route. The paired
 local listener does not provision TLS, create a tunnel, change
 carrier settings or make a paid request.
 
+For the [optional streaming keypad stop](recognition-interruption.md#stop-a-streaming-reply-from-the-keypad),
+set `keypad_stop` to `true` inside the `streaming` object. The Voice
+ingress for that test also routes the offer-scoped
+`/voice/bandwidth/keypad` POST to the callback port. VANCE registers
+the callback via `StartGather` after PIN authentication. The owner can
+press `*` during a reply and continue speaking after it clears.
+
 The readiness fixture follows the signed HTTP response into a
 separate WebSocket and verifies pending and claimed redelivery,
 pairing credential separation, one active call, Disconnect and

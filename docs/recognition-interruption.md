@@ -1,5 +1,74 @@
 # Recognition-confirmed local interruption
 
+## Stop a streaming reply from the keypad
+
+The PIN-authenticated Bandwidth streaming route can opt into a keypad
+stop. Press `*` while VANCE is speaking to clear that reply. The
+media socket stays open for the next utterance. The stop clears queued
+speech and resets the current capture while it briefly retains the
+returned-audio guard. Scheduled work keeps its own state.
+
+The route issues an offer-scoped callback credential after PIN
+authentication. Bandwidth documents an asynchronous keypad callback
+through `StartGather`. Its streaming WebSocket carries audio and the
+playback clear. The callback transfers a fresh star press to the
+matching active media loop. That loop checks authorization and the
+current playback start before clearing. A two-second freshness bound
+and per-offer ordering keep late and duplicate events out of later
+replies. The activity receipt counts local keypad clears and stores no
+digit transcript. [Bandwidth StartGather](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/startGather/)
+· [DTMF callback](https://dev.bandwidth.com/docs/voice/programmable-voice/webhooks/dtmf/)
+· [Stream format](https://dev.bandwidth.com/docs/voice/programmable-voice/bxml/startStream/).
+
+The socket fixture kept audio playing for a different key, a stale
+callback, a duplicate, an authenticated event for a different offer,
+and a delayed press from before the current reply. Wrong-call and
+wrong-route credentials were refused. Two fresh presses cleared the
+respective replies. A separate scheduled task retained its journal state.
+The exact wheel repeated this scenario three times with fixture
+transcripts and once with Vosk and Windows SAPI. All eight fresh presses
+cleared the expected reply. Measured from initiating the fixture HTTP POST
+to receiving the clear on the local WebSocket, the median was 25.4 ms
+and p95 was 33.0 ms. The Vosk/SAPI run took 6.7 and 12.5 ms. Actual
+key-to-callback transport and speaker silence still need a handset test.
+
+For spoken interruption, a matched offline replay used the same 35
+synthetic clips, six-frame Vosk model and ordinary lexical gate at
+three decoder packet sizes. Times start at the estimated voiced frame.
+This grade counts leading false control words. It leaves ordinary
+conversational interruption decisions to the full voice tests.
+
+| Decoder packets | Correct controls | False control words | Correct by 300 ms | Median / p95 source time |
+| --- | ---: | ---: | ---: | ---: |
+| 100 ms | 12/14 | 0/21 | 0 | 670 / 780 ms |
+| 40 ms | 12/14 | 0/21 | 0 | 630 / 740 ms |
+| 20 ms | 12/14 | 0/21 | 0 | 620 / 720 ms |
+
+The keypad mode is available only when
+`voice.bandwidth_ingress.streaming.keypad_stop` is true. The next live
+check pairs the authenticated carrier callback and clear with observed
+playback stop on the same handset.
+
+All 447 distinct related packaged tests passed. All 159 runtime files
+in the wheel matched source. Ruff, format, targeted typing, compilation
+and dependency checks passed.
+
+The local evidence is indexed in `.vance/keypad-stop-evidence-index.json`.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/keypad-stop-final
+$wheel = (Get-Item .vance/wheels/keypad-stop-final/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -v -k mounted_keypad -k mounted_pin test_pilot_bandwidth_voice
+& $python .vance/probe-keypad-stop-timing.py .vance/NEW-keypad-timing.json
+& $python .vance/compare-six-interrupt-window.py .vance/NEW-interrupt-window.json
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_voice_service test_pilot_voice_interruption test_pilot_phone_echo test_pilot_voice_capture test_pilot_recognition_worker test_pilot_revisions test_pilot_privacy test_pilot_presence test_pilot_context_handoff
+& $python -m unittest -q -k mounted -k keypad -k media -k streamed_listen -k streamed_correction test_pilot_bandwidth_voice
+```
+
 ## Answer a side question before the Calendar update
 
 The existing signed Calendar replay can now ask for the time before
