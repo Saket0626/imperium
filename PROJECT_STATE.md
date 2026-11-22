@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — keep uncertain Calendar writes read-only
+
+- A previously reserved Calendar create or update uses the same exact
+  receipt check as explicit reconciliation. An absent event or stale
+  view leaves the outcome uncertain. A definite rate-limit rejection
+  can be retried.
+- The prior fixture recreated a deleted event after losing its creation
+  response and attempted a second PATCH after a stale read. The new
+  package made only GETs in those cases. Two connectors sharing an
+  encrypted journal produced one POST and one event. Owner disabled,
+  $0. The live handset and Bandwidth outbound authorization remain open.
+
 ## Active increment — recheck exact reviews after OAuth
 
 - Before submission, the outbox checks that a tagged review still has

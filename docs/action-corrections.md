@@ -7,6 +7,42 @@ handset → correction → approved Google action → verified handset reply pat
 still unaccepted because outbound Build SMS returns403. No new live Google writes,
 carrier call, public ingress, paid resource or Hume audio were used.
 
+## Keep uncertain Calendar writes read-only
+
+The Calendar connector reserves a create or update before its first
+write. An existing reservation can use the exact provider receipt
+check. An absent record, stale event or mismatched result leaves the
+outcome uncertain. A definitive rate-limit rejection keeps the
+existing retry path. A fresh operation uses its own reservation.
+
+The prior wheel repeated a create after the provider fixture committed
+it, the response timed out, and a later GET found the event gone. It
+also attempted a second PATCH from a stale pre-update view. The
+updated wheel issued only GETs in both replays. A fresh read of the
+updated record confirmed the first PATCH. In a separate exercise,
+two connectors using independently reopened encrypted stores overlapped
+on the same operation. They recorded one POST and one event. The second
+connector later read the saved verified receipt.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-replay-fence
+$wheel = (Get-Item .vance/wheels/calendar-replay-fence/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -v -k committed_timeout test_pilot_google
+& $python -m unittest -v -k committed_update test_pilot_google
+& $python -m unittest -v -k loses_reservation test_pilot_google
+& $python -m unittest -v -k definite_rejection test_pilot_google
+```
+
+The source suite passed 211 cases and the exact wheel passed 570,
+including 155 Bandwidth phone-suite cases. Five focused cases passed
+three additional packaged runs. All 158 runtime files matched source.
+These tests used a local Calendar fixture. The owner runtime stayed
+disabled and spending was $0. The saved Bandwidth 403 still needs
+provider authorization before the live handset test. Local evidence
+is indexed in `.vance/calendar-replay-fence-evidence-index.json`.
+
 ## Recheck a reserved review after OAuth
 
 An exact review is checked when the outbox reserves it and again before

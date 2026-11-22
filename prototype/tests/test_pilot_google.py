@@ -641,6 +641,106 @@ class GoogleTests(unittest.TestCase):
         other = self.execute("calendar.create", self.event_args(), "task2")
         self.assertNotEqual(result.external_id, other.external_id)
 
+    def test_missing_calendar_event_after_committed_timeout_does_not_recreate_it(self):
+        args = self.event_args()
+        self.http.fail_create = "after"
+        with self.assertRaises(ProviderError) as lost:
+            self.execute("calendar.create", args)
+        self.assertTrue(lost.exception.uncertain)
+        [prior] = self.http.events
+        del self.http.events[prior]  # A later authenticated GET cannot prove the first write never ran.
+        self.tokens = EncryptedTokenStore(self.temp.name, self.key)
+        self.connector = GoogleConnector("owner", self.tokens, session=self.http, clock=lambda: 1000)
+
+        before = len(self.http.calls)
+        with self.assertRaisesRegex(ProviderError, "calendar-outcome-unknown") as retry:
+            self.execute("calendar.create", args)
+        self.assertTrue(retry.exception.uncertain)
+        self.assertEqual([call[0] for call in self.http.calls[before:]], ["GET"])
+        self.assertEqual(self.http.events, {})
+        self.assertEqual(self.http.create_count, 1)
+
+        fresh = self.execute("calendar.create", args, "new-owner-operation")
+        self.assertNotEqual(fresh.external_id, prior[1])
+        self.assertEqual(self.http.create_count, 2)
+        self.assertEqual(list(self.http.events), [("primary", fresh.external_id)])
+
+    def test_stale_event_read_after_committed_update_does_not_send_another_patch(self):
+        event = self.event_args()
+        created = self.execute("calendar.create", event)
+        key = ("primary", created.external_id)
+        stale = copy.deepcopy(self.http.events[key])
+        args = event | {
+            "event_id": created.external_id,
+            "etag": stale["etag"],
+            "attendees": [],
+            "summary": "Updated meeting",
+        }
+        request = self.http.request
+
+        def lose_patch_response(method, url, **kwargs):
+            result = request(method, url, **kwargs)
+            if method == "PATCH":
+                result.close()
+                raise requests.Timeout("fixture lost the committed update response")
+            return result
+
+        with patch.object(self.http, "request", side_effect=lose_patch_response):
+            with self.assertRaises(ProviderError) as lost:
+                self.execute("calendar.update", args, "update1")
+        self.assertTrue(lost.exception.uncertain)
+        self.assertEqual(self.http.patch_count, 1)
+        before = len(self.http.calls)
+        self.http.override = lambda *_: Response(stale)
+        with self.assertRaisesRegex(ProviderError, "calendar-outcome-unknown") as retry:
+            self.execute("calendar.update", args, "update1")
+        self.assertTrue(retry.exception.uncertain)
+        self.assertEqual([call[0] for call in self.http.calls[before:]], ["GET"])
+
+        before = len(self.http.calls)
+        verified = self.execute("calendar.update", args, "update1")
+        self.assertTrue(verified.verified)
+        self.assertEqual(verified.data["summary"], args["summary"])
+        self.assertEqual([call[0] for call in self.http.calls[before:]], ["GET"])
+        self.assertEqual(self.http.patch_count, 1)
+
+    def test_calendar_worker_that_loses_reservation_can_only_reconcile(self):
+        reserve = self.tokens.operation
+        reserved_elsewhere = False
+
+        def reserve_from_another_worker(*args, **kwargs):
+            nonlocal reserved_elsewhere
+            if kwargs.get("reserve") and not reserved_elsewhere:
+                reserved_elsewhere = True
+                self.assertEqual(reserve(*args, **kwargs)["state"], "new")
+            return reserve(*args, **kwargs)
+
+        with patch.object(self.tokens, "operation", side_effect=reserve_from_another_worker):
+            with self.assertRaisesRegex(ProviderError, "calendar-outcome-unknown") as lost:
+                self.execute("calendar.create", self.event_args())
+        self.assertTrue(lost.exception.uncertain)
+        self.assertEqual([call[0] for call in self.http.calls], ["GET", "GET"])
+        self.assertEqual(self.http.create_count, 0)
+
+    def test_calendar_rate_limit_definite_rejection_preserves_retry(self):
+        def deny_write(method, *_):
+            self.assertEqual(method, "POST")
+            return Response(status=429)
+
+        def missing_event(method, *_):
+            self.assertEqual(method, "GET")
+            self.http.override = deny_write
+            return Response(status=404)
+
+        self.http.override = missing_event
+        with self.assertRaisesRegex(ProviderError, "google-rate-limited") as denied:
+            self.execute("calendar.create", self.event_args())
+        self.assertTrue(denied.exception.retryable)
+        self.assertFalse(denied.exception.uncertain)
+        self.assertEqual(self.http.create_count, 0)
+        self.assertTrue(self.execute("calendar.create", self.event_args()).verified)
+        self.assertEqual(self.http.create_count, 1)
+
     def test_calendar_updates_are_conditional_and_preserve_other_metadata(self):
         event = self.event_args()
         created = self.execute("calendar.create", event)

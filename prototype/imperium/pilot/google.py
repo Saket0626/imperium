@@ -795,8 +795,11 @@ class GoogleConnector:
         digest = _digest({"operation": operation, "args": args, "subject": identity["subject"]})
         if CAPABILITIES[operation]["mutation"]:
             saved = self.tokens.operation(self.account_id, operation_id, digest)
-            if saved and saved["state"] == "verified":
-                return self._saved_evidence(saved["payload"], authorized)
+            if saved:
+                if saved["state"] == "verified":
+                    return self._saved_evidence(saved["payload"], authorized)
+                if operation in ("calendar.create", "calendar.update") and saved["state"] != "retryable":
+                    return self._reconcile_calendar(operation, args, operation_id, digest, authorized)
         if operation == "gmail.search":
             return self._search(args, authorized)
         if operation == "gmail.read":
@@ -829,8 +832,8 @@ class GoogleConnector:
         self._credentials(CAPABILITIES[operation]["scopes"], authorized)
         if saved["state"] == "verified":
             return self._saved_evidence(saved["payload"], authorized)
-        operation_hash = _digest([self.account_id, operation_id])
         if operation in ("gmail.send", "gmail.reply"):
+            operation_hash = _digest([self.account_id, operation_id])
             thread_id = None
             if operation == "gmail.reply":
                 thread_id = self._get_message(args["message_id"], authorized, format="metadata")["threadId"]
@@ -844,6 +847,10 @@ class GoogleConnector:
                 authorized,
                 search_marker=True,
             )
+        return self._reconcile_calendar(operation, args, operation_id, digest, authorized)
+
+    def _reconcile_calendar(self, operation, args, operation_id, digest, authorized):
+        operation_hash = _digest([self.account_id, operation_id])
         payload = self._event_payload(args, operation_hash, digest, update=operation == "calendar.update")
         event_id = operation_hash if operation == "calendar.create" else args["event_id"]
         if not _IDENTIFIER.fullmatch(event_id):
@@ -1531,7 +1538,12 @@ class GoogleConnector:
                     **private,
                     **payload["extendedProperties"]["private"],
                 }
-            self.tokens.operation(self.account_id, operation_id, digest, reserve=True)
+            reservation = self.tokens.operation(self.account_id, operation_id, digest, reserve=True)
+            if reservation["state"] == "verified":
+                return self._saved_evidence(reservation["payload"], authorized)
+            if reservation["state"] != "new":
+                # Another worker may have reserved this operation after our initial read.
+                return self._reconcile_calendar(operation, args, operation_id, digest, authorized)
             if operation == "calendar.create":
                 payload["id"] = event_id
             try:
@@ -1546,7 +1558,12 @@ class GoogleConnector:
                     headers={} if operation == "calendar.create" else {"If-Match": args["etag"]},
                 )
             except ProviderError as error:
-                self.tokens.finish(self.account_id, operation_id, digest, "uncertain")
+                self.tokens.finish(
+                    self.account_id,
+                    operation_id,
+                    digest,
+                    "retryable" if error.retryable and not error.uncertain else "uncertain",
+                )
                 if error.code != "google-conflict" or operation != "calendar.create":
                     raise
             try:

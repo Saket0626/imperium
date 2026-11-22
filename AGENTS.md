@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Calendar replay evidence in docs/action-corrections.md.
+  Existing uncertain create and update reservations can only reconcile
+  by reading. A missing event or stale ETag cannot cause a second write.
+  A definitive rate-limit rejection retains retry authority. $0.
+
 - Latest review submission evidence in docs/action-corrections.md.
   Bandwidth SMS and configured RCS recheck exact review state after
   OAuth refresh. A stale proposal or temporary correction hold cannot
