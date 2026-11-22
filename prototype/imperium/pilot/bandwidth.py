@@ -8,6 +8,7 @@ message submission. An authenticated callback, not HTTP 202, proves delivery.
 import base64
 import binascii
 from collections.abc import Mapping
+from datetime import datetime, timezone
 import hmac
 import json
 import re
@@ -475,6 +476,22 @@ class BandwidthClient:
             result["evidence"] = "response-unavailable"
             return result, None
 
+    def _sms_log_metadata(self, record, sender, recipient, direction):
+        status, segments = record.get("messageStatus"), record.get("segmentCount")
+        if (
+            str(record.get("accountId")) != self.account
+            or record.get("sourceTn") != sender
+            or record.get("destinationTn") != recipient
+            or record.get("messageDirection") != direction
+            or record.get("messageType") != "sms"
+            or type(status) is not str
+            or status not in _MESSAGE_LOG_STATES
+            or type(segments) is not int
+            or not 1 <= segments <= (1 if direction == "OUTBOUND" else 1000)
+        ):
+            return None
+        return {"provider_status": status, "segments": segments}
+
     def inspect_message(self, message_id, sender, recipient, *, direction, response_observed_at=None):
         """Report exact provider log metadata without changing delivery or approval."""
         if (
@@ -503,31 +520,87 @@ class BandwidthClient:
         if count != 1 or len(messages) != 1 or type(messages[0]) is not dict:
             return report
         record = messages[0]
-        provider_status, segments = record.get("messageStatus"), record.get("segmentCount")
-        if (
-            record.get("messageId") != message_id
-            or str(record.get("accountId")) != self.account
-            or record.get("sourceTn") != sender
-            or record.get("destinationTn") != recipient
-            or record.get("messageDirection") != direction
-            or record.get("messageType") != "sms"
-            or type(provider_status) is not str
-            or provider_status not in _MESSAGE_LOG_STATES
-            or type(segments) is not int
-            or not 1 <= segments <= (1 if direction == "OUTBOUND" else 1000)
-        ):
+        metadata = self._sms_log_metadata(record, sender, recipient, direction)
+        if record.get("messageId") != message_id or metadata is None:
             return report
         if response_observed_at is not None and not fresh_provider_time(
             parse_provider_time(record.get("receiveTime")), response_observed_at
         ):
             return report | {"evidence": "candidate-log-time-unmatched"}
-        return report | {
-            "evidence": "matched-candidate-log"
-            if response_observed_at is not None
-            else "matched-provider-log",
-            "provider_status": provider_status,
-            "segments": segments,
+        return (
+            report
+            | metadata
+            | {
+                "evidence": "matched-candidate-log"
+                if response_observed_at is not None
+                else "matched-provider-log",
+            }
+        )
+
+    def inspect_probe_window(self, sender, recipient, recorded_at):
+        """Inspect a legacy owner probe without an ID to bind any log record."""
+        observed = parse_provider_time(recorded_at)
+        if (
+            not _matches(_PHONE, sender)
+            or not _matches(_PHONE, recipient)
+            or sender == recipient
+            or observed is None
+            or not 0 < observed <= time.time()
+        ):
+            raise ValueError("invalid-bandwidth-probe-window")
+        observed = int(observed * 1000) / 1000
+        window_start, window_end = (
+            datetime.fromtimestamp(bound, timezone.utc)
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z")
+            for bound in (observed - 5, observed + 60)
+        )
+        result, data = self._read(
+            MESSAGE_LOG_URL.format(account=self.account),
+            self._access_token(),
+            params={
+                "sourceTn": sender,
+                "destinationTn": recipient,
+                "messageDirection": "OUTBOUND",
+                "messageType": "sms",
+                "fromDateTime": window_start,
+                "toDateTime": window_end,
+                "limit": 10,
+            },
+        )
+        report = result | {
+            "evidence": "log-unavailable",
+            "direction": "OUTBOUND",
+            "window_start_utc": window_start,
+            "window_end_utc": window_end,
+            "acceptance_verified": False,
+            "handset_verified": False,
         }
+        if data is None:
+            return report
+        messages, count, page = data.get("messages"), data.get("totalCount"), data.get("pageInfo")
+        if (
+            type(messages) is not list
+            or type(count) is not int
+            or type(page) is not dict
+            or count != len(messages)
+            or count > 10
+            or page.get("nextPage")
+            or page.get("prevPage")
+        ):
+            return report | {"evidence": "probe-log-incomplete"}
+        report["returned_records"] = count
+        if count != 1:
+            return report | {"evidence": "log-empty" if count == 0 else "probe-log-ambiguous"}
+        record = messages[0]
+        report["evidence"] = "log-unmatched"
+        if type(record) is not dict or not valid_message_id(record.get("messageId")):
+            return report
+        metadata = self._sms_log_metadata(record, sender, recipient, "OUTBOUND")
+        received = parse_provider_time(record.get("receiveTime"))
+        if metadata is None or received is None or not observed - 5 <= received <= observed + 60:
+            return report
+        return report | {"evidence": "probe-log-candidate", "candidate_status": metadata["provider_status"]}
 
     def inspect_sms_access(self, application_id, *, number=None, read_products=False, expected_callback=None):
         """Observe account settings and a saved application without submitting SMS."""

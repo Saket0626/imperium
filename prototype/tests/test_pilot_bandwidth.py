@@ -694,6 +694,98 @@ class BandwidthTransportTests(unittest.TestCase):
                     "log-unmatched",
                 )
 
+    def test_probe_window_returns_only_sanitized_candidate_metadata(self):
+        record = {
+            "messageId": MESSAGE,
+            "accountId": ACCOUNT,
+            "sourceTn": NUMBER,
+            "destinationTn": OWNER,
+            "messageDirection": "OUTBOUND",
+            "messageType": "sms",
+            "messageStatus": "DELIVERED",
+            "segmentCount": 1,
+            "receiveTime": "2025-10-12T14:59:55.123Z",
+            "text": "private provider content",
+        }
+        cases = [
+            (200, {"messages": [], "pageInfo": {}, "totalCount": 0}, "log-empty"),
+            (200, {"messages": [record], "pageInfo": {}, "totalCount": 1}, "probe-log-candidate"),
+            (200, {"messages": [record, record], "pageInfo": {}, "totalCount": 2}, "probe-log-ambiguous"),
+            (
+                200,
+                {"messages": [], "pageInfo": {"nextPage": "private page"}, "totalCount": 0},
+                "probe-log-incomplete",
+            ),
+            (200, {"messages": [record], "pageInfo": {}, "totalCount": 2}, "probe-log-incomplete"),
+            (403, b"private error", "log-unavailable"),
+        ]
+        for field, wrong in (
+            ("sourceTn", OWNER),
+            ("destinationTn", NUMBER),
+            ("accountId", "531"),
+            ("messageDirection", "INBOUND"),
+            ("messageType", "mms"),
+            ("messageId", ""),
+            ("segmentCount", 2),
+            ("receiveTime", "2025-10-12T14:59:55.122Z"),
+            ("receiveTime", "2025-10-12T15:01:00.124Z"),
+        ):
+            cases.append(
+                (
+                    200,
+                    {"messages": [record | {field: wrong}], "pageInfo": {}, "totalCount": 1},
+                    "log-unmatched",
+                )
+            )
+        for status, data, evidence in cases:
+            with self.subTest(status=status, evidence=evidence):
+                response = Response(status, data)
+                response.headers = {"X-Request-Id": "sanitized-request"}
+                session = Session([token(), response])
+                client = BandwidthClient(ACCOUNT, "client", "secret", session=session)
+                report = client.inspect_probe_window(NUMBER, OWNER, "2025-10-12T10:00:00.123987-05:00")
+                self.assertEqual(report["evidence"], evidence)
+                self.assertIs(report["handset_verified"], False)
+                self.assertIs(report["acceptance_verified"], False)
+                self.assertEqual(report["request_id"], "sanitized-request")
+                self.assertEqual(
+                    report.get("candidate_status"), "DELIVERED" if evidence == "probe-log-candidate" else None
+                )
+                self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+                [(url, options)] = session.reads
+                self.assertEqual(url, MESSAGE_LOG_URL.format(account=ACCOUNT))
+                self.assertEqual(
+                    options["params"],
+                    {
+                        "sourceTn": NUMBER,
+                        "destinationTn": OWNER,
+                        "messageDirection": "OUTBOUND",
+                        "messageType": "sms",
+                        "limit": 10,
+                        "fromDateTime": "2025-10-12T14:59:55.123Z",
+                        "toDateTime": "2025-10-12T15:01:00.123Z",
+                    },
+                )
+                self.assertFalse(options["allow_redirects"])
+                for private in (NUMBER, OWNER, ACCOUNT, MESSAGE, "private"):
+                    self.assertNotIn(private, json.dumps(report))
+
+    def test_probe_window_refuses_invalid_route_or_time_before_oauth(self):
+        session = Session([])
+        client = BandwidthClient(ACCOUNT, "client", "secret", session=session)
+        for sender, recipient, observed in (
+            (NUMBER, OWNER, "2025-10-12T15:00:00"),
+            (NUMBER, OWNER, "9999-12-31T23:59:59Z"),
+            (NUMBER, OWNER, None),
+            (NUMBER, NUMBER, "2025-10-12T15:00:00Z"),
+            ("invalid", OWNER, "2025-10-12T15:00:00Z"),
+        ):
+            with self.subTest(sender=sender, recipient=recipient, observed=observed):
+                with self.assertRaisesRegex(ValueError, "invalid-bandwidth-probe-window"):
+                    client.inspect_probe_window(sender, recipient, observed)
+        self.assertEqual(session.calls, [])
+        self.assertEqual(session.reads, [])
+
     def test_voice_inventory_links_the_number_to_the_exact_voice_application(self):
         phone = {
             "phoneNumber": NUMBER,

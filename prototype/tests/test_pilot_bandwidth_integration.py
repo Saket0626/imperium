@@ -2456,6 +2456,45 @@ class BandwidthIntegrationTests(unittest.TestCase):
             )
         self.assertTrue(self.store.approve("owner", action))
 
+    def test_sms_check_reads_legacy_probe_without_loading_or_writing_pilot_state(self):
+        config = self.bandwidth_check_config()
+        journal = config.with_name("private-probe.json")
+        saved = {
+            "stage": "uncertain",
+            "delivery": "unknown",
+            "at": "2025-10-12T10:00:00.123987-05:00",
+            "operation": "a" * 32,
+            "body": "private original text",
+        }
+        journal.write_text(json.dumps(saved), encoding="utf-8")
+        wrong_journal = journal.with_name("wrong-probe.json")
+        wrong_journal.write_text(json.dumps(saved | {"delivery": "delivered"}), encoding="utf-8")
+        original = (self.path.read_bytes(), config.read_bytes(), journal.read_bytes())
+        session = Session([token(), Response(200, {"messages": [], "totalCount": 0, "pageInfo": {}})])
+        reader = BandwidthClient("1234567", "test", "secret", session=session)
+        args = ["--config", str(config), "bandwidth-sms-check", "owner"]
+        with (
+            patch.dict(os.environ, {"VANCE_TEST_ID": "test-id", "VANCE_TEST_SECRET": "test-secret"}),
+            patch("imperium.pilot.cli.Store") as store,
+            patch("imperium.pilot.bandwidth.BandwidthClient", return_value=reader) as client,
+            redirect_stderr(StringIO()),
+        ):
+            self.assertEqual(main(args + ["--probe-journal", str(wrong_journal)]), 2)
+            self.assertEqual(main(args + ["--probe-journal", str(journal), "--journal-only"]), 2)
+            client.assert_not_called()
+            with redirect_stdout(StringIO()) as stdout:
+                self.assertEqual(main(args + ["--probe-journal", str(journal)]), 0)
+            client.assert_called_once()
+            store.assert_not_called()
+        report = json.loads(stdout.getvalue())
+        self.assertEqual(report["evidence"], "log-empty")
+        self.assertEqual(report["local_state"], "uncertain")
+        self.assertFalse(report["acceptance_verified"])
+        self.assertFalse(report["handset_verified"])
+        self.assertNotIn(saved["operation"], stdout.getvalue())
+        self.assertNotIn(saved["body"], stdout.getvalue())
+        self.assertEqual((self.path.read_bytes(), config.read_bytes(), journal.read_bytes()), original)
+
     def test_sms_check_keeps_local_403_without_querying_an_unidentified_message(self):
         config = self.bandwidth_check_config()
         self.store.receive("owner", "link", self.store.begin_link("owner"))

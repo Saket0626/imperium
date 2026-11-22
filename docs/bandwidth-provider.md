@@ -1,5 +1,55 @@
 # Bandwidth Build pilot
 
+## Recheck the original probe without a message ID
+
+`bandwidth-sms-check <account> --probe-journal <private-file>` uses the saved
+timestamp from the legacy uncertain probe. It queries the configured owner
+route for outbound SMS received from five seconds before through sixty seconds
+after that timestamp. It reads the account journal in SQLite read-only mode and
+reports sanitized metadata from one API page. No message body, phone number,
+candidate ID or local operation ID appears in the report. The report exposes
+the request correlation when Bandwidth supplies one. [Bandwidth message-log guide](https://dev.bandwidth.com/docs/messaging/getMessage/)
+
+A lone matching record is a candidate. Multiple rows, missing pages, wrong
+routes and records outside the window cannot identify the original probe.
+Even if Bandwidth labels a candidate `DELIVERED`, the local probe remains
+uncertain and approval and delivery records stay unchanged.
+
+On November 22, 2026, the packaged command received HTTP 200 with zero rows
+for `2026-11-16T18:46:14.799Z` through `2026-11-16T18:47:19.799Z`. The
+response had no saved request correlation. The database, private probe and
+local configuration matched their pre-read hashes. There was no handset
+confirmation. The separate welcome send still has a saved HTTP 403 and a
+private request correlation. Use that correlation to confirm the minimum
+outbound access and SMS eligibility for the existing free trial number
+before a distinct owner handset test. The owner runtime stayed disabled.
+There were zero sends and $0 spent.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-probe-window
+$wheel = (Get-Item .vance/wheels/bandwidth-probe-window/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k probe_window -k legacy_probe -k exact_message_log test_pilot_bandwidth test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_number_verification test_pilot_context_handoff test_pilot_service
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_company_controls test_pilot_revisions
+& $python -m unittest -q -k handoff -k private -k rcs test_pilot_bandwidth_voice
+& ./ops/vance-local.ps1 -PilotArguments @('bandwidth-sms-check', '<account>', '--probe-journal', '<private-file>')
+```
+
+The provider fixtures exercised empty, single, duplicate, incomplete,
+paginated, mismatched and forbidden results. The integration fixture verifies
+private-file and database preservation. A stale RCS regression assertion
+reproduced on the prior wheel. It now checks that Google setup remains
+cancellable and that revoking the grant still results in zero connector writes.
+There were 473 distinct passing packaged tests, including 36 phone-group
+cases. All four focused tests passed four runs. The wheel matched all 158
+runtime files. Lint, formatting, adapter typing, compilation and dependency
+checks passed. The CLI had the same five typing diagnostics as the prior wheel.
+Local runs and hashes are indexed in `.vance/bandwidth-probe-window-evidence-index.json`.
+
 ## Preserve a definite rejection during worker recovery
 
 Recovery reads the exact Bandwidth attempt from the journal. An

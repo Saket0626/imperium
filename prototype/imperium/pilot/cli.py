@@ -251,6 +251,12 @@ def _bandwidth_check(args, config, database):
     if args.command == "bandwidth-sms-check" and args.journal_only and not args.outbound_task:
         raise ValueError("bandwidth-journal-requires-outbound-task")
 
+    probe = None
+    if args.command == "bandwidth-sms-check" and args.probe_journal:
+        probe = _json_file(args.probe_journal)
+        if probe.get("stage") != "uncertain" or probe.get("delivery") != "unknown":
+            raise ValueError("bandwidth-uncertain-probe-required")
+
     def origin_state(origin):
         if origin is None or origin == "":
             return "unconfigured"
@@ -288,7 +294,7 @@ def _bandwidth_check(args, config, database):
                     route["number"],
                     "INBOUND",
                 )
-            else:
+            elif probe is None:
                 from .privacy import blocked
 
                 # The disabled pilot may be several schema versions behind. This
@@ -378,6 +384,10 @@ def _bandwidth_check(args, config, database):
                     "sms_limit_positive": type(allowance) is int and allowance > 0,
                 },
             }
+        if probe is not None:
+            return client.inspect_probe_window(route["number"], route["owner"], probe.get("at")) | {
+                "local_state": "uncertain"
+            }
         report = client.inspect_message(
             message_id, sender, recipient, direction=direction, **lookup_options
         ) | {"direction": direction}
@@ -423,6 +433,7 @@ def parser():
         "--verified-inbound", action="store_true", help="Use the saved number challenge receipt"
     )
     message.add_argument("--outbound-task", help="Use a saved outbound SMS task ID")
+    message.add_argument("--probe-journal", type=Path, help="Inspect the window of a private legacy probe")
     bandwidth_sms.add_argument(
         "--journal-only",
         action="store_true",

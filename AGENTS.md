@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest original Bandwidth probe evidence in docs/bandwidth-provider.md.
+  The packaged read-only legacy journal lookup found zero rows. Keep the
+  original uncertain and use the later 403 correlation to verify outbound
+  access and SMS eligibility before any new send. Owner disabled, $0.
+
 - Latest Google erasure evidence in docs/privacy-lifecycle.md.
   Terminal proof of a refused write lets scoped erasure finish after
   disconnect. Transport timeouts preserve reconciliation. Owner disabled, $0.

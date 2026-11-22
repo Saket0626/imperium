@@ -435,9 +435,10 @@ class RbmTests(unittest.TestCase):
 
         self.pilot.connector = revoke_during_setup
         self.drain()
-        self.assertEqual(observed, ["issuing"])
+        self.assertEqual(observed, ["ready"])
         self.assertEqual(self.http.calls, [])
-        self.assertEqual(self.store.task(action)["state"], "failed")
+        task = self.store.task(action)
+        self.assertEqual((task["state"], task["stage"]), ("failed", "ready"))
         self.assertFalse(self.sms_attempts)
 
     def test_fresh_approval_after_rcs_recovery_uses_the_new_grant_for_the_receipt(self):

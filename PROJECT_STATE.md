@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — recheck the original Bandwidth probe safely
+
+- The packaged read-only log lookup accepts the original private probe
+  journal. Bandwidth returned zero rows in the exact window. The original
+  result stays uncertain and the owner database, configuration and journal
+  were unchanged. No handset confirmation, sends or spend.
+- A separate saved HTTP 403 still gates Batch A. Use its correlation to
+  confirm free-trial outbound access and SMS eligibility on the existing
+  number. The owner task remains disabled. See docs/bandwidth-provider.md.
+- All 473 distinct packaged checks passed after updating the stale RCS
+  assertion for a revocation during cancellable Google setup.
+
 ## Active increment — finish erasure of a provably unsent Google write
 
 - Company erasure uses terminal local Google proof after disconnect. The
