@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — verify Gmail recovery against existing live messages
+
+- The packaged connector recovered the November 16 self-send and reply
+  through the new combined Sent lookup. Both had rewritten RFC IDs.
+  It verified the exact owner recipient and original thread from real
+  Gmail. Only the temporary journal copy simulated a missing receipt.
+- The final run made seven Gmail reads and one OAuth refresh. All
+  returned HTTP 200. The unrelated-identifier check returned no results.
+  No Gmail writes or new recipient contact. The owner databases and
+  original records matched their pre-probe hashes. Owner disabled, $0.
+- See docs/google-live-evidence.md. The earlier legacy probe remains
+  uncertain, and the saved Bandwidth 403 still gates physical handset
+  verification.
+
 ## Active increment — reconcile Gmail writes using both message identifiers
 
 - Reopening an operation without a saved Gmail API ID can now recover

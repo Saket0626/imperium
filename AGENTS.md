@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest live Gmail recovery evidence in docs/google-live-evidence.md.
+  The packaged lookup verified the existing owner self-send and reply
+  with a temporary journal copy. Zero Gmail writes, owner disabled, $0.
+
 - Latest Gmail candidate evidence in docs/google-live-evidence.md.
   A bounded Sent lookup compares both saved identities before raw
   verification. Reopening the same operation makes no fresh write.

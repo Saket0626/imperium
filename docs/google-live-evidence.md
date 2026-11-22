@@ -104,9 +104,8 @@ also accepted an RFC match while a separate message matched the operation
 marker. The updated fixtures recovered the exact original after a timeout
 and a journal failure, verified a reply in its original thread, and held
 the conflicting pair without fetching either raw candidate. These results
-use the real connector against synthetic Gmail. The combined query has no
-new live validation. The earlier legacy probe with a rewritten RFC ID and
-no operation marker remains uncertain.
+use the real connector against synthetic Gmail. The earlier legacy probe
+with a rewritten RFC ID and no operation marker remains uncertain.
 
 ```powershell
 $python = './.vance/activity-env/Scripts/python.exe'
@@ -133,6 +132,34 @@ related workflow cases. The eight focused cases passed four packaged
 runs. All 158 packaged runtime files matched source. Ruff, targeted
 typing, compilation and dependency checks passed.
 
-The owner runtime stayed disabled and spending was $0. The saved
-Bandwidth HTTP 403 still needs a provider determination on outbound
-SMS access for the existing trial before another live send.
+### Live read-back of the existing send and reply
+
+At 16:26 UTC on November 22, the wheel built from `477ed17` used the
+existing owner grant and the two already approved November 16 messages.
+Both had rewritten RFC IDs. The probe removed their accepted IDs only
+in a temporary copy of the encrypted journal and called the packaged
+connector's `reconcile` entry point. Each combined Sent query returned
+one complete candidate. The raw checks recovered both original Gmail
+IDs, the exact owner recipient and the saved thread. The reply's reference
+headers matched the original send. Recipient delivery remains unconfirmed.
+
+The final run recorded one OAuth refresh and seven Gmail GETs. All
+returned HTTP 200. One combined query for unrelated identifiers yielded
+an empty, complete page. Each cached receipt recheck made zero provider
+requests. The first run recovered both messages and hit a local authority
+setup error in the unrelated-identifier control. The second run passed
+that control after the probe supplied the connection revision. Both
+runs made zero Gmail writes. Hashes of the owner databases, configuration
+and original check manifest matched before and after the probe.
+
+The private command is `& ./.vance/gmail-combined-readonly.ps1`.
+The loader gives the DPAPI key to the child process. The probe permits
+only the exact test searches, the two existing message IDs and an
+OAuth refresh. Private sanitized results are in
+`.vance/gmail-combined-readonly-final-evidence.json`.
+
+This verifies live Gmail recovery from a simulated missing receipt in a
+copy of the journal. The original messages and their journal entries
+were preserved. The owner runtime stayed disabled and spending was $0.
+The saved Bandwidth HTTP 403 still needs a provider determination on
+outbound SMS access for the existing trial before another live send.
