@@ -1,5 +1,54 @@
 # Native messaging direction
 
+## Settle early RCS receipts after the send attempt
+
+A signed delivery or expiry receipt can arrive after the final send
+check and before the HTTP result. The configured RCS worker holds
+that receipt in the journal with the current attempt. When the
+attempt ends, a definite provider rejection leaves the task failed.
+An accepted or uncertain submission can settle from the original
+matching receipt. Approval timing uses the time delivery settled.
+The worker can recover held receipts after a lost lease. If erasure
+retired the lease while a request was running, the HTTP result can
+still settle the original attempt. The worker makes no replay.
+
+In the prior build, a signed receipt during a fixture POST marked the
+review delivered before a 403 and let a signed approval queue its
+Gmail action. The same race could mark a reply delivered during local
+erasure. The updated build preserved the rejection in both cases,
+and the Gmail action remained proposed. An HTTP rejection already in
+the journal also stayed failed after worker recovery. Separate cases
+preserved legitimate delivery after a successful response or an
+interrupted worker, and processed duplicate expiry plus later
+delivery in order. Each case used one original fixture POST.
+
+Run the configured worker and callback ingress from the same release.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/rcs-held-terminal
+$wheel = (Get-Item .vance/wheels/rcs-held-terminal/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -v -k delivery_during -k delivery_waits_for_worker -k rejection_remains_terminal -k erasure_during_rejected_post -k held_receipt_order test_pilot_rbm_runtime
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_mac_attributed_text
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_company_controls test_pilot_revisions test_pilot_service
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_context_handoff test_pilot_sms_parts test_pilot_google test_pilot_google_review
+& $python -m unittest -q -k handoff -k private -k rcs test_pilot_bandwidth_voice
+```
+
+The wheel passed 494 distinct tests, including 36 phone cases. All
+seven focused cases passed four final runs after the approval fixture
+was given a clock strictly after delivery. All 158 packaged runtime
+files matched source. Lint, formatting, targeted typing, compilation
+and dependency checks passed.
+
+These are local fixtures with signed callbacks and intercepted HTTP.
+The owner runtime stayed disabled and spending was $0. The live RCS
+gate still needs the approved agent, accepted tester and iPhone
+delivery evidence. Bandwidth's outbound HTTP 403 remains open.
+Evidence is indexed in `.vance/rcs-held-terminal-evidence-index.json`.
+
 ## Require the final RCS send check before applying delivery
 
 The configured RCS worker reserves its message UUID before any

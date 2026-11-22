@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Active increment — settle early RCS receipts after the attempt
+
+- Configured RCS holds terminal receipts during a send. A definite
+  rejection leaves the message failed, including on lease recovery
+  or during local erasure.
+- A fixture that previously queued Gmail from a rejected review
+  now leaves it proposed. Legitimate held deliveries still settle
+  the original message after response or recovery. Owner disabled,
+  $0. Live RCS and separate Bandwidth outbound authorization remain open.
+
 ## Active increment — recover and erase unsent RCS
 
 - A configured RCS reservation that never reached the final send

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest early RCS receipt evidence in docs/messaging-channels.md.
+  A held terminal receipt cannot supersede a definite send rejection.
+  Successful and interrupted sends retain exact receipt recovery.
+  Owner disabled, $0.
+
 - Latest unsent RCS recovery evidence in docs/privacy-lifecycle.md.
   Reserved replies interrupted before the send check can fail or
   erase without a delivery receipt. Submitted replies keep the

@@ -243,6 +243,10 @@ class Store:
                 "ON tasks(account_id,native_message_id) WHERE native_message_id IS NOT NULL"
             )
             db.execute(
+                "CREATE INDEX IF NOT EXISTS tasks_rcs_open ON tasks(lease_until) "
+                "WHERE kind='sms' AND state='uncertain' AND rcs_submit_phase='authorized'"
+            )
+            db.execute(
                 "CREATE INDEX IF NOT EXISTS receipts_bandwidth_time ON receipts(account_id,bandwidth_created_at) "
                 "WHERE bandwidth_created_at IS NOT NULL"
             )
@@ -1850,6 +1854,12 @@ class Store:
                         recovering=True,
                         _db=db,
                     )
+            for task in db.execute(
+                "SELECT account_id,id FROM tasks WHERE kind='sms' AND state='uncertain' "
+                "AND rcs_submit_phase='authorized' AND lease_until<=?",
+                (now,),
+            ).fetchall():
+                self._settle_rcs_submission(db, task["account_id"], task["id"])
             db.execute(
                 "UPDATE tasks SET state='failed',error='expired' WHERE state IN ('waiting','proposed') AND expires<=?",
                 (now,),
@@ -2479,6 +2489,8 @@ class Store:
                     "FROM tasks WHERE id=? AND state='running' AND lease=?",
                     (task["id"], task["lease"]),
                 ).fetchone()
+                if submission and submission["rcs_submit_phase"] == "authorized" and state == "waiting":
+                    state, retry_at = "uncertain", None
                 if submission and submission["rcs_submit_phase"] == "reserved" and state != "waiting":
                     state, result, error, retry_at = "failed", None, "rcs-request-not-started", None
                 elif submission and submission["revocation"] == "text":
@@ -2507,6 +2519,8 @@ class Store:
                     bandwidth_error_code=pending[2],
                     _db=db,
                 )
+            if task["kind"] == "sms" and task["args"].get("messages_binding"):
+                self._settle_rcs_submission(db, task["account_id"], task["id"])
             if reply:
                 presentation = (result or {}).get("presentation", {})
                 journal_reply = task["kind"] in {"action", "briefing"} or (
@@ -2543,10 +2557,62 @@ class Store:
             "SELECT json_extract(detail,'$.external_id'),json_extract(detail,'$.delivery'),"
             "json_extract(detail,'$.bandwidth_error_code') FROM activity "
             "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+            "AND json_extract(detail,'$.provider')='bandwidth' "
             "AND json_extract(detail,'$.phase')='terminal-held' AND json_extract(detail,'$.attempt')=? "
             "ORDER BY id DESC LIMIT 1",
             (account_id, operation, attempt),
         ).fetchone()
+
+    @staticmethod
+    def _sms_response_status(db, account_id, operation, attempt):
+        response = db.execute(
+            "SELECT json_extract(detail,'$.status') FROM activity "
+            "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+            "AND json_extract(detail,'$.phase')='http-response' "
+            "AND COALESCE(json_extract(detail,'$.attempt'),?)=? ORDER BY id DESC LIMIT 1",
+            (account_id, operation, attempt, attempt),
+        ).fetchone()
+        return response[0] if response else None
+
+    @staticmethod
+    def _rcs_held_receipts(db, account_id, operation, attempt):
+        return db.execute(
+            "SELECT json_extract(detail,'$.delivery') AS delivery FROM activity "
+            "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+            "AND json_extract(detail,'$.provider')='google-rbm' "
+            "AND json_extract(detail,'$.phase')='terminal-held' AND json_extract(detail,'$.attempt')=? "
+            "ORDER BY id",
+            (account_id, operation, attempt),
+        ).fetchall()
+
+    def _settle_rcs_submission(self, db, account_id, operation):
+        """Close one configured attempt before applying its held terminal receipts."""
+        from .bandwidth import final_submission_rejection
+
+        task = db.execute(
+            "UPDATE tasks SET rcs_submit_phase='finished' WHERE account_id=? AND id=? "
+            "AND kind='sms' AND rcs_submit_phase='authorized' AND state IN ('submitted','uncertain','failed') "
+            "RETURNING state,attempts,native_message_id,json_extract(args,'$.messages_binding') AS binding",
+            (account_id, operation),
+        ).fetchone()
+        if task is None or task["state"] == "failed":
+            return
+        status = self._sms_response_status(db, account_id, operation, task["attempts"])
+        if status != 409 and final_submission_rejection(status):
+            db.execute(
+                "UPDATE tasks SET state='failed',result=NULL,error='rcs-rejected' WHERE id=?", (operation,)
+            )
+            return
+        for receipt in self._rcs_held_receipts(db, account_id, operation, task["attempts"]):
+            self.delivery(
+                account_id,
+                None,
+                task["native_message_id"],
+                receipt["delivery"],
+                messages_route=task["binding"].partition(":")[0],
+                messages_transport="RCS",
+                _db=db,
+            )
 
     def bind_imessage_receipt(self, account_id, operation, route, native_id):
         """Record causal acceptance reported by the trusted iMessage resolver."""
@@ -2619,7 +2685,7 @@ class Store:
             binding = row["binding"]
             if messages_route != (binding.partition(":")[0] if binding is not None else None):
                 return "refused"
-            if native and row["rcs_submit_phase"] not in (None, "authorized"):
+            if native and row["rcs_submit_phase"] not in (None, "authorized", "finished"):
                 return "refused"
             if row["imessage_native_required"]:
                 if (
@@ -2668,18 +2734,8 @@ class Store:
                 from .bandwidth import final_submission_rejection
 
                 # The response is journaled before the worker saves its final task state.
-                response = db.execute(
-                    "SELECT json_extract(detail,'$.status') FROM activity "
-                    "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
-                    "AND json_extract(detail,'$.phase')='http-response' "
-                    "AND COALESCE(json_extract(detail,'$.attempt'),?)=? ORDER BY id DESC LIMIT 1",
-                    (account_id, row["id"], row["attempts"], row["attempts"]),
-                ).fetchone()
-                if (
-                    response
-                    and final_submission_rejection(response[0])
-                    and not (native and response[0] == 409)
-                ):
+                response = self._sms_response_status(db, account_id, row["id"], row["attempts"])
+                if final_submission_rejection(response) and not (native and response == 409):
                     return "refused"
                 if bandwidth:
                     if previous == "running":
@@ -2719,12 +2775,35 @@ class Store:
                         return "held"
                     # An HTTP 202 candidate is journaled before the adapter validates
                     # the response's route, operation, exact text and segment count.
-                    if response and (
-                        response[0] == 429 or (response[0] == 202 and result.get(receipt_key) != receipt)
-                    ):
+                    if response == 429 or (response == 202 and result.get(receipt_key) != receipt):
                         return "refused"
-                    if recovering and not response:
+                    if recovering and response is None:
                         return "refused"
+                if native and row["rcs_submit_phase"] == "authorized" and not native_uncertain:
+                    held = self._rcs_held_receipts(db, account_id, row["id"], row["attempts"])
+                    if held:
+                        if held[-1]["delivery"] == status:
+                            return "duplicate"
+                        if held[-1]["delivery"] == "delivered":
+                            return "refused"
+                    db.execute(
+                        "INSERT INTO activity(account_id,task_id,event,detail,created) "
+                        "VALUES(?,?,'provider-boundary',?,?)",
+                        (
+                            account_id,
+                            row["id"],
+                            encode(
+                                {
+                                    "provider": "google-rbm",
+                                    "phase": "terminal-held",
+                                    "attempt": row["attempts"],
+                                    "delivery": status,
+                                }
+                            ),
+                            self.clock(),
+                        ),
+                    )
+                    return "held"
             result.update(
                 {
                     receipt_key: receipt,
@@ -2775,7 +2854,7 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             task = db.execute(
-                "SELECT attempts FROM tasks WHERE id=? AND account_id=? AND kind='sms' AND stage='issuing'",
+                "SELECT attempts,state FROM tasks WHERE id=? AND account_id=? AND kind='sms' AND stage='issuing'",
                 (operation, account_id),
             ).fetchone()
             if task is None:
@@ -2786,6 +2865,12 @@ class Store:
                 "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'provider-boundary',?,?)",
                 (account_id, operation, encode({"provider": provider, **record}), self.clock()),
             )
+            if (
+                provider == "google-rbm"
+                and record.get("phase") == "http-response"
+                and task["state"] == "uncertain"
+            ):
+                self._settle_rcs_submission(db, account_id, operation)
 
     def record_usage(
         self,

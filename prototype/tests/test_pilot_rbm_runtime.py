@@ -1141,7 +1141,9 @@ class RbmRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(self.request(receipt.body, signature=receipt.signature)[0], "200 OK")
 
-    def sdk_dispatch(self, during_oauth=None, *, post_status=200, delivery_during_post=False):
+    def sdk_dispatch(
+        self, during_oauth=None, *, post_status=200, delivery_during_post=False, rejected_review=False
+    ):
         key = Fernet.generate_key()
         tokens = EncryptedTokenStore(Path(self.config["state_directory"]) / "google", key)
         config = self.config | {"google": {"encryption_key_env": "VANCE_FIXTURE_GOOGLE_KEY"}}
@@ -1200,6 +1202,9 @@ class RbmRuntimeTests(unittest.TestCase):
                 posts.append((message_id, json.loads(request.body)))
                 if delivery_during_post:
                     self.sdk_delivery(operation)
+                    if rejected_review:
+                        early = self.text("approval-during-rejected-post", f"APPROVE {action}")
+                        self.assertEqual(self.request(early.body, signature=early.signature)[0], "200 OK")
                 response.status_code = post_status
                 result = {"name": f"phones/{OWNER}/agentMessages/{message_id}"} if post_status == 200 else {}
                 response.headers["x-goog-request-id"] = "fixture-sdk-request"
@@ -1230,7 +1235,7 @@ class RbmRuntimeTests(unittest.TestCase):
                 operation = stale["id"]
                 worker._run_task(stale, status_only=True)
                 worker.run_once()  # A refreshed reply can be ready after the transport check.
-            elif during_oauth in {"review-corrected", "review-early-receipt"}:
+            elif during_oauth in {"review-corrected", "review-early-receipt"} or rejected_review:
                 incoming = self.text("fixture-sdk-review", "Draft an email to Sam")
                 self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
                 turn = self.store.claim()
@@ -1263,7 +1268,7 @@ class RbmRuntimeTests(unittest.TestCase):
                 with self.store.db() as db:
                     operation = db.execute("SELECT id FROM tasks WHERE kind='sms'").fetchone()[0]
                 self.assertTrue(worker.run_once())
-            if during_oauth not in {"review-corrected", "review-early-receipt"}:
+            if during_oauth not in {"review-corrected", "review-early-receipt"} and not rejected_review:
                 self.assertFalse(worker.run_once())
         self.assertEqual(token_scopes, ["businesscommunications", "rcsbusinessmessaging"])
         return operation, posts
@@ -1320,9 +1325,13 @@ class RbmRuntimeTests(unittest.TestCase):
 
         self.sdk_delivery(operation)
         self.assertEqual(self.store.task(operation)["state"], "delivered")
+        # Approval must follow the delivery clock even on a coarse platform timer.
+        now = self.store.clock() + 1
+        self.store.clock = self.ingress_owner.store.clock = lambda: now
         fresh = self.text("sdk-fresh-approval", f"APPROVE {action['id']}")
         self.assertEqual(self.request(fresh.body, signature=fresh.signature)[0], "200 OK")
         worker = self.worker()
+        worker.store.clock = self.store.clock
         self.assertTrue(worker.run_once())  # Submit the previous approval's refusal message.
         self.assertTrue(worker.run_once())  # Apply the fresh authenticated approval.
         self.assertEqual(self.store.task(action["id"])["state"], "waiting")
@@ -1335,6 +1344,98 @@ class RbmRuntimeTests(unittest.TestCase):
         before = saved["result"]
         self.sdk_delivery(operation)
         self.assertEqual(self.store.task(operation)["result"], before)
+
+    def test_delivery_during_rejected_post_cannot_unlock_approval(self):
+        operation, posts = self.sdk_dispatch(post_status=403, delivery_during_post=True, rejected_review=True)
+        review = self.store.task(operation)
+        action = self.store.task(review["sms_review_action"])
+        self.assertEqual(action["state"], "proposed")
+        self.assertIsNone(action["approved_until"])
+        self.assertEqual((review["state"], review["error"]), ("failed", "rcs-rejected"))
+        self.assertEqual([message_id for message_id, _ in posts], [review["native_message_id"]])
+        self.sdk_delivery(operation)
+        self.assertEqual(self.store.task(operation), review)
+
+    def test_configured_delivery_waits_for_worker_outcome_and_recovers_after_crash(self):
+        worker, task = self.claim_company_reply()
+        state_at_callback = []
+
+        def crash_after_callback(url, **kwargs):
+            self.provider.post(url, **kwargs)
+            self.sdk_delivery(task["id"])
+            state_at_callback.append(self.store.task(task["id"])["state"])
+            raise SystemExit(23)
+
+        with (
+            patch.object(self.provider.messages, "post", side_effect=crash_after_callback),
+            self.assertRaises(SystemExit),
+        ):
+            worker._run_task(task)
+        self.assertEqual(state_at_callback, ["running"])
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET lease_until=0 WHERE id=?", (task["id"],))
+        reopened = Store(self.store.path)
+        self.assertIsNone(reopened.claim())
+        saved = reopened.task(task["id"])
+        self.assertEqual(saved["state"], "delivered")
+        self.assertEqual(saved["result"]["provider_message_id"], saved["native_message_id"])
+        self.sdk_delivery(task["id"])
+        self.assertEqual(reopened.task(task["id"]), saved)
+        self.assertEqual(len(self.provider.posts), 1)
+
+    def test_rcs_erasure_during_rejected_post_retains_rejection(self):
+        worker, task = self.claim_company_reply()
+        self.provider.post_status = 403
+        operation = task["id"]
+        observed = {}
+
+        def erase_and_deliver(url, **kwargs):
+            response = self.provider.post(url, **kwargs)
+            observed["job"] = erase_company(self.store, "owner", "habitat")
+            self.sdk_delivery(operation)
+            observed["state"] = self.store.task(operation)["state"]
+            return response
+
+        with patch.object(self.provider.messages, "post", side_effect=erase_and_deliver):
+            worker._run_task(task)
+        self.assertEqual(observed["job"]["unresolved_tasks"], [operation])
+        self.assertEqual(observed["state"], "uncertain")
+        rejected = self.store.task(operation)
+        self.assertEqual((rejected["state"], rejected["error"]), ("failed", "rcs-rejected"))
+        self.assertIsNone(rejected["result"])
+        complete = erase_company(self.store, "owner", None, resume_job=observed["job"]["job_id"])
+        self.assertTrue(complete["local_content_erased"])
+        self.assertEqual(len(self.provider.posts), 1)
+
+    def test_rcs_held_receipt_order_preserves_expiry_and_delivery(self):
+        worker, task = self.claim_company_reply()
+        operation = task["id"]
+        states = []
+
+        def receive_reordered_callbacks(url, **kwargs):
+            response = self.provider.post(url, **kwargs)
+            expiry = fixtures.RbmTests.signed(
+                {
+                    "agentId": AGENT,
+                    "phoneNumber": OWNER,
+                    "eventType": "TTL_EXPIRATION_REVOKED",
+                    "messageId": self.store.task(operation)["native_message_id"],
+                }
+            )
+            for _ in range(2):
+                self.assertEqual(self.request(expiry.body, signature=expiry.signature)[0], "200 OK")
+                states.append(self.store.task(operation)["state"])
+            self.sdk_delivery(operation)
+            states.append(self.store.task(operation)["state"])
+            return response
+
+        with patch.object(self.provider.messages, "post", side_effect=receive_reordered_callbacks):
+            worker._run_task(task)
+        self.assertEqual(states, ["running", "running", "running"])
+        delivered = self.store.task(operation)
+        self.assertEqual(delivered["state"], "delivered")
+        self.assertIn("revocation_received_at", delivered["result"])
+        self.assertEqual(len(self.provider.posts), 1)
 
     def test_configured_receipts_cannot_settle_a_crash_before_request_authority(self):
         now = 1_800_000_000.0
@@ -1427,7 +1528,7 @@ class RbmRuntimeTests(unittest.TestCase):
         operation = task["id"]
         worker._run_task(task)
         accepted = self.store.task(operation)
-        self.assertEqual((accepted["state"], accepted["rcs_submit_phase"]), ("submitted", "authorized"))
+        self.assertEqual((accepted["state"], accepted["rcs_submit_phase"]), ("submitted", "finished"))
         job = erase_company(self.store, "owner", "habitat")
         self.assertEqual(job["unresolved_tasks"], [operation])
         self.assertEqual(self.store.task(operation)["state"], "uncertain")
@@ -1473,7 +1574,7 @@ class RbmRuntimeTests(unittest.TestCase):
         with patch.object(self.provider.messages, "post", side_effect=timeout_after_post):
             worker._run_task(task)
         saved = self.store.task(task["id"])
-        self.assertEqual((saved["state"], saved["rcs_submit_phase"]), ("uncertain", "authorized"))
+        self.assertEqual((saved["state"], saved["rcs_submit_phase"]), ("uncertain", "finished"))
         self.sdk_delivery(task["id"])
         self.assertEqual(self.store.task(task["id"])["state"], "delivered")
         self.assertEqual(len(self.provider.posts), 1)
@@ -1699,6 +1800,6 @@ class RbmRuntimeTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(
                 db.execute("SELECT state FROM tasks WHERE native_message_id=?", (message_id,)).fetchone()[0],
-                "uncertain",
+                "failed",
             )
         self.assertEqual(len(self.provider.posts), 1)
