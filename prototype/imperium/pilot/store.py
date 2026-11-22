@@ -159,6 +159,8 @@ CREATE INDEX IF NOT EXISTS sms_boundary_activity ON activity(account_id,task_id)
  WHERE event='provider-boundary';
 CREATE INDEX IF NOT EXISTS contact_update_activity ON activity(account_id,created)
  WHERE event='preferences-updated';
+CREATE INDEX IF NOT EXISTS action_cancellation_activity ON activity(account_id,task_id)
+ WHERE event='cancellation-requested';
 CREATE TABLE IF NOT EXISTS runtime_status (name TEXT PRIMARY KEY, last_seen REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS owner_action_links (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
@@ -1954,7 +1956,9 @@ class Store:
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.account_id=? AND t.kind=? AND t.lease=? AND t.state='running' "
                 "AND t.lease_until>? AND a.enabled=1 AND t.epoch=a.epoch "
-                "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id)",
+                "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) "
+                "AND (t.kind!='action' OR NOT EXISTS(SELECT 1 FROM activity c WHERE c.account_id=t.account_id "
+                "AND c.task_id=t.id AND c.event='cancellation-requested'))",
                 (task["id"], task["account_id"], task["kind"], task["lease"], self.clock()),
             ).fetchone()
             if row is None:

@@ -744,8 +744,6 @@ class Pilot:
             return self._reply(task, contacts.CONFIRMATION_REPLY)
 
     def _action_authorized(self, task):
-        if self.store.cancellation_requested(task["account_id"], task["id"]):
-            return False
         from .calendar_plan import validate_dispatch
 
         try:
@@ -759,19 +757,20 @@ class Pilot:
         binding = approval_binding or args.get("messages_binding")
         if args.get("voice_review_native") and binding is None:
             return False
-        approved = task["approved_until"] is not None and task["approved_until"] > self.store.clock()
-        if not approved and self.store.review_required(task):
-            return False
         if "lead_workflow" in args:
             from .leads import workflow_dispatch_allowed
 
             if not workflow_dispatch_allowed(self.store, task):
                 return False
-        return (
-            self.store.current(task)
-            and (approved or self.store.permitted(task["account_id"], args["name"], args["arguments"]))
-            and self.messages_binding_current(task["account_id"], binding)
-        )
+        if not self.messages_binding_current(task["account_id"], binding):
+            return False
+        approved = task["approved_until"] is not None and task["approved_until"] > self.store.clock()
+        if not approved and (
+            self.store.review_required(task)
+            or not self.store.permitted(task["account_id"], args["name"], args["arguments"])
+        ):
+            return False
+        return self.store.current(task)
 
     def _action(self, task):
         name, args = task["args"]["name"], task["args"]["arguments"]

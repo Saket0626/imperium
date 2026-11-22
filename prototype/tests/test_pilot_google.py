@@ -266,6 +266,54 @@ class GoogleTests(unittest.TestCase):
             self.execute("gmail.search", {"query": "in:inbox"})
         self.assertEqual(self.http.calls, [])
 
+    def test_late_authority_loss_blocks_reserved_gmail_and_calendar_writes(self):
+        event = self.execute("calendar.create", self.event_args(), "existing-event")
+        update = self.event_args() | {
+            "event_id": event.external_id,
+            "etag": event.data["etag"],
+            "attendees": [],
+            "summary": "Changed time",
+        }
+        operation = self.tokens.operation
+        revision = self.tokens.revision
+
+        for name, args in (
+            ("gmail.send", self.email_args()),
+            ("calendar.create", self.event_args()),
+            ("calendar.update", update),
+        ):
+            with self.subTest(name=name):
+                self.allowed = True
+                digest = None
+                before = len(self.http.calls)
+
+                def reserve(account_id, operation_id, value, *, reserve=False):
+                    nonlocal digest
+                    result = operation(account_id, operation_id, value, reserve=reserve)
+                    if reserve and result["state"] == "new":
+                        digest = value
+                    return result
+
+                def revoke_after_revision(account_id):
+                    value = revision(account_id)
+                    if digest is not None:
+                        self.allowed = False
+                    return value
+
+                with (
+                    patch.object(self.tokens, "operation", side_effect=reserve),
+                    patch.object(self.tokens, "revision", side_effect=revoke_after_revision),
+                    self.assertRaises(ProviderError) as refused,
+                ):
+                    self.execute(name, args, name)
+                self.assertIsNotNone(digest)
+                self.assertTrue(all(call[0] == "GET" for call in self.http.calls[before:]))
+                self.assertEqual(refused.exception.code, "permission-revoked")
+                self.assertEqual(operation("owner", name, digest), {"state": "uncertain", "payload": None})
+
+        self.assertEqual((self.http.send_count, self.http.create_count, self.http.patch_count), (0, 1, 0))
+        self.assertEqual(self.http.events[("primary", event.external_id)]["summary"], event.data["summary"])
+
     def test_send_verifies_exact_mail_and_replay_never_resends(self):
         result = self.execute("gmail.send", self.email_args())
         self.assertTrue(result.verified)

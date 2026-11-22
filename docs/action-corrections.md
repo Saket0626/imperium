@@ -4,8 +4,53 @@ This increment implements state-aware corrections across authenticated owner SMS
 the shared phone voice core and the browser voice lab. It preserves the full
 [VANCE goal](VANCE_UPDATED_GOAL.md). Local contract evidence is available; the
 handset → correction → approved Google action → verified handset reply path is
-still unaccepted because outbound Build SMS returns403. No new live Google writes,
+still unaccepted because outbound Build SMS returns HTTP 403. No new live Google writes,
 carrier call, public ingress, paid resource or Hume audio were used.
+
+## Recheck authority immediately before Google submission
+
+Google checks current action authority after the token-store revision
+read and request setup. The worker checks the current task lease after
+checking the message route and applicable grant. That lease read also
+checks for a recorded owner cancellation and a pending revision hold.
+An owner cancellation during the issuing stage fences further dispatch.
+An effect that already reached the provider still requires a receipt
+or reconciliation before VANCE can describe its outcome.
+
+The previous wheel sent one fixture Gmail message, created one extra
+Calendar event, and patched an existing event when permission ended
+during the final token-store read. It also returned authority for a
+running action after the owner cancellation committed during the route
+check. The new wheel made none of those three provider writes, left the
+existing event intact, and withheld authority for the cancelled task.
+The refused Google writes retained reservations without verified
+receipts.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-last-authority
+$wheel = (Get-Item .vance/wheels/google-last-authority/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -v -k late_authority_loss test_pilot_google test_pilot_revisions
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_revisions test_pilot_calendar_plan test_pilot_privacy
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_leads test_pilot_service
+& $python -m unittest -q test_pilot_bandwidth_voice
+```
+
+The source passed 213 cases. The exact wheel passed 572 distinct cases,
+including 155 from the Bandwidth phone suite, which ran in four shards.
+Both authorization regressions passed three packaged runs. All 158
+packaged runtime files matched source. Lint, formatting, dependency
+and compilation checks passed. Mypy passed on the connector and store.
+One phone shard initially hit a Windows temporary SQLite cleanup error.
+The full shard passed on retry, and the affected fixture passed three
+isolated runs on each wheel.
+
+The existing Bandwidth Build HTTP 403 still gates a handset reply.
+Use the saved request correlation to establish free-trial outbound
+authorization before running a new authorized handset probe. The
+original uncertain SMS journal stays intact. Local fixture evidence
+is indexed in `.vance/google-last-authority-evidence-index.json`.
 
 ## Keep uncertain Calendar writes read-only
 

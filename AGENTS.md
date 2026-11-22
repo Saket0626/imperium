@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Google authorization evidence in docs/action-corrections.md.
+  Permission is checked after credentials and request setup. The
+  worker's final lease check fences owner cancellation and revisions.
+  The fixture blocked late Gmail and Calendar writes. Owner disabled, $0.
+
 - Latest Calendar replay evidence in docs/action-corrections.md.
   Existing uncertain create and update reservations can only reconcile
   by reading. A missing event or stale ETag cannot cause a second write.

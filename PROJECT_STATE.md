@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — check authority at Google submission
+
+- Google rechecks action authority after reading the token revision
+  and preparing the request. The worker checks the current lease and
+  recorded cancellation after checking the route and applicable grant.
+- The prior wheel made three unauthorized fixture writes across Gmail
+  send and Calendar create and update. The updated wheel issued zero
+  writes in those cases and withheld authority after a late owner
+  cancellation. Existing post-submission effects still need receipts or
+  reconciliation. Owner disabled, $0. The live Bandwidth 403 is open.
+
 ## Active increment — keep uncertain Calendar writes read-only
 
 - A previously reserved Calendar create or update uses the same exact

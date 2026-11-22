@@ -805,6 +805,30 @@ class RevisionTests(unittest.TestCase):
         self.assertIn("won't run", reply["text"])
         self.assertEqual(self.calendar.writes, [])
 
+    def test_late_authority_loss_records_owner_cancel_before_final_lease_check(self):
+        task_id = self.proposal()
+        self.assertTrue(self.store.approve("owner", task_id))
+        self.retire_fixture_sms()
+        leased = self.store.claim()
+        self.assertEqual(leased["id"], task_id)
+        self.assertTrue(self.store.mark_issuing(leased))
+        self.assertTrue(self.pilot._action_authorized(leased))
+
+        def cancel_during_route_check(account_id, binding):
+            self.assertEqual(
+                self.store.receive(account_id, "cancel-during-route", f"CANCEL {task_id}"), "accepted"
+            )
+            return True
+
+        with patch.object(self.pilot, "messages_binding_current", side_effect=cancel_during_route_check):
+            allowed = self.pilot._action_authorized(leased)
+
+        self.assertTrue(self.store.cancellation_requested("owner", task_id))
+        self.assertFalse(allowed)
+        saved = self.store.task(task_id)
+        self.assertEqual((saved["stage"], saved["state"]), ("issuing", "running"))
+        self.assertEqual(self.calendar.writes, [])
+
     def test_missing_real_connector_write_reservation_proves_no_dispatch(self):
         from prototype.tests import test_pilot_google as fixtures
 

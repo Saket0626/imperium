@@ -758,12 +758,12 @@ class GoogleConnector:
 
     def _call(self, scopes, authorized, method, url, *, mutation=False, **kwargs):
         record = self._credentials(scopes, authorized)
-        _require_authorized(authorized)
         self._require_connection_ready()
         if self.tokens.revision(self.account_id) != record["_revision"]:
             raise ProviderError("connection-changed")
         headers = {"Authorization": "Bearer " + record["access_token"], "Accept": "application/json"}
         headers.update(kwargs.pop("headers", {}))
+        _require_authorized(authorized)
         try:
             result = _request(self.session, method, url, mutation=mutation, headers=headers, **kwargs)
         except ProviderError as error:
