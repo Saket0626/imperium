@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — close a private voice session during a reply
+
+- Normal close and abrupt TCP loss retire a reply without an error-send
+  retry. The lab checks the socket before admitting a command. A playback
+  report already read before disconnect can still save its exact prefix.
+- Paired native Chrome runs cleared the private pane, rejected the used
+  launch link and saved no unplayed reply. Socket fixtures confirmed that
+  a late Habitat command did not run and independent approval was intact.
+- The independent worker verified one exact Calendar fixture write. The
+  exact wheel passed 463 checks with two skips.
+- Participant, physical audio and live carrier checks remain open. The
+  owner runtime stayed disabled, and spending was $0.
+
 ## Active increment — bind shared-room transcript review to its context
 
 - The browser keeps the original capture ID through an edit. The host

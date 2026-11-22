@@ -102,11 +102,12 @@ class _TranscriptReview:
 class LocalVoiceSession:
     """One owner, one active generation; bounded and independently cancellable."""
 
-    def __init__(self, pilot, account_id, *, lifetime=900, carrier_live=None):
+    def __init__(self, pilot, account_id, *, lifetime=900, carrier_live=None, browser_live=None):
         if type(lifetime) is not int or not 1 <= lifetime <= 1800:
             raise ValueError("local-voice-lifetime")
         self.pilot, self.store, self.account_id = pilot, pilot.store, account_id
         self._carrier_live = carrier_live
+        self._transport_live = carrier_live if carrier_live is not None else browser_live
         self.id = secrets.token_hex(16)
         self.lock = threading.RLock()
         self.generation, self.event_id = 0, None
@@ -145,14 +146,14 @@ class LocalVoiceSession:
                 (self.id, account_id, self.epoch, self.expires),
             )
 
-    def _valid(self, db=None):
-        return self._active_session(db) is not None
+    def _valid(self, db=None, *, require_transport=True):
+        return self._active_session(db, require_transport=require_transport) is not None
 
-    def _active_session(self, db=None, *, preferences=False):
+    def _active_session(self, db=None, *, preferences=False, require_transport=True):
         if (
             self.closed
             or self.store.clock() >= self.expires
-            or (self._carrier_live is not None and not self._carrier_live())
+            or (require_transport and self._transport_live is not None and not self._transport_live())
         ):
             return None
         with nullcontext(db) if db is not None else self.store.read_db() as journal:
@@ -175,11 +176,15 @@ class LocalVoiceSession:
             _, muted, review_required = voice_capture_policy(self.store, self.account_id, db=db)
             return None if muted or review_required else json.loads(row[0])
 
-    def current(self, generation):
+    def current(self, generation, *, require_transport=True):
         # Called inside Store transactions too; read-only WAL connection is safe.
         from .presence import current_db
 
-        if self.closed or generation != self.generation or not self._valid():
+        if (
+            self.closed
+            or generation != self.generation
+            or not self._valid(require_transport=require_transport)
+        ):
             return False
         event_id = self.event_id
         if not event_id:
@@ -483,7 +488,8 @@ class LocalVoiceSession:
             try:
                 with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
                     db.execute("BEGIN IMMEDIATE")
-                    if not self.current(generation):
+                    # A browser playback report can arrive just before the socket closes.
+                    if not self.current(generation, require_transport=False):
                         return False
                     row = db.execute(
                         "SELECT * FROM local_voice_turns WHERE event_id=?", (self.event_id,)
@@ -728,6 +734,9 @@ class BrowserVoiceLab:
         return response
 
     def handle(self, connection):
+        from websockets.exceptions import ConnectionClosed
+        from websockets.protocol import State
+
         session, acquired = None, False
         draft_scope = None
         owns_session = False
@@ -759,6 +768,8 @@ class BrowserVoiceLab:
         capture_finish_intake = None
         capture_context = None
         recognition_state = None
+        played_fields = {"type", "generation", "heard", "complete"}
+        interrupt_fields = {"type", "generation", "heard"}
         priority_id = None
         priority_watch = None
         stop_priority_watch = threading.Event()
@@ -773,6 +784,22 @@ class BrowserVoiceLab:
                 if draft_reply and priority_id != cleared_priority:
                     return
                 connection.send(json.dumps(value, ensure_ascii=False))
+
+        def save_playback_before_close(voice_session: LocalVoiceSession, message):
+            if not isinstance(message, str):
+                return
+            value = json.loads(message)
+            if type(value) is not dict:
+                return
+            kind = value.get("type")
+            if (kind == "played" and set(value) == played_fields) or (
+                kind == "interrupt" and set(value) == interrupt_fields
+            ):
+                generation = value["generation"]
+                if presentation != (generation, "text"):
+                    voice_session.acknowledge(
+                        generation, value["heard"], complete=value.get("complete", False)
+                    )
 
         def company_availability(company):
             snapshot = {"scope": company["scope"], "link": None, "conversation": None}
@@ -1246,17 +1273,6 @@ class BrowserVoiceLab:
                                 reply = session.prepare_playback(
                                     generation, request_id, analysis_delivery=adapt
                                 )
-                            if reply is not None and session.current(generation):
-                                reply["request"] = request_id
-                                echo_reply = (generation, reply["text"]) if reply["type"] == "reply" else None
-                                send(reply)
-                                if work_updates and reply.get("action_id") and not session.crew_profile:
-                                    with work_lock:
-                                        foreground_work = _WorkProgress(
-                                            generation, request_id, event_id, reply["action_id"]
-                                        )
-                                if analysis and capture == analysis.binding:
-                                    analysis.invalidate()
                         except ProviderError as error:
                             if session.current(generation):
                                 send(
@@ -1278,6 +1294,21 @@ class BrowserVoiceLab:
                                         "request": request_id,
                                     }
                                 )
+                        else:
+                            if reply is not None and session.current(generation):
+                                reply["request"] = request_id
+                                echo_reply = (generation, reply["text"]) if reply["type"] == "reply" else None
+                                send(reply)
+                                if work_updates and reply.get("action_id") and not session.crew_profile:
+                                    with work_lock:
+                                        foreground_work = _WorkProgress(
+                                            generation, request_id, event_id, reply["action_id"]
+                                        )
+                                if analysis and capture == analysis.binding:
+                                    analysis.invalidate()
+                except ConnectionClosed:
+                    # The handler owns session cleanup after the socket closes.
+                    pass
                 finally:
                     with work_lock:
                         if self.worker is threading.current_thread():
@@ -1325,7 +1356,12 @@ class BrowserVoiceLab:
                 connection.close(1008, "Unauthorized")
                 return
             self._launch_claimed = True
-            session = LocalVoiceSession(self.pilot, self.account_id, lifetime=self.lifetime)
+            session = LocalVoiceSession(
+                self.pilot,
+                self.account_id,
+                lifetime=self.lifetime,
+                browser_live=lambda: connection.state is State.OPEN,
+            )
             owns_session = True
             activity = self.activity
             self.cleanup_stats = {}
@@ -1401,6 +1437,11 @@ class BrowserVoiceLab:
                     )
                 except TimeoutError:
                     message = None
+                if connection.state is not State.OPEN:
+                    # Drain only playback evidence sent before the close. A queued
+                    # control or work request needs a live transport at admission.
+                    save_playback_before_close(session, message)
+                    continue
                 # Read consent with the normal session check after the receive wait.
                 active = session._active_session(preferences=self.analysis_fixture is not None)
                 if active is None:
@@ -1599,8 +1640,8 @@ class BrowserVoiceLab:
                     listening = False
                     turn(value["text"], capture, request_id, expected_context=expected_context)
                 elif kind == "interrupt" and set(value) in (
-                    {"type", "generation", "heard"},
-                    {"type", "generation", "heard", "capture"},
+                    interrupt_fields,
+                    interrupt_fields | {"capture"},
                 ):
                     with work_lock:
                         if value["generation"] == session.generation:
@@ -1678,7 +1719,7 @@ class BrowserVoiceLab:
                     presentation = (generation, value["mode"])
                     if value["mode"] == "text" and watch is not None and watch_generation == generation:
                         watch.contaminated = False
-                elif kind == "played" and set(value) == {"type", "generation", "heard", "complete"}:
+                elif kind == "played" and set(value) == played_fields:
                     playback_generation = value["generation"]
                     if presentation == (playback_generation, "text"):
                         continue
@@ -1855,6 +1896,8 @@ class BrowserVoiceLab:
                             audio_error(error)
                 else:
                     raise ValueError("local-voice-command")
+        except ConnectionClosed:
+            pass
         except Exception:
             # No token, transcript, audio or provider scores in default logs.
             try:

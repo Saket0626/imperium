@@ -1,5 +1,52 @@
 # Local browser voice lab — partial Batch B evidence
 
+## End a private session during a reply
+
+The lab checks the browser's WebSocket state before admitting commands
+and inside the existing turn and action fences. A socket that closes
+while the worker is sending ends publication and runs the ordinary
+session cleanup. The receive loop can still save a playback report that
+was already read or queued before close. It checks the account, context
+and reply generation as usual, and saves only the acknowledged words.
+[WebSocket threading server reference](https://websockets.readthedocs.io/en/15.0.1/reference/sync/server.html)
+
+The prior wheel attempted to send an error on the same socket after a
+failed reply send. A separate fixture paused a Habitat offline command
+after the socket read and resumed it after disconnect. That command took
+Habitat offline on the prior wheel. The current wheel leaves it online
+and creates no voice turn. Normal close and abrupt TCP loss fixtures
+retired the worker, cleared the unplayed reply and preserved both an
+earlier acknowledged prefix and a separately approved Calendar fixture.
+The independent worker later verified one Calendar fixture create with
+the exact approved summary and time window. The receipt queued locally
+and the Calendar operation could not be claimed again.
+Closing immediately after a playback or interrupt report saved its exact
+prefix. The first implementation lost that acknowledgment in a broader
+fixture, so the final receive path handles it explicitly.
+
+Two paired native Chrome runs clicked **End private session** while the
+reply was held at the WebSocket send. The harness withheld the browser's
+two stop messages to exercise disconnect cleanup by itself. The earlier
+wheel raised a worker exception after each attempted error send. The
+current wheel exited cleanly in both trials. The page cleared, the
+single-use link was rejected, and no unplayed reply entered history.
+This exercises Chrome and local journal behavior. Physical playback and
+carrier disconnect evidence remain open.
+
+The focused source run passed 13 checks. The exact wheel passed 463
+checks with two skips across the browser, phone and shared assistant
+suites. All eight browser contract suites passed. All 158 packaged
+runtime files matched source. Commands, native replays and hashes are
+indexed in `.vance/private-voice-close-evidence-index.json`.
+
+```powershell
+$wheel = Get-Item .vance/wheels/private-voice-close-final/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -v test_pilot_voice_contention
+./.venv/Scripts/python.exe .vance/probe-private-voice-close-chrome.py after .vance/NEW-private-close.jsonl
+./.venv/Scripts/python.exe .vance/probe-voice-close-independent-work.py
+```
+
 The [recognition readiness record](recognition-readiness.md) prepares the local
 decoder in the background while text and Stop remain available. The microphone
 button enables after preparation and still requires an explicit user click.

@@ -2,10 +2,13 @@
 
 from contextlib import contextmanager
 import json
+import socket
 import sqlite3
 import threading
 import unittest
 from unittest.mock import Mock, patch
+
+from websockets.sync.server import ServerConnection
 
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.contracts import ProviderError
@@ -99,6 +102,176 @@ class VoiceContentionTests(unittest.TestCase):
                 self.assertEqual(
                     db.execute("SELECT state FROM local_voice_turns").fetchone()[0], "interrupted"
                 )
+
+    def test_socket_loss_during_reply_retires_worker_and_keeps_independent_work(self):
+        for abrupt in (False, True):
+            with self.subTest(abrupt=abrupt):
+                sending, release_send, closing, release_close = (threading.Event() for _ in range(4))
+                request = "b" * 24
+                send, close = ServerConnection.send, LocalVoiceSession.close
+                publications = []
+
+                def held_send(connection, message, *args, **kwargs):
+                    value = json.loads(message)
+                    if value.get("request") == request and value["type"] in {"reply", "error"}:
+                        publications.append(value["type"])
+                        if value["type"] == "reply":
+                            sending.set()
+                            self.assertTrue(release_send.wait(4))
+                    return send(connection, message, *args, **kwargs)
+
+                def held_close(session):
+                    closing.set()
+                    self.assertTrue(release_close.wait(4))
+                    return close(session)
+
+                approved = self.store.enqueue(
+                    "owner",
+                    "action",
+                    {
+                        "name": "calendar.create",
+                        "arguments": {
+                            "summary": "Independent fixture",
+                            "start": "2026-12-04T14:00:00-06:00",
+                            "end": "2026-12-04T14:30:00-06:00",
+                        },
+                    },
+                    f"approved-before-close-{abrupt}",
+                    state="proposed",
+                )
+                self.assertTrue(self.store.approve("owner", approved))
+                original_task = self.store.task(approved)
+                with (
+                    patch.object(ServerConnection, "send", held_send),
+                    patch.object(LocalVoiceSession, "close", held_close),
+                    patch.object(threading, "excepthook") as thread_error,
+                    self.lab(None) as (lab, ws),
+                ):
+                    try:
+                        self.send(ws, {"type": "text", "text": "Read a fixture"})
+                        first_turn = self.until(ws, "turn")
+                        first_reply = self.until(ws, "reply")
+                        self.send(
+                            ws,
+                            {
+                                "type": "played",
+                                "generation": first_turn["generation"],
+                                "heard": 7,
+                                "complete": False,
+                            },
+                        )
+                        self.send(ws, {"type": "text", "text": "A second fixture", "request": request})
+                        second_turn = self.until(ws, "turn")
+                        self.assertTrue(sending.wait(2))
+                        token = lab.session.token
+                        if abrupt:
+                            ws.socket.shutdown(socket.SHUT_RDWR)
+                        else:
+                            ws.close()
+                        self.assertTrue(closing.wait(2))
+                        release_send.set()
+                        lab.worker.join(2)
+                        self.assertFalse(lab.worker.is_alive())
+                        self.assertEqual(publications, ["reply"])
+                        thread_error.assert_not_called()
+                    finally:
+                        release_send.set()
+                        release_close.set()
+                    self.assertTrue(lab.idle.wait(2))
+                    self.assertTrue(token.event.is_set())
+                    self.assertTrue(lab.cleanup_stats["session_persisted"])
+                    self.assertIsNone(lab.session.reply)
+                    self.assertIsNone(lab.session.playback_offer)
+                    self.assertEqual(self.store.task(approved), original_task)
+                    with self.store.db() as db:
+                        turns = db.execute(
+                            "SELECT generation,state,reply,heard,event_id FROM local_voice_turns "
+                            "WHERE session_id=? ORDER BY generation",
+                            (lab.session.id,),
+                        ).fetchall()
+                        self.assertEqual(
+                            [tuple(row)[:4] for row in turns],
+                            [
+                                (first_turn["generation"], "interrupted", None, 7),
+                                (second_turn["generation"], "interrupted", None, 0),
+                            ],
+                        )
+                        heard = db.execute(
+                            "SELECT content FROM messages WHERE role='assistant' AND event_id IN (?,?)",
+                            (turns[0]["event_id"], turns[1]["event_id"]),
+                        ).fetchall()
+                        self.assertEqual([row[0] for row in heard], [first_reply["text"][:7]])
+
+    def test_close_fences_control_already_read_from_the_socket(self):
+        self.assertEqual(self.store.receive("owner", "enter", "Company on habitat"), "accepted")
+        self.assertEqual(self.store.receive("owner", "online", "Company online"), "accepted")
+        request = "a" * 24
+        received, release = threading.Event(), threading.Event()
+        recv = ServerConnection.recv
+
+        def held_recv(connection, *args, **kwargs):
+            if received.is_set() and lab.worker is not None:
+                lab.worker.join(2)
+            message = recv(connection, *args, **kwargs)
+            if isinstance(message, str) and json.loads(message).get("request") == request:
+                received.set()
+                self.assertTrue(release.wait(4))
+            return message
+
+        with (
+            patch.object(ServerConnection, "recv", held_recv),
+            patch.object(threading, "excepthook") as thread_error,
+            self.lab(None) as (lab, ws),
+        ):
+            try:
+                self.send(ws, {"type": "text", "text": "Company offline", "request": request})
+                self.assertTrue(received.wait(2))
+                ws.close()
+            finally:
+                release.set()
+            self.assertTrue(lab.idle.wait(3))
+            with self.store.db() as db:
+                self.assertEqual(db.execute("SELECT link FROM company_state").fetchone()[0], "online")
+                self.assertEqual(db.execute("SELECT count(*) FROM local_voice_turns").fetchone()[0], 0)
+            thread_error.assert_not_called()
+
+    def test_close_keeps_playback_prefix_read_before_the_socket_closed(self):
+        for kind in ("played", "interrupt"):
+            with self.subTest(kind=kind):
+                received, release = threading.Event(), threading.Event()
+                recv = ServerConnection.recv
+
+                def held_recv(connection, *args, **kwargs):
+                    message = recv(connection, *args, **kwargs)
+                    if isinstance(message, str) and json.loads(message).get("type") == kind:
+                        received.set()
+                        self.assertTrue(release.wait(4))
+                    return message
+
+                with patch.object(ServerConnection, "recv", held_recv), self.lab(None) as (lab, ws):
+                    try:
+                        self.send(ws, {"type": "text", "text": "Read aloud"})
+                        reply = self.until(ws, "reply")
+                        timing = {"complete": False} if kind == "played" else {}
+                        self.send(ws, {"type": kind, "generation": reply["generation"], "heard": 7, **timing})
+                        self.assertTrue(received.wait(2))
+                        ws.close()
+                    finally:
+                        release.set()
+                    self.assertTrue(lab.idle.wait(2))
+                    with self.store.db() as db:
+                        turn = db.execute(
+                            "SELECT event_id,state,heard,reply FROM local_voice_turns WHERE session_id=?",
+                            (lab.session.id,),
+                        ).fetchone()
+                        self.assertEqual(tuple(turn)[1:], ("interrupted", 7, None))
+                        self.assertEqual(
+                            db.execute(
+                                "SELECT content FROM messages WHERE event_id=? AND role='assistant'",
+                                (turn["event_id"],),
+                            ).fetchone()[0],
+                            reply["text"][:7],
+                        )
 
     def test_active_reply_stop_fences_generation_even_when_both_journal_writes_are_busy(self):
         with self.lab(None) as (lab, ws):

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest private voice close evidence in docs/local-voice-lab.md.
+  Closing the socket retires reply publication and fences queued commands.
+  A playback report already received can still save its exact prefix.
+  Owner disabled, $0.
+
 - Latest shared-room review evidence in docs/drycrew-speech-review.md.
   A reviewed transcript carries its capture through edits and checks its
   original context in the journal. Stale reviews cannot change the analog

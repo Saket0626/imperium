@@ -29,7 +29,8 @@ disabled and spending was $0. Actual participants, device acoustics
 and the independent human communications channel remain open. An
 earlier Chrome driver exited after the typed status turn started and
 observed a worker trace from sending to the closed socket. The final
-replays waited for the reply. Exercise the early-close race separately.
+replays waited for the reply. The [private-session close replay](local-voice-lab.md#end-a-private-session-during-a-reply)
+now exercises that race directly.
 
 ```powershell
 $wheel = Get-Item .vance/wheels/drycrew-transcript-review/vance_pilot-0.1.0-py3-none-any.whl
