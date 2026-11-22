@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — inspect an unvalidated SMS ID without unlocking review
+
+- The journal distinguishes the saved accepted ID from a unique
+  candidate in the current HTTP 202 attempt. A read-only message log
+  lookup checks the route and receipt time. Conflicting IDs and stale
+  results stay inconclusive.
+- A fixture reported matching candidate metadata while VANCE kept the
+  SMS uncertain and the Gmail action proposed. No receipt or approval
+  changed. The original owner probe and later 403 remain open.
+  Owner disabled, $0.
+
 ## Active increment — bind SMS delivery to validated acceptance
 
 - Bandwidth HTTP 202 metadata can contain a candidate ID before exact

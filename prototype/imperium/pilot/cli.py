@@ -169,11 +169,13 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
         "AND event='provider-boundary' AND json_valid(detail) "
         "AND json_extract(detail,'$.provider')='bandwidth' "
     )
+    scoped_attempt = (
+        "AND (json_extract(detail,'$.attempt')=:attempt OR "
+        "(:attempt=1 AND json_type(detail,'$.attempt') IS NULL)) "
+    )
     keys = {"account": account_id, "task": task_id, "attempt": row["attempts"]}
     http = db.execute(
-        scoped + "AND json_extract(detail,'$.phase')='http-response' "
-        "AND (json_extract(detail,'$.attempt')=:attempt OR "
-        "(:attempt=1 AND json_type(detail,'$.attempt') IS NULL)) LIMIT 2",
+        scoped + scoped_attempt + "AND json_extract(detail,'$.phase')='http-response' LIMIT 2",
         keys,
     ).fetchall()
     submission = None
@@ -192,17 +194,18 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
         keys,
     ).fetchone()
     callback = None
+    terminal_detail = None
     if terminal is not None:
-        detail = json.loads(terminal["detail"])
-        delivery = detail.get("delivery")
+        terminal_detail = json.loads(terminal["detail"])
+        delivery = terminal_detail.get("delivery")
         if delivery in ("delivered", "undelivered", "uncertain"):
             callback = {
-                "stage": detail["phase"].removeprefix("terminal-"),
+                "stage": terminal_detail["phase"].removeprefix("terminal-"),
                 "delivery": delivery,
                 "recorded_at": utc(terminal["created"]),
             }
     message_id = row["message_id"]
-    return {
+    report = {
         "evidence": "local-sms-journal",
         "local_state": row["state"],
         "attempt": row["attempts"],
@@ -211,13 +214,39 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
         "callback": callback,
         "handset_verified": False,
     }
+    if (
+        message_id is None
+        and row["stage"] == "issuing"
+        and row["state"] in {"running", "uncertain"}
+        and row["attempts"] > 0
+        and submission is not None
+        and submission["http_status"] == 202
+    ):
+        candidates = db.execute(
+            scoped + scoped_attempt + "AND json_extract(detail,'$.phase')='response-object' LIMIT 2",
+            keys,
+        ).fetchall()
+        if len(candidates) == 1:
+            candidate = json.loads(candidates[0]["detail"])
+            native_id = candidate.get("external_id")
+            if (
+                valid_message_id(native_id)
+                and type(candidate.get("status")) is int
+                and candidate["status"] == 202
+                and type(candidate.get("segments")) is int
+                and candidate["segments"] == 1
+                and (terminal_detail is None or terminal_detail.get("external_id") == native_id)
+            ):
+                report["unvalidated_response_message_id"] = native_id
+    return report
 
 
 def _bandwidth_check(args, config, database):
     from contextlib import closing
     import sqlite3
 
-    from .bandwidth import BandwidthClient, sms_callback_path, valid_callback_origin
+    from .bandwidth import BandwidthClient, sms_callback_path, valid_callback_origin, valid_message_id
+    from .provider_time import parse_provider_time
 
     if args.command == "bandwidth-sms-check" and args.journal_only and not args.outbound_task:
         raise ValueError("bandwidth-journal-requires-outbound-task")
@@ -227,6 +256,7 @@ def _bandwidth_check(args, config, database):
             return "unconfigured"
         return "configured" if valid_callback_origin(origin) else "invalid"
 
+    lookup_options = {}
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
@@ -267,17 +297,28 @@ def _bandwidth_check(args, config, database):
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='privacy_items'"
                 ).fetchone()
                 row = db.execute(
-                    "SELECT json_extract(t.result,'$.external_id') AS message_id,t.state,t.attempts FROM tasks t "
+                    "SELECT json_extract(t.result,'$.external_id') AS message_id,t.state,t.stage,t.attempts "
+                    "FROM tasks t "
                     "WHERE t.id=? AND t.account_id=? AND t.epoch=? AND t.kind='sms' "
                     "AND json_type(t.args,'$.messages_binding') IS NULL",
                     (args.outbound_task, args.account, route["epoch"]),
                 ).fetchone()
                 if row is None or (has_privacy_items and blocked(db, args.account, args.outbound_task)):
                     raise ValueError("bandwidth-outbound-task-missing")
-                if args.journal_only:
-                    return _bandwidth_sms_journal(db, args.account, args.outbound_task, row)
                 local = {"local_state": row["state"]}
-                if not row["message_id"]:
+                message_id = row["message_id"] if valid_message_id(row["message_id"]) else None
+                if args.journal_only or message_id is None:
+                    journal = _bandwidth_sms_journal(db, args.account, args.outbound_task, row)
+                    if args.journal_only:
+                        return journal
+                    message_id = journal.get("unvalidated_response_message_id")
+                    if message_id is not None:
+                        observed = parse_provider_time(journal["submission"]["recorded_at"])
+                        if observed is None:
+                            raise ValueError("bandwidth-candidate-time-invalid")
+                        lookup_options["response_observed_at"] = observed
+                        local |= {"acceptance_verified": False, "lookup_source": "unvalidated-202-response"}
+                if message_id is None:
                     response = db.execute(
                         "SELECT MIN(json_extract(detail,'$.status')) FROM activity "
                         "WHERE account_id=:account AND task_id=:task "
@@ -291,12 +332,7 @@ def _bandwidth_check(args, config, database):
                     if response and type(response[0]) is int and 100 <= response[0] <= 599:
                         local["submission_http_status"] = response[0]
                     return local | {"evidence": "no-saved-message-id", "handset_verified": False}
-                message_id, sender, recipient, direction = (
-                    row["message_id"],
-                    route["number"],
-                    route["owner"],
-                    "OUTBOUND",
-                )
+                sender, recipient, direction = route["number"], route["owner"], "OUTBOUND"
     client = BandwidthClient(
         route["provider_account"], secret(provider, "client_id_env"), secret(provider, "client_secret_env")
     )
@@ -342,9 +378,9 @@ def _bandwidth_check(args, config, database):
                     "sms_limit_positive": type(allowance) is int and allowance > 0,
                 },
             }
-        report = client.inspect_message(message_id, sender, recipient, direction=direction) | {
-            "direction": direction
-        }
+        report = client.inspect_message(
+            message_id, sender, recipient, direction=direction, **lookup_options
+        ) | {"direction": direction}
         return report if args.verified_inbound else report | local
     finally:
         client.close()

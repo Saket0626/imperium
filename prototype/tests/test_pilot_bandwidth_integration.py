@@ -1760,6 +1760,72 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(self.pilot.run_once())
         self.assertEqual(len(session.calls), 2)
 
+        config = self.bandwidth_check_config()
+        command = ["--config", str(config), "bandwidth-sms-check", "owner", "--outbound-task", operation]
+        original = self.path.read_bytes()
+        with patch("imperium.pilot.bandwidth.BandwidthClient") as factory, redirect_stdout(StringIO()) as out:
+            self.assertEqual(main(command + ["--journal-only"]), 0)
+            factory.assert_not_called()
+        journal = json.loads(out.getvalue())
+        self.assertIsNone(journal["provider_message_id"])
+        self.assertEqual(journal["unvalidated_response_message_id"], "native-id")
+        self.assertEqual(journal["callback"]["stage"], "held")
+        provider_row = {
+            "messageId": "native-id",
+            "accountId": "1234567",
+            "sourceTn": self.adapter.number,
+            "destinationTn": self.adapter.owner,
+            "messageDirection": "OUTBOUND",
+            "messageType": "sms",
+            "messageStatus": "DELIVERED",
+            "segmentCount": 1,
+            "receiveTime": utc(self.now - 2),
+            "text": "Untrusted private fixture text",
+        }
+        for changed, expected in (
+            ({}, "matched-candidate-log"),
+            ({"receiveTime": utc(self.now - 301)}, "candidate-log-time-unmatched"),
+            ({"receiveTime": None}, "candidate-log-time-unmatched"),
+            ({"destinationTn": self.adapter.number}, "log-unmatched"),
+        ):
+            with self.subTest(evidence=expected, changed=changed):
+                log_session = Session(
+                    [
+                        token(),
+                        Response(
+                            200,
+                            {
+                                "messages": [provider_row | changed],
+                                "totalCount": 1,
+                                "pageInfo": {},
+                            },
+                        ),
+                    ]
+                )
+                reader = BandwidthClient("1234567", "fixture-id", "fixture-secret", session=log_session)
+                with (
+                    patch.dict(os.environ, {"VANCE_TEST_ID": "test", "VANCE_TEST_SECRET": "fixture"}),
+                    patch("imperium.pilot.bandwidth.BandwidthClient", return_value=reader),
+                    redirect_stdout(StringIO()) as out,
+                ):
+                    self.assertEqual(main(command), 0)
+                report = json.loads(out.getvalue())
+                self.assertEqual(report["lookup_source"], "unvalidated-202-response")
+                self.assertEqual(report["evidence"], expected)
+                self.assertFalse(report["acceptance_verified"])
+                self.assertFalse(report["handset_verified"])
+                self.assertEqual(report["local_state"], "uncertain")
+                self.assertEqual(report.get("provider_status"), "DELIVERED" if not changed else None)
+                self.assertNotIn(provider_row["text"], out.getvalue())
+                self.assertNotIn(self.adapter.owner, out.getvalue())
+                [(_, query)] = log_session.reads
+                self.assertEqual(query["params"], {"messageId": "native-id"})
+                self.assertEqual(len(log_session.calls), 1)
+                self.assertTrue(log_session.closed)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertIsNone(self.store.task(operation)["result"])
+        self.assertFalse(self.store.approve("owner", action))
+
     def test_validated_acceptance_survives_an_exit_before_usage_accounting(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))
         while self.pilot.run_once():
@@ -2254,6 +2320,45 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertIsNone(report["callback"])
         self.assertFalse(report["handset_verified"])
         self.assertEqual(self.path.read_bytes(), original)
+
+    def test_sms_metadata_skips_an_ambiguous_or_conflicting_response_candidate(self):
+        config = self.bandwidth_check_config()
+        self.store.receive("owner", "link", self.store.begin_link("owner"))
+        while self.pilot.run_once():
+            self.now += 11
+        candidate = {"phase": "response-object", "status": 202, "segments": 1, "external_id": "candidate"}
+        for scenario, responses, held in (
+            ("multiple-ids", (candidate, candidate | {"external_id": "second"}), None),
+            ("conflicting-callback", (candidate,), "different-id"),
+            ("wrong-segments", (candidate | {"segments": 2},), None),
+        ):
+            with self.subTest(scenario=scenario):
+                operation = self.store.enqueue("owner", "sms", {"body": "Private fixture"}, scenario)
+                task = self.store.claim()
+                self.assertTrue(self.store.prepare_sms(task)["allowed"])
+                if held is not None:
+                    self.assertEqual(self.post([self.terminal(operation, held)]), "200 OK")
+                self.store.record_sms_boundary("owner", operation, {"phase": "http-response", "status": 202})
+                for response in responses:
+                    self.store.record_sms_boundary("owner", operation, response)
+                self.store.finish(task, "uncertain")
+                self.now += 11
+                command = [
+                    "--config",
+                    str(config),
+                    "bandwidth-sms-check",
+                    "owner",
+                    "--outbound-task",
+                    operation,
+                ]
+                with patch("imperium.pilot.bandwidth.BandwidthClient") as client:
+                    with redirect_stdout(StringIO()) as out:
+                        self.assertEqual(main(command + ["--journal-only"]), 0)
+                    self.assertNotIn("unvalidated_response_message_id", json.loads(out.getvalue()))
+                    with redirect_stdout(StringIO()) as out:
+                        self.assertEqual(main(command), 0)
+                    self.assertEqual(json.loads(out.getvalue())["evidence"], "no-saved-message-id")
+                    client.assert_not_called()
 
     def test_local_sms_journal_distinguishes_early_callback_from_submission_and_handset(self):
         config = self.bandwidth_check_config()

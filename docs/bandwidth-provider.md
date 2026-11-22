@@ -1,5 +1,50 @@
 # Bandwidth Build pilot
 
+## Inspect an unvalidated HTTP 202 candidate
+
+`bandwidth-sms-check --outbound-task <id> --journal-only` can report an
+`unvalidated_response_message_id` alongside the HTTP response. It
+keeps `provider_message_id` reserved for a saved result. The candidate
+needs one attributable 202 and a single-segment response object from
+the same attempt. Conflicting callback IDs or duplicate response rows
+leave it unresolved. Journal mode requires no provider credentials.
+
+Omit `--journal-only` to check the saved ID or the eligible candidate
+against the provider log. Candidate results require the route and SMS
+metadata to match. The `receiveTime` must be within five minutes before
+or 30 seconds after the local HTTP response timestamp.
+A matching candidate is reported as `matched-candidate-log` with
+`acceptance_verified` and `handset_verified` set to false. Bandwidth's
+log omits the exact text. It cannot prove the copy reached the owner.
+The command reads the journal without changing task, callback or
+approval state. [Bandwidth message information](https://dev.bandwidth.com/docs/messaging/getMessage/).
+
+The previous package stopped at `no-saved-message-id` for this case.
+In the updated fixture, a provider row showed `DELIVERED` for the
+candidate and VANCE kept the SMS uncertain. The Gmail action still
+needed its delivered review. A missing or stale timestamp and a
+mismatched recipient withheld provider status. Ambiguous local
+candidates made no provider request.
+
+```powershell
+$python = './.venv/Scripts/python.exe'
+& $python -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-candidate-log
+$wheel = (Get-Item .vance/wheels/bandwidth-candidate-log/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python -m unittest -v -k invalid_202_body test_pilot_bandwidth_integration
+& $python -m unittest -v -k ambiguous_or_conflicting_response test_pilot_bandwidth_integration
+```
+
+The source passed 97 tests and the exact wheel passed 286. Five focused
+cases passed three additional runs. All 158 runtime files matched.
+The read-only owner recheck found the original delivery still unknown
+and the later HTTP 403 without a native ID, response candidate or
+callback. The next provider step is to use the saved 403 correlation
+to confirm SMS enablement and minimum outbound access on the existing
+trial. The owner runtime stayed disabled, no live provider request was
+made, and spending was $0. Local evidence is indexed in
+`.vance/bandwidth-candidate-log-evidence-index.json`.
+
 ## Save validated acceptance before usage accounting
 
 The adapter reads the HTTP 202 body before validating the application's

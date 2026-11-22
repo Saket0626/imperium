@@ -19,7 +19,7 @@ from xml.etree import ElementTree
 import requests
 
 from .contracts import ProviderError
-from .provider_time import parse_provider_time
+from .provider_time import fresh_provider_time, parse_provider_time
 
 
 TOKEN_URL = "https://api.bandwidth.com/api/v1/oauth2/token"
@@ -471,7 +471,7 @@ class BandwidthClient:
             result["evidence"] = "response-unavailable"
             return result, None
 
-    def inspect_message(self, message_id, sender, recipient, *, direction):
+    def inspect_message(self, message_id, sender, recipient, *, direction, response_observed_at=None):
         """Report exact provider log metadata without changing delivery or approval."""
         if (
             not valid_message_id(message_id)
@@ -513,8 +513,14 @@ class BandwidthClient:
             or not 1 <= segments <= (1 if direction == "OUTBOUND" else 1000)
         ):
             return report
+        if response_observed_at is not None and not fresh_provider_time(
+            parse_provider_time(record.get("receiveTime")), response_observed_at
+        ):
+            return report | {"evidence": "candidate-log-time-unmatched"}
         return report | {
-            "evidence": "matched-provider-log",
+            "evidence": "matched-candidate-log"
+            if response_observed_at is not None
+            else "matched-provider-log",
             "provider_status": provider_status,
             "segments": segments,
         }

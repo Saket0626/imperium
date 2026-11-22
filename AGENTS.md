@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest read-only SMS candidate evidence in docs/bandwidth-provider.md.
+  A unique unvalidated 202 ID can locate provider metadata. It stays
+  separate from accepted messages and cannot settle delivery or approve
+  work. The owner probe and later 403 still lack a native ID. $0.
+
 - Latest Bandwidth acceptance evidence in docs/bandwidth-provider.md.
   An HTTP 202 needs the validated saved message before a callback can
   settle delivery. Valid acceptance persists before usage accounting.
