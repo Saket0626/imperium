@@ -2008,6 +2008,43 @@ class Store:
                 return False
             return bool(db.execute("UPDATE tasks SET stage='issuing' WHERE id=?", (task["id"],)).rowcount)
 
+    def work_notice_current(self, db, task):
+        account_id, args = task["account_id"], task["args"]
+        approval_for = args.get("approval_for")
+        if not approval_for and args.get("body") in LEGACY_APPROVAL_NOTICES:
+            parent = db.execute(
+                "SELECT json_extract(args,'$.text') FROM tasks WHERE id=? AND account_id=? "
+                "AND kind='conversation' AND state='verified'",
+                (task["parent"], account_id),
+            ).fetchone()
+            if parent and isinstance(parent[0], str):
+                command = re.fullmatch(r"(?i)approve\s+([a-f0-9]{32})", parent[0].strip())
+                if command:
+                    approval_for = command[1]
+        notice_for = approval_for or args.get("queued_action")
+        if not notice_for:
+            return True
+        from .privacy import blocked
+        from .revisions import held
+
+        now = self.clock()
+        pending = db.execute(
+            "SELECT approved_until,args,action_digest FROM tasks WHERE id=? AND account_id=? AND epoch=? "
+            "AND kind='action' AND state='waiting' AND attempts=0 AND expires>?",
+            (notice_for, account_id, task["epoch"], now),
+        ).fetchone()
+        if (
+            pending is None
+            or (approval_for and not (pending["approved_until"] and pending["approved_until"] > now))
+            or blocked(db, account_id, notice_for)
+            or held(db, notice_for)
+        ):
+            return False
+        action = json.loads(pending["args"])
+        return pending["action_digest"] in (None, _action_digest(account_id, notice_for, action)) and (
+            bool(approval_for) or self.permitted(account_id, action["name"], action["arguments"], _db=db)
+        )
+
     def prepare_sms(
         self,
         task,
@@ -2097,37 +2134,8 @@ class Store:
                     "reason": "review-held-for-correction",
                     "next_at": self.clock() + 300,
                 }
-            approval_for = task["args"].get("approval_for")
-            if not approval_for and task["args"].get("body") in LEGACY_APPROVAL_NOTICES:
-                parent = db.execute(
-                    "SELECT json_extract(args,'$.text') FROM tasks WHERE id=? AND account_id=? "
-                    "AND kind='conversation' AND state='verified'",
-                    (task["parent"], task["account_id"]),
-                ).fetchone()
-                if parent and isinstance(parent[0], str):
-                    command = re.fullmatch(r"(?i)approve\s+([a-f0-9]{32})", parent[0].strip())
-                    if command:
-                        approval_for = command[1]
-            notice_for = approval_for or task["args"].get("queued_action")
-            if notice_for:
-                pending = db.execute(
-                    "SELECT approved_until,args,action_digest FROM tasks WHERE id=? AND account_id=? AND epoch=? "
-                    "AND kind='action' AND state='waiting' AND attempts=0 AND expires>?",
-                    (notice_for, task["account_id"], task["epoch"], self.clock()),
-                ).fetchone()
-                if (
-                    pending is None
-                    or (approval_for and not (pending[0] and pending[0] > self.clock()))
-                    or blocked(db, task["account_id"], notice_for)
-                    or held(db, notice_for)
-                ):
-                    return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
-                action = json.loads(pending["args"])
-                if pending["action_digest"] not in (None, _action_digest(account_id, notice_for, action)) or (
-                    not approval_for
-                    and not self.permitted(account_id, action["name"], action["arguments"], _db=db)
-                ):
-                    return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
+            if not self.work_notice_current(db, task):
+                return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
             decision = contact_decision(
                 json.loads(row[0]),
                 self.clock(),
@@ -2314,8 +2322,8 @@ class Store:
         if updated is not None and digest == updated and row["expires"] > self.clock():
             return False
 
-        # The configured Bandwidth client calls back after OAuth and before its
-        # only message POST. Its current reservation is still an unsent part.
+        # The transport recheck runs before its first write. The current
+        # reservation can still be retired as an unsent part.
         unsent_reservation = task["id"] if before_post else None
         issued = db.execute(
             "SELECT 1 FROM tasks WHERE account_id=? AND parent=? AND kind='sms' "

@@ -414,46 +414,52 @@ def require_google_reply_current(db, tokens, account_id):
         raise ProviderError("google-reply-pending", retryable=True)
 
 
-def require_sms_submission(store, tokens, task, *, before_bandwidth_post=False):
-    """Recheck an already reserved SMS before giving its payload to a transport."""
+def reserved_sms_retired(db, store, tokens, task):
+    """Recheck contact and work state in the transaction for a reserved text."""
     from .policy import contact_decision
 
-    with store.db() as db:
-        db.execute("BEGIN IMMEDIATE" if before_bandwidth_post else "BEGIN")
-        if not store.current(task, _db=db):
-            raise ProviderError("contact-revoked")
-        now = store.clock()
-        row = db.execute(
-            "SELECT a.preferences,a.timezone,t.expires FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=?",
-            (task["id"],),
-        ).fetchone()
-        if row["expires"] <= now:
-            raise ProviderError("contact-revoked")
-        preferences = json.loads(row["preferences"])
-        args = task["args"]
-        if checkin := args.get("company_checkin"):
-            from .company_controls import dispatch_allowed
+    now = store.clock()
+    row = db.execute(
+        "SELECT a.preferences,a.timezone,t.expires FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=?",
+        (task["id"],),
+    ).fetchone()
+    if row["expires"] <= now:
+        raise ProviderError("contact-revoked")
+    preferences = json.loads(row["preferences"])
+    args = task["args"]
+    if checkin := args.get("company_checkin"):
+        from .company_controls import dispatch_allowed
 
-            if not dispatch_allowed(
-                db,
-                task["account_id"],
-                checkin,
-                now,
-                preferences,
-                messages_binding=args.get("messages_binding"),
-            ):
-                raise ProviderError("contact-revoked")
-        decision = contact_decision(
-            preferences,
+        if not dispatch_allowed(
+            db,
+            task["account_id"],
+            checkin,
             now,
-            channel="sms",
-            urgency=task["urgency"],
-            category=task["category"],
-        )
-        if not decision["allowed"]:
-            raise ProviderError("contact-policy-changed")
-        require_google_reply_current(db, tokens, task["account_id"])
-        retired = before_bandwidth_post and store._retire_stale_status(db, task, row, before_post=True)
+            preferences,
+            messages_binding=args.get("messages_binding"),
+        ):
+            raise ProviderError("contact-revoked")
+    decision = contact_decision(
+        preferences, now, channel="sms", urgency=task["urgency"], category=task["category"]
+    )
+    if not decision["allowed"]:
+        raise ProviderError("contact-policy-changed")
+    require_google_reply_current(db, tokens, task["account_id"])
+    if not store.work_notice_current(db, task):
+        raise ProviderError("work-notice-stale")
+    return store._retire_stale_status(db, task, row, before_post=True)
+
+
+def require_sms_submission(store, tokens, task):
+    """Recheck an already reserved SMS before giving its payload to a transport."""
+    try:
+        with store.db(timeout=0.5) as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not store.current(task, _db=db):
+                raise ProviderError("contact-revoked")
+            retired = reserved_sms_retired(db, store, tokens, task)
+    except sqlite3.OperationalError:
+        raise ProviderError("sms-dispatch-unavailable", retryable=True) from None
     if retired:
         raise ProviderError("status-reply-retired")
 

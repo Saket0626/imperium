@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — refresh text replies before sending
+
+- SMS and configured RCS recheck the saved work state after transport
+  setup. Completed or cancelled work can replace a stale status before
+  its first send. Approval and queued-work notices use the same grant
+  and journal checks at reservation and send.
+- Twilio and RCS fixtures each sent one fresh cancellation status.
+  Bandwidth withheld the queued notice after fixture grant expiry
+  during OAuth. The exact wheel passed 462 checks with one skip.
+  Owner runtime disabled, $0. Live handset proof remains open.
+
 ## Active increment — require native approval on the reviewed thread
 
 - A native text review keeps its original thread through approval and

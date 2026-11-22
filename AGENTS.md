@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest send-boundary evidence in docs/receipt-grounded-replies.md.
+  SMS and configured RCS refresh stale status after setup and recheck
+  work notices before the provider write. Owner disabled, $0.
+
 - Latest native approval evidence in docs/messaging-channels.md.
   A renewed text grant can approve on the original thread. A different
   route is refused at approval and before connector writes. Fresh

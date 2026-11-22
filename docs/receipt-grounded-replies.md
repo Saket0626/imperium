@@ -1,5 +1,38 @@
 # Work status and actionless model replies
 
+## Recheck text replies at the provider send boundary
+
+The worker checks a reserved reply again after transport setup. Direct
+SMS checks before adapter submission. Configured Bandwidth and RCS
+also check after their OAuth step and before the message request. The
+check reuses the saved account, action permission and receipt rules.
+If work status changed, the transaction retires the stale reply. It
+queues a fresh status if no part of the earlier status has been sent.
+An approval or queued-work notice also has to match the current
+journal before the provider receives the payload.
+
+Three local fixtures reproduced stale sends on the earlier wheel.
+Twilio and configured RCS sent a preparing status after the owner had
+cancelled the work. Configured Bandwidth sent a queued-work notice
+after the action's grant expired during OAuth. The current Twilio and
+RCS fixtures each transmit one cancellation update, with the old
+reply retired. The Bandwidth fixture stops after OAuth and keeps the
+stale notice out of the message request. These are local adapter and
+SDK fixtures. The real handset and provider access gates remain open.
+The owner task stayed disabled and spending was $0.
+
+Source passed 145 tests. The exact wheel passed 462 tests with one
+skip and matched all 158 runtime paths. The three send-boundary
+fixtures passed three additional packaged runs. Lint, formatting,
+targeted typing, compilation and dependencies passed. Commands,
+results and hashes are in `.vance/dispatch-receipts-evidence-index.json`.
+
+```powershell
+$wheel = Get-Item .vance/wheels/dispatch-receipts/vance_pilot-0.1.0-py3-none-any.whl
+$env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
+./.venv/Scripts/python.exe -m unittest -q test_pilot_service test_pilot_bandwidth_integration test_pilot_rbm_runtime
+```
+
 November17 owner update: model-generated clarification wording is now preserved
 without an English question-opening whitelist or sentence extraction. Social
 dialogue also uses the model. Context and cached-phone handoff failures below have

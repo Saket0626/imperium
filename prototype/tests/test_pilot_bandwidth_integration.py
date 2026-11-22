@@ -1412,6 +1412,29 @@ class BandwidthIntegrationTests(unittest.TestCase):
             adapters("owner")
         return Pilot(self.store, reasoner=None, sms_adapter=adapters), session
 
+    def test_configured_queued_notice_rechecks_the_grant_after_oauth(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        arguments = {"query": "fixture"}
+        self.store.grant("owner", "gmail.search", {"query": ["fixture"]}, self.now + 1)
+        self.assertEqual(self.post([self.event("Search my inbox", "notice-grant")]), "200 OK")
+        turn = self.store.claim()
+        self.assertTrue(self.store.propose(turn, "gmail.search", arguments, True))
+        notice = self.store.claim()
+        action = notice["args"]["queued_action"]
+
+        def expire_grant():
+            self.assertEqual(self.store.task(notice["id"])["stage"], "issuing")
+            self.now += 2
+            self.assertFalse(self.store.permitted("owner", "gmail.search", arguments))
+
+        pilot, session = self.configured_status_transport(expire_grant)
+        pilot._run_task(notice)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        saved = self.store.task(notice["id"])
+        self.assertEqual((saved["state"], saved["error"]), ("failed", "work-notice-stale"))
+        self.assertEqual(self.store.task(action)["state"], "waiting")
+
     def test_configured_status_rechecks_work_that_finishes_during_oauth(self):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")

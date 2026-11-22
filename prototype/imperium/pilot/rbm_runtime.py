@@ -445,37 +445,27 @@ class ConfiguredRbm(RbmChannel):
         store, account_id = self._cache.store, self._cache.account_id
         try:
             with store.db(timeout=0.5) as db:
-                db.execute("BEGIN")
-                task = db.execute(
-                    "SELECT t.id,t.account_id,t.kind,t.lease,json_extract(t.args,'$.messages_binding') AS binding, "
-                    "json_extract(t.args,'$.company_checkin') AS checkin,a.preferences "
-                    "FROM tasks t JOIN accounts a ON t.account_id=a.id "
-                    "WHERE t.account_id=? AND t.native_message_id=? AND t.kind='sms' AND t.stage='issuing'",
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute(
+                    "SELECT * FROM tasks WHERE account_id=? AND native_message_id=? "
+                    "AND kind='sms' AND stage='issuing'",
                     (account_id, message_id),
                 ).fetchone()
                 grant = self._cache.lookup(_db=db)
-                if (
-                    task is None
-                    or grant is None
-                    or task["binding"] != self._binding(grant[0])
-                    or not store.current(task, _db=db)
+                if row is None or grant is None:
+                    raise ProviderError("rcs-binding-refused")
+                task = dict(row)
+                for key in ("args", "category"):
+                    task[key] = json.loads(task[key]) if task[key] is not None else None
+                if task["args"].get("messages_binding") != self._binding(grant[0]) or not store.current(
+                    task, _db=db
                 ):
                     raise ProviderError("rcs-binding-refused")
-                if task["checkin"] is not None:
-                    from .company_controls import dispatch_allowed
-
-                    if not dispatch_allowed(
-                        db,
-                        account_id,
-                        json.loads(task["checkin"]),
-                        store.clock(),
-                        json.loads(task["preferences"]),
-                        messages_binding=task["binding"],
-                    ):
-                        raise ProviderError("contact-revoked")
-                privacy.require_google_reply_current(db, self._local_token_store, account_id)
+                retired = privacy.reserved_sms_retired(db, store, self._local_token_store, task)
         except sqlite3.OperationalError:
             raise ProviderError("rcs-dispatch-unavailable", retryable=True) from None
+        if retired:
+            raise ProviderError("status-reply-retired")
 
     def _post_message(self, url, **kwargs):
         if self._sessions is None:

@@ -126,6 +126,32 @@ class PilotServiceTests(unittest.TestCase):
                 action = self.store.task(turn["id"])["result"]["action"]
                 self.assertTrue(self.store.cancel("owner", action))
 
+    def test_status_refreshes_if_work_is_cancelled_during_adapter_setup(self):
+        action_id = self.store.enqueue(
+            "owner", "action", {"name": "gmail.search", "arguments": {"query": "fixture"}}, "status-setup"
+        )
+        action = self.store.claim()
+        self.assertEqual(action["id"], action_id)
+        self.assertEqual(self.post("STATUS " + action_id, 2), "200 OK")
+        self.pilot._run_task(self.store.claim_status_for(action), status_only=True)
+        stale = self.store.claim_status_for(action)
+        self.assertIn("No provider dispatch is recorded yet.", stale["args"]["body"])
+
+        def setup(_):
+            self.assertEqual(self.store.task(stale["id"])["stage"], "issuing")
+            self.assertTrue(self.store.cancel("owner", action_id))
+            return self.adapter
+
+        self.pilot.sms_adapter = setup
+        self.pilot._run_task(stale, status_only=True)
+        self.assertEqual(self.sends, [])
+        self.assertEqual(self.store.task(stale["id"])["error"], "status-replaced")
+        self.pilot.sms_adapter = lambda _: self.adapter
+        self.drain()
+        [message] = self.sends
+        self.assertIn("cancelled", message["body"].lower())
+        self.assertEqual(self.connector.calls, [])
+
     def make_pilot(self, store):
         return Pilot(
             store,

@@ -1156,6 +1156,8 @@ class RbmRuntimeTests(unittest.TestCase):
                         stop = self.text("fixture-oauth-stop", "STOP")
                         self.assertEqual(self.request(stop.body, signature=stop.signature)[0], "200 OK")
                         self.assertFalse(self.store.account("owner")["enabled"])
+                    elif during_oauth == "status":
+                        self.assertTrue(self.store.cancel("owner", work["id"]))
                 result = {"access_token": "fixture-" + scope, "expires_in": 600, "token_type": "Bearer"}
             elif url.netloc == "businesscommunications.googleapis.com":
                 self.assertEqual(request.method, "GET")
@@ -1185,15 +1187,39 @@ class RbmRuntimeTests(unittest.TestCase):
             worker = build(config, with_reasoning=False, rbm_role="worker")
             self.addCleanup(worker.close)
             self.assertFalse(worker.run_once())
-            incoming = self.text("fixture-sdk-message")
-            self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
-            self.assertTrue(worker.run_once())
-            with self.store.db() as db:
-                operation = db.execute("SELECT id FROM tasks WHERE kind='sms'").fetchone()[0]
-            self.assertTrue(worker.run_once())
+            if during_oauth == "status":
+                target = self.store.enqueue(
+                    "owner", "action", {"name": "gmail.search", "arguments": {"query": "fixture"}}, "sdk-task"
+                )
+                work = self.store.claim()
+                self.assertEqual(work["id"], target)
+                incoming = self.text("fixture-sdk-status", "STATUS " + target)
+                self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
+                worker._run_task(self.store.claim_status_for(work), status_only=True)
+                stale = self.store.claim_status_for(work)
+                self.assertIn("No provider dispatch is recorded yet.", stale["args"]["body"])
+                operation = stale["id"]
+                worker._run_task(stale, status_only=True)
+                worker.run_once()  # A refreshed reply can be ready after the transport check.
+            else:
+                incoming = self.text("fixture-sdk-message")
+                self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
+                self.assertTrue(worker.run_once())
+                with self.store.db() as db:
+                    operation = db.execute("SELECT id FROM tasks WHERE kind='sms'").fetchone()[0]
+                self.assertTrue(worker.run_once())
             self.assertFalse(worker.run_once())
         self.assertEqual(token_scopes, ["businesscommunications", "rcsbusinessmessaging"])
         return operation, posts
+
+    def test_status_is_refreshed_after_rcs_sdk_oauth(self):
+        operation, posts = self.sdk_dispatch("status")
+        [(_, payload)] = posts
+        self.assertIn("cancelled", payload["contentMessage"]["text"].lower())
+        task = self.store.task(operation)
+        self.assertEqual(
+            (task["state"], task["stage"], task["error"]), ("cancelled", "ready", "status-replaced")
+        )
 
     def test_disconnect_during_sdk_oauth_blocks_rcs_reply(self):
         operation, posts = self.sdk_dispatch("disconnect")
