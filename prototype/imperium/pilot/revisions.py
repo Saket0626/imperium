@@ -124,6 +124,10 @@ _SAME_WEEK_DATE = re.compile(
     r"(?:on\s+)?(" + "|".join(_WEEKDAYS) + r")\s+(?:of\s+)?that\s+week\b" + _KEEP_CLOCK,
     re.IGNORECASE,
 )
+_INTAKE_WEEK_DATE = re.compile(
+    r"(?:on\s+)?(" + "|".join(_WEEKDAYS) + r")\s+(this|next)\s+week\b" + _KEEP_CLOCK,
+    re.IGNORECASE,
+)
 
 
 def control_name(text):
@@ -653,6 +657,10 @@ def for_turn(store, account_id, event_id):
             (account_id, row["id"]),
         ).fetchone()
         result["reconciliation_job_state"] = job[0] if job else None
+        if row["state"] in {"ready", "awaiting-details", "effect-verified"}:
+            from .calendar_plan import source_turn
+
+            result["date_source"] = source_turn(db, account_id, event_id)
     result["original"] = store.task(result["target_id"]) if result["target_id"] else None
     return result
 
@@ -849,8 +857,31 @@ def base_arguments(revision):
     return before
 
 
+def _intake_week_day(match, source, event_zone, text):
+    from .calendar_plan import _agreed_day, _provider_day
+
+    if source is None or source["content"].strip() != text.strip() or not source["intake_timezone"]:
+        raise ProviderError("revision-week-intake-ambiguous")
+    reference = {"kind": "weekday", "weekday": match[1].lower(), "week": match[2].lower()}
+    try:
+        owner_zone = ZoneInfo(source["intake_timezone"])
+        intake = source["created"]
+        signed = source["provider_time"]
+        local = _agreed_day(
+            reference, datetime.fromtimestamp(intake, owner_zone).date(), _provider_day(signed, owner_zone)
+        )
+        event_local = _agreed_day(
+            reference, datetime.fromtimestamp(intake, event_zone).date(), _provider_day(signed, event_zone)
+        )
+    except (ProviderError, KeyError, TypeError, ValueError, OverflowError, OSError):
+        raise ProviderError("revision-week-intake-ambiguous") from None
+    if local != event_local:
+        raise ProviderError("revision-week-intake-ambiguous")
+    return local
+
+
 def date_only_plan(revision, text, *, exact=False):
-    """Use a full date or the reviewed date's week and preserve the clock times."""
+    """Resolve the requested date and preserve the reviewed local clock times."""
     if not revision or not revision["original"]["args"]["name"].startswith("calendar."):
         return None
     if revision["original"]["args"]["name"] not in {"calendar.create", "calendar.update"}:
@@ -861,6 +892,8 @@ def date_only_plan(revision, text, *, exact=False):
     if exact and repair_words is None:
         return None
     same_week = _SAME_WEEK_DATE.fullmatch(repair_words) if repair_words is not None else None
+    intake_week = _INTAKE_WEEK_DATE.fullmatch(repair_words or text.strip())
+    source_text = text
     if exact and repair_words is not None:
         text = repair_words
     if not re.search(r"(?i)\bsame time\b|\bkeep (?:the )?time\b|\bonly (?:the )?date\b", text):
@@ -870,12 +903,13 @@ def date_only_plan(revision, text, *, exact=False):
     named = list(
         re.finditer(r"(?i)\b(" + "|".join(months) + r")\s+(\d{1,2})(?:st|nd|rd|th)?[,\s]+(\d{4})\b", text)
     )
-    if len(matches) + len(named) + int(same_week is not None) != 1:
+    if len(matches) + len(named) + int(same_week is not None) + int(intake_week is not None) != 1:
         return None
-    match = same_week or (matches or named)[0]
+    match = same_week or intake_week or (matches or named)[0]
     try:
-        remaining = "" if same_week else text[: match.start()] + text[match.end() :]
-        if exact and not same_week and not _DATE_ONLY_REMAINDER.fullmatch(remaining.strip()):
+        relative_week = same_week or intake_week
+        remaining = "" if relative_week else text[: match.start()] + text[match.end() :]
+        if exact and not relative_week and not _DATE_ONLY_REMAINDER.fullmatch(remaining.strip()):
             return None
         if re.search(
             r"(?i)\b(?:at|start|end)\s+\d|recipient|attendee|subject|body|description|rename|title|send updates|notify|\b[ap]m\b",
@@ -892,6 +926,8 @@ def date_only_plan(revision, text, *, exact=False):
                 # Sunday can start or end the week. Ask when that changes the date.
                 raise ProviderError("revision-week-boundary-ambiguous")
             chosen = old_start.date() + timedelta(days=weekday - old_start.weekday())
+        elif intake_week:
+            chosen = _intake_week_day(intake_week, revision.get("date_source"), zone, source_text)
         elif matches:
             chosen = date(int(match[1]), int(match[2]), int(match[3]))
         else:
@@ -945,6 +981,7 @@ def date_clarification(error):
     return {
         "revision-weekday-date-conflict": "The weekday and date don't match. Which calendar date should I use?",
         "revision-week-boundary-ambiguous": "Which calendar date should I use? Sunday can start or end the week.",
+        "revision-week-intake-ambiguous": "Which calendar date should I use for that week?",
         "revision-daylight-time-ambiguous": "That clock time is ambiguous or unavailable on that date. Which time or UTC offset should I use?",
         "revision-duration-needs-clarification": "Should I preserve local clock times or elapsed duration across the daylight-saving change?",
     }.get(error.code, "What exact change should I use?")
@@ -1226,6 +1263,7 @@ def commit_replacement(db, account_id, revision_id, action_id, name, arguments, 
 def _finish_reconciliation(pilot, db, job, original, *, result, reply, current_event=None):
     """Finish the read and publish a complete date-only review in one transaction."""
     from .engine import validate_arguments
+    from .calendar_plan import source_turn
     from .presence import current_db
 
     store, account_id = pilot.store, job["account_id"]
@@ -1248,7 +1286,12 @@ def _finish_reconciliation(pilot, db, job, original, *, result, reply, current_e
     ):
         try:
             plan = date_only_plan(
-                {"original": original, "state": source["state"], "current_event": current_event},
+                {
+                    "original": original,
+                    "state": source["state"],
+                    "current_event": current_event,
+                    "date_source": source_turn(db, account_id, source["event_id"]),
+                },
                 source["content"],
                 exact=True,
             )
@@ -1256,6 +1299,7 @@ def _finish_reconciliation(pilot, db, job, original, *, result, reply, current_e
             if error.code not in {
                 "revision-weekday-date-conflict",
                 "revision-week-boundary-ambiguous",
+                "revision-week-intake-ambiguous",
                 "revision-daylight-time-ambiguous",
                 "revision-duration-needs-clarification",
             }:

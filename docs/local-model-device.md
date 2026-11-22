@@ -101,7 +101,82 @@ $env:PYTHONPATH = "$wheel;prototype/tests;ops"
 
 The local evidence index is `.vance/vulkan-probe-b12428/evidence-index.json`.
 
-The next selection gate is a signed local audio replay under model load,
-with the same timings for recognition, inference, synthesis, interruption
-and playback. The shared graphics load makes that a separate check before
-using the candidate in the owner runtime.
+## Replay a Calendar call with the real model
+
+The signed loopback runs synthetic phone-quality speech through Vosk, an
+actual local Qwen server and Windows SAPI. VANCE drafts a Thursday booking,
+clears its reply on “wait,” preserves the clock window in a Friday
+correction, and waits for a delivered review and approval. Google and
+Bandwidth use fixture responses. The fixtures verify one Friday write,
+zero Thursday writes, playback clear packets and a delivered text
+matching the saved result. The caller asks the time during the held
+verification read, then asks for the saved outcome.
+
+The benchmark primes each isolated instance with a no-action readiness
+probe and a separate ordinary voice turn using the same connector catalog
+before measuring the call. The timed call keeps the existing 60-second
+model deadline. The first probe waited only five seconds for the original
+correction model path. Another run failed in the fixture's decoding of
+stored action arguments. Those failures and CPU's first-proposal
+timeouts are retained. Exact relative-week corrections now use the
+authenticated intake date. See
+[owner corrections](action-corrections.md#resolve-an-explicit-corrected-week-at-intake).
+
+Both primed calls passed with identical input waveform hashes. Each
+made two model requests for the draft and the final status lookup.
+The correction and clock question used the shared local paths.
+The exact Calendar event was Friday, December 4, 3–4 p.m. Central.
+Both calls waited for review delivery and approval before issuing the
+single fixture write and submitted the matching text. Their temporary
+model processes exited cleanly and released both ports.
+
+| Measurement | CPU | Vulkan |
+| --- | ---: | ---: |
+| Initial draft model time | 17.984 s | 12.031 s |
+| End of speech to first draft packet at host | 18.873 s | 12.919 s |
+| End of speech to first recognized word of corrected review at receiver | 1.187 s | 1.218 s |
+| End of speech to first recognized clock word at receiver | 1.069 s | 1.115 s |
+| End of speech to first recognized verified-status word at receiver | 10.628 s | 9.675 s |
+| Estimated caller onset to clear, median / p95 (n=2 per device) | 826 / 826 ms | 835 / 844 ms |
+
+The table has one observed turn per device for each reply type. The
+first recognized word uses offline recognition of the received audio.
+The short cleared draft prefixes provided packet evidence and did not
+pass that opening check. Across the two calls, endpoint waits were
+700–744 ms, endpoint-to-transcript another 15–47 ms, synthesis 10–42 ms
+and initial WebSocket submission 0.2–0.7 ms. The deliberate fixture
+verification hold was about 7.3 seconds. Reading the final receipt took
+2.2–2.3 ms. The interruption samples represent clear submission, with
+0–16 ms between recognition and clear. In all four interruptions, the
+recognizer needed 800 ms of caller audio before it confirmed the words.
+
+The warm clock word still arrived after one second and observed clears
+exceeded the 300 ms lab target. The paired replay supports experimenting
+with faster recognition of an intentional interruption while preserving
+backchannels and echo suppression. Physical playback and carrier timing
+still need direct observation. The scheduled owner runtime still selects CPU.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/relative-week-voice/*.whl).FullName
+$env:PYTHONPATH = "$wheel;prototype/tests;ops"
+& $python ops/probe_phone_work_conversation.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --analysis off --grade-openings --chat-endpoint http://127.0.0.1:8089/v1/chat/completions
+```
+
+Use the same ephemeral `VANCE_LOCAL_MODEL_KEY` and port as the isolated
+server. The evidence index for the primed comparison and its earlier
+attempts is `.vance/vulkan-probe-b12428/audio-evidence-index.json`.
+
+All 391 distinct related packaged tests passed, including the signed
+send/receive week boundary and the streamed work cases. All 159 runtime
+files in the wheel matched source. The probe rejected a remote endpoint
+before creating a model client. Lint, format, targeted typing,
+compilation and dependency checks passed.
+
+```powershell
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/relative-week-voice
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_revisions test_pilot_service test_pilot_calendar_plan test_pilot_google test_pilot_google_review test_pilot_context_handoff test_pilot_privacy test_pilot_rbm_runtime test_pilot_voice_evaluation
+& $python -m unittest -q -k relative_week -k streamed_calendar -k streamed_correction -k streamed_listen -k streamed_status test_pilot_bandwidth_voice
+```

@@ -7,6 +7,26 @@ handset → correction → approved Google action → verified handset reply pat
 still unaccepted because outbound Build SMS returns HTTP 403. No new live Google writes,
 carrier call, public ingress, paid resource or Hume audio were used.
 
+## Resolve an explicit corrected week at intake
+
+A correction such as “Friday this week, same time” or “Friday next week,
+same time” uses the authenticated correction turn's timestamp and saved
+timezone. The reviewed event supplies the clock times, time zone and
+unchanged details. “Friday of that week” continues to refer to the
+reviewed event's week.
+
+If the signed send time, intake time or relevant time zones disagree on
+the requested calendar date, VANCE asks for the exact date. It can do
+this without starting another model request. A complete choice retires
+the earlier review and creates a replacement for its own approval.
+A correction alone never dispatches the update.
+
+The local voice fixture moved an existing draft to the requested current
+and following week without using the draft's later week. The signed
+Bandwidth text fixture straddled the start of the calendar week and
+returned a clarification with zero new actions or connector writes.
+The earlier wheel fell back to inference in both cases.
+
 ## Send one text outcome for a completed Calendar refresh
 
 The original correction turn and its Calendar read can become runnable

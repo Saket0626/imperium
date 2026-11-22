@@ -463,6 +463,30 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(calendar_event["start"]["dateTime"], "2026-12-04T14:00:00-06:00")
         self.assertEqual(calendar_event["end"]["dateTime"], "2026-12-04T14:30:00-06:00")
 
+    def test_relative_week_correction_clarifies_when_signed_send_and_intake_differ(self):
+        self.now = datetime.fromisoformat("2026-11-23T06:00:01+00:00").timestamp()
+        http = self.calendar_fixture()
+        original = self.store.propose_from_channel(
+            "owner",
+            "distinct-original",
+            "calendar.create",
+            {
+                "calendar_id": "primary",
+                "summary": "Radio practice",
+                "timezone": "America/Chicago",
+                "start": "2026-12-03T14:00:00-06:00",
+                "end": "2026-12-03T14:30:00-06:00",
+            },
+            current=lambda: True,
+        )
+        self.sms(f"REVISE {original}: Friday this week, same time.", "week-boundary", sent_at=self.now - 2)
+        self.drain()
+        self.assertEqual(self.store.task(original)["state"], "cancelled")
+        self.assertEqual(len(self.actions()), 1)
+        self.assertEqual(self.model.contexts, [])
+        self.assertEqual(http.create_count, 0)
+        self.assertTrue(any("Which calendar date" in part["text"] for part in self.payloads))
+
     def test_cross_channel_correction_cannot_follow_newer_sms_replacement(self):
         self.rcs_review_route()
         self.calendar_fixture()
@@ -3592,6 +3616,8 @@ class BandwidthVoiceTests(unittest.TestCase):
             thursday = "Preview style Butler."
             friday = "Wait, actually, Friday of that week."
         start_clock, end_clock = ("15:00", "16:00") if native else ("14:00", "14:30")
+        reasoning_timeout = getattr(native, "reasoning_timeout", 5)
+        expected_summary = "Radio practice"
         pending = (
             "Schedule Radio practice for Thursday, December 3, 2026 "
             f"from {3 if native else 2} PM to {'4 PM' if native else '2:30 PM'}."
@@ -3730,25 +3756,25 @@ class BandwidthVoiceTests(unittest.TestCase):
 
         wire_position = None
 
-        def receive_until(client, wanted, code=None):
+        def receive_until(client, wanted, code=None, *, timeout=5):
             nonlocal wire_position
             for _ in range(175):
                 try:
                     if native:
-                        event, wire_position = incoming.get(timeout=5)
+                        event, wire_position = incoming.get(timeout=timeout)
                     else:
-                        event = json.loads(client.recv(timeout=5))
+                        event = json.loads(client.recv(timeout=timeout))
                 except (ConnectionClosed, Empty):
-                    self.fail(f"Call closed waiting for {wanted}: {host.report}")
+                    self.fail(f"Call stopped producing {wanted} events: {host.report}")
                 if event["eventType"] == wanted and (
                     code is None or base64.b64decode(event["media"]["payload"]) == code * 320
                 ):
                     return event
             self.fail(f"Expected a {wanted} event")
 
-        def receive_reply(client, index, code, *, complete=False, minimum_samples=0):
+        def receive_reply(client, index, code, *, complete=False, minimum_samples=0, first_timeout=5):
             expected = None if native else code
-            event = receive_until(client, "playAudio", expected)
+            event = receive_until(client, "playAudio", expected, timeout=first_timeout)
             if native:
                 starts.append((wire_position, index))
             size = len(base64.b64decode(event["media"]["payload"], validate=True))
@@ -3807,9 +3833,9 @@ class BandwidthVoiceTests(unittest.TestCase):
             try:
                 feed((b"\xa0", 14))
                 if resume_during_reply:
-                    self.assertTrue(first_rendered.wait(5))
+                    self.assertTrue(first_rendered.wait(reasoning_timeout))
                 else:
-                    receive_reply(client, 0, b"\xa0")
+                    receive_reply(client, 0, b"\xa0", first_timeout=reasoning_timeout)
                 if before_review:
                     self.assertEqual(speech[0], preview_profile("butler"))
                     self.assertEqual(self.actions(), [])
@@ -3823,6 +3849,14 @@ class BandwidthVoiceTests(unittest.TestCase):
                 else:
                     [original] = self.actions()
                     self.assertEqual(original["state"], "proposed")
+                    proposed_title = json.loads(original["args"])["arguments"]["summary"]
+                    if reasoning_timeout > 5:
+                        # Speech fixes the words and the repair must preserve the
+                        # model's proposed capitalization of those exact words.
+                        self.assertEqual(proposed_title.casefold(), expected_summary.casefold())
+                        expected_summary = proposed_title
+                    else:
+                        self.assertEqual(proposed_title, expected_summary)
                     expected_review = (
                         "Approve the exact action in your RCS thread"
                         if rcs_review
@@ -3845,7 +3879,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertEqual(receive_until(client, "clear"), {"eventType": "clear"})
                 if native and not acknowledged_correction and not before_review:
                     feed((b"\xff", 24), (b"\x90", 12))
-                receive_reply(client, 1, b"\x90", complete=True)
+                receive_reply(client, 1, b"\x90", complete=True, first_timeout=reasoning_timeout)
                 if before_review:
                     self.assertIn(
                         "The corrected Calendar request is ready for review in your RCS thread",
@@ -3944,6 +3978,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                     3 if finish_during_synthesis else 4,
                     b"\x99" if finish_during_synthesis else b"\x89",
                     complete=True,
+                    first_timeout=reasoning_timeout,
                 )
                 self.assertIn("Google Calendar last confirmed", speech[-1])
                 self.assertIn("Friday, December 4th, 2026", speech[-1])
@@ -4007,7 +4042,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.drain()
         self.assertEqual(http.create_count, 1)
         [((calendar, event_id), event)] = list(http.events.items())
-        self.assertEqual(event["summary"], "Radio practice")
+        self.assertEqual(event["summary"], expected_summary)
         self.assertEqual(event["start"]["dateTime"], f"2026-12-04T{start_clock}:00-06:00")
         self.assertEqual(event["end"]["dateTime"], f"2026-12-04T{end_clock}:00-06:00")
         self.assertEqual(event["attendees"], [])

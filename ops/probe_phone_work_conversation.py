@@ -4,16 +4,19 @@ import argparse
 from datetime import datetime
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import secrets
 import struct
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
+from benchmark_voice_replies import ObservedReasoner
 from imperium.pilot import bandwidth_speech_host, voice_evaluation
 from imperium.pilot.audio import decode_mulaw
 from imperium.pilot.local_voice import OfflineRecognizer
-from imperium.pilot.reasoning import Cancellation
+from imperium.pilot.reasoning import Cancellation, ChatReasoner
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
 from grade_voice_render import grade_phone_packets
 from probe_bandwidth_interruptions import backchannel_continuations
@@ -57,10 +60,13 @@ def trial(
     progress_audio_ms=0,
     before_review=False,
     clock_before_progress=False,
+    reasoner=None,
 ):
     case = BandwidthVoiceTests()
     case.setUp(now=datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp())
     try:
+        if reasoner is not None:
+            case.pilot.reasoner = reasoner
         case.store.set_preferences(
             "owner",
             {
@@ -88,6 +94,7 @@ def trial(
                 audio=input_audio,
                 transcripts=transcripts,
                 progress_audio_samples=progress_audio_ms * 8,
+                reasoning_timeout=70 if reasoner is not None else 5,
             ),
         )
     finally:
@@ -286,6 +293,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--source", choices=("source", "wheel"), required=True)
+    parser.add_argument(
+        "--chat-endpoint",
+        help="Use an isolated IPv4 loopback model with alias vance-local and VANCE_LOCAL_MODEL_KEY",
+    )
     parser.add_argument("--decode-ms", choices=(40, 100), type=int, default=100)
     parser.add_argument(
         "--endpoint-ms",
@@ -334,6 +345,24 @@ def main():
         help="Compare neutral audio with delayed, lost and throttled local analysis",
     )
     args = parser.parse_args()
+    chat = None
+    if args.chat_endpoint:
+        endpoint = urlsplit(args.chat_endpoint)
+        if (
+            endpoint.scheme != "http"
+            or endpoint.hostname != "127.0.0.1"
+            or not endpoint.port
+            or endpoint.path != "/v1/chat/completions"
+            or endpoint.username
+            or endpoint.password
+            or endpoint.query
+            or endpoint.fragment
+        ):
+            parser.error("--chat-endpoint requires an explicit IPv4 loopback Chat Completions endpoint")
+        if args.analysis != "off" or args.before_review:
+            parser.error("--chat-endpoint requires the standard Calendar conversation with --analysis off")
+        if not os.environ.get("VANCE_LOCAL_MODEL_KEY"):
+            parser.error("the isolated runtime key must be present in VANCE_LOCAL_MODEL_KEY")
     stability_samples = getattr(bandwidth_speech_host, "_BACKCHANNEL_STABILITY_SAMPLES", args.decode_ms * 16)
     if args.resume_during_reply and not args.acknowledged_correction:
         parser.error("--resume-during-reply requires --acknowledged-correction")
@@ -351,6 +380,15 @@ def main():
     output = args.listener_output
     if output:
         output.mkdir(parents=True, exist_ok=False)
+    if args.chat_endpoint:
+        chat = ChatReasoner(
+            args.chat_endpoint,
+            "vance-local",
+            api_key=os.environ["VANCE_LOCAL_MODEL_KEY"],
+            timeout=60,
+            max_tokens=384,
+        )
+    observed = ObservedReasoner(chat, stage_metrics=True) if chat is not None else None
     try:
         with (
             WindowsPhoneSynthesizer() as synthesize,
@@ -391,6 +429,7 @@ def main():
                     progress_audio_ms=args.progress_audio_ms,
                     before_review=args.before_review,
                     clock_before_progress=args.clock_before_progress,
+                    reasoner=observed,
                 )
                 for label, stimulus in conditions.items()
                 if output or args.compare_analysis_faults or (args.analysis == "off") == (stimulus is None)
@@ -426,13 +465,20 @@ def main():
         if output:
             payload["bundle"] = listening_bundle(output, results, expected_clears=expected_clears)
             (output / "probe-report.json").write_text(voice_evaluation.encode(payload), encoding="utf-8")
+        if observed is not None:
+            payload["model_observations"] = observed.observations
     except BaseException:
+        if observed is not None:
+            print(json.dumps({"state": "failed", "model_observations": observed.observations}), flush=True)
         if output:
             (output / "journal.json").write_text(
                 voice_evaluation.encode({"version": voice_evaluation.VERSION, "state": "failed"}),
                 encoding="utf-8",
             )
         raise
+    finally:
+        if chat is not None:
+            chat.close()
     print(json.dumps(payload))
 
 

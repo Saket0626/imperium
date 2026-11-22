@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest voice work evidence in docs/local-model-device.md and
+  docs/action-corrections.md. Date-only “this week” and “next week”
+  corrections use the authenticated intake and preserve the clock times.
+  Native loopback exercises actual reasoning and fixture writes under
+  fresh review. Owner disabled, $0.
+
 - Latest local model device evidence in docs/local-model-device.md.
   Explicit Vulkan launch pins the backend DLL and binds the selection to
   startup cache. Intel Vulkan improved reply-text timings in both run

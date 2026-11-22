@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — resolve Calendar correction weeks and rehearse the call
+
+- “Friday this week, same time” and the explicit next-week form now
+  resolve against the authenticated correction turn. Saved clock times
+  and other reviewed fields carry forward. A signed send/receive week
+  conflict asks for the exact date. Both paths avoid model inference and
+  the replacement needs its own approval.
+- The native signed loopback uses Vosk, Qwen and Windows speech output
+  in one call. Both CPU and Vulkan completed the primed replay, including
+  a single verified Friday fixture write and delivered text. Initial
+  model time was 17.984 s CPU and 12.031 s Vulkan. The correction used
+  zero model calls in both. Clock words arrived after one second and
+  four clear timings were 825–844 ms. Actual carrier hearing remains
+  open. See docs/local-model-device.md and docs/action-corrections.md.
+- All 391 related packaged tests passed. The owner runtime is disabled
+  with the CPU configuration and no public origin. The prior outbound
+  HTTP 403 and the original uncertain SMS remain in the journal. $0.
+
 ## Active increment — measure and support opt-in Vulkan inference
 
 - Matched Qwen3-4B trials in both run orders passed 24/24 turns on Intel

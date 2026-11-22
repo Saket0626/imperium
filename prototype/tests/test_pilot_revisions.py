@@ -1198,6 +1198,21 @@ class RevisionTests(unittest.TestCase):
                 self.assertEqual(len(self.model.contexts), calls)
                 self.assertEqual(self.calendar.writes, [])
 
+    def test_explicit_relative_week_correction_uses_the_authenticated_turn_week(self):
+        for wording, day in (("this week", "2026-11-20"), ("next week", "2026-11-27")):
+            with self.subTest(week=wording):
+                old = self.proposal()
+                calls = len(self.model.contexts)
+                reply = self.turn(f"Wait, actually, Friday {wording}, same time.")
+                replacement = reply["action_id"]
+                self.assert_pending_replacement(old, replacement)
+                self.assertEqual(len(self.model.contexts), calls)
+                self.assertEqual(
+                    self.store.task(replacement)["args"]["arguments"],
+                    THURSDAY | {"start": f"{day}T14:00:00-06:00", "end": f"{day}T14:30:00-06:00"},
+                )
+        self.assertEqual(self.calendar.writes, [])
+
     def test_optional_recipient_or_description_cannot_appear_without_owner_request(self):
         for invented in (
             {"attendees": ["wrong@example.test"]},
