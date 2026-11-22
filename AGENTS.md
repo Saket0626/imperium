@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Calendar guest follow-up evidence in docs/batch-a-evidence.md.
+  The next verified reply can supply the guest list without changing
+  the saved draft. The completed draft needs fresh approval. Owner
+  disabled, $0.
+
 - Latest Calendar guest scope in docs/batch-a-evidence.md. New bookings
   check guest addresses against the owner turn before review, approval
   and dispatch. Owner disabled, $0.

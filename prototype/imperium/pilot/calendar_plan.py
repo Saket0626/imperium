@@ -18,11 +18,17 @@ VERSION = 3
 CLOCK_FOLLOWUP_VERSION = 4
 PREPROPOSAL_REPAIR_VERSION = 5
 DATE_FOLLOWUP_VERSION = 6
-_QUESTION_FIELDS = {CLOCK_FOLLOWUP_VERSION: "clock_question", DATE_FOLLOWUP_VERSION: "date_question"}
+GUEST_FOLLOWUP_VERSION = 7
+_QUESTION_FIELDS = {
+    CLOCK_FOLLOWUP_VERSION: "clock_question",
+    DATE_FOLLOWUP_VERSION: "date_question",
+    GUEST_FOLLOWUP_VERSION: "guest_question",
+}
 CLOCK_QUESTION = "calendar-clock-question"
 CLOCK_QUESTION_REPLY = "What are the final start and end times, including AM or PM or 24-hour time? No new calendar action was queued."
 PERIOD_QUESTION = "calendar-period-question"
 PERIOD_QUESTION_REPLY = "Did you mean AM or PM for that calendar window? No calendar action was queued."
+GUEST_QUESTION = "calendar-guest-question"
 NAME = "calendar.plan"
 OPERATIONS = {"calendar.availability", "calendar.list", "calendar.create", "calendar.update"}
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -207,6 +213,37 @@ _WITH_TIME = re.compile(
     rf"^\s+(?:(?:for|on|at|from|between|tomorrow|today|this|next|{_WEEKDAYS})\b|\d{{4}}-\d{{2}}-\d{{2}})",
     re.IGNORECASE,
 )
+_GUEST_ANSWER_PREFIX = re.compile(
+    r"^(?:please\s+)?(?:invite(?:\s+only)?\s+|use\s+|guests\s*:\s*)", re.IGNORECASE
+)
+_GUEST_ANSWER_TAIL = re.compile(r"\s*(?:,?\s+please)?[.!]?", re.IGNORECASE)
+
+
+def _guest_answer(text):
+    text = text.strip()
+    if re.fullmatch(r"no (?:guests|invitees|attendees)(?:,? please)?[.!]?", text, re.IGNORECASE):
+        return []
+    addresses, tail = leading_mail_addresses(_GUEST_ANSWER_PREFIX.sub("", text, count=1))
+    return (
+        addresses
+        if addresses and len(set(addresses)) == len(addresses) and _GUEST_ANSWER_TAIL.fullmatch(tail)
+        else None
+    )
+
+
+def is_guest_answer(text):
+    return _guest_answer(text) is not None
+
+
+class GuestListQuestion(ProviderError):
+    def __init__(self, plan, compiled, source_text):
+        super().__init__("calendar-invitees-unverified")
+        self.source_digest = hashlib.sha256(source_text.encode()).hexdigest()
+        self.fields = {key: value for key, value in plan.items() if key != "attendees"}
+        day, end = (datetime.fromisoformat(compiled[key]).date().isoformat() for key in ("start", "end"))
+        self.fields["day"] = {"kind": "date", "value": day}
+        if "end_day" in self.fields or day != end:
+            self.fields["end_day"] = {"kind": "date", "value": end}
 
 
 def check_create_invitees(text, arguments):
@@ -267,6 +304,18 @@ def invitees_current(db, account_id, action_id, action, *, checked=()):
 
     if blocked(db, account_id, source[0]["event_id"]):
         return False
+    metadata = action.get("calendar_plan", {})
+    if metadata.get("version") == GUEST_FOLLOWUP_VERSION:
+        account = db.execute("SELECT timezone FROM accounts WHERE id=?", (account_id,)).fetchone()
+        try:
+            followup = _guest_followup(db, account_id, source[0]["event_id"], account[0]) if account else None
+        except ProviderError:
+            return False
+        return bool(
+            followup
+            and followup[1] == metadata.get("guest_question")
+            and followup[0]["attendees"] == action["arguments"].get("attendees")
+        )
     if revision_id := source[0]["revision_id"]:
         prior = db.execute(
             "SELECT t.id,t.args FROM action_revisions r JOIN tasks t ON t.id=r.target_id "
@@ -337,6 +386,8 @@ def clarification(error, *, preferences=None, channel="sms"):
         from .profiles import render_event
 
         return render_event("calendar_invitees_unverified", preferences=preferences, channel=channel)
+    if error.code == "calendar-guest-question-unavailable":
+        return "I couldn't match that guest list to a current meeting. Please send the meeting details and guest list together."
     if error.code == "calendar-clock-period-unverified":
         return "Please give the full calendar window with AM or PM. No new calendar action was queued."
     if error.code == "calendar-period-question-unavailable":
@@ -1132,11 +1183,16 @@ def _clock_question_day(source, owner_timezone, *, direct=False):
     return None
 
 
-def _save_clock_question(store, account, event_id, source, *, question=CLOCK_QUESTION):
+def _save_clock_question(store, account, event_id, source, *, question=CLOCK_QUESTION, detail=None):
     with store.db() as db:
         from .presence import current_db
 
-        if current_db(db, account["id"], event_id):
+        db.execute("BEGIN IMMEDIATE")
+        latest = source_turn(db, account["id"], event_id)
+        enabled = db.execute(
+            "SELECT 1 FROM accounts WHERE id=? AND epoch=? AND enabled=1", (account["id"], account["epoch"])
+        ).fetchone()
+        if enabled and latest == source and current_db(db, account["id"], event_id):
             db.execute(
                 "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
                 (
@@ -1144,7 +1200,11 @@ def _save_clock_question(store, account, event_id, source, *, question=CLOCK_QUE
                     event_id,
                     question,
                     json.dumps(
-                        {"epoch": account["epoch"], "digest": hashlib.sha256(source[0].encode()).hexdigest()}
+                        {
+                            "epoch": account["epoch"],
+                            "digest": hashlib.sha256(source[0].encode()).hexdigest(),
+                            **(detail or {}),
+                        }
                     ),
                     store.clock(),
                 ),
@@ -1270,8 +1330,28 @@ def open_clock_question(pilot, account, event_id, text):
     return None
 
 
-def record_clock_question(store, account, event_id, action, error):
+def record_calendar_question(store, account, event_id, action, error, *, channel="sms"):
     """Save a grounded clock question or ask for the date if its clocks disagree."""
+    if isinstance(error, GuestListQuestion):
+        from .profiles import render_event
+
+        source = _owner_source(store, account["id"], event_id)
+        reply = render_event("calendar_guest_question", preferences=account["preferences"], channel=channel)
+        if (
+            source
+            and 0 <= store.clock() - source["created"] < 900
+            and hashlib.sha256(source[0].encode()).hexdigest() == error.source_digest
+            and _save_clock_question(
+                store,
+                account,
+                event_id,
+                source,
+                question=GUEST_QUESTION,
+                detail={"fields": error.fields, "reply": reply},
+            )
+        ):
+            return reply
+        return None
     plan = action.get("arguments", {})
     if (
         error.code != "calendar-inline-repair-time"
@@ -1375,7 +1455,7 @@ def _question_observed_at(db, account_id, source, shown, conversation, epoch, re
     return delivered_at if delivered_at is not None and shown["created"] <= delivered_at else None
 
 
-def _question_proof(db, account_id, source, previous, recent, reply):
+def _question_proof(db, account_id, source, previous, recent, reply, *, detail=None):
     from .presence import current_db
     from .store import identity
 
@@ -1399,7 +1479,8 @@ def _question_proof(db, account_id, source, previous, recent, reply):
     ).fetchone()
     if (
         not epoch
-        or json.loads(recent["detail"]) != {"epoch": epoch["epoch"], "digest": source_digest}
+        or json.loads(recent["detail"])
+        != {"epoch": epoch["epoch"], "digest": source_digest, **(detail or {})}
         or not 0 <= source["created"] - previous["created"] < 900
         or not current_db(db, account_id, question_event)
         or not current_db(db, account_id, source["event_id"])
@@ -1540,9 +1621,43 @@ def is_date_answer(text):
     return _DATE_ANSWER.fullmatch(text.strip()) is not None
 
 
+def _guest_followup(db, account_id, event_id, owner_timezone):
+    source = source_turn(db, account_id, event_id)
+    guests = _guest_answer(source["content"]) if source else None
+    if guests is None:
+        return None
+    previous, recent = _clock_sources(db, account_id, source, GUEST_QUESTION)
+    if not previous or not recent or recent["task_id"] != previous["event_id"]:
+        return None
+    saved = json.loads(recent["detail"])
+    fields, reply = saved.get("fields"), saved.get("reply")
+    if (
+        type(fields) is not dict
+        or fields.get("operation") != "calendar.create"
+        or "attendees" in fields
+        or not isinstance(reply, str)
+        or (
+            "timezone" not in fields
+            and (source["intake_timezone"] != owner_timezone or previous["intake_timezone"] != owner_timezone)
+        )
+    ):
+        raise ProviderError("calendar-guest-question-unavailable")
+    proof = _question_proof(
+        db, account_id, source, previous, recent, reply, detail={"fields": fields, "reply": reply}
+    )
+    if proof is None:
+        raise ProviderError("calendar-guest-question-unavailable")
+    result = {**fields, "attendees": guests}
+    if not guests:
+        result["send_updates"] = "none"
+    return result, {**proof, "draft_digest": digest(GUEST_QUESTION, fields)}
+
+
 def _question_version(text) -> int | None:
     if is_date_answer(text):
         return DATE_FOLLOWUP_VERSION
+    if is_guest_answer(text):
+        return GUEST_FOLLOWUP_VERSION
     return CLOCK_FOLLOWUP_VERSION if _can_answer_clock(text) else None
 
 
@@ -1551,6 +1666,8 @@ def question_followup(db, account_id, event_id, owner_timezone, version):
         return _date_followup(db, account_id, event_id, owner_timezone)
     if version == CLOCK_FOLLOWUP_VERSION:
         return clock_followup(db, account_id, event_id, owner_timezone)
+    if version == GUEST_FOLLOWUP_VERSION:
+        return _guest_followup(db, account_id, event_id, owner_timezone)
     return None
 
 
@@ -1784,6 +1901,8 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
         raise ProviderError(
             "calendar-plan-needs-fresh-review"
             if question_version == DATE_FOLLOWUP_VERSION
+            else "calendar-guest-question-unavailable"
+            if question_version == GUEST_FOLLOWUP_VERSION
             else "calendar-clock-question-unavailable"
         )
     if action["name"] != NAME:
@@ -1855,7 +1974,10 @@ def for_turn(store, account, event_id, action, capabilities, *, revision=False, 
         provider_time=source["provider_time"],
     )
     if compiled["name"] == "calendar.create" and not revision and followup is None:
-        check_create_invitees(source[0], compiled["arguments"])
+        try:
+            check_create_invitees(source[0], compiled["arguments"])
+        except ProviderError:
+            raise GuestListQuestion(effective["arguments"], compiled["arguments"], source[0]) from None
     metadata.update(
         proposal=deepcopy(action),
         anchor_reference=reference,

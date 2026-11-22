@@ -1120,8 +1120,11 @@ class Store:
 
     def forget(self, account_id, name):
         with self.db() as db:
+            from .calendar_plan import GUEST_QUESTION
+
             db.execute("PRAGMA secure_delete=ON")
             db.execute("DELETE FROM memories WHERE account_id=? AND name=?", (account_id, name))
+            db.execute("DELETE FROM activity WHERE account_id=? AND event=?", (account_id, GUEST_QUESTION))
             # Remove copies from context; backups still need their retention policy.
             db.execute("DELETE FROM messages WHERE account_id=?", (account_id,))
             db.execute("DELETE FROM owner_action_links WHERE account_id=?", (account_id,))
@@ -2013,6 +2016,8 @@ class Store:
                 review_policy = "calendar-clock-followup-v1"
             elif calendar_plan and "date_question" in calendar_plan:
                 review_policy = "calendar-date-followup-v1"
+            elif calendar_plan and "guest_question" in calendar_plan:
+                review_policy = "calendar-guest-followup-v1"
             calendar_repair = calendar_plan and "original_source_digest" in calendar_plan
             if calendar_repair:
                 review_policy = "calendar-before-proposal-repair-v1"

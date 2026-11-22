@@ -555,6 +555,101 @@ class CalendarPlanTests(unittest.TestCase):
         self.assertIn("give the day and full time range", result["text"])
         self.assertEqual(self.http.calls, [])
 
+    def guest_question(self, voice):
+        self.model.action["arguments"].update(
+            operation="calendar.create",
+            summary="Reef review",
+            description="Bring the notes.",
+            attendees=["guessed@example.test"],
+            send_updates="all",
+        )
+        original = 'Schedule Reef review tomorrow from 9 AM to 10 AM and invite Joe. Description exactly "Bring the notes."'
+        question = voice.generate(original, *voice.begin(original))
+        self.assertIsNone(question["action_id"])
+        self.assertIn("each exact email address", question["text"])
+        return question
+
+    def test_guest_followup_freezes_the_meeting_and_requires_fresh_review(self):
+        self.store.grant("owner", "calendar.create", {}, self.now + 3600)
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        question = self.guest_question(voice)
+        self.assertTrue(voice.acknowledge(question["generation"], len(question["text"]), complete=True))
+        self.now += 75  # The owner's date changes before answering.
+        self.pilot.store = self.store = Store(self.root / "pilot.sqlite3", clock=lambda: self.now)
+        self.pilot.reasoner = None
+        text = "Use joe@example.test and lee@example.test."
+        reply = voice.generate(text, *voice.begin(text))
+        self.assertEqual(reply["timing"].get("planning_path"), "calendar-guest-answer")
+        self.assertEqual(len(self.model.calls), 1)
+        task = self.store.task(reply["action_id"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertTrue(task["args"]["approval_required"])
+        expected = {
+            "summary": "Reef review",
+            "description": "Bring the notes.",
+            "calendar_id": "primary",
+            "start": "2027-01-01T09:00:00-06:00",
+            "end": "2027-01-01T10:00:00-06:00",
+            "timezone": "America/Chicago",
+            "attendees": ["joe@example.test", "lee@example.test"],
+            "send_updates": "all",
+        }
+        self.assertEqual(task["args"]["arguments"], expected)
+        self.assertEqual(self.http.calls, [])
+        self.pilot._action(self.running(task))
+        self.assertEqual(self.store.task(task["id"])["state"], "verified")
+        [event] = self.http.events.values()
+        self.assertEqual([attendee["email"] for attendee in event["attendees"]], expected["attendees"])
+        self.assertEqual(self.http.create_count, 1)
+
+    def test_guest_followup_cannot_use_a_partially_played_question(self):
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        question = self.guest_question(voice)
+        self.assertTrue(voice.acknowledge(question["generation"], 12))
+        text = "joe@example.test"
+        reply = voice.generate(text, *voice.begin(text))
+        self.assertIsNone(reply["action_id"])
+        self.assertIn("couldn't match", reply["text"])
+        self.assertEqual(len(self.model.calls), 1)
+        self.assertEqual(self.http.calls, [])
+
+    def test_loose_guest_address_after_an_intervening_turn_stays_in_conversation(self):
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        question = self.guest_question(voice)
+        self.assertTrue(voice.acknowledge(question["generation"], len(question["text"]), complete=True))
+        self.model.action = None
+        topic = "What's up?"
+        voice.generate(topic, *voice.begin(topic))
+        text = "joe@example.test"
+        reply = voice.generate(text, *voice.begin(text))
+        self.assertIsNone(reply["action_id"])
+        self.assertEqual(self.model.calls[-1]["history"][-1]["content"], text)
+        self.assertEqual(self.http.calls, [])
+
+    def test_guest_followup_preserves_a_no_guests_reply_and_erases_pending_fields_on_disconnect(self):
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        question = self.guest_question(voice)
+        self.assertTrue(voice.acknowledge(question["generation"], len(question["text"]), complete=True))
+        self.pilot.reasoner = None
+        text = "No guests."
+        reply = voice.generate(text, *voice.begin(text))
+        self.assertIsNotNone(reply["action_id"])
+        task = self.store.task(reply["action_id"])
+        self.assertEqual(task["args"]["arguments"]["attendees"], [])
+        self.assertEqual(task["args"]["arguments"]["send_updates"], "none")
+        self.assertEqual(self.http.calls, [])
+        self.store.revoke("owner", "google")
+        with self.store.read_db() as db:
+            self.assertIsNone(
+                db.execute("SELECT id FROM activity WHERE event=?", (calendar.GUEST_QUESTION,)).fetchone()
+            )
+        self.assertEqual(self.store.task(task["id"])["state"], "cancelled")
+        self.assertFalse(self.store.approve("owner", task["id"]))
+
     def test_spoken_pm_keeps_original_booking_day_and_explicit_duration(self):
         voice = LocalVoiceSession(self.pilot, "owner")
         self.addCleanup(voice.close)

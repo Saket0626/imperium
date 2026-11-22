@@ -1606,6 +1606,67 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertTrue(self.store.propose(turn, "gmail.send", payload, False, mail_contact=binding))
         return self.store.task(turn["id"])["result"]["action"]
 
+    def test_guest_followup_rejects_an_answer_sent_before_question_delivery(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        calls = []
+
+        def plan(**context):
+            calls.append(context["history"][-1]["content"])
+            return {
+                "action": {
+                    "name": "calendar.plan",
+                    "arguments": {
+                        "operation": "calendar.create",
+                        "summary": "Reef review",
+                        "day": {"kind": "tomorrow"},
+                        "start_time": "09:00",
+                        "end_time": "10:00",
+                        "attendees": ["guess@example.test"],
+                    },
+                },
+                "reply": "Fixture response",
+            }, {}
+
+        self.pilot.reasoner = SimpleNamespace(respond=plan)
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.daily_model_calls = 1
+        initial = "Schedule Reef review tomorrow from 9 AM to 10 AM and invite Joe."
+        self.assertEqual(self.post([self.event(initial, "guest-question")]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        self.assertTrue(self.pilot.run_once())
+        [outgoing] = self.payloads
+        question = self.store.task(outgoing["tag"])
+        self.assertIn("each exact email address", question["args"]["body"])
+        self.assertEqual(question["state"], "submitted")
+        self.pilot.reasoner = None
+
+        self.now += 1
+        answer = self.event("joe@example.test", "guest-too-early")
+        self.assertEqual(self.post([answer, answer]), "200 OK")
+        self.now += 1
+        receipt = self.terminal(question["id"], question["result"]["external_id"])
+        self.assertEqual(self.post([receipt, receipt]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        early = self.store.task(identity("owner", "conversation", "guest-too-early"))["result"] or {}
+        self.assertIn("before I could confirm", early.get("reply", ""))
+        self.assertNotIn("action", early)
+        self.assertTrue(self.pilot.run_once())
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+
+        self.now += 1
+        retry = self.event("Invite only joe@example.test.", "guest-after-delivery")
+        self.assertEqual(self.post([retry, retry]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        result = self.store.task(identity("owner", "conversation", "guest-after-delivery"))["result"]
+        self.assertIn("action", result)
+        review = self.store.task(result["action"])
+        self.assertEqual(review["state"], "proposed")
+        self.assertEqual(review["args"]["arguments"]["attendees"], ["joe@example.test"])
+        self.assertEqual(review["args"]["arguments"]["summary"], "Reef review")
+        self.assertEqual(calls, [initial])
+        self.assertFalse(self.store.approve("owner", review["id"]))
+
     def test_contact_review_stops_before_bandwidth_post_after_oauth_change(self):
         action = self.saved_contact_review()
         review = self.store.claim()

@@ -580,7 +580,7 @@ class Pilot:
             for_turn,
             open_clock_question,
             question_answer_action,
-            record_clock_question,
+            record_calendar_question,
         )
 
         event_id = task["args"]["event_id"]
@@ -706,7 +706,7 @@ class Pilot:
                     raise ProviderError("text-authority-changed") from None
                 if response is not None:
                     return self._reply(task, response.text, presentation={"model_guard": response.evidence})
-            question = record_clock_question(self.store, account, task["args"]["event_id"], action, error)
+            question = record_calendar_question(self.store, account, task["args"]["event_id"], action, error)
             return self._reply(task, question or clarification(error, preferences=account["preferences"]))
         name, args = action["name"], action["arguments"]
         if name not in self.capabilities:

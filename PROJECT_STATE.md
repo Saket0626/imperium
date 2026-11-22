@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — continue a Calendar draft after a guest question
+
+- A short reply with exact addresses or “no guests” can complete the
+  saved meeting draft without another model call. The original time and
+  review fields are preserved. The replacement needs fresh approval.
+- Fixtures covered a local midnight and restart, interrupted voice,
+  an early signed Bandwidth answer followed by fresh delivery evidence,
+  and Google disconnect. All 244 targeted packaged tests passed.
+  See docs/batch-a-evidence.md. Owner disabled, saved outbound 403
+  unchanged, $0.
+
 ## Active increment — ground the guest list for a new Calendar event
 
 - A proposed Calendar create uses the exact guest addresses in the current

@@ -5,6 +5,58 @@ This is a verified implementation increment, **not completed Batch A acceptance*
 The commit containing this document identifies its source revision; PROJECT_STATE
 records the pushed checkpoint. Preserve the full [updated goal](VANCE_UPDATED_GOAL.md).
 
+## Continue a Calendar draft after a guest question
+
+When the Calendar planner has a valid meeting draft and its guest list
+needs clarification, VANCE keeps the title, time window, time zone and
+other review fields. It drops the unresolved addresses. The next owner
+reply can give the exact addresses or say “no guests.” VANCE builds the
+exact review without another model call. The answer cannot approve it.
+
+The saved question is tied to the original owner turn. The reply must
+follow that question within 15 minutes. Timed SMS uses the delivery
+receipt, and local voice uses actual playback acknowledgment. A partially
+played question or an intervening topic cannot authorize continuation.
+Forget and Google disconnect clear the saved question fields. The review
+and executor recheck the original turn and answer before dispatch.
+
+The local voice fixture crossed midnight and reopened the journal after
+one inference call. The original time, two exact guest addresses and
+description survived. Fresh approval produced one verified fixture
+Calendar event. A separate no-guests response removed the guessed
+address and disabled attendee updates. The Bandwidth fixture rejected
+an authenticated answer sent before question delivery. After the receipt
+and a worker reopen, a distinct answer queued a fresh review with zero
+Google requests. Duplicate callbacks and answers did not create a second
+proposal. The interrupted voice and disconnect cases blocked dispatch.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$prior = (Get-Item .vance/wheels/calendar-guests/*.whl).FullName
+$focus = '-k','guest_followup','test_pilot_calendar_plan','test_pilot_bandwidth_integration'
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -v @focus
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/guest-followup
+$wheel = (Get-Item .vance/wheels/guest-followup/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+1..3 | ForEach-Object { & $python -m unittest -q @focus }
+& $python -m unittest -q test_pilot_calendar_plan test_pilot_revisions
+& $python -m unittest -q test_pilot_privacy test_pilot_context_handoff
+& $python -m unittest -q -k calendar -k clock -k guest_followup test_pilot_bandwidth_integration test_pilot_bandwidth_voice test_pilot_rbm_runtime test_pilot_voice_service
+```
+
+All 244 targeted packaged tests passed. The four focused regressions
+failed on the previous package and passed three repeated runs on the
+update. Formatting, lint, compilation and dependency checks passed.
+All 159 packaged runtime files matched source. Typing reproduced one
+existing engine diagnostic.
+
+The voice evidence uses local transcripts and playback acknowledgments.
+Physical handset delivery remains gated by the saved outbound Bandwidth
+HTTP 403. Owner runtime disabled, $0.
+
 ## Ground new Calendar guests in the owner's request
 
 A new Calendar event checks its guest list against the authenticated

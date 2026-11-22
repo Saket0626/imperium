@@ -380,6 +380,11 @@ _EVENTS = {
         "robotic": "Confirm the guest list. Include each exact email address with the meeting details, or say no guests.",
         "friend": "Who should be on the invite? Include each exact email address with the meeting details, or say no guests.",
     },
+    "calendar_guest_question": {
+        "butler": "Whom should I invite? Please give each exact email address, or say no guests.",
+        "robotic": "Confirm the guest list. Give each exact email address, or say no guests.",
+        "friend": "Who should be on the invite? Give me each exact email address, or say no guests.",
+    },
     "calendar_review_stale": {
         "butler": "The event changed in Google Calendar. I will need a new review before updating it.",
         "robotic": "The event changed in Google Calendar. A new review is required.",

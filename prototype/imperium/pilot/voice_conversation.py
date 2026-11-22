@@ -342,9 +342,10 @@ def respond(
         digest,
         for_turn,
         is_date_answer,
+        is_guest_answer,
         open_clock_question,
         question_answer_action,
-        record_clock_question,
+        record_calendar_question,
     )
 
     if not revision and (question := open_clock_question(pilot, account, event_id, text)):
@@ -429,7 +430,9 @@ def respond(
     elif timings is not None:
         if bound_question_answer:
             timings["planning_path"] = (
-                "calendar-date-answer" if is_date_answer(text) else "calendar-clock-answer"
+                "calendar-date-answer"
+                if is_date_answer(text)
+                else ("calendar-guest-answer" if is_guest_answer(text) else "calendar-clock-answer")
             )
         else:
             timings["planning_path"] = "calendar-absolute-availability"
@@ -484,7 +487,7 @@ def respond(
                     timings["model_guard"] = response.evidence
                     timings["apply_pronunciations"] = True
                 return response.text, None
-        question = record_clock_question(pilot.store, account, event_id, action, error)
+        question = record_calendar_question(pilot.store, account, event_id, action, error, channel="voice")
         return question or clarification(error, preferences=preferences, channel="voice"), None
     name, args = action["name"], action["arguments"]
     if name not in pilot.capabilities:
