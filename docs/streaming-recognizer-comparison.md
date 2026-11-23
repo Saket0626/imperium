@@ -439,3 +439,60 @@ worker alongside recognition during a signed call and measure callback
 readiness and mailbox lag with fresh echo, backchannel and ambiguous-word
 controls. Actual play/clear and handset timing remain separate acceptance
 checks. Owner runtime disabled, $0.
+
+## Run the warmed decoder beside the signed phone stream
+
+`ops/probe_phone_warm_shadow.py` starts one decoder before the synthetic
+call. An observation point on the signed phone server receives only the
+current playback generation's echo-filtered frames. It copies a bounded
+prefix at four checkpoints through 750 ms and offers it to a one-slot
+mailbox. A newer prefix replaces queued work if the decoder is busy.
+The worker retires its mailbox at clear receipt or call teardown. The
+existing streaming decoder owns the clear, transcript admission and tool
+authority.
+
+Ten cases ran with and without the shadow worker and repeated after the
+retirement fix, for 40 calls in all. The paired stimulus,
+returned prefix and original reply hashes matched, as did the clear
+counts, saved caller turns and repair outcomes. All three overlaps asked
+for a repeat. All seven controls preserved playback, including a brief
+affirmation, a literal `wait` returned from playback and the returned
+homophone `weight`. The shadow produced no command on those seven
+controls or on the quiet request.
+
+| Signed phone fixture | Caller onset to shadow command | Caller onset to streaming clear receipt | Shadow lead |
+| --- | ---: | ---: | ---: |
+| Friday correction with an aside | 359–372 ms | 615–623 ms | 251–256 ms |
+| Friday correction with equal overlap | 407–472 ms | 845–855 ms | 383–438 ms |
+
+The clock is shared by the fixture sender, server worker and local clear
+receiver. Onset is the send timestamp at the first voiced fixture
+packet. In the repeated 38-job run, queue delay was 0.22 ms median and
+68 ms p95. The decoder warmed in 202 ms at the median, before call start.
+Neither ordinary A/B run replaced a pending job.
+
+A 550 ms stall on the first decode filled the mailbox and replaced two
+pending checkpoints. Before the retirement fix, the 750 ms checkpoint
+decoded after the call had already cleared. The corrected probe discarded
+that queued checkpoint on clear and joined the in-flight decode at teardown.
+Its late result supplied no command. The existing phone gate still sent
+the full repeat prompt in both arms.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/phone-backchannel-evidence/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+$probe = @('--model','.vance/assets/vosk-model-small-en-us-0.15','--waveforms','.vance/interruption-baseline-waveforms.json')
+& $python ops/probe_phone_warm_shadow.py @probe --output .vance/NEW-phone-warm-shadow-stream.jsonl
+& $python ops/probe_phone_warm_shadow.py @probe --case friday-correction-with-aside --stall-first-ms 550 --output .vance/NEW-phone-warm-shadow-stall.jsonl
+& $python -m unittest -q test_pilot_voice_interruption test_pilot_phone_echo test_pilot_voice_timing test_pilot_recognition_worker test_pilot_recognition_preparation test_pilot_voice_capture test_pilot_voice_activity test_pilot_bandwidth_voice.BandwidthVoiceTests.test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval test_pilot_bandwidth_voice.BandwidthVoiceTests.test_streamed_correction_after_backchannel_keeps_exact_calendar_approval
+```
+
+All 122 related packaged checks passed, including both exact Calendar
+approval corrections. The four `.vance/phone-warm-shadow-*.jsonl` reports
+retain synthetic text, hashes, timestamps and playback or journal grades.
+No raw PCM is written.
+The next experiment needs to grade a reversible playback handoff against
+more echo, homophones and natural speakers. The 300 ms goal, actual
+speaker timing and live handset delivery remain open. Owner disabled, $0.

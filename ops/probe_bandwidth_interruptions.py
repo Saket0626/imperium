@@ -90,6 +90,7 @@ def trial(
     replacement_reply=None,
     playback_observer=None,
     playback_lead_packets=0,
+    reply_text=REPLY,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
@@ -99,7 +100,7 @@ def trial(
 
     fixture = BandwidthVoiceTests()
     fixture.setUp()
-    fixture.model.plan = {"reply": REPLY, "action": None}
+    fixture.model.plan = {"reply": reply_text, "action": None}
     first_audio, audio_after_clear, stop = Event(), Event(), Event()
     first_rendered, release_render = Event(), Event()
     events = {"audio": 0, "clear": 0}
@@ -360,7 +361,7 @@ def trial(
                 stop.set()
                 reader.result(timeout=4)
         assert host.report["outcome"] == "carrier-stop", host.report
-        assert clips[0][0] == REPLY, f"fixture-opening-response: {clips[0][0]}"
+        assert clips[0][0] == reply_text, f"fixture-opening-response: {clips[0][0]}"
         assert fixture.actions() == [] and fixture.payloads == []
         expected_audio = first_clip if expected_first_reply is None else expected_first_reply(first_clip)
         assert len(expected_audio) == len(first_clip)

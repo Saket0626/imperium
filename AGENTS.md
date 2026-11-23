@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest signed phone shadow evidence in docs/streaming-recognizer-comparison.md.
+  The warmed worker stays in the lab. Retire pending prefixes on the
+  existing clear and keep the streaming gate responsible for effects.
+  Owner disabled, $0.
+
 - Latest warm-prefix timings in docs/streaming-recognizer-comparison.md.
   Keep the warm decoder in the lab pending measurements alongside the
   actual signed media stream and additional echo and ambiguity controls.

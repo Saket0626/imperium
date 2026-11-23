@@ -58,6 +58,12 @@ def warm_decoder(model):
     return decoder
 
 
+def finalize_prefix(decoder, pcm):
+    final = decoder.AcceptWaveform(pcm)
+    raw = decoder.Result() if final else decoder.FinalResult()
+    return json.loads(raw).get("text", ""), final
+
+
 def prefix_observations(model, audio, warm, before_decode):
     for checkpoint in CHECKPOINTS_MS:
         size = checkpoint * 32
@@ -67,11 +73,10 @@ def prefix_observations(model, audio, warm, before_decode):
             before_decode(checkpoint)
         start = perf_counter()
         decoder = warm if warm is not None else KaldiRecognizer(model, 16000)
-        final = decoder.AcceptWaveform(audio[:size])
-        raw = decoder.Result() if final else decoder.FinalResult()
+        text, final = finalize_prefix(decoder, audio[:size])
         if warm is not None:
             warm.Reset()
-        yield json.loads(raw).get("text", ""), final, checkpoint, (perf_counter() - start) * 1000
+        yield text, final, checkpoint, (perf_counter() - start) * 1000
 
 
 def decision(model, audio, reply, mode, clock=None):

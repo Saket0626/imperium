@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — run an early interruption observer beside signed phone audio
+
+- The warmed decoder heard `wait` in the two overlapping Friday fixtures
+  359–472 ms after the caller began across the original and repeated runs.
+  Its first result preceded the existing clear receipt by 251–438 ms.
+  The streaming path still owns all clears, caller turns and approvals.
+- A forced stall displaced two pending prefixes. The corrected observer
+  discarded the remaining queued prefix at clear receipt. It kept the
+  existing repeat prompt. Both exact Calendar correction tests passed
+  among the 122 related packaged checks.
+- Owner runtime disabled, $0. See [signed timing evidence](docs/streaming-recognizer-comparison.md#run-the-warmed-decoder-beside-the-signed-phone-stream).
+
 ## Active increment — warm a decoder for early interruption commands
 
 - On 35 paced synthetic inputs, the warmed prefix worker and streaming

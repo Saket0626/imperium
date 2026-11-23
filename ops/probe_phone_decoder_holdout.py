@@ -14,7 +14,7 @@ from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
 from probe_bandwidth_interruptions import trial, voiced_extent
 from probe_phone_echo import mixed
 from probe_voice_faults import phone
-from probe_voice_interruptions import load_cases
+from probe_voice_interruptions import REPLY, load_cases
 from websockets.exceptions import ConnectionClosed
 
 
@@ -29,6 +29,8 @@ class Holdout:
     name: str
     pcmu: bytes
     expected: str | None
+    reply: str = REPLY
+    echo: tuple[int, float, str] = (640, 0.29, "lag-then-catch-up")
 
 
 def _overlay(primary, secondary, *, delay_ms, gain):
@@ -98,7 +100,7 @@ def stimulus(case):
     return _SILENCE * 1280 + case.pcmu + _SILENCE * 2400
 
 
-def run_case(model, synthesize, opening, case, *, before_stimulus=None):
+def run_case(model, synthesize, opening, case, *, before_stimulus=None, playback_observer=None):
     pcmu = stimulus(case)
     digest = sha256(pcmu).hexdigest()
     descriptor = {
@@ -114,11 +116,13 @@ def run_case(model, synthesize, opening, case, *, before_stimulus=None):
             opening,
             descriptor,
             pcmu,
-            fixed_echo=(640, 0.29, "lag-then-catch-up"),
+            fixed_echo=case.echo,
             jitter=True,
             finish_reply=True,
             capture_followup=True,
             before_stimulus=before_stimulus,
+            playback_observer=playback_observer,
+            reply_text=case.reply,
         )
     except (AssertionError, TimeoutError, ConnectionClosed) as error:
         return {
