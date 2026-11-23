@@ -1773,6 +1773,58 @@ class RbmTests(unittest.TestCase):
         self.assertNotIn("status_target", captured["args"])
         self.assertEqual(self.http.calls, [])
 
+    def test_voice_handoff_recheck_keeps_an_unapproved_action_pending(self):
+        _, action, other, handoff = self.voice_work_status_handoff()
+        self.now += 1
+        self.assertEqual(self.delivery(handoff), "reconciled")
+        for operation, _ in self.requests:
+            if self.store.task(operation)["sms_review_action"] == action:
+                self.assertEqual(self.delivery(operation), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("native-recheck", "Check Google again."), "accepted")
+        turn = self.signed_conversation("native-recheck")
+        self.assertEqual(turn["args"].get("recheck_target"), action)
+        model_calls = len(self.model_inputs)
+        self.drain()
+        result = self.signed_conversation("native-recheck")["result"]
+        self.assertIn("waiting for exact approval", result["reply"])
+        self.assertEqual(result["presentation"]["work_status"]["task_id"], action)
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertEqual(self.store.task(other)["state"], "proposed")
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(len(self.model_inputs), model_calls)
+
+    def test_voice_handoff_recheck_rejects_text_sent_before_delivery(self):
+        _, _, _, handoff = self.voice_work_status_handoff()
+        sent_before_delivery = self.now
+        self.now += 1
+        self.assertEqual(self.delivery(handoff), "reconciled")
+        self.now += 1
+        self.assertEqual(
+            self.incoming("early-recheck", "Check Google again.", sendTime=utc(sent_before_delivery)),
+            "accepted",
+        )
+        turn = self.signed_conversation("early-recheck")
+        self.assertNotIn("recheck_target", turn["args"])
+        self.assertEqual(turn["args"].get("recheck_followup"), "handoff-unconfirmed")
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+
+    def test_voice_handoff_recheck_requires_the_delivered_text_route(self):
+        _, _, _, handoff = self.voice_work_status_handoff()
+        self.now += 1
+        self.assertEqual(self.delivery(handoff), "reconciled")
+        self.now += 1
+        self.assertEqual(
+            self.store.receive("owner", "sms-recheck", "Check Google again.", bandwidth_created_at=self.now),
+            "accepted",
+        )
+        turn = self.store.task(identity("owner", "conversation", "sms-recheck"))
+        self.assertNotIn("recheck_target", turn["args"])
+        self.assertEqual(turn["args"].get("recheck_followup"), "handoff-unconfirmed")
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+
     def test_voice_handoff_recovers_played_prefix_after_writer_contention(self):
         proposal = self.store.enqueue(
             "owner", "action", {"name": "gmail.send", "arguments": {}}, "independent-review", state="proposed"

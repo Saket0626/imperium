@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest handoff recheck evidence in docs/current-work-status.md. An
+  explicit Google recheck can verify the same spoken action through the
+  first timely text on the delivered route. No approval or replay.
+  Owner disabled, $0.
+
 - Latest handoff status evidence in docs/current-work-status.md. Use one
   saved action from the preceding voice turn only for the first timely
   same-route status text after matching delivery. Owner disabled, $0.

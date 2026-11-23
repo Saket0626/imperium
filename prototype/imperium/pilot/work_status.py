@@ -627,35 +627,38 @@ def voice_handoff_focus(store, db, account, event_id, now):
     return None
 
 
-def _text_handoff_followup(store, db, account, current, provider_time, binding):
+def _prior_work_turn(db, account_id, current):
+    return db.execute(
+        "SELECT event_id,created,content FROM messages WHERE account_id=? AND role='user' AND id<=? "
+        "ORDER BY id DESC LIMIT 1",
+        (account_id, _prior_boundary(current)),
+    ).fetchone()
+
+
+def _text_handoff_focus(store, db, account, current, previous, provider_time, binding):
     from .presence import current_db
     from .revisions import latest_target
 
-    if provider_time is None:
-        return None
-    account_id = account["id"]
-    previous = db.execute(
-        "SELECT event_id,created FROM messages WHERE account_id=? AND role='user' AND id<=? ORDER BY id DESC LIMIT 1",
-        (account_id, _prior_boundary(current)),
-    ).fetchone()
     if previous is None or not previous["event_id"].startswith(("local-voice:", "voice:")):
-        return None
+        return None, None
+    account_id = account["id"]
     handoff_event = previous["event_id"]
     handoff, _ = store._voice_handoff_for_event(db, account_id, handoff_event)
+    if handoff is None or not handoff["status_handoff"]:
+        return None, None
     if (
-        handoff is None
-        or not handoff["status_handoff"]
+        provider_time is None
         or not handoff["current"]
         or handoff["state"] != "delivered"
         or handoff["binding"] != binding
         or not current_db(db, account_id, handoff_event)
         or not current_db(db, account_id, handoff["id"])
     ):
-        return None
+        return None, "handoff-unconfirmed"
     delivery = parse_provider_time(handoff["retrieved"])
     answered = min(current["created"], provider_time)
     if delivery is None or delivery > answered or previous["created"] > answered:
-        return None
+        return None, "handoff-unconfirmed"
     focus = json.loads(handoff["status_handoff"])
     target, source = focus["action_id"], focus["source_event"]
     link = db.execute(
@@ -664,14 +667,12 @@ def _text_handoff_followup(store, db, account, current, provider_time, binding):
         "AND m.created BETWEEN ? AND ?",
         (account_id, source, target, current["created"] - _RECENT_WORK_SECONDS, previous["created"]),
     ).fetchone()
-    if (
-        link is None
-        or not current_db(db, account_id, source)
-        or _visible_task(db, account, target) is None
-        or latest_target(db, account_id, target) != target
-    ):
-        return {"status_followup": "selection-changed"}
-    return {"status_target": target, "status_followup": "bound"}
+    if link is None or not current_db(db, account_id, source):
+        return None, "selection-changed"
+    task = _visible_task(db, account, target)
+    if task is None or latest_target(db, account_id, target) != target:
+        return None, "selection-changed"
+    return task, None
 
 
 def capture_followup(store, db, account, event_id, *, provider_time=None, binding=None):
@@ -684,8 +685,13 @@ def capture_followup(store, db, account, event_id, *, provider_time=None, bindin
         return {}
     if current["company_context"] is not None:
         return {}
-    if handoff := _text_handoff_followup(store, db, account, current, provider_time, binding):
-        return handoff
+    if provider_time is not None:
+        prior = _prior_work_turn(db, account["id"], current)
+        handoff, problem = _text_handoff_focus(store, db, account, current, prior, provider_time, binding)
+        if handoff is not None:
+            return {"status_target": handoff["id"], "status_followup": "bound"}
+        if problem == "selection-changed":
+            return {"status_followup": problem}
     plausible, changed = _linked_status_tasks(db, account, current)
     if changed:
         return {"status_followup": "selection-changed"}
@@ -713,7 +719,7 @@ def is_recheck_followup(text):
     return _RECHECK_FOLLOWUP.fullmatch(text.strip().rstrip(".!?").rstrip()) is not None
 
 
-def capture_recheck(db, account, event_id, provider_time):
+def capture_recheck(store, db, account, event_id, *, channel, provider_time=None, binding=None):
     """Bind a request to recheck Google before later turns can change its meaning."""
     from .presence import current_db
     from .revisions import latest_target
@@ -722,16 +728,18 @@ def capture_recheck(db, account, event_id, provider_time):
         current = _owner_turn(db, account, event_id)
     except ProviderError:
         return {}
-    prior = db.execute(
-        "SELECT event_id,created,content FROM messages WHERE account_id=? AND role='user' AND id<=? "
-        "ORDER BY id DESC LIMIT 1",
-        (account["id"], _prior_boundary(current)),
-    ).fetchone()
+    prior = _prior_work_turn(db, account["id"], current)
     if provider_time is not None and (
         provider_time < current["created"] - _RECENT_WORK_SECONDS
         or (prior is not None and prior["created"] > provider_time)
     ):
         return {"recheck_followup": "selection-changed"}
+    if channel == "sms":
+        handoff, problem = _text_handoff_focus(store, db, account, current, prior, provider_time, binding)
+        if problem is not None:
+            return {"recheck_followup": problem}
+        if handoff is not None:
+            return {"recheck_target": handoff["id"]} if _in_family(handoff, _GOOGLE_WRITES) else {}
     if (
         prior is not None
         and prior["created"] >= current["created"] - _RECENT_WORK_SECONDS
@@ -760,7 +768,7 @@ def capture_recheck(db, account, event_id, provider_time):
 
 def capture_spoken_status(store, db, account, event_id, text):
     if is_recheck_followup(text):
-        return capture_recheck(db, account, event_id, provider_time=None)
+        return capture_recheck(store, db, account, event_id, channel="voice")
     if is_followup(text):
         return capture_followup(store, db, account, event_id)
     return None

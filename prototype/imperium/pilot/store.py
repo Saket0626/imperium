@@ -1015,7 +1015,17 @@ class Store:
                     )
                 )
             elif is_recheck_followup(text):
-                payload.update(capture_recheck(db, account, event_id, provider_time))
+                payload.update(
+                    capture_recheck(
+                        self,
+                        db,
+                        account,
+                        event_id,
+                        channel="sms",
+                        provider_time=provider_time,
+                        binding=messages_binding,
+                    )
+                )
             elif (recheck_id := recheck_task_id(text)) is not None:
                 payload["recheck_target"] = recheck_id
             payload.update(self._text_contact_update(db, account, event_id, text, now, provider_time))

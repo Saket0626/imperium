@@ -4089,7 +4089,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         )
         self.assertEqual(http.create_count, 1)
 
-    def test_delivered_gather_handoff_binds_the_first_sms_status_to_spoken_work(self):
+    def gather_work_handoff(self):
         http = self.calendar_fixture()
         self.pilot.sms_adapter.handoff_available = lambda _: True
         self.model.plan = {
@@ -4135,6 +4135,10 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.now += 1
         self.deliver(0)
         self.assertEqual(self.store.task(handoff["tag"])["state"], "delivered")
+        return http, earlier, spoken
+
+    def test_delivered_gather_handoff_binds_the_first_sms_status_to_spoken_work(self):
+        http, earlier, spoken = self.gather_work_handoff()
         self.now += 1
         model_calls = len(self.model.contexts)
         self.sms("Any update?", "status-after-gather-handoff")
@@ -4147,6 +4151,41 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(self.store.task(earlier["id"])["state"], "proposed")
         self.assertEqual(http.calls, [])
         self.assertEqual(len(self.model.contexts), model_calls)
+
+    def test_delivered_gather_handoff_rechecks_only_the_spoken_gmail_send(self):
+        http, earlier, spoken = self.gather_work_handoff()
+        action = spoken["id"]
+        self.now += 1
+        http.fail_send = "after"
+        self.assertTrue(self.store.approve("owner", action))
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(http.send_count, 1)
+        calls_at, replies_at, model_calls = len(http.calls), len(self.payloads), len(self.model.contexts)
+
+        self.pilot.store = self.store = Store(self.store.path, clock=lambda: self.now)
+        self.sms("Please check Google again.", "recheck-after-gather-handoff")
+        turn = identity("owner", "conversation", "recheck-after-gather-handoff")
+        self.assertEqual(self.store.task(turn)["args"].get("recheck_target"), action)
+        self.drain()
+        self.sms("Please check Google again.", "recheck-after-gather-handoff")
+        self.drain()
+        self.assertEqual([method for method, _, _ in http.calls[calls_at:]], ["GET", "GET"])
+        verified = self.store.task(action)
+        self.assertEqual(verified["state"], "verified")
+        self.assertEqual(self.store.task(earlier["id"])["state"], "proposed")
+        self.assertEqual(len(self.model.contexts), model_calls)
+        replies = self.payloads[replies_at:]
+        self.assertTrue(all(self.store.task(item["tag"])["parent"] == turn for item in replies), replies)
+        self.assertIn("Sent folder", " ".join(item["text"] for item in replies))
+        self.deliver(replies_at)
+        self.assertTrue(all(self.store.task(item["tag"])["state"] == "delivered" for item in replies))
+        [sent] = http.messages
+        message = http.parsed(sent)
+        self.assertEqual(str(message["To"]), "crew@example.test")
+        self.assertEqual(str(message["Subject"]), "Radio check")
+        self.assertEqual(message.get_content().rstrip("\r\n"), "Ready.")
+        self.assertEqual(http.send_count, 1)
 
     def gather_mail_recipient_handoff(self):
         http = self.calendar_fixture()

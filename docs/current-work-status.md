@@ -1,5 +1,56 @@
 # Current work status across text and voice
 
+## Recheck spoken work from the first handoff text
+
+“Check Google again” can use the action carried by a delivered voice-to-text
+handoff. The host checks the preceding voice turn, the authenticated text
+route, delivery time, the action link and revisions at intake. An early
+text or a different route asks for an exact task rather than selecting
+other work. A matching, non-Google action leaves the recheck unspecified.
+The existing worker still checks the active account, route and exact
+operation before a read. The recheck grants no approval and makes no
+external write.
+
+The `c0b9eb1` package asked which action the owner meant in both the
+signed Gather/SMS and RCS fixtures. In the updated Gather fixture an
+explicit local fixture approval submitted the spoken Gmail draft once.
+Gmail saved the exact message before the send response timed out. After
+the journal reopened, the first handset fixture text made two Google
+GETs, verified that exact Sent item, and received a matching delivery
+callback for the result. The unrelated draft stayed proposed. A
+duplicate incoming recheck made no further reads or sends.
+
+In the RCS fixture the same wording selected the spoken pending draft
+and reported that it was waiting for exact approval, with zero Google
+requests. An early RCS input and an SMS input on a different route
+both left the recheck unbound. None of these cases needed another
+model call to interpret the recheck.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-handoff-google-recheck
+$prior = (Get-Item .vance/wheels/voice-handoff-work-status/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/voice-handoff-google-recheck/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$focus = '-k','voice_handoff_recheck','-k','delivered_gather_handoff_rechecks_only','test_pilot_rbm.RbmTests','test_pilot_bandwidth_voice.BandwidthVoiceTests'
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -q @focus
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q @focus
+& $python -m unittest -q test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_bandwidth_integration test_pilot_google_review test_pilot_sms_parts
+& $python -m unittest -q test_pilot_reply_evidence test_pilot_context_handoff test_pilot_revisions test_pilot_privacy test_pilot_status_benchmark test_pilot_local_voice test_pilot_voice_service test_pilot_voice_contention
+& $python -m unittest -q -k handoff -k recheck -k priority_mute test_pilot_bandwidth_voice.BandwidthVoiceTests
+& $python -m unittest -q test_pilot_google
+```
+
+Evidence comes from signed transport fixtures and an isolated Gmail
+fixture. Owner runtime disabled, $0. Live handset and phone acceptance
+still require Bandwidth outbound authorization and an actual owner test.
+All 680 targeted packaged tests passed. The four focused tests passed in
+three runs. Ruff, formatting, targeted mypy, compilation and dependency
+checks passed. All 160 packaged runtime files matched source. The
+protected owner database and configuration hashes matched.
+
 ## Carry the spoken task into the first text status question
 
 When “text me instead” follows a voice turn with one saved action, the

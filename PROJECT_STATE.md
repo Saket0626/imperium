@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — recheck spoken work from text
+
+- The first timely text on the route that received the voice handoff can
+  use the spoken action for an explicit Google recheck. Without matching
+  delivery it asks which action to check.
+- The signed Gather/SMS rehearsal recovered one exact fixture Gmail
+  message after a send timeout and restart, with two reads and no replay.
+  The signed RCS rehearsal kept an unapproved draft pending. An early
+  text and a different text route made no Google requests.
+- All 680 targeted packaged tests passed. Owner runtime disabled, $0.
+  The live handset and call remain gated by outbound authorization.
+  See [recheck evidence](docs/current-work-status.md#recheck-spoken-work-from-the-first-handoff-text).
+
 ## Active increment — carry the spoken task into text status
 
 - A delivered voice handoff can bind the first short status question on
