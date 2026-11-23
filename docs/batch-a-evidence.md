@@ -1124,6 +1124,36 @@ Use a fresh output name for each replay. The evidence covers local
 model decisions and simulated delivery. The 403 and the live carrier
 acceptance gate below retain their scope.
 
+### Rehearse the launch sequence with the current local model
+
+The `4548dbb` package ran 12 signed Bandwidth fixture turns and
+reconciled 27 fixture delivery callbacks using the pinned Qwen3-4B
+model on the Intel Vulkan setup. It recalled the earlier workshop
+name, read the exact fixture Calendar window, and preserved the
+recipient and subject through the Friday correction. The old approval
+created zero sends. A fresh approval verified the corrected email in
+the fixture Sent folder. A distinct follow-up reported uncertainty
+after a failed verification read, and repeating approval sent nothing
+else. The turn journal showed Google verification for the Calendar
+lookup and corrected email and an uncertain state for the follow-up.
+
+There were five model turns. The first conversational reply took
+14.81 s, recall took 8.14 s, the draft took 15.74 s, the correction
+took 24.48 s and the follow-up took 20.89 s. The host handled the
+Calendar proposal and approval without inference. Each timing is one
+local observation. The model listener closed. There were zero live
+provider requests during the rehearsal, and spending was $0.
+
+```powershell
+$wheel = Get-Item .vance/wheels/launch-turn-journal/vance_pilot-0.1.0-py3-none-any.whl
+$parser = Get-Item .vance/mac-typedstream/*.whl
+$env:PYTHONPATH = "$($wheel.FullName);$($parser.FullName);prototype/tests;ops"
+.\.vance\activity-env\Scripts\python.exe -u .vance/probe-current-bandwidth-handset.py --managed-catalog --followup
+```
+
+The private report is in `.vance/handset-current-qwen-v25/report.json`.
+Bandwidth's technical response and actual handset delivery remain open.
+
 ## Rehearse the complete Bandwidth text thread
 
 The same synthetic owner thread now exercises route verification,
