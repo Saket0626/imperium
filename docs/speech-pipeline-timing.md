@@ -1,5 +1,76 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Trim silence after a Windows-rendered phone reply
+
+The mounted Bandwidth voice service now trims trailing digital silence from
+the Windows SAPI render before it starts sending the reply. It recognizes
+both G.711 μ-law zero encodings and retains up to 40 ms of that padding.
+The leading audio, all nonzero samples and interior pauses are preserved.
+Short endings and all-silent renders are returned unchanged. Raw rendering
+remains available to local harnesses. Existing cancellation and review checks
+still govern each turn and external action.
+
+The exploratory edit shortened both edges. A matched Zira clock replay
+then lost the word “it's” in the offline decoder, and a separate decode
+of the same render reproduced the lost word. Keeping the original
+leading audio recovered the verified opening in all final phone replays.
+The 18-render comparison used two installed voices, three speeds and
+three phrases. The production shape retained an identical prefix through
+the last nonzero sample in every render. It removed 499–872.5 ms of
+trailing silence.
+
+Four signed, paced synthetic clock replays per wheel used the same input
+bytes. The previous wheel ran on both sides of the two updated groups.
+P95 uses nearest rank. The receiver's first-word time is the arrival of
+the packet with the independently recognized word's end. Physical playback
+requires a separate measurement.
+
+| Measurement | Previous median / p95 | Updated median / p95 |
+| --- | ---: | ---: |
+| Submitted reply audio | 3,234 / 3,254 ms | 2,569 / 2,604 ms |
+| First-to-last packet submission span | 3,328 / 3,422 ms | 2,680 / 2,703 ms |
+| Estimated caller speech end to first verified word packet | 1,079 / 1,104 ms | 1,071 / 1,131 ms |
+
+The gain is at the end of the reply. The first word remained above the
+one-second target in this sample. Carrier and listener verification remain
+open. The owner runtime stayed disabled and spending was $0.
+
+One paired Calendar rehearsal per build used identical input bytes. Both
+made two playback clears, prepared the Friday replacement, and made one
+verified fixture booking after exact approval. Both sent the same fixture
+follow-up. The receiver matched the replacement, progress, side answer
+and verified status openings in each build. The interrupted original draft
+missed the opening grade in both. A separate native mount check used the
+PIN, received synthesized clock packets and closed its loopback listeners
+cleanly.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-silence-tail
+$prior = (Get-Item .vance/wheels/bandwidth-receipt-selection-final/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/phone-silence-tail/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+foreach ($run in @('previous-a','trimmed-a','trimmed-b','previous-b')) {
+    $arm = ($run -split '-')[0]
+    $build = if ($arm -eq 'previous') { $prior } else { $wheel }
+    $env:PYTHONPATH = "$build;prototype/tests;ops"
+    & $python -u .vance/probe-phone-silence-padding.py $arm ".vance/NEW-phone-silence-$run.json"
+}
+foreach ($arm in @('previous','trimmed')) {
+    $build = if ($arm -eq 'previous') { $prior } else { $wheel }
+    $env:PYTHONPATH = "$build;prototype/tests;ops"
+    & $python -u .vance/probe-phone-silence-padding.py $arm ".vance/NEW-phone-silence-work-$arm.json" --work
+}
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_windows_phone_synth test_pilot_voice_service test_pilot_local_voice test_pilot_voice_endpoint test_pilot_recognition_worker test_pilot_voice_analysis test_pilot_phone_echo test_pilot_voice_interruption test_pilot_voice_capture test_pilot_voice_worker_storage
+& $python -m unittest -q -k mounted -k mount_validates -k synthesis -k streamed_calendar -k streamed_correction -k handoff -k streamed_listen test_pilot_bandwidth_voice
+```
+
+The final wheel passed 295 tests. The four focused checks passed in three
+additional packaged runs. Ruff, targeted typing, compilation and dependency
+checks passed, and all 160 runtime files matched source. Evidence is indexed
+in `.vance/phone-silence-tail-evidence.json`.
+
 ## Keep Windows synthesis ready after interrupting an unfinished reply
 
 VANCE can cancel an active Windows speech render and keep the worker for

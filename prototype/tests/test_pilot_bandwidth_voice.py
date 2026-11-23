@@ -5685,7 +5685,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                         side_effect=recognizer,
                     )
                 )
-                stack.enter_context(
+                factory = stack.enter_context(
                     patch(
                         "imperium.pilot.windows_phone_synth.WindowsPhoneSynthesizer",
                         return_value=nullcontext(synthesize),
@@ -5694,6 +5694,8 @@ class BandwidthVoiceTests(unittest.TestCase):
             mounted = stack.enter_context(
                 self.services.mounted_bandwidth_ingress(options, private_port=self.port)
             )
+            if not native:
+                factory.assert_called_once_with(trim_trailing_padding=True)
             stop = self.start_loopback(mounted=mounted)
             stack.callback(stop)
             link = self.pin_link()
@@ -5932,7 +5934,8 @@ class BandwidthVoiceTests(unittest.TestCase):
             stopped = []
 
             @contextmanager
-            def synth():
+            def synth(*, trim_trailing_padding):
+                self.assertTrue(trim_trailing_padding)
                 try:
                     yield SimpleNamespace(prepare=lambda: None)
                 finally:

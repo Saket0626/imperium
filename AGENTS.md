@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Windows phone reply evidence in docs/speech-pipeline-timing.md.
+  The mounted stream retains the original lead-in and speech and trims
+  only excess trailing digital silence. Both Calendar fixtures kept the
+  same approval and verified result. Owner disabled, $0.
+
 - Latest Bandwidth receipt evidence in docs/bandwidth-provider.md.
   Early terminal callbacks are held by attempt and native ID after the
   final request check. A validated response selects the matching receipt.

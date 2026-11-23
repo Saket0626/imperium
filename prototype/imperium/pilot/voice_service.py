@@ -782,7 +782,7 @@ class VoiceServices:
         runtime = self.runtimes[callbacks["account"]]
         model = Model(settings["vosk_model"])
         keypad_stop = settings.get("keypad_stop", False)
-        with WindowsPhoneSynthesizer() as synthesize:
+        with WindowsPhoneSynthesizer(trim_trailing_padding=True) as synthesize:
             synthesize.prepare()
             with BandwidthStreamIngress(
                 runtime,

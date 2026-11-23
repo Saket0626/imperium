@@ -42,7 +42,12 @@ for line in sys.stdin.buffer:
         sys.stdout.buffer.flush()
         continue
     prefix = (str(request["id"]) + ":").encode("ascii")
-    sys.stdout.buffer.write(prefix + b64encode(line) + b"\n")
+    audio = {
+        "Padded fixture": b"\x7f\xff" * 400 + b"\xfe\xff\x7f\x7e" + b"\xff\x7f" * 3000,
+        "Short edges fixture": b"\xff\x7e\xff",
+        "Silent fixture": b"\xff\x7f" * 500,
+    }.get(text, line)
+    sys.stdout.buffer.write(prefix + b64encode(audio) + b"\n")
     sys.stdout.buffer.flush()
 """
 
@@ -64,6 +69,19 @@ class WindowsPhoneSynthesisTests(unittest.TestCase):
         launch_patch = patch.object(speech, "_launch", side_effect=launch)
         launch_patch.start()
         self.addCleanup(launch_patch.stop)
+
+    def test_phone_render_trims_only_the_trailing_padding(self):
+        token = Cancellation()
+        padded = {"text": "Padded fixture", "voice": {}}
+        body = b"\xfe\xff\x7f\x7e"
+        with speech.WindowsPhoneSynthesizer() as raw:
+            self.assertEqual(raw(padded, token), b"\x7f\xff" * 400 + body + b"\xff\x7f" * 3000)
+        with speech.WindowsPhoneSynthesizer(trim_trailing_padding=True) as phone:
+            self.assertEqual(phone(padded, token), b"\x7f\xff" * 400 + body + b"\xff\x7f" * 160)
+            self.assertEqual(phone({"text": "Short edges fixture", "voice": {}}, token), b"\xff\x7e\xff")
+            self.assertEqual(phone({"text": "Silent fixture", "voice": {}}, token), b"\xff\x7f" * 500)
+            self.assertEqual(phone(padded, token), b"\x7f\xff" * 400 + body + b"\xff\x7f" * 160)
+            self.assertEqual(len(self.started), 2)
 
     def test_reuses_the_process_and_keeps_the_request_as_data(self):
         text = "Say Jos\u00e9.\nNo new request."

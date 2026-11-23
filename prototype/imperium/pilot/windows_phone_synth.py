@@ -21,6 +21,8 @@ _MAX_AUDIO = 8000 * 45
 _MAX_LINE = (_MAX_AUDIO + 2) // 3 * 4 + 16
 _TIMEOUT = 10
 _CANCEL_GRACE = 0.15
+_TRAILING_SILENCE_SAMPLES = 320  # 40 ms at the phone sample rate
+_MULAW_ZERO = b"\xff\x7f"
 _ACCENTS = {"british english": "en-GB", "american english": "en-US", "australian english": "en-AU"}
 _SCRIPT = """
 $ErrorActionPreference = 'Stop'
@@ -145,6 +147,13 @@ def _cancel_exchange(process, request, result, sent):
     return acknowledged.result(timeout=_CANCEL_GRACE)
 
 
+def _trim_silence_padding(audio: bytes) -> bytes:
+    speech_end = len(audio.rstrip(_MULAW_ZERO))
+    if not speech_end or len(audio) - speech_end <= _TRAILING_SILENCE_SAMPLES:
+        return audio
+    return audio[: speech_end + _TRAILING_SILENCE_SAMPLES]
+
+
 class WindowsPhoneSynthesizer:
     """One in-memory SAPI worker and one pending request, with owned cancellation.
 
@@ -152,12 +161,13 @@ class WindowsPhoneSynthesizer:
     and is responsible for transport pacing and playback evidence.
     """
 
-    def __init__(self):
+    def __init__(self, *, trim_trailing_padding: bool = False):
         self._guard = Lock()
         self._serial = Lock()
         self._closed = False
         self._process: subprocess.Popen[bytes] | None = None
         self._sequence = 0
+        self._trim_trailing_padding = trim_trailing_padding
 
     def __enter__(self):
         return self
@@ -275,6 +285,6 @@ class WindowsPhoneSynthesizer:
                 cancellation.check()
                 if self._process is not process:
                     raise RuntimeError("local-speech-closed")
-                return audio
+                return _trim_silence_padding(audio) if self._trim_trailing_padding else audio
         finally:
             self._serial.release()

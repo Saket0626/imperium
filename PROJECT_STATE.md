@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — shorten the silent tail of phone replies
+
+- The mounted Windows speech path keeps the lead-in, speech and interior
+  pauses. It removes trailing digital silence beyond 40 ms.
+- Eight signed Vosk and SAPI clock replays recovered the same opening.
+  The median submitted audio was 665 ms shorter. First-word receipt time
+  stayed above one second. Both Calendar rehearsals kept the same Friday
+  booking and follow-up under exact approval.
+- The final wheel passed 295 tests. Physical playback remains open.
+  Owner runtime disabled, $0. See [phone timing evidence](docs/speech-pipeline-timing.md#trim-silence-after-a-windows-rendered-phone-reply).
+
 ## Active increment — match early SMS delivery to the accepted ID
 
 - The configured SMS worker journals a bounded set of early callbacks and
