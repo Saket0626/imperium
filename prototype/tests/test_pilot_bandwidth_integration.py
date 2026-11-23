@@ -2388,10 +2388,12 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(pilot.run_once())
         self.assertEqual(len(session.calls), sends)
 
-    def reconciled_action_notice_fixture(self, *, multipart=False, with_review=False):
+    def action_notice_fixture(self, *, multipart=False, with_review=False, verified=False):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
         args = {"to": "crew@example.test", "subject": "Fixture notice", "body": "The slides are ready."}
+        if multipart and verified:
+            args["subject"] = "Trip notes and a summary of the reviewed changes"
         self.store.grant("owner", "gmail.send", args, self.now + 3600)
         tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
         tokens.save(
@@ -2406,7 +2408,8 @@ class BandwidthIntegrationTests(unittest.TestCase):
             },
         )
         mailbox = GoogleHTTP()
-        mailbox.fail_send = "after"
+        if not verified:
+            mailbox.fail_send = "after"
         connector = GoogleConnector("owner", tokens, session=mailbox, clock=lambda: self.now)
         google = Pilot(
             self.store,
@@ -2433,7 +2436,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 self.assertEqual(self.store.task(sent["id"])["state"], "delivered")
                 self.now += 11
             self.assertTrue(self.store.approve("owner", action))
-        if multipart:
+        if multipart and not verified:
             finish = self.store.finish
 
             def long_notice(task, state, **options):
@@ -2447,11 +2450,11 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 google._run_task(self.store.claim())
         else:
             google._run_task(self.store.claim())
-        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(self.store.task(action)["state"], "verified" if verified else "uncertain")
         self.assertEqual(mailbox.send_count, 1)
         notice = self.store.claim()
         self.assertEqual((notice["kind"], notice["parent"]), ("sms", action))
-        self.assertIn("couldn't verify", notice["args"]["body"])
+        self.assertIn("I sent your email" if verified else "couldn't verify", notice["args"]["body"])
         if multipart:
             with self.store.db() as db:
                 self.assertIsNotNone(
@@ -2494,9 +2497,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(pilot.run_once())
 
     def test_reconciled_action_notice_is_refreshed_before_sms_pickup(self):
-        action, notice, mailbox, reconcile = self.reconciled_action_notice_fixture(
-            multipart=True, with_review=True
-        )
+        action, notice, mailbox, reconcile = self.action_notice_fixture(multipart=True, with_review=True)
         reviews = [part["tag"] for part in self.payloads]
         self.assertTrue(reviews)
         reconcile()
@@ -2509,7 +2510,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertTrue(all(self.store.task(part)["state"] == "delivered" for part in reviews))
 
     def test_reconciled_action_notice_is_refreshed_without_an_sms_post_after_oauth(self):
-        _, notice, mailbox, reconcile = self.reconciled_action_notice_fixture()
+        _, notice, mailbox, reconcile = self.action_notice_fixture()
 
         def during_oauth():
             self.assertEqual(self.store.task(notice["id"])["stage"], "issuing")
@@ -2526,7 +2527,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assert_reconciled_notice(pilot, session, mailbox)
 
     def test_reconciled_action_notice_retires_only_unsent_suffix_after_first_part(self):
-        action, notice, mailbox, reconcile = self.reconciled_action_notice_fixture(multipart=True)
+        action, notice, mailbox, reconcile = self.action_notice_fixture(multipart=True)
         self.pilot._run_task(notice)
         submitted = self.store.task(notice["id"])
         self.assertEqual(submitted["state"], "submitted")
@@ -2552,7 +2553,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(mailbox.send_count, 1)
 
     def test_reconciled_action_notice_is_withheld_if_receipt_disappears_during_oauth(self):
-        action, notice, mailbox, reconcile = self.reconciled_action_notice_fixture()
+        action, notice, mailbox, reconcile = self.action_notice_fixture()
         reconcile()
         self.pilot._run_task(notice)
         replacement = self.store.claim()
@@ -2570,6 +2571,60 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(self.store.task(replacement["id"])["error"], "status-no-longer-current")
         self.assertFalse(pilot.run_once())
         self.assertEqual(mailbox.send_count, 1)
+
+    def test_verified_action_notice_stops_when_receipt_disappears_during_oauth(self):
+        action, notice, mailbox, _ = self.action_notice_fixture(verified=True, with_review=True)
+        before = list(mailbox.calls)
+
+        def remove_receipt():
+            self.assertEqual(self.store.task(notice["id"])["stage"], "issuing")
+            with self.store.db() as db:
+                db.execute("UPDATE tasks SET result=NULL WHERE id=?", (action,))
+
+        pilot, session = self.configured_status_transport(remove_receipt)
+        pilot._run_task(notice)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        saved = self.store.task(notice["id"])
+        self.assertEqual((saved["state"], saved["error"]), ("cancelled", "status-no-longer-current"))
+        self.assertFalse(pilot.run_once())
+        self.assertEqual(mailbox.calls, before)
+        self.assertEqual(mailbox.send_count, 1)
+        self.assertEqual(mailbox.parsed("sent1")["To"], "crew@example.test")
+
+    def test_unchanged_verified_action_notice_uses_its_original_outbox_id(self):
+        _, notice, mailbox, _ = self.action_notice_fixture(verified=True)
+        before = list(mailbox.calls)
+        pilot, session = self.configured_status_transport(lambda: None)
+        pilot._run_task(notice)
+        payloads = [kw["json"] for url, kw in session.calls if url == BUILD_URL.format(account="1234567")]
+        self.assertEqual(len(payloads), 1)
+        self.assertEqual(payloads[0]["tag"], notice["id"])
+        self.assertEqual(payloads[0]["text"], notice["args"]["body"])
+        self.assertEqual(self.store.task(notice["id"])["state"], "submitted")
+        self.assertEqual(mailbox.calls, before)
+
+    def test_verified_action_notice_retires_only_unsent_suffix_when_receipt_disappears(self):
+        action, notice, mailbox, _ = self.action_notice_fixture(verified=True, multipart=True)
+        before = list(mailbox.calls)
+        self.pilot._run_task(notice)
+        first = self.store.task(notice["id"])
+        self.assertEqual(first["state"], "submitted")
+        self.assertEqual(len(self.payloads), 1)
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET result=NULL WHERE id=?", (action,))
+        self.now += 11
+        self.assertTrue(self.pilot.run_once())
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(len(self.payloads), 1)
+        delivered = self.terminal(first["id"], receipt=first["result"]["external_id"])
+        self.assertEqual(self.post([delivered, delivered]), "200 OK")
+        self.assertEqual(self.store.task(first["id"])["state"], "delivered")
+        with self.store.db() as db:
+            suffix = db.execute(
+                "SELECT state,error FROM tasks WHERE sms_previous=?", (first["id"],)
+            ).fetchone()
+        self.assertEqual(tuple(suffix), ("cancelled", "status-no-longer-current"))
+        self.assertEqual(mailbox.calls, before)
 
     def test_configured_status_retires_only_unsent_suffix_if_receipt_changes_during_oauth(self):
         target, original = self.status_batch()

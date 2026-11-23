@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — recheck direct Google write confirmations
+
+- A direct or reconciled Gmail or Calendar write confirmation still
+  needs its receipt and bound route at the last text dispatch check.
+  Existing queued confirmations use the same check.
+- Three signed SMS and RCS fixtures reproduced stale submissions on
+  the prior wheel. The updated worker withheld those sends. A multipart
+  prefix retained its receipt, and a valid confirmation kept its ID.
+- The final wheel passed 659 related tests. Nine focused checks passed
+  three packaged reruns.
+- A separate Gmail fixture with a 74-character subject accepted one
+  send and stayed uncertain. The MIME serializer placed the entire
+  subject on its first continuation line, and the parser retained the
+  continuation space. Evidence is in
+  `.vance/gmail-folded-subject-shapes.json`. Recover this write using
+  exact header verification and read-only reconciliation.
+- Owner runtime disabled, $0. The recorded Bandwidth HTTP 403 still gates
+  handset acceptance. See [receipt evidence](docs/receipt-grounded-replies.md#recheck-ordinary-google-write-confirmations).
+
 ## Active increment — recover a correction after a saved Google rejection
 
 - A held action with an exact journaled HTTP 429 is marked failed.

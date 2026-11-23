@@ -2952,10 +2952,10 @@ class Store:
         ).fetchone()
         digest = task["args"].get("status_reply_digest")
         if parent is None:
-            action_reply = self._reconciled_action_reply(db, task, row)
+            action_reply = self._verified_action_reply(db, task, row, digest)
             if action_reply is None:
                 return False
-            action, reply, parts = action_reply
+            action, reply, parts, digest = action_reply
             return self._replace_stale_status_reply(
                 db, task, row, action, reply, digest, before_post=before_post, action_parts=parts
             )
@@ -3004,8 +3004,8 @@ class Store:
             db, task, row, origin_task, reply, digest, before_post=before_post
         )
 
-    def _reconciled_action_reply(self, db, task, row):
-        """Refresh an existing action notice from a current, exact reconciliation receipt."""
+    def _verified_action_reply(self, db, task, row, digest):
+        """Recheck a direct or reconciled write notice against the saved action and receipt."""
         from .presence import current_db
         from .profiles import effective_profile
         from .provider_time import parse_provider_time
@@ -3016,13 +3016,19 @@ class Store:
             return None
         account_id, action_id = task["account_id"], task["parent"]
         verified = db.execute(
-            "SELECT t.args,t.result,t.approval_binding FROM tasks t WHERE t.id=? AND t.account_id=? "
-            "AND t.kind='action' AND t.epoch=? AND t.state='verified' AND t.result IS NOT NULL "
+            "SELECT t.args,t.result,t.approval_binding,t.action_digest,t.state,m.content FROM tasks t "
+            "LEFT JOIN messages m ON m.account_id=t.account_id AND m.event_id=t.id "
+            "AND m.role='assistant' AND m.journal_reply=1 "
+            "WHERE t.id=? AND t.account_id=? AND t.kind='action' AND t.epoch=? "
+            "AND json_extract(t.args,'$.name') IN ('gmail.send','gmail.reply','calendar.create','calendar.update') "
             "AND EXISTS(SELECT 1 FROM activity a WHERE a.task_id=t.id AND a.account_id=t.account_id "
-            "AND a.event='verified' AND json_extract(a.detail,'$.reconciled')=1)",
+            "AND a.event='verified')",
             (action_id, account_id, task["epoch"]),
         ).fetchone()
-        replacement = task["args"].get("reconciled_action_notice") is True
+        replacement = any(
+            task["args"].get(marker) is True
+            for marker in ("action_outcome_notice", "reconciled_action_notice")
+        )
         if verified is None and not replacement:
             return None
         # The original key is stable across older builds. The graph excludes the review itself.
@@ -3031,7 +3037,8 @@ class Store:
             for part in db.execute(
                 "WITH RECURSIVE parts(id) AS (SELECT :first UNION SELECT id FROM tasks "
                 "WHERE kind='sms' AND account_id=:account AND parent=:action "
-                "AND json_extract(args,'$.reconciled_action_notice')=1 "
+                "AND (json_extract(args,'$.action_outcome_notice')=1 "
+                "OR json_extract(args,'$.reconciled_action_notice')=1) "
                 "UNION SELECT t.id FROM tasks t JOIN parts p ON t.sms_previous=p.id "
                 "WHERE t.kind='sms' AND t.account_id=:account AND t.parent=:action) SELECT id FROM parts",
                 {
@@ -3045,22 +3052,25 @@ class Store:
             return None
         part_ids = encode(parts)
         action = {"account_id": account_id, "id": action_id}
-        # A replacement must still have its receipt at the last dispatch check.
-        missing = (action, None, part_ids) if replacement else None
-        if verified is None or not current_db(db, account_id, action_id):
+        missing = (action, None, part_ids, digest)
+        if verified is None or verified["state"] != "verified" or not current_db(db, account_id, action_id):
             return missing
-        args, receipt = json.loads(verified["args"]), json.loads(verified["result"])
+        try:
+            args, receipt = json.loads(verified["args"]), json.loads(verified["result"] or "null")
+        except (TypeError, ValueError):
+            return missing
         if (
             not isinstance(args, dict)
             or not isinstance(args.get("name"), str)
             or not isinstance(args.get("arguments"), dict)
-            or not isinstance(receipt, dict)
-            or not receipt_matches({"args": args}, receipt)
+            or verified["action_digest"] not in (None, _action_digest(account_id, action_id, args))
+            or (verified["approval_binding"] or args.get("messages_binding"))
+            != task["args"].get("messages_binding")
         ):
             return missing
-        received = parse_provider_time(receipt["retrieved_at"])
-        if received is None or received > self.clock() + 1:
-            return missing
+        received = parse_provider_time(receipt.get("retrieved_at")) if isinstance(receipt, dict) else None
+        if received is None or received > self.clock() + 1 or not receipt_matches({"args": args}, receipt):
+            receipt = None
         reply = render_receipt(
             args["name"],
             receipt,
@@ -3068,7 +3078,14 @@ class Store:
             profile=effective_profile(json.loads(row["preferences"]), "sms"),
             timezone=row["timezone"],
         )
-        return action | {"args": args, "approval_binding": verified["approval_binding"]}, reply, part_ids
+        if digest is None and isinstance(verified["content"], str):
+            digest = _reply_digest(verified["content"])
+        # An honest fallback already in the outbox is safe to deliver.
+        # A stale confirmation must never be sent under the fallback's wording.
+        if receipt is None and _reply_digest(reply) != digest:
+            return missing
+        action |= {"args": args, "approval_binding": verified["approval_binding"]}
+        return action, reply, part_ids, digest
 
     def _replace_stale_status_reply(
         self, db, task, row, origin, reply, digest, *, before_post, action_parts=None
@@ -3115,7 +3132,7 @@ class Store:
         if replace:
             metadata = {"status_reply_digest": updated}
             if action_parts is not None:
-                metadata["reconciled_action_notice"] = True
+                metadata["action_outcome_notice"] = True
             self._enqueue_reply(
                 db,
                 origin,

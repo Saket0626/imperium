@@ -1,5 +1,53 @@
 # Work status and actionless model replies
 
+## Recheck ordinary Google write confirmations
+
+Before sending a Gmail or Calendar write confirmation, the outbox
+checks the saved action, receipt, account scope and original route.
+This covers confirmations from the normal action worker and from
+reconciliation, including replies queued by the earlier release.
+The saved reply supplies the comparison digest for an older queue
+entry. A confirmation with current evidence keeps its original
+outbox ID. A missing or mismatched receipt retires the unsent reply.
+An already queued reply that honestly reports unverified evidence can
+still go out if its saved wording matches the canonical uncertainty reply.
+If a multipart text has started, the issued prefix keeps its delivery
+evidence and only the unsent suffix is retired.
+
+The previous wheel sent an ordinary Gmail confirmation through
+Bandwidth after its receipt disappeared during OAuth. It also sent
+an RCS confirmation after a fixture changed the saved recipient. A
+third case posted the remaining SMS part after the receipt was
+removed. The updated wheel withheld all three stale submissions.
+The Gmail fixture contained one exact message, and the rechecks made
+no further Gmail requests. The multipart prefix still accepted its
+duplicate signed delivery callback. The unchanged control used its
+original outbox ID and text.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/calendar-correction-rate-limit/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -q -k verified_action_notice test_pilot_bandwidth_integration test_pilot_rbm_runtime
+
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/verified-action-outbox-final
+$wheel = (Get-Item .vance/wheels/verified-action-outbox-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k exact_sms_approval_then_provider_evidence -k verified_action_notice -k reconciled_action_notice test_pilot_service test_pilot_bandwidth_integration test_pilot_rbm_runtime
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_messages test_pilot_mac_messages test_pilot_sms_parts test_pilot_service
+& $python -m unittest -q test_pilot_privacy test_pilot_presence test_pilot_context_handoff test_pilot_reply_evidence test_pilot_receipts test_pilot_google test_pilot_google_review test_pilot_revisions test_pilot_voice_service
+& $python -m unittest -q -k calendar -k gmail -k receipt test_pilot_bandwidth_voice
+```
+
+The final wheel passed 659 related tests, including 57 signed phone
+cases. Nine focused checks passed three additional runs. Lint,
+formatting, targeted Store typing, compilation and dependency
+checks passed. All 160 packaged runtime files matched source. The
+private record is `.vance/verified-action-outbox-evidence.json`.
+Owner runtime disabled, $0. The saved Bandwidth 403 still gates live
+handset delivery.
+
 ## Recheck text replies at the provider send boundary
 
 The worker checks a reserved reply again after transport setup. Direct

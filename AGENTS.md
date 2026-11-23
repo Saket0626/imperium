@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest direct write receipt evidence in docs/receipt-grounded-replies.md.
+  Text delivery rechecks ordinary Google confirmations against the saved
+  receipt and route. The issued prefix of a multipart text keeps its
+  delivery evidence. Owner disabled, $0.
+
 - Latest rate-limited correction evidence in docs/action-corrections.md.
   The original write's saved 429 can release a correction for a fresh
   exact review. The old approval cannot dispatch it. Owner disabled, $0.

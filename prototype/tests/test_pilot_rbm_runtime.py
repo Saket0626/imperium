@@ -22,12 +22,14 @@ from imperium.pilot import contacts
 from imperium.pilot.bandwidth import BandwidthAdapter
 from imperium.pilot.company_controls import configure, settings
 from imperium.pilot.cli import main
+from imperium.pilot.contracts import Evidence
 from imperium.pilot.config import build
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import EncryptedTokenStore
 from imperium.pilot.policy import contact_decision
 from imperium.pilot.privacy import erase_company
 from imperium.pilot.rbm_runtime import RbmSessions, TesterCache, inspect_readiness
+from imperium.pilot.receipts import render_receipt
 from imperium.pilot.service import Application, WebhookIngress
 from imperium.pilot.store import Store, utc
 from test_pilot_rbm import AGENT, OTHER, OWNER, TOKEN
@@ -1175,6 +1177,10 @@ class RbmRuntimeTests(unittest.TestCase):
                         self.assertFalse(self.store.account("owner")["enabled"])
                     elif during_oauth == "status":
                         self.assertTrue(self.store.cancel("owner", work["id"]))
+                    elif during_oauth == "receipt-mismatch":
+                        receipt["data"]["to"] = "different@example.test"
+                        with self.store.db() as db:
+                            db.execute("UPDATE tasks SET result=? WHERE id=?", (json.dumps(receipt), action))
                     elif during_oauth == "review-corrected":
                         correction = self.text(
                             "fixture-sdk-correction", f'REVISE {action}: subject exactly: "Friday"'
@@ -1239,6 +1245,39 @@ class RbmRuntimeTests(unittest.TestCase):
                 operation = stale["id"]
                 worker._run_task(stale, status_only=True)
                 worker.run_once()  # A refreshed reply can be ready after the transport check.
+            elif during_oauth == "receipt-mismatch":
+                incoming = self.text("sdk-write-result-source", "Email the review to sam@example.test.")
+                self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
+                turn = self.store.claim()
+                name = "gmail.send"
+                args = {"to": "sam@example.test", "subject": "Review", "body": "The exact note."}
+                action = self.store.enqueue(
+                    "owner", "action", {"name": name, "arguments": args}, "sdk-write", parent=turn["id"]
+                )
+                self.assertTrue(self.store.finish(turn, "verified"))
+                work = self.store.claim()
+                self.assertEqual(work["id"], action)
+                self.assertTrue(self.store.mark_issuing(work))
+                receipt = Evidence(
+                    "google",
+                    name,
+                    "sent-id",
+                    utc(self.store.clock()),
+                    {
+                        "status": "verified-in-sent-mailbox",
+                        "to": args["to"],
+                        "subject": args["subject"],
+                        "message_id": "sent-id",
+                        "thread_id": "thread-id",
+                    },
+                ).as_dict()
+                reply = render_receipt(name, receipt, args)
+                self.assertTrue(self.store.finish(work, "verified", result=receipt, reply=reply))
+                notice = self.store.claim()
+                operation = notice["id"]
+                self.assertEqual(notice["args"]["messages_binding"], turn["args"]["messages_binding"])
+                self.assertIn(args["to"], notice["args"]["body"])
+                worker._run_task(notice)
             elif during_oauth in review_modes or rejected_review:
                 text = "Draft an email to Sam"
                 binding = None
@@ -1304,6 +1343,14 @@ class RbmRuntimeTests(unittest.TestCase):
                     "SELECT 1 FROM activity WHERE task_id=? AND event='provider-boundary'", (operation,)
                 ).fetchone()
             )
+
+    def test_verified_action_notice_with_mismatched_receipt_cannot_post_on_rcs(self):
+        operation, posts = self.sdk_dispatch("receipt-mismatch")
+        self.assertEqual(posts, [])
+        task = self.store.task(operation)
+        self.assertEqual(
+            (task["state"], task["stage"], task["error"]), ("cancelled", "ready", "status-no-longer-current")
+        )
 
     def test_signed_launch_change_during_sdk_oauth_blocks_rcs_reply(self):
         operation, posts = self.sdk_dispatch("launch")
