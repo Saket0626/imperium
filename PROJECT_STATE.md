@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — retire delayed notices after separate Calendar updates
+
+- Delayed confirmations now check for a newer verified version of the
+  exact event. Separately reviewed updates count. Another event with
+  the same title and a merely proposed update preserve the earlier notice.
+- The previous Bandwidth and RCS fixtures sent the obsolete date. The
+  updated fixtures withheld it and kept the verified update on its own
+  route. The tied timestamp replay used the predecessor ETag. All 652
+  broader tests passed, and 15 focused checks passed three times. Owner
+  runtime disabled, $0. The saved Bandwidth outbound HTTP 403 still
+  gates the real handset attempt.
+  [Calendar notice evidence](docs/receipt-grounded-replies.md#retire-a-delayed-calendar-reply-after-a-separate-verified-update).
+
 ## Active increment — keep quotes readable in verified SMS replies
 
 - Verified Google receipt texts and saved work status keep printable ASCII

@@ -353,6 +353,9 @@ CREATE TABLE IF NOT EXISTS tasks (
  result TEXT, error TEXT, parent TEXT, urgency TEXT NOT NULL DEFAULT 'routine', category TEXT
 );
 CREATE INDEX IF NOT EXISTS task_queue ON tasks(state,due);
+CREATE INDEX IF NOT EXISTS tasks_verified_calendar_updates
+ ON tasks(account_id,epoch,json_extract(args,'$.arguments.event_id'))
+ WHERE kind='action' AND state='verified' AND json_extract(args,'$.name')='calendar.update';
 CREATE TABLE IF NOT EXISTS voice_handoff_reuses (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
  task_id TEXT NOT NULL REFERENCES tasks(id), PRIMARY KEY(account_id,event_id)
@@ -3295,20 +3298,26 @@ class Store:
         )
 
     def _calendar_notice_superseded(self, db, notice, event, retrieved_at):
-        """An exact verified correction makes a queued confirmation for the old event version stale."""
+        """Find a newer verified version of the same event in this account's journal."""
         from .presence import current_db
         from .revisions import receipt_matches
 
         account_id, original = notice["account_id"], notice["parent"]
         rows = db.execute(
-            "WITH RECURSIVE replacements(id) AS (SELECT :original UNION SELECT r.replacement_id "
-            "FROM action_revisions r JOIN replacements p ON r.target_id=p.id "
-            "WHERE r.account_id=:account AND r.epoch=:epoch "
-            "AND r.state='replacement-proposed' AND r.replacement_id IS NOT NULL) "
-            "SELECT t.id,t.args,t.result,t.action_digest FROM tasks t JOIN replacements p ON p.id=t.id "
+            "SELECT t.id,t.args,t.result,t.action_digest FROM tasks t "
             "WHERE t.id!=:original AND t.account_id=:account AND t.epoch=:epoch "
-            "AND t.kind='action' AND t.state='verified'",
-            {"original": original, "account": account_id, "epoch": notice["epoch"]},
+            "AND t.kind='action' AND t.state='verified' AND json_extract(t.args,'$.name')='calendar.update' "
+            "AND json_extract(t.args,'$.arguments.event_id')=:event_id "
+            "AND COALESCE(json_extract(t.args,'$.arguments.calendar_id'),'primary')=:calendar_id "
+            "AND EXISTS (SELECT 1 FROM activity a WHERE a.account_id=t.account_id AND a.task_id=t.id "
+            "AND a.event='verified')",
+            {
+                "original": original,
+                "account": account_id,
+                "epoch": notice["epoch"],
+                "event_id": event["event_id"],
+                "calendar_id": event["calendar_id"],
+            },
         )
         now = self.clock()
         for row in rows:
@@ -3329,9 +3338,10 @@ class Store:
             data = receipt["data"]
             if (
                 observed is not None
-                and retrieved_at <= observed <= now + 1
-                and data["event_id"] == event["event_id"]
-                and data["calendar_id"] == event["calendar_id"]
+                and observed <= now + 1
+                and data["etag"] != event["etag"]
+                # An exact predecessor ETag establishes order when the clock cannot.
+                and (observed > retrieved_at or args["arguments"].get("etag") == event["etag"])
                 and current_db(db, account_id, row["id"])
             ):
                 return True

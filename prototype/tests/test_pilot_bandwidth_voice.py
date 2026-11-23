@@ -2102,6 +2102,12 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(self.pilot.ingest_messages("owner", signed), "accepted")
 
     def test_rcs_calendar_notice_uses_verified_replacement_on_original_route(self):
+        self.assert_rcs_calendar_notice_delivers_current_event(independent=False)
+
+    def test_rcs_calendar_notice_uses_separate_verified_update_on_original_route(self):
+        self.assert_rcs_calendar_notice_delivers_current_event(independent=True)
+
+    def assert_rcs_calendar_notice_delivers_current_event(self, *, independent):
         http, request = self.calendar_guest_voice_request()
         texts = self.rcs_review_route()
         arguments = self.model.plan["action"]["arguments"]
@@ -2119,7 +2125,27 @@ class BandwidthVoiceTests(unittest.TestCase):
         with self.store.db() as db:
             db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now + 1200, notice))
         self.now += 1
-        self.rcs_text("native-correct-calendar", f"REVISE {old}: Friday December 4, 2026, same time.")
+        if independent:
+            saved = self.store.task(old)
+            [event] = http.events.values()
+            args = saved["args"]["arguments"] | {
+                "event_id": event["id"],
+                "etag": event["etag"],
+                "start": event["start"]["dateTime"].replace("2026-12-03", "2026-12-04"),
+                "end": event["end"]["dateTime"].replace("2026-12-03", "2026-12-04"),
+            }
+            binding = saved["approval_binding"]
+            self.assertIsNotNone(binding)
+            self.store.propose_from_channel(
+                "owner",
+                "native-separate-update",
+                "calendar.update",
+                args,
+                current=lambda: True,
+                messages_binding=binding,
+            )
+        else:
+            self.rcs_text("native-correct-calendar", f"REVISE {old}: Friday December 4, 2026, same time.")
         self.drain()
         (_, correction) = self.actions()
         replacement = correction["id"]

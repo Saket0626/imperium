@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Calendar notice evidence in docs/receipt-grounded-replies.md.
+  Match a newer verified update by account, epoch, calendar and event ID.
+  The approved predecessor ETag can order tied timestamps. Keep the
+  issued prefix and its delivery evidence.
+
 - Latest Google receipt wording evidence in docs/bandwidth-provider.md.
   Preserve printable ASCII in verified replies and journal-backed status
   while exact reviews keep reversible encoding. Grade the provider's `text`

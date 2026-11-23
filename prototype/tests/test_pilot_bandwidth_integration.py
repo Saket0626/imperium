@@ -3368,7 +3368,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(tuple(suffix), ("cancelled", "status-no-longer-current"))
         self.assertEqual(mailbox.calls, before)
 
-    def calendar_notice_correction_fixture(self):
+    def calendar_notice_correction_fixture(self, *, independent=False, other_event=False):
         self.now = datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp()
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
@@ -3445,20 +3445,49 @@ class BandwidthIntegrationTests(unittest.TestCase):
         # Model a carrier delay for this result while leaving later reviews deliverable.
         with self.store.db() as db:
             db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now + 1200, outgoing["id"]))
-        correction = text(
-            "calendar-notice-correct",
-            f"REVISE {original}: Saturday December 5, 2026, same time.",
-        )
-        replacement = correction["result"]["action"]
+        if independent:
+            if other_event:
+                event = event | {"id": "separate-rehearsal"}
+                calendar.events["primary", event["id"]] = event
+            args = self.store.task(original)["args"]["arguments"] | {
+                "event_id": event["id"],
+                "etag": event["etag"],
+                "start": "2026-12-05T15:00:00-06:00",
+                "end": "2026-12-05T16:00:00-06:00",
+            }
+            replacement = self.store.propose_from_channel(
+                "owner", "separate-calendar-review", "calendar.update", args, current=lambda: True
+            )
+            drain()
+            with self.store.read_db() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM action_revisions").fetchone()[0], 0)
+        else:
+            correction = text(
+                "calendar-notice-correct",
+                f"REVISE {original}: Saturday December 5, 2026, same time.",
+            )
+            replacement = correction["result"]["action"]
         proposed = self.store.task(replacement)
         self.assertEqual(proposed["state"], "proposed")
         self.assertIsNone(proposed["approved_until"])
         self.assertEqual(proposed["args"]["arguments"]["event_id"], event["id"])
         self.assertEqual(proposed["args"]["arguments"]["etag"], event["etag"])
+        self.assertEqual(calendar.patch_count, 0)
         return calendar, original, outgoing["id"], replacement, text, drain
 
     def test_calendar_notice_retires_old_date_when_correction_verifies_during_oauth(self):
-        calendar, original, notice, replacement, text, drain = self.calendar_notice_correction_fixture()
+        self.assert_calendar_notice_retires_during_oauth(independent=False)
+
+    def test_calendar_notice_retires_old_date_when_separate_update_verifies_during_oauth(self):
+        self.assert_calendar_notice_retires_during_oauth(independent=True)
+
+    def test_calendar_notice_follows_reviewed_etag_when_receipt_times_tie(self):
+        self.assert_calendar_notice_retires_during_oauth(independent=True, receipt_clock_tie=True)
+
+    def assert_calendar_notice_retires_during_oauth(self, *, independent, receipt_clock_tie=False):
+        calendar, original, notice, replacement, text, drain = self.calendar_notice_correction_fixture(
+            independent=independent
+        )
         text(
             "calendar-notice-approve-correction",
             f"APPROVE {replacement}",
@@ -3471,11 +3500,21 @@ class BandwidthIntegrationTests(unittest.TestCase):
             db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now, notice))
         waiting = self.store.claim(action_slots=0, active_action_accounts=("owner",))
         self.assertEqual(waiting["id"], notice)
+        original_receipt_time = self.store.task(original)["result"]["retrieved_at"]
 
         def verify_correction():
             self.assertEqual(self.store.task(notice)["stage"], "issuing")
-            self.pilot._run_task(update)
+            connector = self.pilot.connector("owner")
+            if receipt_clock_tie:
+                observed = datetime.fromisoformat(original_receipt_time).timestamp()
+                connector.clock = lambda: observed
+            with patch.object(self.pilot, "connector", return_value=connector):
+                self.pilot._run_task(update)
             self.assertEqual(self.store.task(replacement)["state"], "verified")
+            if receipt_clock_tie:
+                self.assertEqual(
+                    self.store.task(replacement)["result"]["retrieved_at"], original_receipt_time
+                )
 
         worker, session = self.configured_status_transport(verify_correction)
         worker._run_task(waiting)
@@ -3494,6 +3533,29 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual((calendar.create_count, calendar.patch_count, len(calendar.events)), (1, 1, 1))
         [event] = calendar.events.values()
         self.assertEqual(event["start"]["dateTime"], "2026-12-05T15:00:00-06:00")
+
+    def test_calendar_notice_keeps_its_date_when_a_same_named_event_changes(self):
+        calendar, original, notice, replacement, text, drain = self.calendar_notice_correction_fixture(
+            independent=True, other_event=True
+        )
+        text(
+            "calendar-notice-approve-other-event",
+            f"APPROVE {replacement}",
+            stop=lambda: self.store.task(replacement)["state"] == "verified",
+        )
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now, notice))
+        before = len(self.payloads)
+        drain()
+        replies = self.payloads[before:]
+        grouped = {action: [] for action in (original, replacement)}
+        for payload in replies:
+            part = self.store.task(payload["tag"])
+            self.assertEqual(part["state"], "delivered")
+            grouped[part["parent"]].append(payload["text"])
+        self.assertIn("Fri, Dec 4, 2026", "".join(grouped[original]))
+        self.assertIn("Sat, Dec 5, 2026", "".join(grouped[replacement]))
+        self.assertEqual((calendar.create_count, calendar.patch_count, len(calendar.events)), (1, 1, 2))
 
     def test_calendar_notice_uses_last_verified_date_while_later_correction_is_pending(self):
         calendar, _, notice, replacement, text, drain = self.calendar_notice_correction_fixture()

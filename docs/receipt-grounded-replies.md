@@ -1,5 +1,52 @@
 # Work status and actionless model replies
 
+## Retire a delayed Calendar reply after a separate verified update
+
+The text outbox looks for verified updates to the same event and calendar
+within the current account and epoch. An update with a different event
+version can retire an old queued confirmation when it has a later
+observation time or when it was approved against that exact old ETag.
+This covers separately reviewed updates as well as linked corrections.
+The check uses the saved action digest, checked receipt and current
+context. It makes no additional Google request. The historical receipt
+and any already issued part keep their own journal and delivery result.
+
+The previous package sent the old date after a separately reviewed
+update verified during Bandwidth OAuth. In a signed local RCS fixture it
+sent both confirmations. The updated builds withheld the old response.
+The equal-timestamp fixture retired it using the approved predecessor
+ETag. A separate event with the same title kept both confirmations on
+their own actions. The same-event replays each made one original create,
+one approved update and one resulting fixture event. The RCS replay
+delivered the newer date on its original route.
+
+The lookup uses a partial index on verified Calendar updates. A copy
+with the previous schema opened successfully and `EXPLAIN QUERY PLAN`
+confirmed that the dispatch query used the new index.
+
+The wheel passed 652 broader tests. All 15 focused notice checks passed
+three repeated runs. All 160 packaged runtime files matched source.
+Lint, formatting, targeted typing, compilation and dependency checks
+passed.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/literal-google-notice-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q -k separate_update_verifies -k same_named_event -k separate_verified_update test_pilot_bandwidth_integration test_pilot_bandwidth_voice
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-notice-event-version
+$wheel = (Get-Item .vance/wheels/calendar-notice-event-version/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k calendar_notice -k verified_action_notice -k reconciled_action_notice test_pilot_bandwidth_integration test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_rbm_runtime test_pilot_messages test_pilot_mac_messages test_pilot_service
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_receipts test_pilot_revisions test_pilot_calendar_plan test_pilot_privacy test_pilot_presence test_pilot_context_handoff
+```
+
+Owner runtime disabled, $0. The replay used signed callbacks and a
+local Calendar fixture. Live handset acceptance still requires resolving
+the saved Bandwidth outbound HTTP 403 on the existing free account.
+
 ## Retire an old Calendar confirmation after a verified correction
 
 The last text dispatch check follows saved corrections for the
