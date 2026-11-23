@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- The Kokoro phone comparison in docs/hume-integration.md plugs into
+  the signed synthetic loopback only. Preserve the observed payload
+  and cancellation boundaries. The next experiment is first generated
+  chunk delivery and worker-release timing.
+
 - For Hume use the metadata-only readiness check with separate product
   keys. Media stays gated by entitlement, verified free usage, consent
   and retention. The neural voice previews in docs/hume-integration.md

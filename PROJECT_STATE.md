@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — neural phone playback and interruption
+
+- Kokoro George and SAPI each played through six signed loopback calls.
+  Both preserved the full clock audio, stopped for corrections and
+  continued through brief backchannels. Median first complete word was
+  1.96 s for George and 1.12 s for SAPI. George cleared corrections in
+  0.83 s median. One active neural render cancelled without returning
+  audio and took 1.23 s to exit.
+- The current renderer stays in place. Verified phone-format WAVs are
+  in the private workspace. All 80 related tests passed. Hume live
+  access and actual handset playback remain open. Owner disabled, $0.
+  [Signed comparison](docs/hume-integration.md#play-neural-speech-through-the-signed-phone-loopback).
+
 ## Active increment — Hume access and a local neural voice preview
 
 - The metadata-only CLI checks Expression Measurement and Audio

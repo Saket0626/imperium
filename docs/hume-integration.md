@@ -80,6 +80,55 @@ No voice setting or synthesis backend was changed in the owner runtime.
 .\.vance\kokoro-voice-env\Scripts\python.exe .vance/render-kokoro-preview.py
 ```
 
+### Play neural speech through the signed phone loopback
+
+The isolated probe plugs Kokoro George into the existing phone
+synthesizer contract. The packaged runtime still handles authenticated
+intake, local Vosk, endpointing, audio conversion, playback pacing and
+interruption. SAPI is the comparison. Both arms receive the same
+synthetic caller bytes within each pair. The probe alternates the
+renderer order on the second repetition. The only changed renderer
+is in the probe.
+
+| Marker | SAPI median / p95 | Kokoro George median / p95 | Observations per arm |
+| --- | ---: | ---: | ---: |
+| First received packet | 805 / 823 ms | 1,751 / 1,756 ms | 2 |
+| Packet at verified speech onset | 907 / 917 ms | 1,805 / 1,807 ms | 2 |
+| Packet with first complete word | 1,118 / 1,120 ms | 1,962 / 1,975 ms | 2 |
+| Correction onset to clear | 805 / 821 ms | 829 / 841 ms | 2 |
+
+The clock markers use the estimated end of the caller's speech.
+All four clock replies decoded the exact opening and matched the
+synthesized phone bytes. Both renderers cleared both intentional
+corrections and kept playing through both brief backchannels. A
+separate cancellation during active Kokoro generation returned no
+audio. Its call took 1,229 ms to unwind, then the next render
+succeeded. The complete-word and interruption results remain beyond
+the initial targets. These results describe the software loopback.
+They leave heard phone playback and human voice preference open.
+
+The initial run stopped before the complete neural reply arrived in
+the existing 3.6-second observation window. The final probe observes
+both arms for 6.5 seconds and records failed transfers before exiting.
+The owner voice stays on its existing renderer. The next neural test
+should measure sending the first generated chunk before completion
+and check how quickly an interrupted worker releases the turn.
+
+```powershell
+$wheel = (Get-Item .vance/wheels/hume-readiness/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$neural = (Get-Item .vance/kokoro-voice-env/Lib/site-packages).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops;$neural"
+$python = './.vance/activity-env/Scripts/python.exe'
+& $python -u ops/probe_neural_phone_voice.py --model .vance/assets/vosk-model-small-en-us-0.15 --assets .vance/kokoro-voice-assets/kokoro-en-v0_19 --waveforms .vance/interruption-baseline-waveforms.json --output .vance/NEW-neural-phone
+& $python -m unittest -q test_pilot_windows_phone_synth test_pilot_voice_interruption test_pilot_render_grade test_pilot_voice_endpoint
+```
+
+The report and verified phone-format WAVs are in
+`.vance/kokoro-phone-paired-2`. All 80 related packaged tests
+passed. The probe passed lint, formatting, typing and compilation.
+It made no live calls or Hume requests and spent $0.
+
 ## Product and access boundaries
 
 | Product | Intended VANCE use | Current local evidence |
