@@ -17,6 +17,7 @@ from .policy import (
     owner_mail_alias,
     owner_mail_literals,
     retarget_named_mail,
+    unquoted_instructions,
 )
 from .profiles import render_event
 from .provider_time import parse_provider_time
@@ -127,10 +128,19 @@ def _resolve(db, account_id, text, now):
     ).fetchone()
 
 
-def for_turn(store, account_id, text):
+def for_turn(store, account_id, text, *, allow_short=False):
     with store.db() as db:
-        row = _resolve(db, account_id, text, store.clock())
-        return dict(row) if row is not None else None
+        now = store.clock()
+        row = _resolve(db, account_id, text, now)
+        if row is not None:
+            return dict(row)
+        if allow_short and (name := _requested_name(text)):
+            match = _match_name(db, account_id, name, now)
+            if isinstance(match, RecipientAmbiguity):
+                raise match
+            if match and not mentioned_addresses(unquoted_instructions(text)):
+                return match
+        return None
 
 
 def ambiguity(store, account_id, text):
@@ -138,7 +148,8 @@ def ambiguity(store, account_id, text):
     if name is None:
         return None
     with store.db() as db:
-        return _ambiguity(db, account_id, name, store.clock())
+        match = _match_name(db, account_id, name, store.clock())
+        return match if isinstance(match, RecipientAmbiguity) else None
 
 
 def _requested_name(text):
@@ -146,7 +157,7 @@ def _requested_name(text):
     return name if name and len(name) <= 80 else None
 
 
-def _ambiguity(db, account_id, name, now):
+def _match_name(db, account_id, name, now):
     key, name = _alias(name)
     prefix, suffix = key + " ", " " + key
     confirmed = db.execute(
@@ -186,7 +197,35 @@ def _ambiguity(db, account_id, name, now):
                 addresses.add(address)
                 if len(addresses) > 1:
                     return RecipientAmbiguity(name)
+    if not confirmed:
+        return None
+    row = db.execute(
+        "SELECT alias_key,name,address,revision FROM mail_contacts WHERE account_id=? AND alias_key=? "
+        "AND address=? AND (expires IS NULL OR expires>?)",
+        (account_id, confirmed[0]["alias_key"], confirmed[0]["address"], now),
+    ).fetchone()
+    return {**dict(row), "short_name": True} if row is not None else None
+
+
+def short_contact(contact):
+    return bool(contact and contact.get("short_name") is True)
+
+
+def exact_short_draft(contact, text):
+    if not short_contact(contact):
+        return None
+    literals = owner_mail_literals(text)
+    if set(literals) == {"subject", "body"}:
+        return {"name": "gmail.send", "arguments": {**literals, "to": contact["address"]}}
     return None
+
+
+def bind_short_draft(contact, action):
+    if not short_contact(contact) or action is None:
+        return action
+    if action["name"] != "gmail.send":
+        raise ProviderError(CONFIRMATION_NEEDED)
+    return {**action, "arguments": {**action["arguments"], "to": contact["address"]}}
 
 
 @dataclass(frozen=True)
@@ -706,8 +745,11 @@ def bind(db, account_id, event_id, operation, arguments, contact, now, *, revisi
     if contact is None:
         if revision_id is None:
             if source is not None and (name := _requested_name(source[0])):
-                if question := _ambiguity(db, account_id, name, now):
-                    raise question
+                match = _match_name(db, account_id, name, now)
+                if isinstance(match, RecipientAmbiguity):
+                    raise match
+                if match and not mentioned_addresses(unquoted_instructions(source[0])):
+                    raise ProviderError(CONFIRMATION_NEEDED)
             return {}
         target = db.execute(
             "SELECT t.args FROM action_revisions r JOIN tasks t ON t.id=r.target_id AND t.account_id=r.account_id "
@@ -724,10 +766,18 @@ def bind(db, account_id, event_id, operation, arguments, contact, now, *, revisi
         if not current(db, account_id, previous, now):
             raise ProviderError(CONFIRMATION_NEEDED)
         return {"mail_contact": previous["mail_contact"]}
-    live = _resolve(db, account_id, source[0], now) if source is not None else None
-    if live is None or dict(live) != contact or contact["address"] != arguments.get("to"):
+    if short_contact(contact):
+        name = _requested_name(source[0]) if source is not None else None
+        live = _match_name(db, account_id, name, now) if name is not None else None
+        if isinstance(live, RecipientAmbiguity):
+            raise live
+    else:
+        row = _resolve(db, account_id, source[0], now) if source is not None else None
+        live = dict(row) if row is not None else None
+    if live is None or live != contact or contact["address"] != arguments.get("to"):
         raise ProviderError(CONFIRMATION_NEEDED)
-    return {"mail_contact": {key: contact[key] for key in ("alias_key", "revision")}}
+    keys = ("alias_key", "revision", "short_name") if short_contact(contact) else ("alias_key", "revision")
+    return {"mail_contact": {key: contact[key] for key in keys}}
 
 
 def current(db, account_id, args, now):

@@ -1,5 +1,56 @@
 # Recipient evidence for standing mail grants
 
+## Draft to the confirmed address for a unique short name
+
+A supported request such as “Email Chen” can use an owner-confirmed
+contact when the complete name fragment resolves to one address. Aliases
+for the same address count as one contact. A competing address in a
+saved note can still trigger clarification, and an unquoted competing
+address in the request prevents the short-name binding. The proposal
+stores the selected contact revision and requires exact approval even
+when a standing grant covers that address.
+
+A request with a supported exact subject and body forms a draft without
+inference. An open request still lets the model write the draft. VANCE
+binds the address before building either review. If the contact changes
+or another address matches during inference, the draft transaction asks
+for fresh confirmation. An expired contact blocks dispatch after approval.
+
+Two signed local Qwen3-4B trials used the same restored startup cache.
+The previous build proposed `Chen` as the literal draft recipient, then
+asked about multiple contacts on the open request even though the fixture
+had one confirmed Chen. The fixed literal draft reached review in 0.09 s
+with zero model calls. The open draft used one model call and reached
+review in 22.64 s. Both used the confirmed address and required a separate
+approval. Each reached fixture Sent once, checked against its exact
+recipient, subject and body. The first multiline comparison in the
+benchmark treated SMTP line endings as content changes. The repeat checks
+the MIME body using normalized line endings and the expected final newline.
+All private model listeners closed.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$old = (Get-Item .vance/wheels/contact-surname-review/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/short-contact-draft-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$old;$parser;prototype/tests;ops"
+& $python -m unittest -v -k short_mail_name test_pilot_rbm.RbmTests test_pilot_draft_review.RecipientReviewTests
+& $python -u .vance/probe-unique-short-contact.py .vance/NEW-short-contact-baseline
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u .vance/probe-unique-short-contact.py .vance/NEW-short-contact-current --candidate
+& $python -m unittest -q test_pilot_rbm test_pilot_rbm_runtime test_pilot_draft_review test_pilot_google_review test_pilot_policy test_pilot_profiles test_pilot_messages test_pilot_local_voice test_pilot_voice_service
+& $python -m unittest -q -k mail_recipient -k exact_review -k contact test_pilot_bandwidth_voice.BandwidthVoiceTests
+```
+
+The private reports are in `.vance/short-contact-baseline`,
+`.vance/short-contact-current` and `.vance/short-contact-current-final`.
+All 346 related packaged checks passed, including ten signed phone cases.
+All 160 runtime files matched the wheel. Ruff, formatting, compilation,
+dependencies and targeted typing passed, with the same existing engine
+`isinstance` diagnostic on both builds.
+The workflow uses signed local messaging, typed voice and fixture Gmail.
+Live handset acceptance remains open. Owner runtime disabled, $0.
+
 ## Ask which person when a surname is shared
 
 “Email Chen” now checks confirmed contacts whose saved names end in

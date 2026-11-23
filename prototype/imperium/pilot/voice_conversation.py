@@ -443,22 +443,24 @@ def respond(
                 timings.update(recipient.presentation())
             return recipient.question(preferences, channel="voice", handoff=recipient_handoff), None
         action = recipient.exact_action()
+    if action is None and not local_profile:
+        try:
+            mail_contact = contacts.for_turn(
+                pilot.store,
+                account_id,
+                text,
+                allow_short=revision is None and "gmail.send" in pilot.model_capabilities(account_id),
+            )
+        except contacts.RecipientAmbiguity as ambiguity:
+            if not current():
+                raise ProviderError("voice-turn-interrupted") from None
+            if timings is not None:
+                timings.update(ambiguity.presentation())
+            return ambiguity.question(preferences, channel="voice", handoff=recipient_handoff), None
+        action = contacts.exact_short_draft(mail_contact, text)
     if action is None:
         from .model_readiness import available, WAIT_REPLY
 
-        mail_contact = contacts.for_turn(pilot.store, account_id, text) if not local_profile else None
-        if (
-            not local_profile
-            and mail_contact is None
-            and revision is None
-            and "gmail.send" in pilot.model_capabilities(account_id)
-        ):
-            if question := contacts.ambiguity(pilot.store, account_id, text):
-                if not current():
-                    raise ProviderError("voice-turn-interrupted")
-                if timings is not None:
-                    timings.update(question.presentation())
-                return question.question(preferences, channel="voice", handoff=recipient_handoff), None
         if pilot.reasoner is None:
             return (
                 "Open conversation needs the local model. Company on habitat offers local routines and drafts.",
@@ -526,6 +528,8 @@ def respond(
     elif timings is not None:
         if recipient is not None:
             timings["planning_path"] = "mail-recipient-answer"
+        elif contacts.short_contact(mail_contact):
+            timings["planning_path"] = "exact-mail-draft"
         elif bound_question_answer:
             timings["planning_path"] = (
                 "calendar-date-answer"
@@ -544,6 +548,10 @@ def respond(
             action = recipient.check_action(action)
         except ProviderError:
             return contacts.ANSWER_REPLY, None
+    try:
+        action = contacts.bind_short_draft(mail_contact, action)
+    except ProviderError:
+        return contacts.CONFIRMATION_REPLY, None
     if action is None:
         from .reply_guard import _is_work_request, _normalized_text, present
 

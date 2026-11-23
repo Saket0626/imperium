@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest short-name draft evidence in docs/mail-recipient-review.md.
+  A unique confirmed short name binds the draft to that address and
+  still requires exact review. Recheck the contact revision at dispatch.
+  Owner disabled, $0.
+
 - Latest surname clarification evidence in docs/mail-recipient-review.md.
   Check complete words at either end of saved contact names. Delivery and
   separate exact approval still gate the send. Owner disabled, $0.

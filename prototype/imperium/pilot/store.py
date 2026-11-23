@@ -2213,7 +2213,9 @@ class Store:
 
     def review_required(self, task):
         """Recheck old queued writes against their persisted owner conversation."""
-        if task["args"].get("approval_required"):
+        from .contacts import short_contact
+
+        if task["args"].get("approval_required") or short_contact(task["args"].get("mail_contact")):
             return True
         with self.db() as db:
             source = db.execute(
@@ -2261,7 +2263,7 @@ class Store:
             ).fetchone()
             if not active or (source_current is not None and not source_current()):
                 return False
-            from .contacts import bind, bind_answer
+            from .contacts import bind, bind_answer, short_contact
 
             source = json.loads(active[0])
             mail_literal = self._mail_literal(
@@ -2293,7 +2295,12 @@ class Store:
                 )
             )
             review_policy = self._conversation_review_policy(
-                db, task["account_id"], name, args, source, confirmed_contact=bool(contact)
+                db,
+                task["account_id"],
+                name,
+                args,
+                source,
+                confirmed_contact=bool(contact) and not short_contact(contact.get("mail_contact")),
             )
             self._calendar_proof(db, task["account_id"], task["args"]["event_id"], name, args, calendar_plan)
             if calendar_plan and "clock_question" in calendar_plan:

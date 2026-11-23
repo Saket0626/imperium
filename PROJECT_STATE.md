@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — bind an email draft to a unique saved short name
+
+- When a supported short name such as “Chen” matches one confirmed
+  address, the draft uses that address and a separate exact review.
+  Directory changes before proposal and contact expiry before dispatch
+  still fence the action.
+- The exact quoted draft took 0.09 seconds with zero model calls in the
+  final signed RCS replay. The model drafted the open request in 22.64
+  seconds. Both reached one exact fixture Gmail send after fresh approval.
+  All 346 related tests passed. Owner runtime disabled, $0.
+- Live handset acceptance remains open. See [short-name draft evidence](docs/mail-recipient-review.md#draft-to-the-confirmed-address-for-a-unique-short-name).
+
 ## Active increment — ask which contact shares a surname
 
 - Authenticated requests like “Email Chen” check distinct recipients at

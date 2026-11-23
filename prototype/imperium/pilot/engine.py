@@ -664,20 +664,23 @@ class Pilot:
                 )
             action = recipient.exact_action()
         if action is None:
+            try:
+                mail_contact = contacts.for_turn(
+                    self.store,
+                    account_id,
+                    text,
+                    allow_short=revision is None and "gmail.send" in self.model_capabilities(account_id),
+                )
+            except contacts.RecipientAmbiguity as ambiguity:
+                if not messages_current():
+                    raise ProviderError("text-authority-changed") from None
+                return self._reply(
+                    task, ambiguity.question(account["preferences"]), presentation=ambiguity.presentation()
+                )
+            action = contacts.exact_short_draft(mail_contact, text)
+        if action is None:
             from .model_readiness import available
 
-            mail_contact = contacts.for_turn(self.store, account_id, text)
-            if (
-                mail_contact is None
-                and revision is None
-                and "gmail.send" in self.model_capabilities(account_id)
-            ):
-                if question := contacts.ambiguity(self.store, account_id, text):
-                    if not messages_current():
-                        raise ProviderError("text-authority-changed")
-                    return self._reply(
-                        task, question.question(account["preferences"]), presentation=question.presentation()
-                    )
             model_ready = available(self.reasoner)
             if task["error"] == "reasoning-deadline-exceeded" and self.model_slot_idle is not None:
                 from .model_readiness import RETRY_SLOT_WAIT_SECONDS
@@ -739,6 +742,10 @@ class Pilot:
                 action = recipient.check_action(action)
             except ProviderError:
                 return self._reply(task, contacts.ANSWER_REPLY)
+        try:
+            action = contacts.bind_short_draft(mail_contact, action)
+        except ProviderError:
+            return self._reply(task, contacts.CONFIRMATION_REPLY)
         if action is None:
             from .reply_guard import present
 

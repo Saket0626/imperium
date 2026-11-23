@@ -1020,6 +1020,29 @@ class RecipientReviewTests(unittest.TestCase):
         self.assertTrue(any("couldn't confirm the recipient" in outbound["body"] for outbound in self.sends))
         self.assertTrue(all(self.arguments["to"] not in outbound["body"] for outbound in self.sends))
 
+    def test_voice_open_draft_keeps_unique_short_mail_name_and_checks_expiry(self):
+        expected = {**self.arguments, "to": "riley.chen@example.test"}
+        text = "Could you write Chen an email to ask if the slides are ready?"
+        self.store.remember("owner", "Contact note", "Riley Chen: riley.chen@example.test", "note")
+        self.assertIsNone(contacts.for_turn(self.store, "owner", text, allow_short=True))
+        contacts.save(self.store, "owner", "Riley Chen", expected["to"], hours=0.001)
+        self.assertIsNone(
+            contacts.for_turn(self.store, "owner", text + " Use another@example.test.", allow_short=True)
+        )
+        self.model.plan = {"action": {"name": "gmail.send", "arguments": self.arguments}, "reply": ""}
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        reply = session.generate(text, *session.begin(text))
+        action = self.store.task(reply["action_id"])
+        self.assertEqual(action["state"], "proposed")
+        self.assertEqual(action["args"]["arguments"], expected)
+        self.assertEqual(action["args"]["mail_contact"]["alias_key"], "riley chen")
+        self.assertTrue(self.store.approve("owner", action["id"]))
+        self.now += 4
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.store.task(action["id"])["stage"], "ready")
+
     def test_voice_review_with_expired_contact_cannot_run_even_after_approval(self):
         contacts.save(self.store, "owner", "Riley", self.arguments["to"], hours=0.001)
         self.model.plan = {"action": {"name": "gmail.send", "arguments": self.arguments}, "reply": ""}
