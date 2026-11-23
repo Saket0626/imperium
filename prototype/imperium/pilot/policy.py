@@ -63,25 +63,29 @@ _DIRECT_MAIL_ALIAS = re.compile(
     _DIRECT_MAIL_PREFIX + rf"(?P<alias>{MAIL_ALIAS}?)" + _MAIL_DESTINATION_END,
     re.IGNORECASE,
 )
+_MAIL_DRAFT_VERBS = r"draft|compose|prepare|write"
 _DRAFT_MAIL_PREFIX = (
-    _OWNER_MAIL_INTRO + r"(?:draft|compose|prepare) (?:(?:an?|the) )?(?:e-?mail|message|note)"
+    _OWNER_MAIL_INTRO + rf"(?:{_MAIL_DRAFT_VERBS}) (?:(?:an?|the) )?(?:e-?mail|message|note)"
     r"(?: for (?:my )?(?:review|approval))? to\s+"
 )
+_INDIRECT_MAIL_PREFIX = _OWNER_MAIL_INTRO + rf"(?:send|{_MAIL_DRAFT_VERBS})\s+"
+_INDIRECT_MAIL_END = r"\s+(?:an?|the)\s+e-?mail\b"
 _NAMED_MAIL_REQUEST = re.compile(
     rf"(?:{_DIRECT_MAIL_PREFIX}|{_DRAFT_MAIL_PREFIX})(?P<name>{MAIL_ALIAS}?)"
     r"(?=[.!?]?$|:\s|[ \t]+(?:about\b|regarding\b|saying\b|that\b|asking\b|"
-    r"with\s+(?:exact\s+)?(?:subject|body)\b))"
-    rf"|{_OWNER_MAIL_INTRO}send\s+(?P<before_email>{MAIL_ALIAS}?)\s+(?:an?|the)\s+e-?mail\b",
+    r"to\s+(?:ask|tell|say|request|confirm|invite|check)\b|with\s+(?:exact\s+)?(?:subject|body)\b))"
+    rf"|{_INDIRECT_MAIL_PREFIX}(?P<before_email>{MAIL_ALIAS}?){_INDIRECT_MAIL_END}",
     re.IGNORECASE,
 )
 _NEW_MAIL_REQUEST = re.compile(
     rf"(?:{_DIRECT_MAIL_PREFIX}|{_DRAFT_MAIL_PREFIX})"
-    rf"|{_OWNER_MAIL_INTRO}send\s+(?:{_MAIL_ADDRESS})\s+(?:an?|the)\s+e-?mail\b",
+    rf"|{_INDIRECT_MAIL_PREFIX}{_MAIL_ADDRESS}{_INDIRECT_MAIL_END}",
     re.IGNORECASE,
 )
 _MAIL_QUOTED_VALUE = r'"(?:[^"\\]|\\.)*"|“[^”]*”'
 _MAIL_LITERAL = re.compile(
-    rf"(?:{_DIRECT_MAIL_PREFIX}|{_DRAFT_MAIL_PREFIX})(?:(?P<address>{_MAIL_ADDRESS})|{MAIL_ALIAS})\s+with\s+"
+    rf"(?:(?:{_DIRECT_MAIL_PREFIX}|{_DRAFT_MAIL_PREFIX})(?:(?P<address>{_MAIL_ADDRESS})|{MAIL_ALIAS})"
+    rf"|{_INDIRECT_MAIL_PREFIX}(?:(?P<before_email>{_MAIL_ADDRESS})|{MAIL_ALIAS}){_INDIRECT_MAIL_END})\s+with\s+"
     rf"(?:(?:exact\s+)?subject\s+(?P<subject>{_MAIL_QUOTED_VALUE})"
     rf"(?:\s+and\s+(?:exact\s+)?body\s+(?P<body>{_MAIL_QUOTED_VALUE}))?"
     rf"|(?:exact\s+)?body\s+(?P<body_only>{_MAIL_QUOTED_VALUE}))",
@@ -187,7 +191,8 @@ def owner_mail_literals(text: str) -> dict[str, str]:
     remainder = text[match.end() :]
     if not _MAIL_LITERAL_END.fullmatch(remainder) and not _MAIL_REVIEW_HOLD_END.fullmatch(remainder):
         return {}
-    fields = {"to": match["address"]} if match["address"] is not None else {}
+    address = match["address"] or match["before_email"]
+    fields = {"to": address} if address is not None else {}
     for name, quoted in (("subject", match["subject"]), ("body", match["body"] or match["body_only"])):
         if quoted is not None:
             value = quoted[1:-1]
@@ -217,7 +222,10 @@ def explicit_review_only(text):
             intro
             + r"(?:draft|compose)\b|"
             + intro
-            + r"prepare\s+(?:(?:an?|the|this)\s+)?(?:email|message|reply|invitation|event)\b",
+            + r"prepare\s+(?:(?:an?|the|this)\s+)?(?:email|message|reply|invitation|event)\b|"
+            + intro
+            + rf"write\s+(?:(?:(?:an?|the|this)\s+)?(?:e-?mail|message|note|reply)\b|"
+            rf"(?:{_MAIL_ADDRESS}|{MAIL_ALIAS}){_INDIRECT_MAIL_END})",
             instructions,
         )
     )

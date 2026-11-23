@@ -14,7 +14,14 @@ from imperium.pilot.cli import main
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.google import CAPABILITIES, GMAIL_URL, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.local_voice import LocalVoiceSession
-from imperium.pilot.policy import explicit_review_only, owner_mail_literals
+from imperium.pilot.policy import (
+    explicit_review_only,
+    named_mail_recipient,
+    new_mail_request,
+    owner_mail_literals,
+    owner_names_mail_destination,
+    retarget_named_mail,
+)
 from imperium.pilot.service import Application
 from imperium.pilot.store import Store, identity
 from test_pilot_google import GoogleHTTP
@@ -223,6 +230,25 @@ class DraftReviewTests(unittest.TestCase):
                 self.assertEqual(owner_mail_literals(text + tail), {})
                 self.assertTrue(explicit_review_only(text + tail))
 
+    def test_natural_mail_draft_cues_leave_the_message_and_standing_policy_separate(self):
+        address = "alex@example.test"
+        request = 'Could you write Alex an email with subject "Notes" and body "Ask Alex to wait."'
+        self.assertEqual(named_mail_recipient(request), "Alex")
+        rewritten = retarget_named_mail(request, address)
+        self.assertEqual(rewritten, request.replace("Alex an email", address + " an email"))
+        for text in (request, rewritten):
+            self.assertTrue(new_mail_request(text))
+            self.assertTrue(explicit_review_only(text))
+            self.assertFalse(owner_names_mail_destination(text, address))
+            self.assertEqual(owner_mail_literals(text)["body"], "Ask Alex to wait.")
+        self.assertEqual(owner_mail_literals(rewritten)["to"], address)
+        for exercise in (
+            'What is the meaning of "write Alex an email"?',
+            'Write a short story about "draft Alex an email".',
+        ):
+            self.assertIsNone(named_mail_recipient(exercise))
+            self.assertFalse(new_mail_request(exercise))
+
 
 class RecipientReviewTests(unittest.TestCase):
     make_pilot = fixtures.PilotServiceTests.make_pilot
@@ -273,11 +299,15 @@ class RecipientReviewTests(unittest.TestCase):
         session = LocalVoiceSession(self.pilot, "owner")
         self.addCleanup(session.close)
         self.pilot.reasoner = SimpleNamespace(respond=lambda **_: self.fail("unexpected model request"))
-        text = "Could you draft an email to Álex about the slides?"
-        result = session.generate(text, *session.begin(text))
-        self.assertIsNone(result.get("action_id"))
-        self.assertIn("Álex Chen", result["text"])
-        self.assertIn("Álex Rivera", result["text"])
+        for text in (
+            "Could you draft an email to Álex about the slides?",
+            "Could you write Álex an email to ask about the slides?",
+        ):
+            with self.subTest(text=text):
+                result = session.generate(text, *session.begin(text))
+                self.assertIsNone(result.get("action_id"))
+                self.assertIn("Álex Chen", result["text"])
+                self.assertIn("Álex Rivera", result["text"])
         self.assertEqual(self.http.calls, [])
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)

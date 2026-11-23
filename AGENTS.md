@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest named recipient evidence in docs/mail-recipient-review.md. Run
+  the existing contact check for ordinary drafting and purpose phrases.
+  Preserve quoted fields and keep draft approval separate from selection.
+  Owner disabled, $0.
+
 - Latest private voice recheck in docs/home-link-recovery.md. Bind a
   natural follow-up to the fully acknowledged status in the same private
   session. Keep progress tied to the original draft. Owner disabled, $0.

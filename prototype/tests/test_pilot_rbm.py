@@ -482,6 +482,64 @@ class RbmTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
 
+    def test_ambiguous_mail_recipient_in_natural_drafting_requests(self):
+        first, second = "alex.chen@example.test", "alex.rivera@example.test"
+        contacts.save(self.store, "owner", "Alex Chen", first)
+        contacts.save(self.store, "owner", "Alex Rivera", second)
+        self.store.grant("owner", "gmail.send", {"to": second}, self.now + 1000)
+        self.plan = {
+            "action": {
+                "name": "gmail.send",
+                "arguments": {"to": first, "subject": "Wrong subject", "body": "Wrong body"},
+            },
+            "reply": "",
+        }
+
+        for index, request in enumerate(
+            (
+                "Email Alex to ask if Thursday works.",
+                "Could you write an email to Alex about Thursday?",
+                "Draft Alex an email about Thursday.",
+                'Could you write Alex an email with subject "Arrival" and body "Ten minutes late."',
+            )
+        ):
+            with self.subTest(request=request):
+                self.assertEqual(self.incoming(f"draft-{index}", request), "accepted")
+                self.drain()
+                question, reply = self.requests[-1]
+                self.assertIn("Alex Chen", reply)
+                self.assertIn("Alex Rivera", reply)
+                self.assertEqual(self.model_inputs, [])
+                self.assertEqual(self.http.calls, [])
+                self.assertEqual(self.delivery(question), "reconciled")
+                self.now += 1
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+        self.assertEqual(self.incoming("selection", "Alex Rivera."), "accepted")
+        self.drain()
+        self.assertEqual(self.model_inputs, [])
+        review, _ = self.requests[-1]
+        action = self.store.task(review)["sms_review_action"]
+        saved = self.store.task(action)
+        self.assertEqual(saved["state"], "proposed")
+        self.assertEqual(
+            saved["args"]["arguments"], {"to": second, "subject": "Arrival", "body": "Ten minutes late."}
+        )
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
+        command = f"APPROVE {action}"
+        self.assertEqual(self.incoming("confirm", command), "accepted")
+        self.assertEqual(self.incoming("confirm", command), "duplicate")
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(self.http.send_count, 1)
+        message = self.http.parsed("sent1")
+        self.assertEqual(str(message["To"]), second)
+        self.assertEqual(str(message["Subject"]), "Arrival")
+        self.assertEqual(message.get_content().strip(), "Ten minutes late.")
+
     def test_short_mail_recipient_answer_binds_the_delivered_request_and_exact_review(self):
         first, second = "alex.chen@example.test", "alex.rivera@example.test"
         contacts.save(self.store, "owner", "Alex Chen", first)

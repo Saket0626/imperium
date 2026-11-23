@@ -1,5 +1,69 @@
 # Recipient evidence for standing mail grants
 
+## Ask which recipient in ordinary email drafting requests
+
+The existing contact check now covers requests like “Could you write Alex
+an email?” and “Email Alex to ask if Thursday works.” When two saved
+addresses match, VANCE asks which Alex before inference or draft creation.
+A selection after the question was delivered can restore the original
+request. A quoted subject and body stay exact. The resulting action still
+needs review and approval. The standing send policy keeps its existing
+recipient requirements.
+
+The `4a471c8` package sent four proposed reviews for a guessed address when
+the fixture model chose the first Alex. The updated signed RCS test asks
+for clarification on all four phrasings with zero model calls or drafts.
+The last request carries through selection of the second Alex and a
+separately delivered review. The fixture mailbox records one exact recipient,
+subject and body after approval, including on duplicate approval. The local
+voice test asks about two saved Unicode names on the same drafting path.
+The parser tests also exercise quoted references and an ordinary writing
+request outside email.
+
+Two matched signed RCS threads used the pinned Qwen3-4B with instruction
+v23 and the same restored startup snapshot on both packages. The previous
+Friend thread proposed Alex Chen from a two-address note in 19.38 s.
+The previous Butler thread asked about the two confirmed names in 22.94 s.
+The updated Friend and Butler requests asked in 0.11 s and 0.09 s with
+zero proposal or inference. The Friend thread then used a supplied address.
+The Butler thread used the selected confirmed alias. Each verified one
+exact fixture Gmail message after the delivered review and fresh approval.
+The underlying recipient check handles only recognized request forms.
+
+The model answered the separate hexagon question correctly in all four
+threads. Those turns took 12.50–14.64 s on the previous build and
+31.75–32.11 s on the updated build, where they followed the longer
+selection and approval exchange. Ordinary conversation latency remains
+open. Both model listeners closed. The private reports are under
+`.vance/natural-mail-prior` and `.vance/natural-mail-current`.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/natural-mail-recipient
+$prior = (Get-Item .vance/wheels/private-home-voice-recheck/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/natural-mail-recipient/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q -k ambiguous_mail_recipient_in_natural test_pilot_rbm.RbmTests
+& $python -u .vance/probe-natural-mail-recipient.py .vance/NEW-natural-mail-prior
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u .vance/probe-natural-mail-recipient.py .vance/NEW-natural-mail-current --candidate
+& $python -m unittest -q -k natural_drafting -k natural_mail -k ambiguous_mail_recipient_on_voice test_pilot_rbm.RbmTests test_pilot_draft_review
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_sms_parts
+& $python -m unittest -q test_pilot_policy test_pilot_draft_review test_pilot_revisions test_pilot_service test_pilot_profiles test_pilot_reasoning
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_local_voice test_pilot_voice_service test_pilot_context_handoff test_pilot_privacy
+& $python -m unittest -q -k mail -k recipient -k exact_review test_pilot_bandwidth_voice.BandwidthVoiceTests
+```
+
+All 755 targeted packaged tests passed, including 11 signed phone tests.
+Three focused cases passed in three runs. Ruff, formatting, targeted typing,
+compilation and dependencies passed. All 160 packaged runtime files
+matched source. The current owner's local readiness report still says
+`unconfigured` for RCS. Live iPhone delivery and the Bandwidth outbound
+403 remain open. No live Google or carrier writes occurred. The owner
+runtime stayed disabled and spending was $0. The protected configuration
+and owner journal matched their saved hashes.
+
 ## Carry an open email recipient question from a call to text
 
 An authenticated caller can say “text me instead” after VANCE asks which

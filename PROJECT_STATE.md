@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — clarify names in ordinary email drafting requests
+
+- “Write Alex an email” and “Email Alex to ask” now use the existing
+  recipient clarification when the name matches multiple addresses.
+  Selection preserves quoted fields and still requires exact approval.
+- The pinned local Qwen run on the previous build guessed a recipient
+  when only a two-address note was available. It asked on the confirmed
+  directory case. Both paths now ask before inference and verify one
+  exact fixture message each after selection and separate approval.
+- All 755 targeted packaged tests passed. Owner runtime disabled, $0.
+  The owner's RCS route is unconfigured. Live SMS still needs Bandwidth
+  send access. See [recipient evidence](docs/mail-recipient-review.md#ask-which-recipient-in-ordinary-email-drafting-requests).
+
 ## Active increment — recheck an uncertain home send from private voice
 
 - After the simulated link is confirmed, “Check Gmail again” can check
