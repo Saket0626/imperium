@@ -22,10 +22,9 @@ from imperium.pilot.model_runtime import (
     native_arguments,
     read_model_runtime,
 )
-from imperium.pilot.model_startup_cache import cache_binding
+from imperium.pilot.model_startup_cache import MAX_SLOT_BYTES, SLOT_FILE as SLOT_NAME, cache_binding
 from imperium.pilot.reasoning import Cancellation, ChatReasoner
 from imperium.pilot.store import utc
-from test_pilot_rbm import RbmTests
 
 
 PRIVATE = Path(".vance").resolve()
@@ -34,7 +33,6 @@ SERVER = RUNTIME / "lib/ollama/llama-server.exe"
 MODEL = PRIVATE / "assets/models/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
 SERVER_SHA = "740af7a7897cc7848cc9d8ee58e91889c10341f364c437f9b62bf4e254b4e7ac"
 MODEL_SHA = "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e"
-SLOT_NAME = "startup.bin"
 
 
 def sha256(path):
@@ -52,7 +50,7 @@ def verify_assets():
             raise ValueError("Pinned runtime bundle mismatch")
 
 
-def fixture_runtime(path):
+def fixture_runtime(path, *, calendar_followup=True):
     """Project only the local inference recipe. The fixture owns its account and state."""
     google = {"encryption_key_env": "VANCE_UNUSED_FIXTURE_KEY"}
     if path is None:
@@ -102,7 +100,9 @@ def fixture_runtime(path):
         )
         if name in spec
     }
-    fixture = {"reasoning": reasoning, "google": google}
+    fixture = {"reasoning": reasoning}
+    if calendar_followup or source.get("google", {}).get("encryption_key_env"):
+        fixture["google"] = google
     if json.dumps(startup_capabilities(fixture)) != json.dumps(startup_capabilities(source)):
         raise ValueError("This Calendar benchmark requires the same configured tool catalog")
     return fixture
@@ -206,7 +206,9 @@ def owned_model(output, slot_directory, case, runtime=None):
                 raise RuntimeError("Owned model listener still present")
 
 
-def fixture_calendar_followup(config, key):
+def fixture_calendar_followup(config, key, *, evidence=None):
+    from test_pilot_rbm import RbmTests
+
     fixture = RbmTests()
     fixture.setUp()
     reasoning = config["reasoning"]
@@ -219,7 +221,9 @@ def fixture_calendar_followup(config, key):
         system_message_mode=reasoning.get("system_message_mode", "separate"),
         local_thinking=reasoning.get("local_thinking"),
     )
-    calls = []
+    evidence = {} if evidence is None else evidence
+    calls: list[dict] = []
+    evidence["calls"] = calls
     original = "Schedule Workshop prep tomorrow from 9 AM to 10 AM, no invitees."
     fixture.now = datetime(2026, 11, 19, 6, 0, 12, tzinfo=timezone.utc).timestamp()
 
@@ -236,18 +240,25 @@ def fixture_calendar_followup(config, key):
         fixture.pilot.reasoner = ObservedReasoner()
         assert fixture.incoming("date-conflict", original, sendTime=utc(fixture.now - 24)) == "accepted"
         fixture.drain()
+        evidence["date_clarification"] = fixture.requests[-1][1] if fixture.requests else None
         assert not calls and "Which exact calendar date" in fixture.requests[-1][1]
+        evidence["date_clarification_delivery"] = fixture.delivery(fixture.requests[-1][0])
+        assert evidence["date_clarification_delivery"] == "reconciled"
         fixture.now += 5
         assert fixture.incoming("exact-date", "Use November 19, 2026.") == "accepted"
         began = time.perf_counter()
         fixture.drain()
-        outbox_seconds = time.perf_counter() - began
+        evidence["outbox_seconds"] = time.perf_counter() - began
+        evidence["date_answer_reply"] = fixture.requests[-1][1] if fixture.requests else None
+        evidence["calendar_writes"] = fixture.http.create_count
         review = fixture.requests[-1][0]
         action_id = fixture.store.task(review)["sms_review_action"]
+        if action_id is None:
+            raise AssertionError("The clarified date produced no Calendar review")
         task = fixture.store.task(action_id)
         args = task["args"]["arguments"]
         start, end = "2026-11-19T09:00:00-06:00", "2026-11-19T10:00:00-06:00"
-        assert task["state"] == "proposed" and len(calls) == 1
+        assert task["state"] == "proposed" and not calls
         assert args == {
             "attendees": [],
             "calendar_id": "primary",
@@ -268,7 +279,8 @@ def fixture_calendar_followup(config, key):
         assert fixture.http.create_count == 1 and not fixture.sms_attempts
         event = next(iter(fixture.http.events.values()))
         assert event["start"]["dateTime"] == start and event.get("attendees", []) == []
-        return {"outbox_seconds": outbox_seconds, "calendar_writes": 1, "calls": calls}
+        evidence["calendar_writes"] = fixture.http.create_count
+        return evidence
     finally:
         reasoner.close()
         fixture.doCleanups()
@@ -284,6 +296,7 @@ def trial(
     restore=False,
     prefill_threads=None,
     logical_batch=None,
+    calendar_followup=True,
 ):
     case = {"name": name, "prefill_threads": prefill_threads, "logical_batch": logical_batch}
     report["trials"].append(case)
@@ -311,7 +324,7 @@ def trial(
                 assert not seed.exists()
                 status, receipt = slot_request(port, key, "save")
                 size = seed.stat().st_size
-                assert status == 200 and 0 < size <= 1024**3 and receipt["n_written"] == size
+                assert status == 200 and 0 < size <= MAX_SLOT_BYTES and receipt["n_written"] == size
                 report["slot"] = {"bytes": size, "tokens": receipt["n_saved"], "sha256": sha256(seed)}
                 report["startup_cache"] = {
                     "sha256": report["slot"]["sha256"],
@@ -323,7 +336,11 @@ def trial(
                 ]
                 case["denied_save_statuses"] = denied
                 assert all(status >= 400 for status in denied) and list(directory.iterdir()) == [seed]
-            case["followup"] = fixture_calendar_followup(config, key)
+                if not calendar_followup and not (case["canary"].get("cached_tokens") or 0) > 0:
+                    raise RuntimeError("Validated startup did not reuse the restored prompt")
+            if calendar_followup:
+                case["followup"] = {}
+                fixture_calendar_followup(config, key, evidence=case["followup"])
         print(f"{name}: validated canary in {case['canary_seconds']:.3f}s", flush=True)
     except Exception as error:
         case["failure"] = {"type": type(error).__name__, "code": getattr(error, "code", None)}
@@ -340,16 +357,26 @@ def main():
     parser.add_argument("--compare-prefill-threads", type=int, choices=range(1, 17))
     parser.add_argument("--runtime-config", type=Path, help="Read only the configured local model recipe")
     parser.add_argument(
+        "--prepare-cache",
+        action="store_true",
+        help="Build and verify a synthetic seed without Calendar fixtures",
+    )
+    parser.add_argument(
         "--batch-size", type=int, metavar="TOKENS", help="Native logical decode batch size for every trial"
     )
     args = parser.parse_args()
     if args.batch_size is not None and not 1 <= args.batch_size <= DEFAULT_BATCH_SIZE:
         parser.error(f"--batch-size must be between 1 and {DEFAULT_BATCH_SIZE}")
+    if args.prepare_cache and (args.runtime_config is None or args.compare_prefill_threads is not None):
+        parser.error("--prepare-cache requires --runtime-config and cannot compare prefill threads")
     output = args.output.resolve()
     if os.name != "nt" or output.parent != PRIVATE:
         parser.error("This lab requires Windows and a fresh output directory directly inside .vance")
-    runtime = fixture_runtime(args.runtime_config)
+    calendar_followup = not args.prepare_cache
+    runtime = fixture_runtime(args.runtime_config, calendar_followup=calendar_followup)
     settings = runtime["reasoning"]["local_runtime"]
+    if args.batch_size is not None:
+        settings["batch_size"] = args.batch_size
     if args.runtime_config is None:
         verify_assets()
     else:
@@ -357,11 +384,29 @@ def main():
             path = settings["model_file" if name == "model" else name]
             if sha256(Path(path)) != settings[name + "_sha256"]:
                 raise ValueError("Configured model or server pin mismatch")
+        if "vulkan" in settings:
+            backend = Path(settings["executable"]).with_name("ggml-vulkan.dll")
+            if sha256(backend) != settings["vulkan"]["backend_sha256"]:
+                raise ValueError("Configured Vulkan backend pin mismatch")
     output.mkdir()
     directory = output / "synthetic-slot"
     directory.mkdir()
-    report = {"live_provider_requests": 0, "spent_usd": 0, "trials": [], "fixture_runtime": runtime}
-    trial(output, report, "cold", runtime=runtime, create_seed=True, logical_batch=args.batch_size)
+    report = {
+        "live_provider_requests": 0,
+        "spent_usd": 0,
+        "trials": [],
+        "fixture_runtime": runtime,
+        "mode": "prepare-cache" if args.prepare_cache else "benchmark",
+    }
+    trial(
+        output,
+        report,
+        "cold",
+        runtime=runtime,
+        create_seed=True,
+        logical_batch=args.batch_size,
+        calendar_followup=calendar_followup,
+    )
     if args.compare_prefill_threads is not None:
         trial(
             output,
@@ -372,9 +417,15 @@ def main():
             logical_batch=args.batch_size,
         )
     seal_slot(directory)
-    for number in (1, 2):
+    for number in range(1, 2 if args.prepare_cache else 3):
         trial(
-            output, report, f"restored-{number}", restore=True, runtime=runtime, logical_batch=args.batch_size
+            output,
+            report,
+            f"restored-{number}",
+            restore=True,
+            runtime=runtime,
+            logical_batch=args.batch_size,
+            calendar_followup=calendar_followup,
         )
     assert sha256(directory / SLOT_NAME) == report["slot"]["sha256"]
     report["verified_immutable_seed"] = True

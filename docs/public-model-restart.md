@@ -4,6 +4,61 @@ The local startup bottleneck was prefilling the complete tool catalog. The
 previous managed run took 99.4 seconds from supervisor launch to the validated
 readiness result. That includes 84.9 seconds in the startup inference.
 
+## Prepare a cache after the runtime recipe changes
+
+The earlier b12428 CPU seed still matched its archive digest, but its
+binding was incompatible with the current pilot. The new `--prepare-cache`
+mode projects the selected local model settings and the public tool catalog
+into a fresh lab directory. It runs one validated synthetic startup, saves
+that prompt state, seals the directory, and proves that a fresh process can
+reuse the cache. It works with both local-only and configured Google
+catalogs. The preparation run does not create a Calendar fixture.
+
+The mode checks the pinned executable, weights and Vulkan backend when
+selected. It requires a successful startup plan and observed cache reuse
+before recording a verified seed. No account settings, routes, saved
+conversations or provider secrets enter the generated snapshot.
+
+```powershell
+$env:PYTHONPATH = 'prototype;ops'
+./.vance/activity-env/Scripts/python.exe ops/benchmark_model_restart.py .vance/NEW-current-recipe-cache --runtime-config pilot.local.json --prepare-cache
+```
+
+Use a new directory. The seed and its exact `startup_cache` binding are
+in `synthetic-slot/startup.bin` and `report.json`. A later recipe change
+requires a fresh compatible seed. The owner configuration stays unchanged.
+
+The current pinned b12428 CPU and Qwen3-4B run took 87.26 s from native
+launch to validated cold startup. The matching sealed restore took 9.97 s
+and reused 3,964 prompt tokens. The seed is 605,373,476 bytes. The native
+endpoint denied unauthenticated restore and both attempts to save into
+the sealed directory. Both model ports closed and the digest matched.
+These are two sequential observations from one Windows host.
+
+The isolated supervisor reached full readiness in 13.69 s with the same
+seed. Qwen answered the first signed fixture question in 6.39 s from
+intake. The RCS fixture then verified one exact Calendar booking after
+fresh approval and rejected its duplicate. The date follow-up used the
+saved request and delivered clarification with zero extra model calls.
+The app key could read the idle flag and could not access native slot
+writes. The seed digest matched and the supervisor closed all ports.
+
+The first two managed runs reached readiness and answered the ordinary
+question. Their Calendar benchmark answered the date clarification without
+a delivery receipt, so VANCE left the request unresolved with zero writes.
+The benchmark now records the signed clarification delivery before using
+the date answer. It also preserves the fixture reply and attempted model
+plans if an assertion fails. No Calendar authority rule changed.
+
+All 253 related checks passed against the existing byte-matched runtime
+wheel. Three focused cases passed three repeats. Ruff, formatting, typing,
+compilation and dependency checks passed. All 160 packaged runtime files
+matched source because the change is in the operator tool and its tests.
+The fresh seed, matched runs and baseline failures are indexed privately in
+`.vance/current-owner-recipe-cache-evidence.json`. The owner journal and
+configuration digests matched, owner runtime disabled, $0. The handset
+round trip and live carrier playback remain open.
+
 ## Match the cache to the configured local runtime
 
 The benchmark now accepts `--runtime-config`. It reads the pinned executable,

@@ -1,5 +1,6 @@
 """Local runtime validation, HTTP identity and actual Windows descendant ownership."""
 
+from contextlib import nullcontext
 import hashlib
 import http.server
 import json
@@ -79,6 +80,73 @@ class ModelRuntimeTests(unittest.TestCase):
             cache_binding(selected, read_model_runtime(selected)),
             cache_binding(config, read_model_runtime(config)),
         )
+
+    def test_cache_preparation_preserves_the_local_only_catalog(self):
+        ops = str(Path(__file__).resolve().parents[2] / "ops")
+        with patch.object(sys, "path", [ops, *sys.path]):
+            from benchmark_model_restart import fixture_runtime
+
+        config = configuration()
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "source.json"
+            config.update(version=1, state_directory=root, public_base_url="https://must-not-be-copied.test")
+            path.write_text(json.dumps(config), encoding="utf-8")
+            selected = fixture_runtime(path, calendar_followup=False)
+            with self.assertRaisesRegex(ValueError, "requires the same configured tool catalog"):
+                fixture_runtime(path)
+        self.assertNotIn("google", selected)
+        self.assertNotIn("must-not-be-copied", json.dumps(selected))
+        selected["reasoning"]["endpoint"] = config["reasoning"]["endpoint"]
+        self.assertEqual(
+            cache_binding(selected, read_model_runtime(selected)),
+            cache_binding(config, read_model_runtime(config)),
+        )
+
+    def test_cache_preparation_requires_reuse_without_running_a_calendar_fixture(self):
+        ops = str(Path(__file__).resolve().parents[2] / "ops")
+        with patch.object(sys, "path", [ops, *sys.path]):
+            import benchmark_model_restart as benchmark
+
+        for cached_tokens in (0, 12):
+            with self.subTest(cached_tokens=cached_tokens), tempfile.TemporaryDirectory() as temp:
+                output = Path(temp)
+                slot = output / "synthetic-slot"
+                slot.mkdir()
+                (slot / SLOT_FILE).write_bytes(b"public fixture seed")
+                start = nullcontext((configuration(), 8089, "fixture", 0))
+                report = {"trials": [], "slot": {"tokens": 12}}
+                with (
+                    patch.object(benchmark, "owned_model", return_value=start),
+                    patch.object(benchmark, "model_slot_idle", return_value=True),
+                    patch.object(benchmark, "synthetic_probe", return_value={"cached_tokens": cached_tokens}),
+                    patch.object(
+                        benchmark,
+                        "slot_request",
+                        side_effect=[(401, {}), (200, {"n_restored": 12}), (500, {}), (500, {})],
+                    ),
+                    patch.object(benchmark, "fixture_calendar_followup") as followup,
+                ):
+                    if cached_tokens:
+                        benchmark.trial(output, report, "restore", restore=True, calendar_followup=False)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "did not reuse the restored prompt"):
+                            benchmark.trial(output, report, "restore", restore=True, calendar_followup=False)
+                    followup.assert_not_called()
+                record = json.loads((output / "report.json").read_text(encoding="utf-8"))
+                self.assertEqual("failure" in record["trials"][0], not cached_tokens)
+                self.assertNotIn("followup", record["trials"][0])
+
+    def test_restart_calendar_followup_delivers_the_date_question_before_answering(self):
+        ops = str(Path(__file__).resolve().parents[2] / "ops")
+        with patch.object(sys, "path", [ops, *sys.path]):
+            import benchmark_model_restart as benchmark
+
+        with patch.object(benchmark, "ChatReasoner") as reasoner:
+            reasoner.return_value.respond.side_effect = AssertionError("The exact date needs no model call")
+            report = benchmark.fixture_calendar_followup(configuration(), "fixture-key")
+        self.assertEqual(report["date_clarification_delivery"], "reconciled")
+        self.assertEqual(report["calls"], [])
+        self.assertEqual(report["calendar_writes"], 1)
 
     def test_startup_seed_staging_requires_expected_bytes_and_public_catalog(self):
         config = configuration()

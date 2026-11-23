@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — prepare a cache for the current local model recipe
+
+- The old archived startup seed was incompatible with the current recipe.
+  Cache preparation projects the current public catalog into a clean
+  directory and verifies a sealed restore without a Calendar fixture.
+- The pinned CPU and Qwen3-4B seed reduced direct launch to validated
+  startup from 87.26 s cold to 9.97 s on a matched restored run.
+- The isolated supervisor restored the seed in 13.69 s through readiness.
+  Local Qwen answered in 6.39 s and the signed fixture verified one
+  Calendar booking after clarification delivery and approval.
+- All 253 related checks passed. Three focused tests passed three runs.
+- Live handset and carrier calls remain open. Owner runtime and config
+  unchanged, $0. See [cache evidence](docs/public-model-restart.md#prepare-a-cache-after-the-runtime-recipe-changes).
+
 ## Active increment — keep texting during a Google recheck
 
 - The managed worker runs an authenticated bound recheck alongside
