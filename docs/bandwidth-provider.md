@@ -2133,6 +2133,17 @@ The full diagnostic history remains in the prior draft. This case is
 an API refusal before carrier submission and has a request ID.
 [Open a technical support ticket](https://www.bandwidth.com/support/en/articles/12822961-troubleshooting-technical-issues-and-service-impairments).
 
+On November 23 the owner explicitly authorized submitting the ticket.
+One support email was sent to the Bandwidth ticketing address published
+in the Messaging API reference. Gmail returned HTTP 200 and a separate
+read verified the exact message in Sent. Bandwidth's reply included a case
+number and the status Submitted. The private submission and reply records
+contain the case and Gmail identifiers. The original SMS journal,
+protected owner files and provider configuration were unchanged. The
+technical response on trial outbound access is pending. Spending was $0.
+[Messaging API contact](https://bwdb-24875.staging.dev.bandwidth.com/apis/messaging-apis/messaging/)
+· [Bandwidth support email and chat](https://www.bandwidth.com/support/en/articles/12988357-bandwidth-s-new-support-experience-faq).
+
 November 20 read-only recheck. The existing Chrome profile redirected
 the account dashboard to Bandwidth Passport sign-in. The signed-in
 Build controls and current eligibility could not be read. Bandwidth

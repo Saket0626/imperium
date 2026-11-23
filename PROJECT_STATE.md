@@ -3,9 +3,10 @@
 ## Pilot launch priority
 
 - The immediate dependency is Bandwidth's outbound Build HTTP 403.
-  The private 141-word ticket preserves the original request ID and UTC
-  timestamp and asks for the minimum change on the free trial. The full
-  history is unchanged. Ticket submission awaits owner confirmation.
+  The owner approved the support request. Bandwidth acknowledged a
+  submitted ticket on November 23. The request preserves the original
+  request ID and asks for the minimum change on the free trial. The case
+  number is saved privately. Bandwidth's technical response is pending.
 - After access is confirmed, run one bounded owner handset session
   through Calendar, an approved Google action, a correction and
   receipt verification. Keep the original uncertain send untouched.
@@ -13,8 +14,8 @@
 - The current wheel matched all 160 runtime paths and passed the
   complete signed handset fixture with exact approval and uncertainty.
   Start the live run with a new greeting. Match acceptance, delivery
-  and handset receipt before exercising Google. The ticket still awaits
-  confirmation. [Current rehearsal](docs/batch-a-evidence.md#launch-rehearsal-on-the-current-package).
+  and handset receipt before exercising Google.
+  [Current rehearsal](docs/batch-a-evidence.md#launch-rehearsal-on-the-current-package).
 
 ## Active increment — grow toward 100+ connected apps
 
