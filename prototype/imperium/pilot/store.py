@@ -239,12 +239,12 @@ def _legacy_review_matches(db, proposal, arguments):
                 review_destination=arguments.get("review_policy") == "owner-mail-destination-v1",
                 legacy_json=legacy_json,
             )
-            parts = (
-                bandwidth_sms_parts(text)
-                if proposal["sms_provider"] == "bandwidth" and binding is None
-                else [text]
-            )
-            if parts == bodies:
+            if proposal["sms_provider"] == "bandwidth" and binding is None:
+                if bodies == bandwidth_sms_parts(text) or bodies == bandwidth_sms_parts(
+                    text, wrap_words=False
+                ):
+                    return True
+            elif bodies == [text]:
                 return True
     return False
 

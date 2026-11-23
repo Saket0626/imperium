@@ -30,6 +30,7 @@ TRIAL_PREFIX = "Bandwidth Free Trial Message - "
 _TRIAL_BODY_UNITS = 160 - len(TRIAL_PREFIX)
 _GSM_EXTENSIONS = frozenset(r"^{}\[]~|")
 _TRIAL_ASCII = re.compile(r"[\r\n -_a-~]+\Z")
+_TRIAL_WORD = re.compile(r"\s+(?P<word>\S+)")
 MAX_BYTES = 65536
 _ACCOUNT = re.compile(r"[1-9][0-9]{0,19}\Z")
 _APPLICATION = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\Z")
@@ -116,8 +117,37 @@ def fits_trial_sms(body):
     )
 
 
-def bandwidth_sms_parts(text):
-    """Split reversible JSON-string content into single GSM-7 trial segments."""
+def _trial_chunks(text, tokens, widths, capacity, *, wrap_words):
+    chunks = []
+    first = 0
+    while first < len(tokens):
+        cut, used, word_break = first, 0, None
+        while cut < len(tokens) and used + widths[cut] <= capacity:
+            if wrap_words and cut > first and text[cut].isspace() and not text[cut - 1].isspace():
+                word_break = cut
+            used += widths[cut]
+            cut += 1
+        if (
+            word_break is not None
+            and cut < len(tokens)
+            and not text[cut].isspace()
+            and not text[cut - 1].isspace()
+        ):
+            # Move the whole word when it fits. Long unbroken values still
+            # use available space and split only between encoded characters.
+            word = _TRIAL_WORD.match(text, word_break)
+            if word is not None:
+                if sum(widths[word_break : word.end()]) <= capacity:
+                    cut = word_break
+                elif sum(widths[word.start("word") : word.end()]) <= capacity:
+                    cut = word.start("word")
+        chunks.append("".join(tokens[first:cut]))
+        first = cut
+    return chunks
+
+
+def bandwidth_sms_parts(text, *, wrap_words=True):
+    """Split reversible content, with historical packing for saved review checks."""
     if not isinstance(text, str) or not text:
         raise ValueError("sms-body-required")
     # The backtick is printable ASCII but unavailable in GSM-7. Escaping
@@ -126,20 +156,16 @@ def bandwidth_sms_parts(text):
     widths = [_gsm_units(token) for token in tokens]
     if sum(widths) <= _TRIAL_BODY_UNITS:
         return ["".join(tokens)]
-    total = 2
+    label_digits = 1
     while True:
         # Reserve room for the largest numeric label at this width.
-        capacity = _TRIAL_BODY_UNITS - (2 * len(str(total)) + 4)
-        chunks, first, used = [], 0, 0
-        for index, width in enumerate(widths):
-            if used + width > capacity:
-                chunks.append("".join(tokens[first:index]))
-                first, used = index, 0
-            used += width
-        chunks.append("".join(tokens[first:]))
-        if len(chunks) == total:
-            return [f"({index + 1}/{total}) " + chunk for index, chunk in enumerate(chunks)]
+        capacity = _TRIAL_BODY_UNITS - (2 * label_digits + 4)
+        chunks = _trial_chunks(text, tokens, widths, capacity, wrap_words=wrap_words)
         total = len(chunks)
+        required_digits = len(str(total))
+        if required_digits <= label_digits:
+            return [f"({index + 1}/{total}) " + chunk for index, chunk in enumerate(chunks)]
+        label_digits = required_digits
 
 
 def _matches(pattern, value):

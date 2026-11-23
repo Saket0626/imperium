@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Bandwidth word-boundary evidence in docs/bandwidth-provider.md.
+  New parts prefer complete words and the same trial limits. Existing reviews
+  keep their exact parts, and approval still requires complete delivery.
+  Actual handset rendering remains open. Owner disabled, $0.
+
 - Latest exact relative read evidence in docs/calendar-intent-contract.md.
   Standalone bounded availability checks prepare a review without model
   inference. Intake date, signed timestamps, permissions and exact provider

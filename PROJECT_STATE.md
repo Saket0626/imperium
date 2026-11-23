@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — keep Bandwidth message words whole
+
+- New trial SMS parts prefer word boundaries within the existing GSM-7 limit.
+  Exact receipt wording and reversible encoding are preserved. Persisted
+  reviews retain their own part IDs and text across restart.
+- Twelve matched Calendar fixture cases removed 18 midword breaks and used
+  the same 60 parts for reviews and results. Each verified exactly one read
+  only after a delivered review and fresh approval. The cross-wheel restart
+  fixture kept the old review and denied a tampered draft. See
+  docs/bandwidth-provider.md.
+- The final packaged runtime passed 465 related tests. All 160 runtime files
+  matched source.
+- The original uncertain SMS and the outbound 403 are preserved. The owner
+  runtime stayed disabled and spending was $0. Real handset acceptance remains
+  open.
+
 ## Active increment — review exact relative Calendar checks without inference
 
 - A standalone availability read with a relative day and a complete window

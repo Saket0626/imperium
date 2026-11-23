@@ -1608,6 +1608,47 @@ A syntactically valid candidate native ID/segment count is recorded separately.
 These observations never claim acceptance or delivery. Bodies, credentials and
 message text are excluded. A journal failure after submission remains uncertain.
 
+### Keep words whole across separate messages
+
+New numbered Bandwidth messages prefer a word boundary within the existing
+GSM-7 budget. A long unbroken value that exceeds a part can still span parts
+between encoded characters. An exact word at the limit can use the full part
+with its preceding space in the previous part. Rejoining the numbered parts
+recovers the same message, including spaces, literal escapes and Unicode.
+Persisted tasks keep their original text and order. The legacy review verifier
+recognizes both exact layouts, and every required part still needs delivery
+before approval.
+
+Twelve paired Calendar fixtures exercised Butler, Robotic and Friend. The
+`606c073` wheel split eight review words and ten result words across messages.
+The final wheel split zero. Both used 36 review parts and 24 result parts.
+All 24 matched review and result bodies were identical after reassembly.
+Every part fit the existing trial budget. Each fresh approval verified one
+exact Calendar read in the fixture. An approval sent before the last part
+was delivered produced zero reads.
+
+A separate restart fixture reopened a five-part review created by the previous
+wheel after the first part was delivered. The new wheel used the original
+IDs, text and order, accepted the repeated delivery callback idempotently,
+rejected an altered draft, and queued the original reviewed payload after
+the last receipt. The Calendar runs used signed callback fixtures and the
+restart run used simulated journal receipts. Real handset rendering and the
+outbound 403 remain open.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/sms-word-wrap-final
+$python = '.\.vance\activity-env\Scripts\python.exe'
+& $python .vance/probe-sms-word-wrap.py baseline
+& $python .vance/probe-sms-word-wrap.py fixed
+$replay = '.vance/sms-word-wrap-upgrade-' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+& $python .vance/probe-sms-wrap-upgrade.py prepare $replay
+& $python .vance/probe-sms-wrap-upgrade.py resume $replay
+```
+
+The matched reports and wheel hashes are in
+`.vance/sms-word-wrap-evidence-index.json`. The final wheel passed 465 related
+tests. The owner runtime stayed disabled and spending was $0.
+
 ### Trial segment sizing and exact reviews
 
 Five focused regressions failed on `e51dc16`. The old splitter could

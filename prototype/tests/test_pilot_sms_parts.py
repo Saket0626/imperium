@@ -7,7 +7,9 @@ import re
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+from imperium.pilot.bandwidth import fits_trial_sms
 from imperium.pilot.store import SCHEMA, Store, bandwidth_sms_parts
 
 
@@ -86,6 +88,81 @@ class SmsPartsTests(unittest.TestCase):
                 self.assertEqual(len(parts), 2)
                 self.assertTrue(parts[0].startswith("(1/2) "))
         self.assertEqual(bandwidth_sms_parts(chr(96)), [r"\u0060"])
+
+    def test_trial_wrap_keeps_calendar_words_and_email_addresses_whole(self):
+        texts = (
+            "I checked your selected calendars: Fri, Nov 20, 2026 at 8:00 AM CST to 12:00 PM CST "
+            "(America/Chicago). No busy time was returned for that window. This covers only the selected calendars.",
+            "Can you review the attached calendar note and check that the following address is correct, then use "
+            "jose.smith+review@example.test as the exact destination for the approved message?",
+        )
+        for text in texts:
+            with self.subTest(text=text):
+                parts = bandwidth_sms_parts(text)
+                self.assertEqual(len(parts), 2)
+                self.assertTrue(all(fits_trial_sms(part) for part in parts))
+                first, second = (part.split(") ", 1)[1] for part in parts)
+                self.assertEqual(first + second, text)
+                self.assertTrue(first[-1].isspace() or second[0].isspace(), parts)
+
+    def test_trial_wrap_fits_numbered_parts_and_reversible_unicode(self):
+        body = "Café [lunar] 😀, literal \\u00e9 and a line break\n" * 40
+        parts = bandwidth_sms_parts(body)
+        self.assertGreater(len(parts), 9)
+        decoded = []
+        for number, part in enumerate(parts, start=1):
+            label = f"({number}/{len(parts)}) "
+            self.assertTrue(part.startswith(label), part)
+            self.assertTrue(fits_trial_sms(part), part)
+            decoded.append(json.loads('"' + part[len(label) :] + '"'))
+        self.assertEqual("".join(decoded), body)
+        for prior, following in zip(decoded, decoded[1:]):
+            self.assertTrue(prior[-1].isspace() or following[0].isspace(), (prior, following))
+
+    def test_overlong_unbroken_trial_value_uses_existing_part_budget(self):
+        body = "Reference " + "a" * 250
+        parts = bandwidth_sms_parts(body)
+        self.assertEqual(parts, bandwidth_sms_parts(body, wrap_words=False))
+        self.assertTrue(all(fits_trial_sms(part) for part in parts))
+
+    def test_trial_word_at_labelled_capacity_stays_whole(self):
+        word = "X" * 123
+        text = f"Reference {word} confirmed."
+        parts = bandwidth_sms_parts(text)
+        self.assertTrue(all(fits_trial_sms(part) for part in parts))
+        pieces = [part.split(") ", 1)[1] for part in parts]
+        self.assertIn(word, pieces)
+        self.assertEqual("".join(pieces), text)
+
+    def test_legacy_review_keeps_its_original_parts_and_exact_payload(self):
+        arguments = {
+            "to": "recipient@example.test",
+            "subject": "Fixture review",
+            "body": "The Calendar window for the rehearsal is ready for your review. " * 4,
+        }
+        with patch(
+            "imperium.pilot.store.bandwidth_sms_parts",
+            lambda text: bandwidth_sms_parts(text, wrap_words=False),
+        ):
+            action = self.store.propose_from_channel(
+                "owner", "legacy-parts", "gmail.send", arguments, current=lambda: True
+            )
+        tasks = self.sms()
+        payload = self.decode(tasks)
+        original = [task["args"]["body"] for task in tasks]
+        self.assertNotEqual(original, bandwidth_sms_parts(payload))
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET action_digest=NULL WHERE id=?", (action,))
+        self.submit_all()
+        for task in tasks[:-1]:
+            self.store.delivery("owner", task["id"], "receipt-" + task["id"], "delivered")
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.assertFalse(self.store.approve("owner", action))
+        last = tasks[-1]
+        self.store.delivery("owner", last["id"], "receipt-" + last["id"], "delivered")
+        self.assertTrue(self.store.approve("owner", action))
+        self.assertEqual(self.store.task(action)["args"]["arguments"], arguments)
+        self.assertEqual([task["args"]["body"] for task in self.sms()], original)
 
     def test_boundary_journal_survives_crash_without_turning_candidate_into_delivery(self):
         operation = self.store.enqueue("owner", "sms", {"body": "Test"}, "boundary")
