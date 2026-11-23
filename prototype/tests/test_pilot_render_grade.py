@@ -3,9 +3,27 @@ import unittest
 from unittest.mock import patch
 
 from ops.grade_voice_render import grade_phone_packets, grade_prefix
+from ops.probe_bandwidth_interruptions import reply_boundary
 
 
 class RenderGradeTests(unittest.TestCase):
+    def test_checks_distinct_audio_across_the_cancellation_boundary(self):
+        original, replacement = b"old audio", b"new audio"
+        for next_reply, before, after, clears, expected in (
+            (replacement, replacement, b"", 0, ("cancelled-before-submission", 0)),
+            (replacement, b"old", replacement, 1, ("cleared-after-submission", 3)),
+            (b"", original, b"", 0, ("original-reply-complete", len(original))),
+            (replacement, b"old" + replacement, b"", 0, ("unverified-reply-boundary", None)),
+            (replacement, b"old", replacement[:-1], 1, ("unverified-reply-boundary", None)),
+            (replacement, b"", replacement, 1, ("unverified-reply-boundary", None)),
+        ):
+            with self.subTest(before=before, after=after, clears=clears):
+                self.assertEqual(reply_boundary(original, next_reply, before, after, clears), expected)
+        for ambiguous in (original, b"old", original + b" tail"):
+            with self.subTest(ambiguous=ambiguous):
+                with self.assertRaisesRegex(ValueError, "distinct-audio"):
+                    reply_boundary(original, ambiguous, b"", b"", 0)
+
     def test_reports_word_boundaries_without_decoded_text(self):
         words = [
             {"word": "the", "start": 0.12, "end": 0.24},

@@ -1,5 +1,67 @@
 # Recognition-confirmed local interruption
 
+## Verify a phone interruption before any audio is sent
+
+The during-synthesis replay now has a mode that renders distinct
+original and follow-up replies. The receiver checks the exact ordered
+audio on the authenticated socket. An interruption before submission
+passes only when the receiver gets the complete replacement with zero
+original bytes and zero clears. A clear after submission passes when an
+original prefix precedes the clear and the full replacement follows it.
+An acknowledgment passes when the original reply completes with no
+replacement or clear. The driver also checks the caller-turn count and
+rejects indistinguishable renders or mixed bytes across the boundary.
+
+The previous replay used the same rendered text for both turns. It
+counted a missing clear on the standalone correction as a miss. In the
+matched updated replay, both standalone corrections passed as cancellations
+before submission. The old render finished while the caller was speaking,
+and the receiver got only the new reply. Both backchannel-to-Friday
+sequences at a 600 ms gap received 1,280 original samples, one clear and
+the complete replacement. All four acknowledgment and impulse controls
+received the entire original reply.
+
+A separate signed regression holds the original synthesizer until its
+cancellation token is set. The synthesizer then deliberately returns
+stale bytes. The receiver gets only the new reply and the conversation
+retains the two exact caller turns. The fixture creates no actions.
+
+One additional run with packet jitter reproduced all four outcomes.
+Across the three continuation trials, the last original packet reached
+the local client 31, 31 and 63 ms after the continuation began. The clear
+arrived at 625, 625 and 641 ms. These times describe receipt of packets and
+the clear on the local socket. Playback already buffered by the carrier or
+speaker still needs direct measurement.
+
+The separate Calendar rehearsal still made two clears, booked one exact
+Friday event after approval and produced matching fixture text. Four
+completed openings passed the receive grade. The interrupted original
+review still lacks a complete opening grade.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/phone-backchannel-evidence/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+$probe = @('--model','.vance/assets/vosk-model-small-en-us-0.15','--waveforms','.vance/interruption-baseline-waveforms.json','--during-render','--finish-reply','--verify-render-replacement','--case','backchannel','--case','correction','--backchannel-gap','600','--backchannel-impulse')
+& $python ops/probe_bandwidth_interruptions.py @probe --repeat 2
+& $python ops/probe_bandwidth_interruptions.py @probe --jitter
+& $python ops/probe_phone_work_conversation.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --analysis off --grade-openings --progress-audio-ms 1400
+& $python -m unittest -q test_pilot_render_grade test_pilot_voice_interruption test_pilot_voice_service test_pilot_phone_echo test_pilot_recognition_worker test_pilot_voice_endpoint
+& $python -m unittest -q -k before_submission -k during_synthesis -k backchannel -k streamed_correction -k streamed_calendar test_pilot_bandwidth_voice.BandwidthVoiceTests
+```
+
+The two native reports are `.vance/during-render-reply-boundary.json` and
+`.vance/during-render-reply-jitter.json`. The first matched the earlier
+caller and original render hashes in all eight observations. The previous
+clear-only report remains available under `.vance/phone-backchannel-native-final.json`.
+All 177 related packaged tests passed, including 28 signed phone cases.
+The held-synthesizer regression passed three repeated runs. Lint,
+formatting, targeted typing, compilation and dependencies passed. The
+protected owner files and journal matched their saved hashes. Owner
+runtime disabled, $0. The next acceptance check still needs to measure
+audible stop and restart on an authorized physical call.
+
 ## Keep a backchannel from starting or extending a pause
 
 The early hold already used after a nasal acknowledgment now uses the

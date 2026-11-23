@@ -5447,6 +5447,52 @@ class BandwidthVoiceTests(unittest.TestCase):
             )
         return result
 
+    def test_stream_interruption_before_submission_discards_the_late_render(self):
+        first, second = "Tell me about turtles.", "Wait, tell me about whales."
+        old_audio, new_audio = b"\x91" * 320, b"\x92" * 320
+        self.model.plan = {"reply": "Here is the first answer.", "action": None}
+        entered, release = threading.Event(), threading.Event()
+        rendered = []
+        old_tokens = []
+
+        def synthesize(reply, token):
+            rendered.append(reply["text"])
+            if len(rendered) == 1:
+                self.model.plan = {"reply": "Here is the new answer.", "action": None}
+                old_tokens.append(token)
+                entered.set()
+                self.assertTrue(release.wait(5))
+                return old_audio  # Deliberately returns a render after cancellation.
+            return new_audio
+
+        with (
+            self.stream_speech(lambda: SpeechFixture({b"\xa0": first, b"\x90": second}), synthesize) as (
+                host,
+                client,
+            ),
+            paced_carrier(client) as (play, stop_media),
+        ):
+            try:
+                play(b"\xa0" * (24 * 160))
+                self.assertTrue(entered.wait(3))
+                play(b"\x90" * (24 * 160))
+                self.assertTrue(old_tokens[0].event.wait(3))
+                release.set()
+                received = json.loads(client.recv(timeout=4))
+                self.assertEqual(received["eventType"], "playAudio")
+                self.assertEqual(base64.b64decode(received["media"]["payload"]), new_audio)
+                with self.assertRaises(TimeoutError):
+                    client.recv(timeout=0.1)
+                stop_media()
+                client.send(json.dumps(stream_event("stop")))
+                self.assertTrue(host.done.wait(3))
+            finally:
+                release.set()
+        self.assertEqual(len(rendered), 2)
+        self.assertEqual(host.report["clear_submissions"], 0)
+        self.assertEqual([row["content"] for row in self.store.history("owner")], [first, second])
+        self.assertEqual((self.actions(), self.payloads), ([], []))
+
     def test_stream_revoke_during_synthesis_drops_all_late_audio(self):
         from websockets.exceptions import ConnectionClosedError
 

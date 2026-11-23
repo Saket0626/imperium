@@ -25,6 +25,7 @@ from test_pilot_bandwidth_voice import BandwidthVoiceTests, media_frame, stream_
 _JITTER_SECONDS = (0.0, 0.005, 0.017, -0.004)
 _MATCHED_ECHO_LEAD_BYTES = 1920
 _ECHO_PACKET_BYTES = 160
+_REPLACEMENT_REPLY = "I heard your correction. The next step is to check the new date."
 
 
 def _schedule_echo(prefix, mode):
@@ -39,6 +40,25 @@ def _schedule_echo(prefix, mode):
     if mode != "steady":
         raise ValueError("fixed-echo-schedule")
     return prefix
+
+
+def reply_boundary(original, replacement, before_clear, after_clear, clears):
+    """Identify the ordered audio received across a local carrier boundary."""
+    if original and replacement and (original.startswith(replacement) or replacement.startswith(original)):
+        raise ValueError("fixture-replies-must-have-distinct-audio")
+    if (
+        clears == 1
+        and before_clear
+        and original.startswith(before_clear)
+        and replacement
+        and after_clear == replacement
+    ):
+        return "cleared-after-submission", len(before_clear)
+    if not clears and replacement and before_clear == replacement and not after_clear:
+        return "cancelled-before-submission", 0
+    if not clears and original and not replacement and before_clear == original and not after_clear:
+        return "original-reply-complete", len(before_clear)
+    return "unverified-reply-boundary", None
 
 
 def trial(
@@ -67,6 +87,7 @@ def trial(
     track_admission=False,
     expected_first_reply=None,
     capture_followup=False,
+    replacement_reply=None,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
@@ -88,6 +109,7 @@ def trial(
     restatement_attempts = []
     capture_readback = (
         capture_followup
+        or replacement_reply is not None
         or readback_decoder is not None
         or restatement is not None
         or return_readback_ms is not None
@@ -118,6 +140,8 @@ def trial(
         clip = synthesize(reply, token)
         if not clips:
             first_clip = clip
+            if replacement_reply is not None:
+                fixture.model.plan = {"reply": replacement_reply, "action": None}
         elif capture_readback and not next_clip:
             next_clip = clip
             next_reply = reply["text"]
@@ -260,7 +284,9 @@ def trial(
                 send(quiet * (150 if matched_prefix else 60))
                 if finish_reply:
                     deadline = time.monotonic() + len(first_clip) / 8000 + 1
-                    while not events["clear"] and len(received_first) < len(first_clip):
+                    while not events["clear"] and len(received_first) < len(
+                        next_clip if replacement_reply is not None and next_clip else first_clip
+                    ):
                         assert time.monotonic() < deadline, "uncleared first reply did not finish"
                         send(quiet)
                 if capture_readback and events["clear"]:
@@ -329,7 +355,10 @@ def trial(
         assert fixture.actions() == [] and fixture.payloads == []
         expected_audio = first_clip if expected_first_reply is None else expected_first_reply(first_clip)
         assert len(expected_audio) == len(first_clip)
-        assert expected_audio.startswith(received_first), "first reply changed order or repeated before clear"
+        if replacement_reply is None:
+            assert expected_audio.startswith(received_first), (
+                "first reply changed order or repeated before clear"
+            )
         with fixture.store.db() as db:
             rows = db.execute("SELECT role,content,event_id FROM messages ORDER BY id").fetchall()
         assert all(row["role"] == "user" for row in rows)
@@ -420,6 +449,18 @@ def trial(
             "echo": host.report.get("echo"),
             "interruptions": host.report["interruptions"],
         } | overlap
+        if replacement_reply is not None:
+            grade, original_samples = reply_boundary(
+                expected_audio, next_clip, received_first, received_after_clear, events["clear"]
+            )
+            interrupted = grade in {"cancelled-before-submission", "cleared-after-submission"}
+            evidence.update(
+                reply_boundary=grade,
+                original_audio_samples=original_samples,
+                replacement_audio_sha256=sha256(next_clip).hexdigest() if next_clip else None,
+                replacement_audio_complete=interrupted,
+                observed_interrupt=interrupted,
+            )
         if track_admission:
             evidence["fixture_event_ids"] = [row["event_id"] for row in rows]
         return evidence
@@ -504,6 +545,11 @@ def main():
         help="Release the already rendered first reply at caller onset",
     )
     parser.add_argument(
+        "--verify-render-replacement",
+        action="store_true",
+        help="Use distinct replies to verify cancellation or a carrier clear",
+    )
+    parser.add_argument(
         "--playing-onset",
         action="store_true",
         help="Time the first voiced input frame while the first reply is already playing",
@@ -525,6 +571,8 @@ def main():
         parser.error("Backchannel continuations require --during-render")
     if args.playing_onset and args.during_render:
         parser.error("--playing-onset requires an already playing reply")
+    if args.verify_render_replacement and not (args.during_render and args.finish_reply):
+        parser.error("--verify-render-replacement requires --during-render and --finish-reply")
     if args.matched_origins:
         if (
             args.waveforms
@@ -606,6 +654,7 @@ def main():
                 return_echo=args.return_echo,
                 finish_reply=args.finish_reply,
                 jitter=args.jitter,
+                replacement_reply=_REPLACEMENT_REPLY if args.verify_render_replacement else None,
             )
             for _ in range(args.repeat)
             for case, stimulus in rows
@@ -640,6 +689,13 @@ def main():
             }
         )
     )
+    if args.verify_render_replacement and any(
+        row["reply_boundary"] == "unverified-reply-boundary"
+        or row["expected_interrupt"] != row["observed_interrupt"]
+        or row["owner_turns"] != 1 + int(row["expected_interrupt"])
+        for row in scored
+    ):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

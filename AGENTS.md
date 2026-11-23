@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest render boundary evidence in docs/recognition-interruption.md.
+  Grade the complete replacement separately from the original audio. A
+  cancellation before any submission needs zero carrier clears.
+  Owner disabled, $0.
+
 - Latest backchannel evidence in docs/recognition-interruption.md. An
   early hold uses fresh media after playback and excludes matched echo.
   Mixed nasal acknowledgments need corroboration for a revised final word.

@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — verify a stop before the first audio packet
+
+- Distinct reply renders showed why the previous during-synthesis
+  fixture counted a miss. In all three standalone corrections the
+  receiver got the complete replacement and zero original bytes.
+- Three follow-ups to a backchannel cleared an already submitted reply.
+  Six acknowledgment and impulse controls finished the original. All
+  cases used signed local loopback, including the packet-jitter replay.
+- A separate signed test deliberately returned stale synthesis after
+  cancellation and delivered only the new reply. An exact approved
+  Friday event and its fixture text still matched. All 177 related
+  tests passed. Owner runtime disabled, $0. Audible stop and live handset
+  verification remain open.
+  See [render boundary evidence](docs/recognition-interruption.md#verify-a-phone-interruption-before-any-audio-is-sent).
+
 ## Active increment — keep backchannels from interrupting playback
 
 - The early continuation pause uses fresh media from after playback
