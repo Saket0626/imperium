@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — resume a mail draft from a short recipient answer
+
+- A timed answer on the same route can select a displayed contact or give
+  an exact address. Intake and draft commit check the delivered question
+  and contact revision. The new draft always needs a separate exact approval.
+- Signed RCS, multipart Bandwidth and strict iMessage fixtures verified the
+  selection. Early delivery, stale contact, wrong route and erased source
+  cases stopped before a Google write.
+- Two signed RCS rehearsals each reached one verified Gmail fixture send.
+  The exact draft reached review in 0.08 s with zero inference. The less
+  structured draft took 25.03 s and Qwen generated a generic subject.
+- The broad package passed 590 checks. Fourteen focused checks passed three
+  repeats. Owner runtime disabled, $0. Voice and cross-channel selection
+  are open. Live handset delivery still needs Bandwidth send access.
+  See [short recipient answers](docs/mail-recipient-review.md#resume-the-email-draft-with-a-short-recipient-answer).
+
 ## Active increment — clarify ambiguous email recipients before drafting
 
 - Signed text and voice ask a focused question when distinct current

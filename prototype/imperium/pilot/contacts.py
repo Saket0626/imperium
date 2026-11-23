@@ -1,5 +1,7 @@
 """Owner-confirmed local contacts. A contact supplies identity, never permission."""
 
+from dataclasses import asdict, dataclass
+import hashlib
 import json
 import math
 import re
@@ -7,19 +9,34 @@ import secrets
 import unicodedata
 
 from .contracts import ProviderError
-from .policy import MAIL_ALIAS, mentioned_addresses, named_mail_recipient, owner_mail_alias
+from .policy import (
+    MAIL_ALIAS,
+    mentioned_addresses,
+    named_mail_recipient,
+    owner_mail_alias,
+    owner_mail_literals,
+    retarget_named_mail,
+)
 from .profiles import render_event
-from .store import utc
+from .provider_time import parse_provider_time
+from .store import bandwidth_sms_parts, encode, identity, utc
 
 
 CONFIRMATION_NEEDED = "mail-contact-needs-confirmation"
 CONFIRMATION_REPLY = "I couldn't confirm the recipient against your saved contact. Please check the address and repeat the request."
+ANSWER_UNAVAILABLE = "mail-recipient-answer-unavailable"
+ANSWER_REPLY = "I couldn't match that answer to the current recipient question. Please repeat the email request with the full name or exact address."
+_QUESTION_SECONDS = 900
 
 
 class RecipientAmbiguity(ProviderError):
-    def __init__(self, name, choices=()):
+    def __init__(self, name, choices=(), revisions=None):
         super().__init__("mail-recipient-ambiguous")
         self.name, self.choices = name, choices
+        self.revisions = revisions or {}
+
+    def presentation(self):
+        return {"mail_recipient_question": {"name": self.name, "choices": self.revisions}}
 
     def question(self, preferences, *, channel="sms"):
         if self.choices:
@@ -124,14 +141,22 @@ def _ambiguity(db, account_id, name, now):
     key, name = _alias(name)
     prefix = key + " "
     confirmed = db.execute(
-        "SELECT min(name) AS name,address FROM mail_contacts WHERE account_id=? "
+        "SELECT min(alias_key) AS alias_key,address FROM mail_contacts WHERE account_id=? "
         "AND (expires IS NULL OR expires>?) AND (alias_key=? OR (alias_key>=? AND alias_key<?)) "
         "GROUP BY address ORDER BY min(alias_key) LIMIT 3",
         (account_id, now, key, prefix, key + "!"),
     ).fetchall()
     if len(confirmed) > 1:
-        choices = tuple(row["name"] for row in confirmed) if len(confirmed) == 2 else ()
-        return RecipientAmbiguity(name, choices)
+        if len(confirmed) != 2:
+            return RecipientAmbiguity(name)
+        rows = db.execute(
+            "SELECT alias_key,name,revision FROM mail_contacts WHERE account_id=? AND alias_key IN (?,?) "
+            "ORDER BY alias_key",
+            (account_id, confirmed[0]["alias_key"], confirmed[1]["alias_key"]),
+        ).fetchall()
+        return RecipientAmbiguity(
+            name, tuple(row["name"] for row in rows), {row["alias_key"]: row["revision"] for row in rows}
+        )
     addresses = {row["address"] for row in confirmed}
     # A bounded name/address note can reveal uncertainty. It can neither
     # populate verified choices nor select a destination for a send.
@@ -152,6 +177,140 @@ def _ambiguity(db, account_id, name, now):
                 if len(addresses) > 1:
                     return RecipientAmbiguity(name)
     return None
+
+
+@dataclass(frozen=True)
+class RecipientAnswer:
+    question_event: str
+    answer_event: str
+    original_request: str
+    address: str
+    contact: dict[str, str]
+
+    def digest(self):
+        return hashlib.sha256(encode(asdict(self)).encode()).hexdigest()
+
+    def literals(self):
+        return {**owner_mail_literals(self.original_request), "to": self.address}
+
+
+def _delivered_question(db, account_id, question, reply, answer_at, epoch, provider, binding):
+    from .presence import current_db
+
+    bodies = bandwidth_sms_parts(reply) if provider == "bandwidth" and binding is None else [reply]
+    key = question + ":reply:0"
+    for index, body in enumerate(bodies):
+        part_id = (
+            identity(account_id, "sms", key, "part", index) if index else identity(account_id, "sms", key)
+        )
+        row = db.execute(
+            "SELECT json_extract(result,'$.retrieved_at') AS at FROM tasks WHERE id=? AND account_id=? "
+            "AND epoch=? AND parent=? AND kind='sms' AND state='delivered' "
+            "AND json_extract(result,'$.delivery')='delivered' AND json_extract(args,'$.body')=? "
+            "AND json_extract(args,'$.messages_binding') IS ?",
+            (part_id, account_id, epoch, question, body, binding),
+        ).fetchone()
+        received = parse_provider_time(row["at"]) if row else None
+        if received is None or received > answer_at or not current_db(db, account_id, part_id):
+            return False
+    return True
+
+
+def _answer(db, account, event_id, text, binding, now):
+    from .calendar_plan import _prior_owner_turn, source_turn
+    from .presence import current_db
+
+    text = text.strip().rstrip(".!?").rstrip()
+    address = text if len(text) <= 254 and mentioned_addresses(text) == [text] else None
+    try:
+        key, _ = _alias(text)
+    except ValueError:
+        if address is None:
+            return None
+        key = None
+    account_id = account["id"]
+    source = source_turn(db, account_id, event_id)
+    previous = _prior_owner_turn(db, account_id, source) if source else None
+    if previous is None:
+        return None
+    question = identity(account_id, "conversation", previous["event_id"])
+    row = db.execute(
+        "SELECT result,epoch,json_extract(args,'$.messages_binding') AS binding FROM tasks "
+        "WHERE account_id=? AND id=? AND kind='conversation' AND state='verified' "
+        "AND json_type(result,'$.presentation.mail_recipient_question')='object'",
+        (account_id, question),
+    ).fetchone()
+    if row is None:
+        return None
+    result = json.loads(row["result"])
+    options = result["presentation"]["mail_recipient_question"]
+    choice = options["choices"].get(key)
+    if address is None and choice is None:
+        return None
+    # Only a reply on the original timed route may resume this request.
+    if (
+        row["binding"] != binding
+        or row["epoch"] != account["epoch"]
+        or not previous["created"] <= source["created"] <= now < previous["created"] + _QUESTION_SECONDS
+        or not current_db(db, account_id, previous["event_id"])
+        or not current_db(db, account_id, event_id)
+        or source["provider_time"] is None
+        or not _delivered_question(
+            db,
+            account_id,
+            question,
+            result["reply"],
+            min(source["created"], source["provider_time"]),
+            account["epoch"],
+            account["sms_provider"],
+            binding,
+        )
+    ):
+        raise ProviderError(ANSWER_UNAVAILABLE)
+    contact = {}
+    if choice is not None:
+        saved = db.execute(
+            "SELECT address FROM mail_contacts WHERE account_id=? AND alias_key=? AND revision=? "
+            "AND (expires IS NULL OR expires>?)",
+            (account_id, key, choice, now),
+        ).fetchone()
+        if saved is None:
+            raise ProviderError(ANSWER_UNAVAILABLE)
+        address, contact = saved["address"], {"alias_key": key, "revision": choice}
+    if address is None or retarget_named_mail(previous["content"], address) is None:
+        raise ProviderError(ANSWER_UNAVAILABLE)
+    return RecipientAnswer(previous["event_id"], event_id, previous["content"], address, contact)
+
+
+def capture_answer(db, account, event_id, text, binding, now):
+    try:
+        value = _answer(db, account, event_id, text, binding, now)
+    except ProviderError:
+        return {"mail_recipient_answer": ANSWER_UNAVAILABLE}
+    return {"mail_recipient_answer": value.digest()} if value else {}
+
+
+def read_answer(db, account, task_args, now):
+    expected = task_args["mail_recipient_answer"]
+    if expected == ANSWER_UNAVAILABLE:
+        raise ProviderError(ANSWER_UNAVAILABLE)
+    answer = _answer(
+        db, account, task_args["event_id"], task_args["text"], task_args.get("messages_binding"), now
+    )
+    if answer is None or answer.digest() != expected:
+        raise ProviderError(ANSWER_UNAVAILABLE)
+    return answer
+
+
+def bind_answer(db, account_id, task_args, name, arguments, now):
+    account = db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+    answer = read_answer(db, account, task_args, now)
+    if name != "gmail.send" or any(arguments.get(field) != val for field, val in answer.literals().items()):
+        raise ProviderError(ANSWER_UNAVAILABLE)
+    return {
+        "mail_answer_source": [answer.question_event, answer.answer_event],
+        **({"mail_contact": answer.contact} if answer.contact else {}),
+    }
 
 
 def context(contact):
@@ -198,6 +357,11 @@ def bind(db, account_id, event_id, operation, arguments, contact, now, *, revisi
 
 
 def current(db, account_id, args, now):
+    if (events := args.get("mail_answer_source")) and db.execute(
+        "SELECT COUNT(*) FROM messages WHERE account_id=? AND event_id IN (?,?) AND role='user'",
+        (account_id, *events),
+    ).fetchone()[0] != 2:
+        return False
     if "mail_contact" not in args:
         return True
     binding = args["mail_contact"]

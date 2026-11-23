@@ -18,6 +18,7 @@ from .policy import (
     calendar_briefing_source,
     next_occurrence,
     owner_mail_literals,
+    retarget_named_mail,
     parse_contact_request,
     render_briefing,
     schedule_status,
@@ -617,7 +618,19 @@ class Pilot:
                 error = ProviderError("calendar-plan-needs-fresh-review")
             return self._reply(task, clarification(error))
         mail_contact = None
+        recipient = None
         context_reduced = False
+        if "mail_recipient_answer" in task["args"]:
+            if "gmail.send" not in self.model_capabilities(account_id):
+                return self._reply(task, contacts.ANSWER_REPLY)
+            try:
+                with self.store.db() as db:
+                    recipient = contacts.read_answer(db, account, task["args"], self.store.clock())
+            except ProviderError:
+                return self._reply(task, contacts.ANSWER_REPLY)
+            literals = recipient.literals()
+            if set(literals) == {"to", "subject", "body"}:
+                action = {"name": "gmail.send", "arguments": literals}
         if action is None:
             from .model_readiness import available
 
@@ -630,7 +643,9 @@ class Pilot:
                 if question := contacts.ambiguity(self.store, account_id, text):
                     if not messages_current():
                         raise ProviderError("text-authority-changed")
-                    return self._reply(task, question.question(account["preferences"]))
+                    return self._reply(
+                        task, question.question(account["preferences"]), presentation=question.presentation()
+                    )
             model_ready = available(self.reasoner)
             if task["error"] == "reasoning-deadline-exceeded" and self.model_slot_idle is not None:
                 from .model_readiness import RETRY_SLOT_WAIT_SECONDS
@@ -652,16 +667,27 @@ class Pilot:
                 memories.append(contacts.context(mail_contact))
             if revision:
                 memories.append(revisions.context_memory(revision))
+            context = self.reasoning_context(
+                account_id,
+                revision,
+                event_id=task["args"]["event_id"],
+                text=text,
+                timezone=account["timezone"],
+            )
+            if recipient is not None:
+                if "gmail.send" not in context["capabilities"]:
+                    return self._reply(task, contacts.ANSWER_REPLY)
+                history[-1] = {
+                    **history[-1],
+                    "content": retarget_named_mail(recipient.original_request, recipient.address),
+                }
+                context.setdefault("catalog_capabilities", context["capabilities"])
+                context["capabilities"] = {"gmail.send": context["capabilities"]["gmail.send"]}
+                context.pop("calendar_reference", None)
             plan, usage = self.reasoner.respond(
                 history=history,
                 memories=memories,
-                **self.reasoning_context(
-                    account_id,
-                    revision,
-                    event_id=task["args"]["event_id"],
-                    text=text,
-                    timezone=account["timezone"],
-                ),
+                **context,
                 now=utc(self.store.clock()),
                 timezone=account["timezone"],
                 wording_profile=effective_profile(account["preferences"], "sms"),
@@ -681,6 +707,10 @@ class Pilot:
             return
         if not messages_current():
             raise ProviderError("text-authority-changed")
+        if recipient is not None and action is not None:
+            if action["name"] != "gmail.send" or action["arguments"].get("to") != recipient.address:
+                return self._reply(task, contacts.ANSWER_REPLY)
+            action["arguments"] = {**action["arguments"], **recipient.literals()}
         if action is None:
             from .reply_guard import present
 
@@ -778,8 +808,12 @@ class Pilot:
         except contacts.RecipientAmbiguity as question:
             if not messages_current():
                 raise ProviderError("text-authority-changed") from None
-            return self._reply(task, question.question(account["preferences"]))
+            return self._reply(
+                task, question.question(account["preferences"]), presentation=question.presentation()
+            )
         except ProviderError as error:
+            if error.code == contacts.ANSWER_UNAVAILABLE:
+                return self._reply(task, contacts.ANSWER_REPLY)
             if error.code != contacts.CONFIRMATION_NEEDED:
                 raise
             return self._reply(task, contacts.CONFIRMATION_REPLY)

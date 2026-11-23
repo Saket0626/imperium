@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest short recipient answer evidence in docs/mail-recipient-review.md.
+  Bind timed same-route choices at intake, verify the delivered question
+  and selected contact again before review, and require exact approval.
+  Owner disabled, $0.
+
 - Latest recipient clarification evidence in docs/mail-recipient-review.md.
   Ask before drafting when a supported name matches distinct addresses,
   and recheck newly competing contacts within the proposal transaction.

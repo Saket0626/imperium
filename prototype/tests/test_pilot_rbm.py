@@ -482,6 +482,155 @@ class RbmTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
 
+    def test_short_mail_recipient_answer_binds_the_delivered_request_and_exact_review(self):
+        first, second = "alex.chen@example.test", "alex.rivera@example.test"
+        contacts.save(self.store, "owner", "Alex Chen", first)
+        contacts.save(self.store, "owner", "Alex Rivera", second)
+        self.store.grant("owner", "gmail.send", {"to": second}, self.now + 1000)
+        request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        self.assertEqual(self.incoming("ask", request), "accepted")
+        self.drain()
+        question, body = self.requests[-1]
+        self.assertIn("Alex Rivera", body)
+        self.assertEqual(self.delivery(question), "reconciled")
+        self.now += 1
+        self.pilot.close()
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.pilot = self.make_pilot()
+        self.assertEqual(self.incoming("selection", "Alex Rivera."), "accepted")
+        self.assertEqual(self.incoming("selection", "Alex Rivera."), "duplicate")
+        self.drain()
+        self.assertEqual(self.model_inputs, [])
+        self.assertEqual(self.http.calls, [])
+        review, _ = self.requests[-1]
+        action = self.store.task(review)["sms_review_action"]
+        saved = self.store.task(action)
+        self.assertEqual(saved["state"], "proposed")
+        self.assertEqual(
+            saved["args"]["arguments"], {"to": second, "subject": "Arrival", "body": "Ten minutes late."}
+        )
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("approval", f"APPROVE {action}"), "accepted")
+        self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(str(self.http.parsed("sent1")["To"]), second)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+
+    def test_short_mail_recipient_answer_cannot_acquire_late_delivery_or_changed_identity(self):
+        for case in ("early", "rebound", "expired"):
+            with self.subTest(case=case):
+                first, second = f"{case}.chen@example.test", f"{case}.rivera@example.test"
+                contacts.save(self.store, "owner", "Alex Chen", first)
+                contacts.save(self.store, "owner", "Alex Rivera", second)
+                self.now += 3
+                request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+                self.assertEqual(self.incoming(f"{case}-ask", request), "accepted")
+                self.drain()
+                question, _ = self.requests[-1]
+                if case != "early":
+                    self.assertEqual(self.delivery(question), "reconciled")
+                self.now += 1
+                self.assertEqual(self.incoming(f"{case}-select", "Alex Rivera"), "accepted")
+                if case == "early":
+                    self.assertEqual(self.delivery(question), "reconciled")
+                elif case == "rebound":
+                    contacts.save(self.store, "owner", "Alex Rivera", "new@example.test")
+                else:
+                    self.now += 900
+                self.drain()
+                self.assertIn("repeat the email request", self.requests[-1][1])
+                self.assertEqual(len(self.model_inputs), 0)
+                self.assertEqual(self.http.calls, [])
+                with self.store.db() as db:
+                    self.assertEqual(
+                        db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0
+                    )
+                if case == "expired":
+                    self.grant = replace(self.grant, expires_at=self.now + 3600)
+
+    def test_short_mail_recipient_answer_drafts_freeform_with_a_scoped_model(self):
+        first, second = "alex.chen@example.test", "alex.rivera@example.test"
+        self.assertEqual(
+            self.incoming("remember", f"Remember contacts: Alex Chen: {first}; Alex Rivera: {second}"),
+            "accepted",
+        )
+        self.drain()
+        for guess in (True, False):
+            with self.subTest(guess=guess):
+                self.now += 1
+                prompt = "Send Alex an email saying I will be ten minutes late."
+                self.assertEqual(self.incoming(f"ask-{guess}", prompt), "accepted")
+                self.drain()
+                self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+                address = first if guess else second
+                args = {"to": address, "subject": "Arrival", "body": "I will be ten minutes late."}
+                self.plan = {"action": {"name": "gmail.send", "arguments": args}, "reply": ""}
+                self.now += 1
+                self.assertEqual(self.incoming(f"select-{guess}", second), "accepted")
+                self.drain()
+                context = self.model_inputs[-1]
+                self.assertEqual(set(context["capabilities"]), {"gmail.send"})
+                self.assertEqual(context["history"][-1]["content"], prompt.replace("Alex", second))
+                review = self.requests[-1][0]
+                action = self.store.task(review)["sms_review_action"]
+                self.assertEqual(self.http.calls, [])
+                if guess:
+                    self.assertIsNone(action)
+                    self.assertIn("repeat the email request", self.requests[-1][1])
+                else:
+                    self.assertEqual(self.store.task(action)["state"], "proposed")
+                    self.assertEqual(self.store.task(action)["args"]["arguments"], args)
+                    self.assertEqual(self.delivery(review), "reconciled")
+                    self.now += 1
+                    self.assertEqual(self.incoming("approve", f"APPROVE {action}"), "accepted")
+                    self.drain()
+                    self.assertEqual(self.http.send_count, 1)
+                    self.assertEqual(str(self.http.parsed("sent1")["To"]), second)
+
+    def test_short_mail_recipient_answer_stays_on_the_question_route(self):
+        contacts.save(self.store, "owner", "Alex Chen", "first@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "second@example.test")
+        request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        self.assertEqual(self.incoming("native-question", request), "accepted")
+        self.drain()
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.now += 1
+        self.assertEqual(
+            self.store.receive("owner", "sms-answer", "Alex Rivera", bandwidth_created_at=self.now),
+            "accepted",
+        )
+        self.assertTrue(self.pilot.run_once())
+        reply = self.store.task(identity("owner", "conversation", "sms-answer"))["result"]["reply"]
+        self.assertIn("repeat the email request", reply)
+        self.assertFalse(self.model_inputs)
+        self.assertFalse(self.http.calls)
+
+    def test_short_mail_recipient_answer_requires_its_source_at_dispatch(self):
+        contacts.save(self.store, "owner", "Alex Chen", "first@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "second@example.test")
+        request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        self.assertEqual(self.incoming("ask", request), "accepted")
+        self.drain()
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("selection", "Alex Rivera"), "accepted")
+        self.drain()
+        review, _ = self.requests[-1]
+        action = self.store.task(review)["sms_review_action"]
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("approval", f"APPROVE {action}"), "accepted")
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(action)["state"], "waiting")
+        with self.store.db() as db:
+            db.execute(
+                "DELETE FROM messages WHERE account_id='owner' AND role='user' AND content=?", (request,)
+            )
+        self.drain()
+        self.assertFalse(self.http.calls)
+        self.assertEqual(self.store.task(action)["state"], "failed")
+
     def delivered_mail_review(self):
         self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
         self.assertEqual(

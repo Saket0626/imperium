@@ -1781,6 +1781,48 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual((saved["state"], saved["error"]), ("failed", "work-notice-stale"))
         self.assertEqual(self.store.task(action)["state"], "waiting")
 
+    def test_short_mail_recipient_answer_waits_for_all_bandwidth_question_parts(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        first_name = "Alex Chen " + "A" * 46
+        second_name = "Alex Rivera " + "B" * 46
+        contacts.save(self.store, "owner", first_name, "first@example.test")
+        contacts.save(self.store, "owner", second_name, "second@example.test")
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.reasoner = SimpleNamespace(respond=lambda **_: self.fail("unexpected model request"))
+        prompt = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+
+        def drain(*, hold_last=False):
+            for _ in range(28):
+                before = len(self.payloads)
+                if not self.pilot.run_once():
+                    return
+                self.now += 11
+                for part in self.payloads[before:]:
+                    record = self.store.task(part["tag"])
+                    if hold_last and record["sms_previous"]:
+                        continue
+                    callback = self.terminal(part["tag"], record["result"]["external_id"])
+                    self.assertEqual(self.post([callback, callback]), "200 OK")
+            self.fail("worker did not drain")
+
+        for delivered in (False, True):
+            with self.subTest(delivered=delivered):
+                self.now += 11
+                self.assertEqual(self.post([self.event(prompt, f"ask-{delivered}")]), "200 OK")
+                start = len(self.payloads)
+                drain(hold_last=not delivered)
+                self.assertGreaterEqual(len(self.payloads) - start, 2)
+                self.now += 11
+                self.assertEqual(self.post([self.event(second_name, f"choose-{delivered}")]), "200 OK")
+                drain()
+                with self.store.db() as db:
+                    saved = db.execute("SELECT args,state FROM tasks WHERE kind='action'").fetchall()
+                self.assertEqual(len(saved), int(delivered))
+                if delivered:
+                    self.assertEqual(saved[0]["state"], "proposed")
+                    self.assertEqual(json.loads(saved[0]["args"])["arguments"]["to"], "second@example.test")
+
     def saved_contact_review(self):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")

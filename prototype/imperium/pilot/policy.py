@@ -118,6 +118,15 @@ def named_mail_recipient(text):
     return (match["name"] or match["before_email"]) if match else None
 
 
+def retarget_named_mail(text, address):
+    text = text.strip()
+    match = _NAMED_MAIL_REQUEST.match(text)
+    if not match:
+        return None
+    begin, end = match.span("name" if match["name"] else "before_email")
+    return text[:begin] + address + text[end:]
+
+
 def unquoted_instructions(text: str) -> str:
     return _QUOTED_DATA.sub(" ", text)
 

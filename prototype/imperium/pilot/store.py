@@ -973,6 +973,10 @@ class Store:
             )
             if revision_id:
                 payload["revision_id"] = revision_id
+            else:
+                from .contacts import capture_answer
+
+                payload.update(capture_answer(db, account, event_id, text, messages_binding, now))
             from .work_status import (
                 capture_followup,
                 capture_recheck,
@@ -2122,7 +2126,7 @@ class Store:
             ).fetchone()
             if not active or (source_current is not None and not source_current()):
                 return False
-            from .contacts import bind
+            from .contacts import bind, bind_answer
 
             source = json.loads(active[0])
             mail_literal = self._mail_literal(
@@ -2134,18 +2138,23 @@ class Store:
                 repaired=mail_repair,
                 revision_id=revision_id,
             )
+            answer = "mail_recipient_answer" in source
             contact = (
-                {}
-                if _has_recipient_revision(mail_literal)
-                else bind(
-                    db,
-                    task["account_id"],
-                    source["event_id"],
-                    name,
-                    args,
-                    mail_contact,
-                    self.clock(),
-                    revision_id=revision_id,
+                bind_answer(db, task["account_id"], source, name, args, self.clock())
+                if answer
+                else (
+                    {}
+                    if _has_recipient_revision(mail_literal)
+                    else bind(
+                        db,
+                        task["account_id"],
+                        source["event_id"],
+                        name,
+                        args,
+                        mail_contact,
+                        self.clock(),
+                        revision_id=revision_id,
+                    )
                 )
             )
             review_policy = self._conversation_review_policy(
@@ -2170,7 +2179,7 @@ class Store:
                     (task["id"], task["lease"]),
                 )
                 return False
-            needs_review = bool(revision_id or review_policy or require_review or mail_repair)
+            needs_review = bool(revision_id or review_policy or require_review or mail_repair or answer)
             action_id = self._enqueue(
                 db,
                 task["account_id"],

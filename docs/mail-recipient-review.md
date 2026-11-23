@@ -1,5 +1,60 @@
 # Recipient evidence for standing mail grants
 
+## Resume the email draft with a short recipient answer
+
+After a delivered question, the next timed reply on the same text route
+can name a displayed saved contact or supply an exact email address. The
+intake transaction records proof of the selection against the original
+request, delivery and current contact revision. The worker checks it again
+before saving a review. The question is usable for 15 minutes. For split
+Bandwidth text, every part must have been delivered before intake. An early
+answer stays unavailable after a late delivery callback.
+
+With complete quoted fields, the worker keeps the exact subject and body
+and skips inference. Less structured requests go through Qwen with the
+original wording and selected address. The model can only propose Gmail
+send during that turn. A different proposed recipient is rejected. The
+review still needs a separate exact approval. Removing either source turn
+or changing the selected saved contact stops pending work at review or
+dispatch. The question and answer must be on the same timed text route in
+this increment. Voice and cross-channel answers use the ordinary conversation
+path.
+
+The previous package passed the bare name to general inference and did not
+recover the exact draft in the controlled test. The updated RCS fixture
+recovered it after restart and confirmed one exact Gmail fixture POST after
+approval. Tests also cover early and expired answers, a changed alias after
+intake, wrong-route input, a wrong model recipient, source removal after
+approval, multipart Bandwidth delivery and a strict iMessage GUID flow.
+
+Two signed RCS replays used the pinned Qwen3-4B and preserved runtime catalog.
+Friend used an address answer after an owner note revealed ambiguity. The
+review took 25.03 s and used one inference for the missing subject. Butler
+used a saved-name answer and a complete exact draft. Its review took 0.08 s
+with zero model calls. Each reached one exact fixture send after approval.
+Qwen generated the generic subject “Reminder” for Friend on both attempts.
+The first grader expected different wording for the unspecified subject and
+stopped at review. The rerun compared the exact reviewed subject with the
+sent fixture message. Both reports are retained. These are local inference
+and simulated provider effects. The live handset round trip remains open.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/mail-recipient-answer
+$wheel = (Get-Item .vance/wheels/mail-recipient-answer/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k short_mail_recipient_answer -k ambiguous_mail_recipient -k conditional_send test_pilot_draft_review test_pilot_rbm test_pilot_bandwidth_integration test_pilot_messages
+& $python -m unittest -q test_pilot_policy test_pilot_draft_review test_pilot_google test_pilot_google_review test_pilot_service test_pilot_bandwidth_integration test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_voice_service test_pilot_privacy test_pilot_revisions test_pilot_context_handoff
+& $python -u .vance/probe-signed-ambiguous-mail.py .vance/NEW-mail-recipient-answer --candidate --short-answer
+```
+
+The broad packaged run passed 590 checks. Fourteen focused checks, including
+the strict iMessage fixture, passed three repeats. Ruff, compilation,
+dependency checks and targeted typing for contacts, store and policy passed.
+All 160 runtime files matched the package. The reports are indexed in
+`.vance/mail-recipient-answer-evidence.json`. Owner runtime disabled, $0.
+
 ## Ask which recipient the owner means
 
 Supported named email requests check for multiple distinct addresses under
@@ -18,7 +73,8 @@ requests in those cases. Voice asked using two current Unicode aliases with no
 model call. Another check covered account isolation, directory expiry and two
 aliases for the same address. An explicit follow-up request naming the exact
 address still supports drafting, delivery of the review and exact approval.
-Bare follow-up names use ordinary conversational context.
+The [later short-answer path](#resume-the-email-draft-with-a-short-recipient-answer)
+also binds a timed reply to the delivered question.
 
 The pinned Qwen3-4B also ran two signed RCS replays with the production catalog.
 The previous package's model asked the right question in both, taking 10.86 and

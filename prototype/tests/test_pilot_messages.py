@@ -14,6 +14,7 @@ from imperium.messages_conversation import (
     MessagesOutboundRoute,
     MessagesRoute,
 )
+from imperium.pilot import contacts
 from imperium.pilot.engine import Pilot
 from imperium.pilot.company_controls import settings
 from imperium.pilot.contracts import ProviderError
@@ -202,6 +203,35 @@ class SharedMessagesTests(unittest.TestCase):
         self.assertEqual(str(sent["To"]), PAYLOAD["to"])
         self.assertEqual(sent.get_body(preferencelist=("plain",)).get_content().rstrip(), PAYLOAD["body"])
         self.assertEqual(self.sms_attempts, [])
+
+    def test_short_mail_recipient_answer_uses_delivered_native_imessage_question(self):
+        self.channel = self.make_channel(strict=True)
+        self.pilot = self.make_pilot()
+        contacts.save(self.store, "owner", "Alex Chen", "first@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "second@example.test")
+        request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        self.intake("question", request, sent_at=self.now)
+        self.drain()
+        question, _ = self.outbox[-1]
+        self.assertEqual(self.delivery(question, status="accepted", guid=NATIVE_GUID), "reconciled")
+        self.assertEqual(self.delivery(question, guid=NATIVE_GUID), "reconciled")
+        self.now += 1
+        self.intake("selection", "Alex Rivera", sent_at=self.now)
+        self.drain()
+        self.assertFalse(self.model_inputs)
+        self.assertFalse(self.http.calls)
+        review, _ = self.outbox[-1]
+        action = self.store.task(review)["sms_review_action"]
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertEqual(self.delivery(review, status="accepted", guid=OTHER_GUID), "reconciled")
+        self.assertEqual(self.delivery(review, guid=OTHER_GUID), "reconciled")
+        self.now += 1
+        self.intake("approved", f"APPROVE {action}", sent_at=self.now)
+        self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(str(self.http.parsed("sent1")["To"]), "second@example.test")
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertFalse(self.sms_attempts)
 
     def test_strict_receipt_survives_a_crash_after_the_provider_accepts(self):
         self.channel = self.make_channel(strict=True)
