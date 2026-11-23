@@ -66,6 +66,8 @@ CREATE TABLE IF NOT EXISTS local_voice_turns (
 # waits short because Stop can require both a played-prefix and a journal write.
 CONTROL_WRITE_TIMEOUT = 0.05
 CREW_PRIORITY_POLL_SECONDS = 0.025
+CREW_HEARTBEAT_SECONDS = 1
+CREW_HEARTBEAT_PROTOCOL = "vance-crew-heartbeat-v1"
 PLAYBACK_PROTOCOL = "vance-status-playback-v1"
 BROWSER_STATUS_POLL_SECONDS = 0.1
 PRESENTATION_PROTOCOL = "vance-reply-presentation-v1"
@@ -960,6 +962,7 @@ class BrowserVoiceLab:
                     "ready",
                     "context-changed",
                     "recognition-state",
+                    "crew-keepalive",
                 }:
                     return
                 connection.send(json.dumps(value, ensure_ascii=False))
@@ -1012,12 +1015,19 @@ class BrowserVoiceLab:
                     priority_id = request
                     connection.send(json.dumps({"type": "priority-stop", "control": request}))
 
-        def watch_priority(path):
+        def watch_priority(path, heartbeat):
             # This thread has no journal access and can stop browser media
             # while the handler or an operator is waiting on a write.
             try:
+                next_heartbeat = self.clock() + CREW_HEARTBEAT_SECONDS
                 while not stop_priority_watch.is_set():
                     observe_priority(path)
+                    now = self.clock()
+                    if now >= self.expires:
+                        return
+                    if heartbeat and now >= next_heartbeat:
+                        send({"type": "crew-keepalive"})
+                        next_heartbeat = now + CREW_HEARTBEAT_SECONDS
                     stop_priority_watch.wait(CREW_PRIORITY_POLL_SECONDS)
             except Exception:
                 # A broken private signal or socket cannot re-enable media.
@@ -1611,12 +1621,14 @@ class BrowserVoiceLab:
                     "work_progress_protocol",
                     "work_result_protocol",
                     "company_status_protocol",
+                    "crew_heartbeat_protocol",
                 }
                 or auth.get("playback_protocol", PLAYBACK_PROTOCOL) != PLAYBACK_PROTOCOL
                 or auth.get("work_progress_protocol", WORK_PROGRESS_PROTOCOL) != WORK_PROGRESS_PROTOCOL
                 or auth.get("work_result_protocol", WORK_RESULT_PROTOCOL) != WORK_RESULT_PROTOCOL
                 or ("work_result_protocol" in auth and "work_progress_protocol" not in auth)
                 or auth.get("company_status_protocol", COMPANY_STATUS_PROTOCOL) != COMPANY_STATUS_PROTOCOL
+                or auth.get("crew_heartbeat_protocol", CREW_HEARTBEAT_PROTOCOL) != CREW_HEARTBEAT_PROTOCOL
                 or type(auth["token"]) is not str
                 or not secrets.compare_digest(auth["token"], self.token)
                 or self.clock() >= self.expires
@@ -1685,6 +1697,7 @@ class BrowserVoiceLab:
                 cleared_priority = retired_priority = saved_priority
             company = company_view(self.pilot.store, self.account_id)
             availability = company_availability(company) if company_status else None
+            heartbeat = session.crew_profile and "crew_heartbeat_protocol" in auth
             next_availability_poll = self.clock() + 1
             next_status_poll = self.clock()
             idle_poll = 0.05 if session.crew_profile else (0.1 if self.activity_factory else 1)
@@ -1708,6 +1721,7 @@ class BrowserVoiceLab:
                     "analysis": analysis.snapshot(),
                     "company": company,
                     "priority_control": session.crew_profile,
+                    **({"crew_heartbeat_protocol": CREW_HEARTBEAT_PROTOCOL} if heartbeat else {}),
                     **({"company_availability": availability} if company_status else {}),
                     **({"priority_pending": priority_id} if priority_id != saved_priority else {}),
                     "external_execution": False,
@@ -1719,7 +1733,10 @@ class BrowserVoiceLab:
             )
             if session.crew_profile:
                 priority_watch = threading.Thread(
-                    target=watch_priority, args=(signal_path,), daemon=True, name="vance-crew-priority"
+                    target=watch_priority,
+                    args=(signal_path, heartbeat),
+                    daemon=True,
+                    name="vance-crew-priority",
                 )
                 priority_watch.start()
             while self.clock() < self.expires:

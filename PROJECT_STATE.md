@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — clear private crew media after loss of contact
+
+- A private dry-crew session now stops its microphone and synthesis and
+  clears the private view after four seconds without a host heartbeat.
+  The browser can close locally even while the transport appears open.
+- Two prior-wheel Chrome trials retained a fake microphone and private
+  content. Three updated trials stopped the track in 4,004.6 ms median
+  and 4,005.3 ms p95 after the last signal. A fourth cleared a populated
+  draft editor and reopened the exact draft using a fresh private link.
+- All 368 targeted Python tests and eight browser suites passed. A held
+  journal lock still allowed the operator's priority stop. Owner task
+  disabled, $0. Physical media, staffed rehearsal and independent human
+  read-back remain open.
+  See [private contact-loss evidence](docs/drycrew-contact-loss.md#end-a-private-crew-session-when-the-host-stops-responding).
+
 ## Active increment — keep home approvals in their private session
 
 - The previous package let a signed Dry Crew approval send a proposed

@@ -4,6 +4,39 @@ import {harness} from './test_voice_capture.mjs';
 
 const protocol='vance-capture-v2';
 const preparing=h=>h.receive({type:'ready',asr:false,recognition:{state:'preparing',elapsed_ms:null},capture_protocol:protocol,expires_in:60});
+const crewKeepalive={crew_heartbeat_protocol:'vance-crew-heartbeat-v1'};
+{
+  let closed=0;
+  const h=harness({ready:crewKeepalive,close(){closed++;}});
+  await h.element('mic').onclick();
+  h.receive({type:'turn',generation:1,text:'Private crew fixture'});
+  h.receive({type:'reply',generation:1,text:'A local synthetic reply.',voice:{speed:1}});
+  h.element('text').value='Unsubmitted draft';
+  h.advance(2000);h.receive({type:'crew-keepalive'});
+  h.advance(2000);h.runDue();
+  assert.equal(h.tracks[0].stops,0);assert.equal(closed,0);
+  h.advance(2000);h.runDue(); // Socket is still open and no close event arrives.
+  assert.equal(h.tracks[0].stops,1);assert.equal(closed,1);
+  assert.equal(h.element('thread').children.length,0);assert.equal(h.element('text').value,'');
+  assert.equal(h.element('send').disabled,true);assert.equal(h.element('mic').disabled,true);
+  assert.ok(h.events.some(e=>e.type==='cancel-playback'&&e.at===6000));
+  assert.match(h.element('status').textContent,/lost contact/);
+  h.receive({type:'crew-keepalive'});h.receive({type:'reply',generation:1,text:'Late private reply'});
+  assert.equal(h.utterances.length,1);assert.equal(closed,1);
+}
+{
+  const h=harness({ready:crewKeepalive});
+  await h.element('mic').onclick();
+  h.suspend(4500); // Wall time elapsed while the monotonic clock and timers were suspended.
+  h.receive({type:'crew-keepalive'}); // A buffered frame cannot reopen an expired session.
+  assert.equal(h.tracks[0].stops,1);assert.match(h.element('status').textContent,/lost contact/);
+}
+{
+  const h=harness();
+  await h.element('mic').onclick();
+  h.advance(60000);h.runDue(); // Explicit expiry does not wait for the close handshake.
+  assert.equal(h.tracks[0].stops,1);assert.match(h.element('status').textContent,/Private session ended/);
+}
 {
   const h=harness();preparing(h);
   assert.equal(h.element('send').disabled,false);assert.equal(h.element('stop').disabled,false);

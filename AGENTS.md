@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest dry-crew contact-loss evidence in docs/drycrew-contact-loss.md.
+  End browser media and clear the private view after four silent seconds.
+  Keep operator mute independent of journal writes. Reopen from a fresh
+  private link and preserve the local draft. Owner disabled, $0.
+
 - Latest home review evidence in docs/home-link-recovery.md. A new approval
   must match the private session that opened its review. After a context
   change, reissue the unapproved review from the saved draft. Approved

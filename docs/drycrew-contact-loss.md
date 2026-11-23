@@ -1,5 +1,62 @@
 # Dry-crew contact loss and private reconnect
 
+## End a private crew session when the host stops responding
+
+The private dry-crew browser now expects an authenticated control signal
+once a second from the local lab. The same lightweight thread handles
+the operator's priority mute and keeps sending while a journal write is
+blocked. Priority mute still clears media immediately when delivered.
+The heartbeat carries only its message type.
+
+After four seconds without a control signal, the browser ends the private
+session locally. It stops the microphone, cancels synthesis, clears the
+conversation and draft editor, and closes the socket. It also clears the
+page when the session lifetime expires, without waiting for the socket
+close event. A late frame cannot revive an expired session. Use a fresh
+private URL to reopen saved drafts. The simulated link must be confirmed
+again. Reopening does not create a task or send a message.
+
+Two Chrome runs of `d3b70ed` suppressed application messages while
+leaving the WebSocket open. Both retained a live fake microphone and
+private content after 4.4 seconds. The updated wheel stopped the fake
+microphone in all three matched runs. Median from the last signal to
+track stop was 4,004.6 ms and nearest-rank p95 was 4,005.3 ms (`n=3`).
+A fourth run opened a saved draft before the fault. It cleared all three
+editor fields when contact expired and reopened the exact draft from a
+fresh private URL. All four runs recovered the saved draft with zero
+tasks in their isolated journals.
+
+The browser regression covers timer expiry, power-resume-like clock
+divergence and late WebSocket events. A separate authenticated loopback
+test received a priority stop and the heartbeat while an SQLite writer
+lock still held. It verified the durable mute receipt after lock release.
+The wheel passed 368 distinct Python tests and all eight browser
+contract suites passed. Three focused Python tests passed three repeats.
+Ruff, formatting, targeted mypy, compilation and dependency checks passed.
+All 160 packaged runtime files matched source.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/crew-contact-heartbeat
+$prior = (Get-Item .vance/wheels/home-review-context/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/crew-contact-heartbeat/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -u .vance/probe-crew-contact-heartbeat.py baseline .vance/NEW-crew-contact-baseline 2
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u .vance/probe-crew-contact-heartbeat.py candidate .vance/NEW-crew-contact-candidate 3
+& $python -u .vance/probe-crew-contact-heartbeat.py editor .vance/NEW-crew-contact-editor 1
+& $python -m unittest -q test_pilot_local_voice test_pilot_company_controls test_pilot_voice_contention test_pilot_voice_worker_storage test_pilot_context_handoff
+& $python -m unittest -q test_pilot_voice_activity test_pilot_voice_capture test_pilot_voice_interruption test_pilot_voice_endpoint test_pilot_voice_analysis test_pilot_recognition_control test_pilot_privacy test_pilot_presence
+& $python -m unittest -q -k company -k home -k priority_mute test_pilot_bandwidth_voice test_pilot_voice_service
+node ops/test_voice_readiness.mjs
+```
+
+The Chrome runs used synthetic input and browser track events. The
+remaining staffed step is to confirm physical media shutdown, exchange a
+read-back on the independent human channel, and recover the draft under a
+fresh private session. The owner service stayed disabled. Spending was $0.
+
 ## Retire queued phone audio on a timed priority mute
 
 An authenticated `Priority mute` or `Human channel` message can arrive

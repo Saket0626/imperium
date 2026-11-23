@@ -1887,6 +1887,50 @@ class LocalCrewTests(unittest.TestCase):
                 thread.join(3)
                 self.assertTrue(lab.idle.wait(3))
 
+    def test_crew_heartbeat_and_priority_notice_survive_a_locked_journal(self):
+        from imperium.pilot.company_controls import view
+        from imperium.pilot.crew_mute import publish_request, request_path
+        from websockets.sync.client import connect
+        from websockets.sync.server import serve
+
+        account = "crew-habitat"
+        lab = BrowserVoiceLab(
+            Pilot(self.store, reasoner=None, sms_adapter=None), account, port=0, lifetime=30
+        )
+        protocol = "vance-crew-heartbeat-v1"
+        with serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server:
+            lab.port = server.socket.getsockname()[1]
+            lab.origin = f"http://127.0.0.1:{lab.port}"
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                with connect(f"ws://127.0.0.1:{lab.port}/session", origin=lab.origin, proxy=None) as ws:
+                    ws.send(json.dumps({"token": lab.token, "crew_heartbeat_protocol": protocol}))
+                    ready = json.loads(ws.recv(timeout=2))
+                    self.assertEqual(ready["type"], "ready")
+                    self.assertEqual(ready["crew_heartbeat_protocol"], protocol)
+                    original = view(self.store, account)
+                    with self.store.db() as writer:
+                        writer.execute("BEGIN IMMEDIATE")
+                        publish_request(request_path(self.path))
+                        notice = json.loads(ws.recv(timeout=2))
+                        if notice == {"type": "crew-keepalive"}:
+                            notice = json.loads(ws.recv(timeout=2))
+                        self.assertEqual(notice["type"], "priority-stop")
+                        self.assertEqual(json.loads(ws.recv(timeout=3)), {"type": "crew-keepalive"})
+                        self.assertEqual(view(self.store, account), original)
+                    receipt = json.loads(ws.recv(timeout=2))
+                    if receipt == {"type": "crew-keepalive"}:
+                        receipt = json.loads(ws.recv(timeout=2))
+                    self.assertEqual(receipt["type"], "context-changed")
+                    self.assertEqual(receipt["control"], notice["control"])
+                    self.assertTrue(receipt["company"]["muted"])
+                    self.assertIsNone(self.store.claim())
+            finally:
+                server.shutdown()
+                thread.join(3)
+                self.assertTrue(lab.idle.wait(3))
+
     def test_browser_priority_mute_survives_disconnect_with_a_locked_journal(self):
         from imperium.pilot.company_controls import view
         from imperium.pilot.crew_mute import read_request, request_path
