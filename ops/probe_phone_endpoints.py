@@ -101,13 +101,20 @@ def cases(synthesize, voice):
     )
 
 
-def trial(model, synthesize, case, patience, *, decoder_factory=None, use_saved_patience=False):
+def trial(
+    model,
+    synthesize,
+    case,
+    patience,
+    *,
+    decoder_factory=None,
+    use_saved_patience=False,
+    reply_voice=_VOICES[1],
+):
     fixture = BandwidthVoiceTests()
     fixture.setUp(now=_CLOCK)
     fixture.model.plan = {"reply": "I can check that.", "action": None}
-    fixture.store.set_preferences(
-        "owner", {"communication": {"voice": {"voice_id": "sapi:Microsoft David Desktop"}}}
-    )
+    fixture.store.set_preferences("owner", {"communication": {"voice": {"voice_id": "sapi:" + reply_voice}}})
     if use_saved_patience:
         result = fixture.store.set_preferences("owner", command=f"voice patience {patience}", channel="sms")
         assert result["preferences"]["communication"]["voice"]["patience_ms"] == patience
@@ -184,6 +191,7 @@ def trial(model, synthesize, case, patience, *, decoder_factory=None, use_saved_
         return {
             "case": case.name,
             "input_sha256": sha256(waveform).hexdigest(),
+            "reply_sha256": sha256(b"".join(chunk for _, chunk in packets)).hexdigest(),
             "spliced_gap_ms": case.gap_ms,
             "patience_ms": patience,
             "saved_patience": use_saved_patience,

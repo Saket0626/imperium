@@ -71,9 +71,23 @@ class RenderGradeTests(unittest.TestCase):
             result = grade_phone_packets(None, packets, "the time", 10.0)
         self.assertTrue(result["verified"])
         self.assertEqual(result["first_packet_ms"], 40.0)
+        self.assertEqual(result["opening_start_packet_ms"], 40.0)
         self.assertEqual(result["first_word_packet_ms"], 40.0)
         self.assertEqual(result["opening_packet_ms"], 149.0)
         self.assertEqual(result["graded_samples"], 960)
+
+    def test_phone_opening_at_packet_boundary_starts_in_the_next_packet(self):
+        words = [
+            {"word": "the", "start": 0.040, "end": 0.080},
+            {"word": "time", "start": 0.080, "end": 0.110},
+        ]
+        packets = [(10.040, b"\xff" * 320), (10.141, b"\xff" * 320), (10.149, b"\xff" * 320)]
+        with patch("ops.grade_voice_render.grade_render") as grade:
+            grade.side_effect = lambda _, pcm, expected: grade_prefix(words, expected, len(pcm) / 32000)
+            result = grade_phone_packets(None, packets, "the time", 10.0)
+        self.assertEqual(result["first_packet_ms"], 40.0)
+        self.assertEqual(result["opening_start_packet_ms"], 141.0)
+        self.assertEqual(result["first_word_packet_ms"], 141.0)
 
     def test_phone_packet_arrival_cannot_prove_a_missing_opening(self):
         packets = [(2.10, b"\xff" * 320), (2.14, b"\xff" * 320)]

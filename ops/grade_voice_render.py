@@ -1,7 +1,7 @@
 """Grade an exact opening phrase in bounded synthetic speech render audio."""
 
 import argparse
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 import json
 import math
 from pathlib import Path
@@ -92,6 +92,9 @@ def grade_phone_packets(model, packets, expected, origin):
     pcm.append(decoder.flush())
     result = grade_render(model, b"".join(pcm), expected)
     if result["verified"]:
+        # The opening starts at a sample index. An exclusive word end is a sample count.
+        start_sample = min(ends[-1] - 1, math.floor(result["opening_start_ms"] * 8))
+        result["opening_start_packet_ms"] = arrived[bisect_right(ends, start_sample)]
         for source_key, transport_key in (
             ("first_word_end_ms", "first_word_packet_ms"),
             ("opening_end_ms", "opening_packet_ms"),

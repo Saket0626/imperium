@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — grade the beginning of a phone reply
+
+- The signed local measurement now records the arrival of the packet at
+  the decoder-aligned opening separately from the first packet and the
+  complete first word. It checks the received reply hash against the
+  actual synthesized bytes.
+- Keep the original leading padding. Each lab-only shortening lost
+  opening verification in both rounds. The final four baseline calls had
+  median onset at 899 ms and a complete first word at 1,102 ms. All 106
+  focused tests passed. Owner runtime disabled, $0. Saved Bandwidth HTTP
+  403 still gates the live handset round trip.
+  [Receiver evidence](docs/speech-pipeline-timing.md#measure-the-opening-before-trimming-phone-reply-padding).
+
 ## Active increment — distinguish OAuth client and grant failures
 
 - A confirmed `invalid_grant` can disconnect only the Google credential

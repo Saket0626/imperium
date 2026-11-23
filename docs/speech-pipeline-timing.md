@@ -1,5 +1,68 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Measure the opening before trimming phone reply padding
+
+The signed loopback probe compares the current Windows SAPI reply with
+three lab-only alternatives that keep at most 20, 40 or 60 ms of leading
+digital silence. Both μ-law encodings of zero count as silence. The
+fixture crosses David and Zira in the caller and reply roles and rotates
+the order of the four arms. The caller bytes and unmodified reply hashes
+match within each comparison. The received reply matches the synthesized
+bytes after removing the designated zero prefix. Every run retains the
+existing 40 ms trailing trim, the saved 720 ms endpoint and the same
+clock answer. Each local call admits one exact question and dispatches
+zero operations.
+
+The independent decoder checks the complete two-word opening before
+reporting its aligned packet times. The new `opening_start_packet_ms`
+is arrival of the packet containing the decoder-estimated start of the
+first word. `first_word_packet_ms` measures arrival up to that word's
+end. An estimated start on a packet boundary belongs to the next packet.
+These are digital loopback measurements. Real acoustic and handset
+timing need direct playback and listening evidence.
+
+The current padding verified all eight replayed openings. Across the two
+rounds, the 20, 40 and 60 ms arms verified six, four and six of eight
+openings, respectively. Every mismatch was on the Zira reply. The edits
+removed 5.5–60 ms of digital silence when they removed anything. Identical
+shortened Zira samples sometimes passed and sometimes failed the decoder
+check. The original leading padding stays in the streaming service.
+
+The final round gave these results for the current audio. Times are
+relative to the estimated end of the caller's synthetic speech. The p95
+uses nearest rank and is the sample maximum here.
+
+| Received marker | Median | p95 | Calls |
+| --- | ---: | ---: | ---: |
+| First audio packet, including silence | 797 ms | 823 ms | 4 |
+| Packet at the decoded opening's start | 899 ms | 933 ms | 4 |
+| Packet completing the first word | 1,102 ms | 1,151 ms | 4 |
+
+One separate tool-assisted replay cleared the original Thursday review,
+required fresh exact approval for Friday, made one verified fixture
+Calendar write, and issued matching fixture text. The local receiver
+verified the replacement review, progress update, clock answer and saved
+status openings. During the tool wait the clock answer's opening began
+at 881 ms and its first complete word arrived at 1,100 ms. The interrupted
+original review did not contain enough audio to verify its opening.
+
+All 106 focused tests passed on the existing runtime wheel. Lint,
+formatting, targeted typing, compilation and dependency checks passed.
+The comparison and its earlier repeat are saved under `.vance`; the
+owner service stayed disabled and spending was $0. The next latency
+measurement can reuse the same three markers on a mic and playback
+loop to separate spoken onset from first intelligible audio.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/google-oauth-rejection-verified/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u ops/probe_phone_reply_padding.py --model .vance/assets/vosk-model-small-en-us-0.15 --output .vance/NEW-phone-reply-padding.jsonl
+& $python -u ops/probe_phone_work_conversation.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720
+& $python -m unittest -q test_pilot_render_grade test_pilot_windows_phone_synth test_pilot_recognition_worker test_pilot_voice_endpoint test_pilot_phone_echo test_pilot_voice_interruption
+```
+
 ## Measure complete opening words in a matched local call
 
 `ops/benchmark_phone_devices.py` gives the same signed Calendar call and

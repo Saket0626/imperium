@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest phone reply padding evidence in docs/speech-pipeline-timing.md.
+  Preserve the original leading padding. The shorter settings lost exact
+  opening verification on signed local replays. Keep separate measurements
+  for the first packet, aligned speech onset and complete first word.
+
 - Latest OAuth refresh evidence in docs/google-provider.md. A confirmed
   invalid grant can retire its own connection revision. Client setup and
   generic HTTP errors preserve the grant and working context. Never show
