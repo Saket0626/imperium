@@ -497,8 +497,8 @@ def require_sms_submission(store, tokens, task, *, bandwidth_request=False):
             if not store.current(task, _db=db):
                 raise ProviderError("contact-revoked")
             retired = reserved_sms_retired(db, store, tokens, task)
-            if bandwidth_request and not retired:
-                store.authorize_bandwidth_request(db, task)
+            if bandwidth_request and not retired and not store.authorize_bandwidth_request(db, task):
+                retired = "bandwidth-pacing-deferred"
     except sqlite3.OperationalError:
         raise ProviderError("sms-dispatch-unavailable", retryable=True) from None
     if retired:

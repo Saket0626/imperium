@@ -9,6 +9,7 @@ import base64
 import binascii
 from collections.abc import Mapping
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import hmac
 import json
 import re
@@ -38,6 +39,13 @@ _PHONE = re.compile(r"\+1[0-9]{10}\Z")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 _OPERATION = re.compile(r"[0-9a-f]{32}\Z")
 _CONTENT_TYPE = re.compile(r"application/json(?:;[ \t]*charset=utf-8)?\Z", re.I)
+_HTTP_TIME = r"[0-9]{2}:[0-9]{2}:[0-9]{2}"
+_HTTP_DATE = re.compile(
+    rf"(?:[A-Za-z]{{3}}, [0-9]{{2}} [A-Za-z]{{3}} [0-9]{{4}} {_HTTP_TIME} GMT"
+    rf"|[A-Za-z]{{6,9}}, [0-9]{{2}}-[A-Za-z]{{3}}-[0-9]{{2}} {_HTTP_TIME} GMT"
+    rf"|[A-Za-z]{{3}} [A-Za-z]{{3}} [ 0-9][0-9] {_HTTP_TIME} [0-9]{{4}})"
+)
+_MAX_HTTP_DATE = 253402300799  # 9999-12-31T23:59:59Z
 _DELIVERY_RECEIPT_EXPIRED = 9902
 _MESSAGE_LOG_STATES = {
     "RECEIVED",
@@ -78,6 +86,26 @@ def request_correlations(headers):
 
 def valid_message_id(value):
     return _matches(_IDENTIFIER, value)
+
+
+def _retry_after(headers):
+    value = headers.get("Retry-After", headers.get("retry-after")) if isinstance(headers, Mapping) else None
+    if type(value) is not str or len(value) > 64:
+        return {}
+    value = value.strip(" \t")
+    if re.fullmatch(r"[0-9]{1,10}", value):
+        return {"retry_delay_seconds": int(value)}
+    if _HTTP_DATE.fullmatch(value) is None:
+        return {}
+    try:
+        date = parsedate_to_datetime(value)
+        return {"retry_not_before": int(date.replace(tzinfo=timezone.utc).timestamp())}
+    except (ValueError, OverflowError, OSError):
+        return {}
+
+
+def valid_retry_deadline(value, observed_at):
+    return type(value) in {int, float} and observed_at < value <= _MAX_HTTP_DATE
 
 
 def delivery_error_code(value, delivery):
@@ -441,14 +469,15 @@ class BandwidthClient:
             status = response.status_code
             if writing:
                 # Persist status/correlation before body parsing or adapter validation.
-                self._observe(
-                    operation,
-                    {
-                        "phase": "http-response",
-                        "status": status,
-                        "correlations": request_correlations(getattr(response, "headers", {})),
-                    },
-                )
+                headers = getattr(response, "headers", {})
+                record = {
+                    "phase": "http-response",
+                    "status": status,
+                    "correlations": request_correlations(headers),
+                }
+                if status == 429:
+                    record.update(_retry_after(headers))
+                self._observe(operation, record)
             expected = 202 if writing else 200
             if status != expected:
                 if writing and status == 429:

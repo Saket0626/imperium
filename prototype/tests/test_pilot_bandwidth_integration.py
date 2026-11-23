@@ -5,6 +5,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime
+from email.utils import formatdate
 import json
 import os
 from pathlib import Path
@@ -121,14 +122,14 @@ class BandwidthIntegrationTests(unittest.TestCase):
             },
         }
 
-    def transport(self, status, *, interrupt=False):
+    def transport(self, status, *, interrupt=False, headers=None):
         def observe(operation, record):
             self.store.record_sms_boundary("owner", operation, record)
             if interrupt:
                 raise SystemExit(7)
 
         response = Response(status, {"message": "synthetic response"})
-        response.headers = {"X-Request-Id": "fixture-request-1"}
+        response.headers = {"X-Request-Id": "fixture-request-1", **(headers or {})}
         session = Session([token(), response])
         self.adapter.client = BandwidthClient(
             "1234567", "fixture-id", "fixture-secret", session=session, submission_observer=observe
@@ -4998,6 +4999,117 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertNotIn("transport_handoff", trace)
         self.assertFalse(self.pilot.run_once())
         self.assertEqual(self.payloads, [])
+
+    def test_bandwidth_retry_after_delays_retries_and_other_outbox_work_across_restart(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        first = self.store.enqueue("owner", "sms", {"body": "First test"}, "limited")
+        later = self.store.enqueue("owner", "sms", {"body": "Later test"}, "later")
+        session = self.transport(429, headers={"Retry-After": "45"})
+        self.assertTrue(self.pilot.run_once())
+        expected = self.now + 45
+        saved = self.store.task(first)
+        self.assertEqual((saved["state"], saved["due"]), ("waiting", expected))
+        self.assertEqual(self.read_sms_trace(first)["submission"]["retry_not_before"], utc(expected))
+
+        self.now += 3
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertTrue(self.pilot.run_once())
+        pending = self.store.task(later)
+        self.assertEqual((pending["state"], pending["due"], pending["attempts"]), ("waiting", expected, 0))
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(len(session.calls), 2)
+
+        self.now = expected
+        worker, resumed = self.configured_status_transport(lambda: None)
+        self.assertTrue(worker.run_once())
+        self.assertTrue(worker.run_once())
+        self.assertEqual(len(resumed.calls), 3)
+        tags = {kwargs["json"]["tag"] for _, kwargs in resumed.calls if "json" in kwargs}
+        self.assertEqual(tags, {first, later})
+        for operation in (first, later):
+            saved = self.store.task(operation)
+            self.assertEqual(saved["state"], "submitted")
+            callback = self.terminal(operation, saved["result"]["external_id"])
+            self.assertEqual(self.post([callback]), "200 OK")
+            self.assertEqual(self.post([callback]), "200 OK")
+            self.assertEqual(self.store.task(operation)["state"], "delivered")
+        self.assertFalse(worker.run_once())
+        self.assertEqual(len(resumed.calls), 3)
+
+    def test_bandwidth_retry_after_rechecks_a_reserved_message_after_oauth(self):
+        self.store.register(
+            "peer", "+13125550107", "+13125550108", "1234567", "America/Chicago", sms_provider="bandwidth"
+        )
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1")
+        limited = self.store.enqueue("peer", "sms", {"body": "Already claimed"}, "limited")
+        lease = self.store.claim()
+        self.assertEqual(lease["id"], limited)
+        self.assertTrue(self.store.prepare_sms(lease)["allowed"])
+        reserved = self.store.enqueue("owner", "sms", {"body": "Preparing"}, "preparing")
+
+        def record_rate_limit():
+            self.assertEqual(self.store.task(reserved)["stage"], "issuing")
+            self.store.record_sms_boundary(
+                "peer", limited, {"phase": "http-response", "status": 429, "retry_delay_seconds": 45}
+            )
+
+        worker, session = self.configured_status_transport(record_rate_limit)
+        self.assertTrue(worker.run_once())
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        saved = self.store.task(reserved)
+        self.assertEqual((saved["state"], saved["stage"], saved["attempts"]), ("waiting", "ready", 0))
+        self.assertEqual(saved["due"], self.now + 45)
+        with self.store.read_db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM usage WHERE task_id=?", (reserved,)).fetchone())
+
+    def test_bandwidth_retry_after_date_survives_worker_loss_and_respects_expiry(self):
+        self.store.register(
+            "independent",
+            "+13125550107",
+            "+13125550108",
+            "9876543",
+            "America/Chicago",
+            sms_provider="bandwidth",
+        )
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1")
+        limited = self.store.enqueue("owner", "sms", {"body": "First test"}, "limited")
+        expiring = self.store.enqueue(
+            "owner", "sms", {"body": "Expires before resume"}, "short-lived", expires=self.now + 150
+        )
+        independent = self.store.enqueue("independent", "sms", {"body": "Other account"}, "independent")
+        deadline = self.now + 180
+        session = self.transport(
+            429, headers={"retry-after": formatdate(deadline, usegmt=True)}, interrupt=True
+        )
+        with self.assertRaises(SystemExit):
+            self.pilot.run_once()
+        self.now += 121
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(limited)["state"], "uncertain")
+        self.assertEqual(self.read_sms_trace(limited)["submission"]["retry_not_before"], utc(deadline))
+        self.assertEqual(self.store.task(expiring)["due"], deadline)
+        other = self.store.claim()
+        self.assertEqual(other["id"], independent)
+        self.assertTrue(self.store.prepare_sms(other)["allowed"])
+        self.store.finish(other, "failed", error="fixture-ended-before-send")
+        self.now = deadline
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(self.store.task(expiring)["error"], "expired")
+        self.assertEqual(len(session.calls), 2)
+
+    def test_bandwidth_retry_after_ignores_a_malformed_header(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        limited = self.store.enqueue("owner", "sms", {"body": "First test"}, "limited")
+        session = self.transport(429, headers={"Retry-After": "45, 60"})
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(limited)["due"], self.now + 2)
+        self.assertNotIn("retry_not_before", self.read_sms_trace(limited)["submission"])
+        self.assertEqual(len(session.calls), 2)
 
     def test_bandwidth_handoff_conflicting_with_rate_limit_stops_replay(self):
         with self.store.db() as db:

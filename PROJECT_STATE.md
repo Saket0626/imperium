@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — respect Bandwidth's retry deadline
+
+- A valid `Retry-After` on HTTP 429 defers SMS for the affected provider
+  account. Saved deadlines survive restart and are checked again after
+  OAuth. A deferred reservation returns its unused attempt.
+- In the signed-route runtime fixtures the previous package waited two
+  seconds on a 45-second response and sent another task during the hold.
+  The updated package resumed eligible work at the deadline, let an expired
+  message lapse, and left the interrupted original uncertain. All 660
+  related packaged tests passed.
+- The dashboard check reached a browser access error. Saved Bandwidth HTTP
+  403 still needs outbound authorization for the existing free route.
+  Owner runtime disabled, $0. See [retry timing evidence](docs/bandwidth-provider.md#respect-the-providers-retry-time-after-throttling).
+
 ## Active increment — confirm unresolved named email recipients
 
 - A recognized named Gmail draft needs a confirmed contact or an explicit

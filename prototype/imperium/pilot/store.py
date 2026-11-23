@@ -16,7 +16,7 @@ import sqlite3
 import time
 from zoneinfo import ZoneInfo
 
-from .bandwidth import bandwidth_sms_parts as bandwidth_sms_parts, fits_trial_sms
+from .bandwidth import bandwidth_sms_parts as bandwidth_sms_parts, fits_trial_sms, valid_retry_deadline
 from .profiles import is_style_preview_reply
 from .provider_time import fresh_provider_time, parse_provider_time
 from .sqlite_reads import read_connection
@@ -365,6 +365,9 @@ CREATE TABLE IF NOT EXISTS usage (
  id INTEGER PRIMARY KEY, account_id TEXT NOT NULL, task_id TEXT NOT NULL,
  provider TEXT NOT NULL, units REAL, unit TEXT NOT NULL, cost TEXT, currency TEXT,
  latency_ms REAL, outcome TEXT NOT NULL, created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bandwidth_sms_limits (
+ provider_account TEXT PRIMARY KEY, retry_not_before REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS activity (
  id INTEGER PRIMARY KEY, account_id TEXT NOT NULL, task_id TEXT,
@@ -2913,7 +2916,7 @@ class Store:
                     if not fits_trial_sms(task["args"].get("body")):
                         raise ProviderError("bandwidth-invalid-submission")
                     now = self.clock()
-                    resume_at = now
+                    resume_at = self._bandwidth_retry_at(db, task["account_id"], now)
                     for window, limit in ((60, 6), (86400, 200)):
                         attempts = db.execute(
                             "SELECT u.created FROM usage u JOIN accounts a ON a.id=u.account_id "
@@ -3443,6 +3446,11 @@ class Store:
                 ).fetchone()
             ):
                 state, error, retry_at = "uncertain", "bandwidth-conflicting-handoff", None
+            if task["kind"] == "sms" and state == "waiting" and error == "bandwidth-rate-limited":
+                now = self.clock()
+                restricted_until = self._bandwidth_retry_at(db, task["account_id"], now)
+                if restricted_until > now:
+                    retry_at = max(retry_at or 0, restricted_until)
             if (
                 task["kind"] == "sms"
                 and task["args"].get("messages_binding")
@@ -3547,6 +3555,16 @@ class Store:
             (account_id, operation),
         ).fetchone()[0]
 
+    @staticmethod
+    def _bandwidth_retry_at(db, account_id, now):
+        deadline = db.execute(
+            "SELECT l.retry_not_before FROM bandwidth_sms_limits l JOIN accounts a "
+            "ON a.provider_account=l.provider_account "
+            "WHERE a.id=? AND a.sms_provider='bandwidth' AND l.retry_not_before>?",
+            (account_id, now),
+        ).fetchone()
+        return now if deadline is None else deadline[0]
+
     def authorize_bandwidth_request(self, db, task):
         """Mark the last dispatch check before the transport can write."""
         from .contracts import ProviderError
@@ -3555,7 +3573,15 @@ class Store:
         latest = self._bandwidth_latest_request_attempt(db, account_id, operation)
         if latest is not None and latest >= attempt:
             raise ProviderError("bandwidth-request-already-authorized", uncertain=True)
+        now = self.clock()
+        retry_at = self._bandwidth_retry_at(db, account_id, now)
+        if retry_at > now:
+            if self.finish(task, "waiting", error="sms-provider-pacing", retry_at=retry_at, _db=db):
+                self._release_bandwidth_reservation(db, account_id, operation)
+                db.execute("UPDATE tasks SET attempts=MAX(0,attempts-1) WHERE id=?", (operation,))
+            return False
         self._record_bandwidth_request(db, task, "request-authorized")
+        return True
 
     def _record_bandwidth_request(self, db, task, phase):
         detail = {"provider": "bandwidth", "phase": phase, "attempt": task["attempts"]}
@@ -4118,16 +4144,36 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             task = db.execute(
-                "SELECT attempts,state FROM tasks WHERE id=? AND account_id=? AND kind='sms' AND stage='issuing'",
+                "SELECT t.attempts,t.state,a.provider_account,a.sms_provider FROM tasks t "
+                "JOIN accounts a ON a.id=t.account_id "
+                "WHERE t.id=? AND t.account_id=? AND t.kind='sms' AND t.stage='issuing'",
                 (operation, account_id),
             ).fetchone()
             if task is None:
                 raise ValueError("sms-boundary-operation-mismatch")
+            observed_at = self.clock()
             if provider == "bandwidth":
                 record = {**record, "attempt": task["attempts"]}
+                delay = record.pop("retry_delay_seconds", None)
+                deadline = record.pop("retry_not_before", None)
+                if (
+                    task["sms_provider"] == "bandwidth"
+                    and record.get("phase") == "http-response"
+                    and record.get("status") == 429
+                ):
+                    if type(delay) is int and 0 <= delay < 10**10:
+                        deadline = observed_at + delay
+                    if valid_retry_deadline(deadline, observed_at):
+                        record["retry_not_before"] = deadline
+                        db.execute(
+                            "INSERT INTO bandwidth_sms_limits(provider_account,retry_not_before) VALUES(?,?) "
+                            "ON CONFLICT(provider_account) DO UPDATE SET "
+                            "retry_not_before=MAX(excluded.retry_not_before,bandwidth_sms_limits.retry_not_before)",
+                            (task["provider_account"], deadline),
+                        )
             db.execute(
                 "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'provider-boundary',?,?)",
-                (account_id, operation, encode({"provider": provider, **record}), self.clock()),
+                (account_id, operation, encode({"provider": provider, **record}), observed_at),
             )
             if (
                 provider == "google-rbm"

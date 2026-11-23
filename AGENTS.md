@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Bandwidth retry deadline evidence in docs/bandwidth-provider.md.
+  Preserve a valid 429 `Retry-After` for the provider account. Recheck it
+  before authorizing a POST, return unused reservations and preserve the
+  existing expiry and receipt rules. Owner disabled, $0.
+
 - Latest unresolved-recipient evidence in docs/mail-recipient-review.md.
   Ask for the exact address when a recognized named Gmail request has no
   confirmed contact. Keep notes and body text separate from the destination.

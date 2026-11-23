@@ -1175,7 +1175,9 @@ class Pilot:
                 body=task["args"]["body"],
                 operation=task["id"],
             )
-        except ProviderError:
+        except ProviderError as error:
+            if error.code == "bandwidth-pacing-deferred":
+                return
             raise
         except Exception:
             raise ProviderError("sms-submission-uncertain", uncertain=True) from None

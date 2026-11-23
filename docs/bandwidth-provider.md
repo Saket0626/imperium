@@ -1,5 +1,65 @@
 # Bandwidth Build pilot
 
+## Respect the provider's retry time after throttling
+
+If a Bandwidth SMS submission returns HTTP 429 with a valid `Retry-After`,
+VANCE records the deadline and applies it to SMS using that provider account.
+The header may be a delay in seconds or an HTTP date. The transport retains
+the normalized deadline and the bounded request correlation in the local
+journal. The original `Retry-After` text stays out of the journal. The account
+deadline and response evidence commit together. The longest still-active deadline holds
+across worker restart. [HTTP Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#name-retry-after)
+· [Bandwidth rate limits](https://dev.bandwidth.com/docs/messaging/rateLimits/)
+
+The worker checks the deadline during preparation and again before the
+configured transport authorizes its POST. If the account is throttled
+during OAuth, it returns the unused reservation and queues the task until
+the deadline. A separate provider account can still prepare its own messages.
+Existing expiry, approval, delivery and conflicting-callback rules still
+apply. An absent, past or malformed deadline keeps the existing backoff.
+An HTTP 429 is a rejected submission, and a wait never verifies delivery.
+[Bandwidth Messaging errors](https://dev.bandwidth.com/docs/messaging/errors/#http-status-codes)
+
+The previous package scheduled a retry two seconds after an HTTP 429 even
+when the fixture asked for 45 seconds. It also issued a new POST in the test
+that recorded throttling during another message's OAuth exchange. The updated
+package sent neither queued task early. At 45 seconds both eligible messages
+were submitted once to the fixture. Matching authenticated callbacks marked
+them delivered, including on duplicate intake. The HTTP-date case stopped the
+worker after the response was recorded. On reopen the original operation stayed uncertain,
+the waiting message expired before its send time and the independent account
+was eligible to prepare. These checks use synthetic HTTP responses.
+A disposable journal created by the previous wheel reopened with its original
+fallback retry time and no new pacing deadline.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$old = (Get-Item .vance/wheels/confirmed-mail-address-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$old;$parser;prototype/tests;ops"
+& $python -m unittest -v -k bandwidth_retry_after test_pilot_bandwidth_integration
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-retry-after-final
+$wheel = (Get-Item .vance/wheels/bandwidth-retry-after-final/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k bandwidth_retry_after test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_service test_pilot_profiles test_pilot_draft_review test_pilot_reply_evidence test_pilot_number_verification test_pilot_readiness
+& $python -m unittest -q test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_privacy test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions test_pilot_google_review
+& $python -m unittest -q -k sms -k exact_review -k streamed_correction -k work_status test_pilot_bandwidth_voice.BandwidthVoiceTests
+```
+
+All 660 related packaged tests passed, including 14 signed phone cases.
+The four focused cases passed three final repeated runs. All 160 runtime
+files matched the wheel. Ruff, formatting, compilation, dependency and
+four-file Mypy checks passed. `engine.py` retained its existing `isinstance`
+typing diagnostic in both the previous and updated source. The protected
+owner files and journal matched their recorded hashes. Owner runtime disabled, $0.
+
+The browser access host was unavailable during the read-only dashboard check.
+The last signed-in observations remain the latest dashboard evidence, and the
+saved outbound HTTP 403 still needs a Bandwidth determination for this free
+route. No live SMS or provider change occurred. [Build trial prerequisites](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
+
 ## Match an early callback to the accepted message
 
 After the configured SMS request passes its final dispatch check, the

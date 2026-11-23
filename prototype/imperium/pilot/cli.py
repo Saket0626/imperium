@@ -163,7 +163,13 @@ def _lead_command(args, config, store):
 
 
 def _bandwidth_sms_journal(db, account_id, task_id, row):
-    from .bandwidth import delivery_error_code, request_correlations, submission_error_type, valid_message_id
+    from .bandwidth import (
+        delivery_error_code,
+        request_correlations,
+        submission_error_type,
+        valid_message_id,
+        valid_retry_deadline,
+    )
     from .provider_time import parse_provider_time
     from .store import pending_bandwidth_receipt_ids, utc
 
@@ -205,6 +211,9 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
                 "correlations": request_correlations(detail.get("correlations")),
                 "recorded_at": utc(http[0]["created"]),
             }
+            retry_at = detail.get("retry_not_before")
+            if status == 429 and valid_retry_deadline(retry_at, http[0]["created"]):
+                submission["retry_not_before"] = utc(retry_at)
             if 400 <= status < 500:
                 types = db.execute(
                     scoped
