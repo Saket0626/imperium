@@ -1,6 +1,51 @@
 # Google provider boundary
 
-Status: **implemented and automated-test verified**. Google Cloud console preparation has begun, but no Vance OAuth connection, live mailbox read/reply, or Calendar write has been verified in this workspace. The tests use simulated HTTP responses and injected connection state.
+This guide describes the connector contract and fixture tests. Separate
+owner-authorized Gmail and Calendar checks are in [live Google evidence](google-live-evidence.md).
+
+## Preserve a Google rejection when retries end
+
+The managed worker records a terminal rate-limit rejection when the
+actual Gmail or Calendar mutation returns HTTP 429 and the bounded
+retry policy stops. Earlier 429 responses keep the existing retries.
+The task keeps the failed state, the Google error and the saved dispatch
+result. SMS, voice status and the activity view use that record. A
+rate limit during preparation or verification retains its own outcome.
+[Gmail API errors](https://developers.google.com/workspace/gmail/api/guides/handle-errors) ·
+[Calendar API errors](https://developers.google.com/workspace/calendar/api/guides/errors).
+
+The signed SMS fixture returned three 429 responses and stored zero
+messages. VANCE reported the rejection in its reply and in status
+after reopening the journal. Repeating the old approval had no effect.
+A correction kept the original recipient and subject, required a new
+exact review and produced one fixture message after fresh approval.
+
+A separate Company fixture exercised the terminal attempt and voice
+status, disconnected Google, then cleared and erased the draft. It
+removed the local content and fenced the original operation without
+calling Google again. The older package failed both new checks. The
+existing tests still hold writes with unverified outcomes for reconciliation.
+Older tasks without the terminal receipt retain their saved evidence.
+
+The package passed 460 tests and matched all 160 runtime source files.
+Both focused regressions passed three additional packaged runs. Ruff,
+compilation and dependencies passed. Six affected runtime modules pass
+typing. With the engine included, both revisions report the same existing
+diagnostic.
+
+```powershell
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-rate-limit-rejection
+$wheel = (Get-Item .vance/wheels/google-rate-limit-rejection/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+$python = './.vance/activity-env/Scripts/python.exe'
+& $python -m unittest -v -k exhausted_google_rate_limit -k company_erases_a_rate_limit test_pilot_draft_review test_pilot_privacy
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_draft_review test_pilot_privacy test_pilot_reply_evidence test_pilot_profiles test_pilot_presence test_pilot_revisions
+& $python -m unittest -q test_pilot_service test_pilot_bandwidth_integration test_pilot_context_handoff
+```
+
+The voice and SMS results are fixture evidence. The owner
+runtime stayed disabled, and there was no live Google write or spending.
 
 ## Supported workflows
 

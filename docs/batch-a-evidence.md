@@ -1,5 +1,49 @@
 # Batch A implementation and acceptance evidence
 
+## Compare current-request instructions on the signed text path
+
+The pinned local Qwen3-4B ran the same Butler thread on the packaged
+`0e33706` path with signed Bandwidth fixture messages and simulated
+delivery. One run used shipped v22. The second used a candidate that
+put the latest owner request ahead of tool choice and supplied a short
+example contrasting a shared Calendar update with a request to act.
+Each run used a fresh authenticated model process, a matched startup
+catalog and startup inference. Exact review and dispatch policy came
+from the same host build.
+
+| Observation | Shipped v22 | Candidate |
+| --- | --- | --- |
+| Owner shares a workshop name | Proposed a Calendar action internally. The host held it. The reply asked about audience. | Created no proposal. The reply still asked for scheduling details. |
+| Owner asks for the workshop name | An inference timed out. The next attempt misrouted recall to work status, 120.14 s overall. | Answered with the exact name in 12.08 s. |
+| Owner shares a different event's time | Proposed a rehearsal using that time internally. The host held it. | Proposed a rehearsal using that time internally. The host held it. |
+| Owner shares a tentative potluck idea | Inference timed out once. The reply acknowledged the idea, 125.27 s overall. | Inference timed out once. The reply invited the owner to plan it, 132.92 s overall. |
+| Standalone question and ambiguous Riley | Answered the question directly and asked which Riley, with no action. | Same outcome. |
+| Exact Calendar read and corrected Gmail draft | One reviewed Calendar read. An old approval caused zero sends. A fresh approval sent one exact Friday message. | Same fixture effects and reviewed payloads. |
+
+Nine turns per arm invoked primary inference. Median and nearest-rank
+p95 from signed intake to the fixture reply were 32.95 s and 125.27 s
+for v22 and 23.56 s and 132.92 s for the candidate. The times include
+retries and fixture processing. One fixed-order comparison with some
+local verification load does not establish a speed improvement. The
+model's raw proposals and the final handset-shaped text were graded
+separately. Keep v22. The candidate improved recall in this pair and
+still asked for unrequested planning and reused an unrelated time.
+
+```powershell
+$wheel = (Get-Item .vance/wheels/phone-synth-inflight/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+$python = './.vance/activity-env/Scripts/python.exe'
+& $python -u .vance/probe-current-request.py fresh-v22-butler butler --prefill --managed-catalog --restraint
+& $python -u .vance/probe-current-request.py fresh-candidate-butler butler --prefill --managed-catalog --restraint --candidate-restraint
+```
+
+Both model wrappers exited successfully and their ports closed. Private
+reports retain the exact prompts, model attempts, delivered fixture
+replies and observed Calendar/mailbox state. The latest Bandwidth
+read-only check still reports HTTP 403 on Messaging settings, so the
+live handset milestone remains open. Owner runtime disabled, $0.
+
 Checkpoint: November 16, 2026, America/Chicago. Research baseline `d36b563`.
 This is a verified implementation increment, **not completed Batch A acceptance**.
 The commit containing this document identifies its source revision; PROJECT_STATE

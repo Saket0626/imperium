@@ -188,6 +188,13 @@ class _GoogleWriteNotStarted(ProviderError):
     """The managed write failed a check before the transport was invoked."""
 
 
+class GoogleWriteRateLimited(ProviderError):
+    """The provider replied with HTTP 429 to the mutation itself."""
+
+    def __init__(self):
+        super().__init__("google-rate-limited", retryable=True)
+
+
 def _write_failure_state(error):
     if error.retryable and not error.uncertain:
         return "retryable"
@@ -838,6 +845,8 @@ class GoogleConnector:
         try:
             result = _request(self.session, method, url, mutation=mutation, headers=headers, **kwargs)
         except ProviderError as error:
+            if mutation and error.code == "google-rate-limited":
+                raise GoogleWriteRateLimited() from None
             if error.code == "google-unauthorized":
                 self.tokens.revoke(self.account_id, expected_revision=record["_revision"])
             raise

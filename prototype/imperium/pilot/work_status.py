@@ -16,7 +16,7 @@ from .store import ACTION_EXPIRED_BEFORE_DISPATCH, REVIEW_CONTACT_STALE, review_
 from .contracts import ProviderError
 
 
-VERSION = "vance-work-status-v8"
+VERSION = "vance-work-status-v9"
 UNCONFIRMED_WRITE_DETAIL = (
     "An attempt may have reached the provider. Check the activity and reconcile before retrying."
 )
@@ -154,11 +154,28 @@ def _held_before_dispatch(task, now):
 
 def google_write_issuing(task):
     """The local stage allows a Google write to have reached transport."""
-    args = task["args"]
-    if task["kind"] != "action" or task["stage"] != "issuing" or not isinstance(args, dict):
+    if task["kind"] != "action" or task["stage"] != "issuing":
         return False
-    name = args.get("name")
+    args = task["args"]
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            return False
+    name = args.get("name") if isinstance(args, dict) else None
     return isinstance(name, str) and bool(GOOGLE_CAPABILITIES.get(name, {}).get("mutation"))
+
+
+def google_write_rate_limited(task):
+    if task["state"] != "failed" or task["error"] != "google-rate-limited" or not google_write_issuing(task):
+        return False
+    result = task["result"]
+    if isinstance(result, str):
+        try:
+            result = json.loads(result)
+        except ValueError:
+            return False
+    return isinstance(result, dict) and result.get("dispatch") == "rate-limited"
 
 
 def _failed_google_dispatch(task):
@@ -169,6 +186,8 @@ def _failed_google_dispatch(task):
     ):
         return None
     result = task["result"]
+    if google_write_rate_limited(task):
+        return "rate-limited"
     if isinstance(result, dict) and result.get("dispatch") == "not-submitted":
         return "not dispatched"
     return "unconfirmed"
@@ -282,6 +301,11 @@ def _render(db, task, account, now, channel):
             evidence["review_delivery"] = delivery
         return render_event(REVIEW_CONTACT_STALE, preferences=preferences, channel=channel), evidence
     if dispatch := _failed_google_dispatch(task):
+        if dispatch == "rate-limited":
+            evidence["resolution"] = "rate-limited"
+            return render_event(
+                "status_write_rate_limited", preferences=preferences, channel=channel
+            ), evidence
         if dispatch == "not dispatched":
             evidence["resolution"] = "not-dispatched"
             return render_event(

@@ -1140,6 +1140,35 @@ class PrivacyTests(unittest.TestCase):
         self.assertNotIn(SECRET, self.active_dump())
         self.assertEqual(self.http.calls, [])
 
+    def test_company_erases_a_rate_limit_rejection_after_google_disconnect(self):
+        draft, original = self.open_short_home_review()
+        action = original["id"]
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET attempts=3 WHERE id=?", (action,))
+        self.http.fail_send = "429"
+        self.pilot._run_task(self.store.task(action))
+        self.assertEqual(self.store.task(action)["result"], {"dispatch": "rate-limited"})
+        self.assertEqual(self.http.messages, {})
+
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        status = "HOME STATUS " + draft
+        reply = session.generate(status, *session.begin(status))
+        self.assertEqual(reply["timing"]["work_status"]["resolution"], "rate-limited")
+        self.assertIn("Google hit a rate limit", reply["text"])
+
+        self.tokens.revoke("owner")
+        self.assertFalse(self.tokens.status("owner")["connected"])
+        self.assertIn("local drafts were cleared", self.sms("Company clear")["result"]["reply"])
+        result = self.erase()
+        self.assertEqual(result["state"], "complete")
+        self.assertEqual(result["unresolved_tasks"], [])
+        self.assertTrue(self.tokens.erased("owner", action))
+        self.assertNotIn(SECRET, self.active_dump())
+        self.assertEqual(
+            [(method, url) for method, url, _ in self.http.calls], [("POST", GMAIL_URL + "/messages/send")]
+        )
+
     def test_erasure_keeps_failed_issued_home_recovery_across_reconnect(self):
         self.sms("Company on personal")
         self.sms("Remember safe: separate-private-fact")

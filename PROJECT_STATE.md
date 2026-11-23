@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — report Google rate-limit denials accurately
+
+- A terminal HTTP 429 from the actual Google write now has a durable
+  rejection result. Status, corrections and Company cleanup use that
+  proof. A replacement keeps the normal exact review.
+- Signed SMS exercised three refusals with zero sends, followed by one
+  newly approved exact fixture email. The Company fixture erased the
+  rejected Home draft after Google disconnect. See
+  [Google provider evidence](docs/google-provider.md#preserve-a-google-rejection-when-retries-end).
+- The package passed 460 tests. Both focused checks passed three
+  additional packaged runs. All 160 runtime files matched source.
+- The paired native Qwen trial preserved the exact reviewed fixture
+  effects. The candidate improved recall in this pair and still allowed
+  unsolicited planning in raw output. Shipped v22 remains active.
+  See [text model evidence](docs/batch-a-evidence.md#compare-current-request-instructions-on-the-signed-text-path).
+- Bandwidth still denies Messaging settings reads. The owner runtime
+  stayed disabled. No live messages or Google writes. Spending was $0.
+
 ## Active increment — keep Windows synthesis warm during cancellation
 
 - The native Windows speech worker acknowledges cancellation of the

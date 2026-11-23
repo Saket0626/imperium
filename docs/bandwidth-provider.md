@@ -79,6 +79,13 @@ and account HTTP Messaging settings still needs provider confirmation.
 The correlation IDs are in the private support draft. Owner runtime
 disabled, $0.
 
+At 02:32 UTC on November 23, the same read-only command on `0e33706`
+confirmed the same four successful reads and four denials. The local
+journal still held authenticated inbound proof. The provider's settings
+are the unresolved point for the existing number and credential. The
+private readout retains the new correlations. There was no submission,
+route activation or spending.
+
 All 865 distinct packaged tests passed. The seven focused tests passed
 four packaged runs, including the denied and malformed response cases.
 All 158 packaged runtime files matched source. Ruff, targeted typing,

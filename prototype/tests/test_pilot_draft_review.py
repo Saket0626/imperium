@@ -12,7 +12,7 @@ from cryptography.fernet import Fernet
 from imperium.pilot import contacts
 from imperium.pilot.cli import main
 from imperium.pilot.contracts import ProviderError
-from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
+from imperium.pilot.google import CAPABILITIES, GMAIL_URL, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.policy import explicit_review_only
 from imperium.pilot.service import Application
@@ -293,6 +293,66 @@ class RecipientReviewTests(unittest.TestCase):
         self.drain()
         self.assert_one_exact_send()
         self.assertEqual(self.store.task(task["id"])["state"], "verified")
+
+    def test_exhausted_google_rate_limit_reports_rejection_and_needs_fresh_review(self):
+        self.pilot.local_token_store = self.tokens
+        task = self.propose(
+            'Draft an email to alex@example.test with exact subject "Workshop" '
+            'and exact body "The slides are ready."',
+            2,
+        )
+        task_id = task["id"]
+        self.drain()
+        self.assertEqual(self.post(f"APPROVE {task_id}", 3), "200 OK")
+        for attempt in range(1, 4):
+            self.http.fail_send = "429"
+            self.drain()
+            failed = self.store.task(task_id)
+            self.assertEqual(failed["attempts"], attempt)
+            self.assertEqual(failed["state"], "waiting" if attempt < 3 else "failed")
+            if attempt < 3:
+                self.assertIsNone(failed["result"])
+                self.now = failed["due"]
+        self.assertEqual(failed["error"], "google-rate-limited")
+        self.assertEqual(failed["result"], {"dispatch": "rate-limited"})
+        self.assertIn("Google hit a rate limit", self.sends[-1]["body"])
+        self.assertEqual(self.http.messages, {})
+        self.assertEqual(
+            [(method, url) for method, url, _ in self.http.calls],
+            [("POST", GMAIL_URL + "/messages/send")] * 3,
+        )
+
+        self.store = self.pilot.store = Store(self.path, clock=self.clock)
+        self.assertEqual(self.post(f"STATUS {task_id}", 4), "200 OK")
+        self.drain()
+        status = self.store.task(identity("owner", "conversation", "SM" + f"{4:032x}"))["result"]
+        self.assertEqual(status["presentation"]["work_status"]["resolution"], "rate-limited")
+        self.assertIn("Google hit a rate limit", status["reply"])
+        self.assertEqual(self.post(f"APPROVE {task_id}", 5), "200 OK")
+        self.drain()
+
+        body = "The Friday slides are ready."
+        self.arguments = self.arguments | {"body": body}
+        self.model.plan = {"action": {"name": "gmail.send", "arguments": self.arguments}, "reply": ""}
+        self.assertEqual(
+            self.post(
+                'Actually change body to the exact JSON string "'
+                + body
+                + '". Keep the recipient and subject.',
+                6,
+            ),
+            "200 OK",
+        )
+        self.drain()
+        parent = self.store.task(identity("owner", "conversation", "SM" + f"{6:032x}"))
+        replacement = self.store.task(parent["result"]["action"])
+        self.assertEqual(replacement["state"], "proposed")
+        self.assertEqual(replacement["args"]["arguments"], self.arguments)
+        self.assertNotEqual(replacement["id"], task_id)
+        self.assertEqual(len(self.http.calls), 3)
+        self.assertEqual(self.post(f"APPROVE {replacement['id']}", 7), "200 OK")
+        self.drain()
+        self.assert_one_exact_send()
 
     def test_material_text_correction_retires_a_model_retry_before_a_draft_exists(self):
         original = dict(self.arguments, body="The slides are ready on Thursday.")

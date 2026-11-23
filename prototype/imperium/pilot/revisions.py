@@ -14,6 +14,7 @@ from .contracts import ProviderError
 from .policy import mail_recipient_change, mentioned_addresses, unquoted_instructions
 from .presence import private_action
 from .store import encode, identity, utc
+from .work_status import google_write_rate_limited
 
 
 def receipt_matches(original, evidence):
@@ -585,6 +586,8 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         "calendar.availability",
     }:
         state = "ready"  # A completed read has no external business effect to undo.
+    elif google_write_rate_limited(original):
+        state = "ready"
     elif original["state"] == "verified" and receipt_matches(original_data, saved_receipt):
         state = "effect-verified"
     elif original["state"] == "verified" and original_data["args"]["name"] in {

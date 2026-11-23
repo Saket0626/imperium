@@ -13,7 +13,7 @@ from . import company_guide
 from .contracts import ProviderError
 from .profiles import effective_profile, is_ending, render_event
 from .store import encode, expire_carrier_sessions, identity, utc
-from .work_status import HOME_CAPABILITIES
+from .work_status import HOME_CAPABILITIES, google_write_rate_limited
 
 
 VERSION = "vance-presence-2026-11-22-v6"
@@ -132,7 +132,7 @@ def _retire_unsent_home_review(pilot, db, account_id, draft):
     """Retire the exact review using its deadline or proof from the connector."""
     task_id = draft["review_id"]
     saved = db.execute(
-        "SELECT args,state,stage,error,expires FROM tasks "
+        "SELECT kind,args,state,stage,error,expires,result FROM tasks "
         "WHERE id=? AND account_id=? AND kind='action' AND epoch=?",
         (task_id, account_id, draft["epoch"]),
     ).fetchone()
@@ -145,6 +145,9 @@ def _retire_unsent_home_review(pilot, db, account_id, draft):
         return False
     if not isinstance(args, dict) or args.get("name") != "gmail.send" or args.get("arguments") != payload:
         return False
+    if google_write_rate_limited(saved):
+        db.execute("UPDATE home_drafts SET state='review-required' WHERE id=?", (draft["id"],))
+        return True
     state, stage, error = saved["state"], saved["stage"], saved["error"]
     if stage == "ready":
         expired = state == "failed" and error == "expired"
@@ -1013,13 +1016,17 @@ def respond(
             stop_checkins(db, account_id, context, source=event_id, now=store.clock())
             # Holds/cancels of business work are separate: refuse erasure during a live review.
             reviews = db.execute(
-                "SELECT t.id,t.state FROM home_drafts d JOIN tasks t ON t.id=d.review_id "
+                "SELECT t.id,t.kind,t.args,t.state,t.stage,t.error,t.result FROM home_drafts d JOIN tasks t ON t.id=d.review_id "
                 "AND t.account_id=d.account_id AND t.kind='action' WHERE d.account_id=? AND d.context=? "
                 "AND (t.state IN ('proposed','waiting','running','uncertain') "
                 "OR (t.state='failed' AND t.stage='issuing'))",
                 (account_id, context),
             ).fetchall()
-            failed_issuing = {row["id"] for row in reviews if row["state"] == "failed"}
+            failed_issuing = {
+                row["id"]
+                for row in reviews
+                if row["state"] == "failed" and not google_write_rate_limited(row)
+            }
             if failed_issuing and pilot.local_token_store is not None:
                 failed_issuing -= pilot.local_token_store.unsent_operation_ids(
                     account_id, sorted(failed_issuing)

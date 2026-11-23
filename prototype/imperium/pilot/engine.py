@@ -10,6 +10,7 @@ import sqlite3
 import time
 
 from .contracts import Evidence, ProviderError
+from .google import GoogleWriteRateLimited
 from .messages import approval_matches_review
 from .store import ACTION_EXPIRED_BEFORE_DISPATCH, REVIEW_CONTACT_STALE, encode, identity, utc
 from .policy import (
@@ -1317,11 +1318,14 @@ class Pilot:
             state = "uncertain" if failure.uncertain else ("waiting" if retry else "failed")
             write_failed_after_issuing = state == "failed" and google_write_issuing(live)
             tokens = self.local_token_store
-            not_submitted = (
-                write_failed_after_issuing
-                and tokens is not None
-                and task["id"] in tokens.unsent_operation_ids(task["account_id"], [task["id"]])
-            )
+            dispatch = None
+            if write_failed_after_issuing:
+                if isinstance(failure, GoogleWriteRateLimited):
+                    dispatch = "rate-limited"
+                elif tokens is not None and task["id"] in tokens.unsent_operation_ids(
+                    task["account_id"], [task["id"]]
+                ):
+                    dispatch = "not-submitted"
             if retry or task["kind"] in ("sms", "sms_audit"):
                 message = None
             elif task["kind"] == "action" and (
@@ -1368,9 +1372,13 @@ class Pilot:
                 )
             elif write_failed_after_issuing:
                 preferences = self.store.account(task["account_id"])["preferences"]
+                event = {
+                    "rate-limited": "status_write_rate_limited",
+                    "not-submitted": "status_write_not_submitted",
+                }.get(dispatch or "")
                 message = (
-                    render_event("status_write_not_submitted", preferences=preferences)
-                    if not_submitted
+                    render_event(event, preferences=preferences)
+                    if event
                     else render_event("uncertain", UNCONFIRMED_WRITE_DETAIL, preferences)
                 )
             else:
@@ -1384,7 +1392,7 @@ class Pilot:
             self.store.finish(
                 task,
                 state,
-                result={"dispatch": "not-submitted"} if not_submitted else None,
+                result={"dispatch": dispatch} if dispatch else None,
                 error=failure.code,
                 retry_at=self.store.clock() + 2 ** task["attempts"] if retry else None,
                 reply=message,

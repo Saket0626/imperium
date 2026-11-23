@@ -294,6 +294,11 @@ _EVENTS = {
         "robotic": "Request stopped before dispatch.",
         "friend": "The request stopped before dispatch.",
     },
+    "status_write_rate_limited": {
+        "butler": "Google declined the request because it reached a rate limit.",
+        "robotic": "Google rejected the request due to a rate limit.",
+        "friend": "Google hit a rate limit and turned down the request.",
+    },
     "approval_before_review": {
         "butler": "Your approval came before I could confirm delivery. Please read the review and send APPROVE again.",
         "robotic": "Approval preceded confirmed delivery. Review the proposal and send APPROVE again.",

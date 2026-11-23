@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .contracts import ProviderError
 from .store import encode, identity
+from .work_status import google_write_rate_limited
 
 
 SCHEMA = """
@@ -273,7 +274,9 @@ def erase_company(
             google_unsent = (
                 connected and mutation and task["id"] in unsent_google and task["state"] != "submitted"
             )
-            unsent = task["rcs_submit_phase"] == "reserved" or google_unsent
+            unsent = (
+                task["rcs_submit_phase"] == "reserved" or google_unsent or google_write_rate_limited(task)
+            )
             # A connector failure after issuing can still have an external effect.
             issued_without_outcome = task["stage"] == "issuing" and (
                 task["state"] in {"running", "waiting", "submitted"}

@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest Google rejection evidence in docs/google-provider.md. An HTTP 429
+  from a final write attempt records the provider denial. Signed status and
+  Company cleanup use that proof. A replacement needs fresh approval.
+  The paired text model trial keeps shipped v22. Bandwidth 403 remains
+  open. Owner disabled, $0.
+
 - Latest in-flight Windows synthesis cancellation evidence in
   docs/speech-pipeline-timing.md. A matching native acknowledgment or
   validated audio frame preserves the ready worker. An expired or wrong
