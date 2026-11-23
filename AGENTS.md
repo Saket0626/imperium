@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest spoken side-question evidence in docs/voice-turn-timing.md. Real
+  local recognition and file synthesis replayed two synthetic questions while
+  a reviewed Calendar fixture waited. The general-question instruction is
+  versioned and keeps exact work approval in the host. Actual hearing and
+  live carrier timing remain open. Owner disabled, $0.
+
 - Latest browser voice work evidence in docs/voice-turn-timing.md. An unrelated
   answer can carry a visual and optional spoken update about the same approved
   action. The fresh lease and original authority still control playback. Stop,

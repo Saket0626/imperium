@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — replay a spoken side question during Calendar work
+
+- Two synthetic questions went through real Vosk recognition, with one
+  interrupting the reply. The current host kept the Calendar worker running
+  and offered the work update in the new turn. Local synthesis produced a
+  recognizable Calendar status in both WAV files. A finished read did not
+  produce a stale progress update.
+- The v20 model asked an unnecessary clarification on the longer question.
+  Versioned instructions now ask the model to answer self-contained general
+  questions directly while earlier work is pending. The typed Calendar request
+  still uses the exact approval and worker path. See docs/voice-turn-timing.md.
+- The final v22 package passed 269 related tests and both speech replays with
+  local Qwen3-4B on Intel Vulkan. Side reply text took 11.20–16.76 seconds. The
+  first Calendar proposal took 57.56 seconds of model time.
+- All provider interactions in this replay are fixtures. The owner task
+  remains disabled and spending was $0. Actual microphone and handset
+  acceptance and faster cold inference remain open.
+
 ## Active increment — keep browser voice updates with an earlier action
 
 - A side question can interrupt a spoken reply and get its own answer while

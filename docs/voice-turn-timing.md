@@ -276,6 +276,74 @@ The matched reports and package checks are listed in
 `.vance/browser-earlier-work-evidence-index.json`. The owner runtime remained
 disabled, the earlier Bandwidth records stayed intact, and spending was $0.
 
+### Replay the side question through local recognition and synthesis
+
+An authenticated browser socket replayed two paced 16 kHz speech clips during
+an exact Calendar availability check. One used manual capture. The other
+interrupted the proposal reply through the real Vosk recognition gate. A signed
+SMS fixture delivered the review and authorized the read. The production Google
+connector used a held fixture response with a verified time range.
+
+With the same input waveforms, the `a2919e3` wheel answered both questions but
+gave neither update after the answer. The `59c3f41` wheel released a fresh
+playback grant in both runs. Windows SAPI rendered both work updates to WAV,
+and offline Vosk recognized the Calendar reference and the lack of a verified
+result in both renders. The interruption was confirmed at 14,400 input samples
+(0.90 seconds from the start of the clip). The old reply kept only the simulated
+played prefix in the journal. The progress wording stayed out of history.
+
+A separate run released the provider response while the manual input was still
+arriving. The side question got its own answer and no in-progress notice. Each
+run verified the same 9–10 a.m. Central busy window, exactly one fixture read,
+and a matching fixture text. No carrier or Google traffic ran. Synthetic input,
+file synthesis and simulated playback acknowledgments leave acoustic playback,
+the 300 ms interruption target, and a call heard by the owner open.
+
+#### Use the local model for the side question
+
+The v20 instruction answered the shorter question on Intel Vulkan and asked
+for the kind of workshop on the longer question. That longer recording asks
+for a general explanation and names no specific event. The CPU run also asked
+for clarification and timed out on its first Calendar proposal. Version 21
+added a general-question instruction and passed the interrupted case, but its
+first Vulkan Calendar proposal crossed the original 60-second deadline.
+
+The shorter v22 instruction directs the model to answer self-contained general
+questions even when earlier work is pending. It preserves clarification for
+specific people, events, records and current facts. With the same Vosk input
+files, the final wheel and Qwen3-4B on isolated Intel Vulkan passed both
+complete paths. The model proposed each exact availability check and answered
+each spoken question without another action. The signed fixture approved each
+proposal, each read ran once, and each update and verified text matched the
+saved state. The first Calendar proposal still spent 57.56 seconds in model
+inference. The second spent 12.50 seconds.
+
+| Final local replay stage | Median | Nearest-rank p95 | Samples |
+| --- | ---: | ---: | ---: |
+| Clip end to final transcript | 72 ms | 77 ms | 2 |
+| Clip end to side reply text | 13.98 s | 16.76 s | 2 |
+| Clip end to progress offer | 14.41 s | 17.46 s | 2 |
+| Side reply text to SAPI WAV completion | 77 ms | 85 ms | 2 |
+
+WAV synthesis happened in a separate file-render step after the reply. The
+table leaves first audible output unmeasured. Timings include synthetic input
+and local transport. The small samples and uncontrolled cache state support
+neither a latency target nor a production configuration change.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/browser-spoken-work-final
+$python = '.\.vance\activity-env\Scripts\python.exe'
+& $python .vance/probe-browser-spoken-work.py baseline
+& $python .vance/probe-browser-spoken-work.py wheel settled
+& $python .vance/probe-browser-spoken-work.py final --qwen-vulkan
+```
+
+The private index at `.vance/browser-spoken-work-evidence-index.json` retains
+the earlier timeout and grading failures, input and output hashes, and the
+final passing runs. Next, measure the same turn over an approved microphone
+and compare it with observed handset playback and verified follow-up text
+when the carrier route can be exercised.
+
 ## Interruption followed by a Calendar correction
 
 The previous revision intake missed the transcript “wait actually

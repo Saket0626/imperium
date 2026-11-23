@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import requests
 
 from imperium.pilot.contracts import ProviderError
-from imperium.pilot.reasoning import ChatReasoner, UnconfiguredReasoner
+from imperium.pilot.reasoning import ChatReasoner, INSTRUCTION_VERSION, UnconfiguredReasoner
 
 
 CAPABILITIES = {
@@ -160,7 +160,7 @@ class ReasoningTests(unittest.TestCase):
         self.assertEqual(len(self.session.calls), 1)
         request = self.session.calls[0][1]["json"]
         self.assertIn("task.status", json.dumps(request["response_format"]))
-        self.assertIn("vance-core-2026-11-22-v20", request["messages"][0]["content"])
+        self.assertIn(f"Instruction version: {INSTRUCTION_VERSION}", request["messages"][0]["content"])
         self.assertIn("refreshes the provider", request["messages"][0]["content"])
         # A transport fixture verifies the actual request/parser contract, not inference quality.
         self.session.response = Response(plan)
