@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Track 100+ supported apps alongside handset acceptance. The current
+  planner probe in docs/integration-catalog.md shows why the full
+  inventory belongs outside individual model turns. Preserve per-app
+  authority and verify real workflow coverage before counting an app.
+
 - Latest wording replays in docs/wording-evaluation.md use fresh threads
   and an explicit scope control. Grade the intended object's movement and
   the actual effect of a precaution separately. v25 remains in use. The

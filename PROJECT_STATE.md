@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — grow toward 100+ connected apps
+
+- The owner reiterated 100+ apps as a product target. Gmail and Calendar
+  have live pilot evidence. The portable executor still routes through
+  one Google connector. Canvas and Discord have separate desktop work.
+- A synthetic 100-app catalog with four operations each hit the planner's
+  input guard. Offering four operations with the full reference still
+  produced 224,734 bytes. A four-operation reference produced 15,553
+  bytes. The fixture made zero network or model calls.
+- Keep the full inventory outside individual model turns. Next, prove
+  a second provider through a bounded shortlist and the existing
+  permission, receipt and disconnect paths. Owner runtime disabled, $0.
+  [Integration plan and measurements](docs/integration-catalog.md).
+
 ## Active increment — test ambiguous scope and privacy claims
 
 - Added two unseen signed RCS conversations and a scope control to the

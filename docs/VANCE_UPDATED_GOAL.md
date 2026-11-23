@@ -33,6 +33,36 @@ Keep deterministic controls/critical receipts and exact factual fast paths where
 useful. Do not claim foundation training/fine-tuning or new provider access.
 Current configured base is local Qwen; the $0 cap still applies to any replacement.
 
+## Integration breadth
+
+The owner reiterated the target of 100+ supported apps and room to grow.
+Gmail and Calendar are the live-verified pilot connections. Texting and
+voice are ways to use the same assistant and its connected apps.
+
+Build an integration catalog alongside handset acceptance. Use direct
+provider APIs for high-value workflows and evaluate curated Model Context
+Protocol (MCP) connectors for broader coverage. Browser workflows can
+extend reach where an official API or connector is unavailable and the
+service permits the workflow. Each route uses the same permission and
+activity records. Accounts, credentials and approvals stay scoped to the
+owner and the operation. A connector description or a provider response
+cannot authorize work.
+
+Keep discovery separate from execution. The model sees a small set of
+task-relevant tool contracts. Dispatch rechecks the current connection,
+the exact arguments and the owner’s permission. Each app counted as
+supported needs a verified useful workflow and evidence that disconnect
+cuts off future use and invalidates pending work. Report read, draft and
+write support individually. Report fixture, live and owner-connected
+coverage independently.
+
+The first expansion should prove a second independent provider through
+the same executor and across a disconnect. Reuse existing Canvas and
+Discord work where compatible. Drive, Docs, Sheets, GitHub, Notion and
+Slack are candidate follow-on apps pending access and workflow checks.
+The $0 cap and the existing authorization rules apply throughout.
+See [catalog scale evidence](integration-catalog.md).
+
 ## 1. Pick up the actual work in progress
 
 1. Inspect the checkout, remote `main`, local changes, applicable `AGENTS.md`,
