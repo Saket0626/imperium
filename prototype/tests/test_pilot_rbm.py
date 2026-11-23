@@ -631,6 +631,113 @@ class RbmTests(unittest.TestCase):
         self.assertFalse(self.http.calls)
         self.assertEqual(self.store.task(action)["state"], "failed")
 
+    def test_cross_channel_mail_recipient_answer_uses_delivered_text_in_voice(self):
+        contacts.save(self.store, "owner", "Alex Chen", "first@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "second@example.test")
+        request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        self.assertEqual(self.incoming("question", request), "accepted")
+        self.drain()
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.now += 1
+        reply = session.generate("Alex Rivera", *session.begin("Alex Rivera"))
+        self.assertIsNotNone(reply["action_id"])
+        action = reply["action_id"]
+        saved = self.store.task(action)
+        self.assertEqual(
+            saved["args"]["arguments"],
+            {"to": "second@example.test", "subject": "Arrival", "body": "Ten minutes late."},
+        )
+        self.assertEqual(saved["state"], "proposed")
+        self.assertFalse(self.model_inputs)
+        self.drain()
+        self.assertFalse(self.http.calls)
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("approve", f"APPROVE {action}"), "accepted")
+        self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(str(self.http.parsed("sent1")["To"]), "second@example.test")
+
+    def test_cross_channel_mail_recipient_answer_needs_complete_voice_playback(self):
+        contacts.save(self.store, "owner", "Alex Chen", "first@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "second@example.test")
+        request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        for playback in ("partial", "pending-completion", "complete"):
+            with self.subTest(playback=playback):
+                self.now += 1
+                reply = session.generate(request, *session.begin(request))
+                self.assertIn("Alex Rivera", reply["text"])
+                complete = playback == "complete"
+                self.assertTrue(
+                    session.acknowledge(
+                        reply["generation"],
+                        15 if playback == "partial" else len(reply["text"]),
+                        complete=complete,
+                    )
+                )
+                self.now += 1
+                self.assertEqual(self.incoming(f"choice-{playback}", "Alex Rivera"), "accepted")
+                self.drain()
+                action = self.store.task(self.requests[-1][0])["sms_review_action"]
+                if complete:
+                    self.assertEqual(self.store.task(action)["state"], "proposed")
+                    self.assertEqual(
+                        self.store.task(action)["args"]["arguments"]["to"], "second@example.test"
+                    )
+                else:
+                    self.assertIsNone(action)
+                    self.assertIn("repeat the email request", self.requests[-1][1])
+                self.assertFalse(self.http.calls)
+                self.assertFalse(self.model_inputs)
+
+    def test_cross_channel_mail_recipient_answer_refuses_a_replaced_native_binding(self):
+        contacts.save(self.store, "owner", "Alex Chen", "first@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "second@example.test")
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        self.assertEqual(self.incoming("question", request), "accepted")
+        self.drain()
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.grant = replace(self.grant, revision="another-rcs-grant")
+        self.now += 1
+        reply = session.generate("Alex Rivera", *session.begin("Alex Rivera"))
+        self.assertIsNone(reply["action_id"])
+        self.assertIn("repeat the email request", reply["text"])
+        self.assertFalse(self.model_inputs)
+        self.assertFalse(self.http.calls)
+
+    def test_cross_channel_mail_recipient_answer_keeps_spoken_choices_in_the_played_session(self):
+        contacts.save(self.store, "owner", "Alex Chen", "first@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "second@example.test")
+        source = LocalVoiceSession(self.pilot, "owner")
+        other = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(source.close)
+        self.addCleanup(other.close)
+        request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        for target in (other, source):
+            with self.subTest(same_session=target is source):
+                self.now += 1
+                question = source.generate(request, *source.begin(request))
+                self.assertTrue(
+                    source.acknowledge(question["generation"], len(question["text"]), complete=True)
+                )
+                self.now += 1
+                selected = target.generate("Alex Rivera", *target.begin("Alex Rivera"))
+                if target is other:
+                    self.assertIsNone(selected["action_id"])
+                    self.assertIn("repeat the email request", selected["text"])
+                else:
+                    action = self.store.task(selected["action_id"])
+                    self.assertEqual(action["state"], "proposed")
+                    self.assertEqual(action["args"]["arguments"]["to"], "second@example.test")
+                self.assertFalse(self.model_inputs)
+                self.assertFalse(self.http.calls)
+
     def delivered_mail_review(self):
         self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
         self.assertEqual(

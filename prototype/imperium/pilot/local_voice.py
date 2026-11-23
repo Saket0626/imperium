@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 from typing import Any
 
 from .audio import TurnBinding
+from . import contacts
 from .contracts import ProviderError
 from .engine import Pilot
 from .model_readiness import available, guard as model_readiness_guard
@@ -370,7 +371,13 @@ class LocalVoiceSession:
                             self.store, db, self.account_id, self.event_id, text, channel="voice"
                         )
                         account = {"id": self.account_id, "epoch": self.epoch}
-                        status_intake = capture_spoken_status(self.store, db, account, self.event_id, text)
+                        status_intake = (
+                            capture_spoken_status(self.store, db, account, self.event_id, text) or {}
+                        ) | (
+                            contacts.capture_voice_answer(
+                                db, self.account_id, self.event_id, text, self.store.clock()
+                            )
+                        )
             except Exception as error:
                 self.event_id = self.request_id = None
                 self.reply = None
@@ -455,6 +462,10 @@ class LocalVoiceSession:
                             "UPDATE local_voice_turns SET state='ready',reply=NULL,action_id=? WHERE event_id=?",
                             (timings.get("work_recheck", {}).get("target", action_id), event_id),
                         )
+                        if question := timings.pop("mail_recipient_question", None):
+                            contacts.record_voice_question(
+                                db, account, event_id, question, reply, self.store.clock()
+                            )
                 except sqlite3.OperationalError as error:
                     if not _sqlite_busy(error):
                         raise
@@ -673,6 +684,10 @@ class LocalVoiceSession:
                         "UPDATE local_voice_turns SET heard=?,state=?,reply=NULL WHERE event_id=?",
                         (heard, "played" if complete else "ready", self.event_id),
                     )
+                    if complete:
+                        contacts.mark_voice_question_played(
+                            db, self.account_id, self.event_id, self.store.clock()
+                        )
             except sqlite3.OperationalError as error:
                 if not _sqlite_busy(error):
                     raise

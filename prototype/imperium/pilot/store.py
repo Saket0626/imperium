@@ -350,6 +350,8 @@ CREATE TABLE IF NOT EXISTS activity (
 );
 CREATE INDEX IF NOT EXISTS sms_boundary_activity ON activity(account_id,task_id)
  WHERE event='provider-boundary';
+CREATE INDEX IF NOT EXISTS voice_mail_question_activity ON activity(account_id,task_id)
+ WHERE event='voice-mail-recipient-question';
 CREATE INDEX IF NOT EXISTS contact_update_activity ON activity(account_id,created)
  WHERE event='preferences-updated';
 CREATE INDEX IF NOT EXISTS action_cancellation_activity ON activity(account_id,task_id)
@@ -1757,6 +1759,7 @@ class Store:
         mail_contact=None,
         messages_binding=None,
         mail_repair=False,
+        mail_recipient_answer=None,
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
@@ -1772,18 +1775,49 @@ class Store:
                 return None
             if not account or not account[0] or not current():
                 return None
-            from .contacts import bind
+            from .contacts import bind, bind_answer
 
             mail_literal = self._mail_literal(
                 db, account_id, event_id, name, args, repaired=mail_repair, revision_id=revision_id
             )
-            contact = (
-                {}
-                if _has_recipient_revision(mail_literal)
-                else bind(
-                    db, account_id, event_id, name, args, mail_contact, self.clock(), revision_id=revision_id
+            if mail_recipient_answer is not None:
+                owner_turn = db.execute(
+                    "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+                    (account_id, event_id),
+                ).fetchone()
+                from .contacts import ANSWER_UNAVAILABLE
+                from .contracts import ProviderError
+
+                if owner_turn is None or self._google_change_blocks(db, account_id, name):
+                    raise ProviderError(ANSWER_UNAVAILABLE)
+                contact = bind_answer(
+                    db,
+                    account_id,
+                    {
+                        "event_id": event_id,
+                        "text": owner_turn[0],
+                        "mail_recipient_answer": mail_recipient_answer,
+                    },
+                    name,
+                    args,
+                    self.clock(),
+                    spoken=True,
                 )
-            )
+            else:
+                contact = (
+                    {}
+                    if _has_recipient_revision(mail_literal)
+                    else bind(
+                        db,
+                        account_id,
+                        event_id,
+                        name,
+                        args,
+                        mail_contact,
+                        self.clock(),
+                        revision_id=revision_id,
+                    )
+                )
             self._calendar_proof(db, account_id, event_id, name, args, calendar_plan)
             action_id = self._enqueue(
                 db,

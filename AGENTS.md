@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest voice recipient evidence in docs/mail-recipient-review.md.
+  Carry a delivered text question into authenticated voice. Browser-originated
+  questions need exact playback completion before a short answer can bind.
+  Owner disabled, $0.
+
 - Latest short recipient answer evidence in docs/mail-recipient-review.md.
   Bind timed same-route choices at intake, verify the delivered question
   and selected contact again before review, and require exact approval.

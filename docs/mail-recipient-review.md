@@ -1,5 +1,67 @@
 # Recipient evidence for standing mail grants
 
+## Carry the recipient question between text and voice
+
+An authenticated voice answer can resume a delivered text question.
+The question's original text binding must still be current when saving
+the draft. A browser voice question can resume through timed owner text
+or through the same browser voice session. The host records the question
+when the reply is ready, then records completion when the exact reply is
+acknowledged as played. An interrupted prefix or an acknowledgment that
+omits completion leaves the question unavailable. A played question stays
+bound to its original account, content and context. The existing expiry and
+separate approval check apply in every direction.
+
+A queued text answer saved by `bf5726e` was restored from its original
+fixture database under the updated worker. It reached one exact proposed
+review with zero model or Google requests. Its original text proof format
+still works across the upgrade.
+
+The previous package sent these short answers to ordinary inference. The
+updated fixtures include completed and partial browser playback, a second
+browser session, a replaced RCS grant, and a signed Twilio speech callback
+answering a delivered SMS question. All eligible cases kept the selected
+recipient and original literal fields. Separate delivered reviews and explicit
+approval governed fixture Google writes. Carrier-originated voice questions
+still need playback evidence or a separately delivered text question for
+this path. A signed callback and submitted audio leave actual hearing open.
+
+Two complete rehearsals used signed RCS, the local voice session interface
+and the real Gmail connector against fixture HTTP. For text-to-voice, the
+typed transcript selected a confirmed contact. The exact review took 13.86 s.
+Qwen generated “Re: Meeting” for the new message, a wording issue visible
+in the review. For voice-to-text, a simulated browser
+playback acknowledgment opened the short answer. The exact draft took
+0.20 s with no inference. Both independently verified one fixture email with
+the approved recipient, subject and body. Repeated approval caused zero
+additional sends. This measures the local path, including fixture review
+dispatch.
+
+In a separate six-clip synthetic experiment, Windows SAPI and 8 kHz μ-law
+fed the installed Vosk decoder. Both voices recognized the bare “Alex
+Rivera.” One voice rendered “Alex Chen” as “alec chin” and added “and” to
+“Please use Alex Rivera.” Four of six transcripts matched exactly. This
+short-answer contract uses a whole saved name or exact address. Polite
+phrases and uncertain name transcripts still need their own evaluation.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/mail-recipient-channel-handoff
+$wheel = (Get-Item .vance/wheels/mail-recipient-channel-handoff/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k mail_recipient_answer -k ambiguous_mail_recipient test_pilot_rbm test_pilot_draft_review test_pilot_messages test_pilot_bandwidth_integration test_pilot_voice_service
+& $python -m unittest -q test_pilot_rbm test_pilot_draft_review test_pilot_messages test_pilot_bandwidth_integration test_pilot_voice_service test_pilot_local_voice test_pilot_bandwidth_voice test_pilot_twilio_media test_pilot_context_handoff test_pilot_google_review test_pilot_privacy
+& $python -u .vance/probe-voice-mail-recipient-handoff.py .vance/NEW-voice-mail-recipient-handoff
+```
+
+The broad packaged run passed 661 checks. Sixteen focused tests passed three
+repeats. Ruff, compilation, dependency and four-module typing checks passed.
+The voice service retains its pre-existing typing diagnostic. All 160 runtime
+paths matched the package. The private reports are indexed in
+`.vance/voice-mail-recipient-handoff-evidence.json`. Owner runtime disabled,
+$0. Live handset and carrier playback verification remain open.
+
 ## Resume the email draft with a short recipient answer
 
 After a delivered question, the next timed reply on the same text route
@@ -16,9 +78,9 @@ original wording and selected address. The model can only propose Gmail
 send during that turn. A different proposed recipient is rejected. The
 review still needs a separate exact approval. Removing either source turn
 or changing the selected saved contact stops pending work at review or
-dispatch. The question and answer must be on the same timed text route in
-this increment. Voice and cross-channel answers use the ordinary conversation
-path.
+dispatch. The original short-answer increment used the same timed text route.
+The [channel handoff](#carry-the-recipient-question-between-text-and-voice)
+extends that path using delivery or playback evidence.
 
 The previous package passed the bare name to general inference and did not
 recover the exact draft in the controlled test. The updated RCS fixture

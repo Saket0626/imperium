@@ -17,6 +17,7 @@ from xml.etree import ElementTree
 from cryptography.fernet import Fernet
 from twilio.request_validator import RequestValidator
 
+from imperium.pilot import contacts
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import (
@@ -695,6 +696,47 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertEqual(self.request(watch, application=app)[0], "403 Forbidden")
         self.assertTrue(self.pilot.run_once())
         self.assertEqual(len(sends), 1)
+
+    def test_cross_channel_mail_recipient_answer_on_signed_phone_uses_delivered_text(self):
+        sends, app = self.fixture_mailbox()
+        self.pilot.capabilities.update(GOOGLE_CAPABILITIES)
+        self.pilot.daily_model_calls = 0
+        contacts.save(self.store, "owner", "Alex Chen", "first@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "second@example.test")
+        status, _ = self.request(
+            "/sms/owner/inbound",
+            fields={
+                "Body": 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."',
+                "NumMedia": "0",
+                "MessageSid": "SM" + "a" * 32,
+            },
+            application=app,
+        )
+        self.assertEqual(status, "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        self.assertTrue(self.pilot.run_once())
+        [question] = sends
+        self.assertIn("Alex Rivera", question["body"])
+        self.assertEqual(
+            self.request(
+                question["status_callback"].removeprefix(BASE),
+                direction="outbound-api",
+                fields={"MessageSid": "SM" + f"{1:032x}", "MessageStatus": "delivered"},
+                application=app,
+            )[0],
+            "204 No Content",
+        )
+        self.now += 1
+        self.authenticate()
+        self.assertEqual(self.turn("Alex Rivera")[0], "200 OK")
+        self.assertEqual(self.wait_turn(), "ready")
+        status, body = self.request(f"/voice/result?call={CALL}&turn=1", application=app)
+        self.assertEqual(status, "200 OK")
+        self.assertIn("Approve the exact action by SMS", body)
+        [action] = [item for item in self.tasks() if item["kind"] == "action"]
+        self.assertEqual((action["state"], action["approved_until"]), ("proposed", None))
+        self.assertEqual(self.store.task(action["id"])["args"]["arguments"]["to"], "second@example.test")
+        self.assertFalse(self.model.contexts)
 
     def test_signed_call_continues_a_clock_question_as_an_exact_calendar_review(self):
         self.now = datetime.fromisoformat("2026-12-08T18:00:00+00:00").timestamp()

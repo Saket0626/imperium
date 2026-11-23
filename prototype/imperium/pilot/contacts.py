@@ -27,6 +27,7 @@ CONFIRMATION_REPLY = "I couldn't confirm the recipient against your saved contac
 ANSWER_UNAVAILABLE = "mail-recipient-answer-unavailable"
 ANSWER_REPLY = "I couldn't match that answer to the current recipient question. Please repeat the email request with the full name or exact address."
 _QUESTION_SECONDS = 900
+_VOICE_QUESTION = "voice-mail-recipient-question"
 
 
 class RecipientAmbiguity(ProviderError):
@@ -186,12 +187,84 @@ class RecipientAnswer:
     original_request: str
     address: str
     contact: dict[str, str]
+    question_binding: str | None
 
-    def digest(self):
-        return hashlib.sha256(encode(asdict(self)).encode()).hexdigest()
+    def digest(self, *, spoken=False):
+        fields = asdict(self)
+        if not spoken:
+            # Existing text reservations already bind their route in the conversation task.
+            fields.pop("question_binding")
+        return hashlib.sha256(encode(fields).encode()).hexdigest()
 
     def literals(self):
         return {**owner_mail_literals(self.original_request), "to": self.address}
+
+    def exact_action(self):
+        literals = self.literals()
+        return (
+            {"name": "gmail.send", "arguments": literals}
+            if set(literals) == {"to", "subject", "body"}
+            else None
+        )
+
+    def scope_reasoning(self, history, context):
+        capabilities = context["capabilities"]
+        if "gmail.send" not in capabilities:
+            raise ProviderError(ANSWER_UNAVAILABLE)
+        history[-1] = {
+            **history[-1],
+            "content": retarget_named_mail(self.original_request, self.address),
+        }
+        context.setdefault("catalog_capabilities", capabilities)
+        context["capabilities"] = {"gmail.send": capabilities["gmail.send"]}
+        context.pop("calendar_reference", None)
+
+    def check_action(self, action):
+        if action["name"] != "gmail.send" or action["arguments"].get("to") != self.address:
+            raise ProviderError(ANSWER_UNAVAILABLE)
+        return {**action, "arguments": {**action["arguments"], **self.literals()}}
+
+
+def record_voice_question(db, account, event_id, question, reply, now):
+    detail = {
+        "options": question,
+        "epoch": account["epoch"],
+        "digest": hashlib.sha256(reply.encode()).hexdigest(),
+    }
+    db.execute(
+        "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
+        (account["id"], event_id, _VOICE_QUESTION, encode(detail), now),
+    )
+
+
+def mark_voice_question_played(db, account_id, event_id, now):
+    db.execute(
+        "UPDATE activity SET detail=json_set(detail,'$.played_at',?) WHERE account_id=? AND task_id=? AND event=?",
+        (now, account_id, event_id, _VOICE_QUESTION),
+    )
+
+
+def _voice_question_played(db, account_id, question_event, answer_event, proof, answer_at, *, spoken):
+    played_at = proof.get("played_at")
+    if type(played_at) not in (float, int) or played_at > answer_at:
+        return False
+    played = db.execute(
+        "SELECT v.session_id,m.content FROM local_voice_turns v JOIN messages m "
+        "ON m.account_id=v.account_id AND m.event_id=v.event_id AND m.role='assistant' "
+        "WHERE v.account_id=? AND v.event_id=? AND v.state='played'",
+        (account_id, question_event),
+    ).fetchone()
+    if not played or hashlib.sha256(played["content"].encode()).hexdigest() != proof["digest"]:
+        return False
+    if not spoken:
+        return True
+    return (
+        db.execute(
+            "SELECT 1 FROM local_voice_turns WHERE account_id=? AND event_id=? AND session_id=?",
+            (account_id, answer_event, played["session_id"]),
+        ).fetchone()
+        is not None
+    )
 
 
 def _delivered_question(db, account_id, question, reply, answer_at, epoch, provider, binding):
@@ -216,7 +289,7 @@ def _delivered_question(db, account_id, question, reply, answer_at, epoch, provi
     return True
 
 
-def _answer(db, account, event_id, text, binding, now):
+def _answer(db, account, event_id, text, binding, now, *, spoken=False):
     from .calendar_plan import _prior_owner_turn, source_turn
     from .presence import current_db
 
@@ -240,32 +313,52 @@ def _answer(db, account, event_id, text, binding, now):
         "AND json_type(result,'$.presentation.mail_recipient_question')='object'",
         (account_id, question),
     ).fetchone()
+    voice = None
     if row is None:
-        return None
-    result = json.loads(row["result"])
-    options = result["presentation"]["mail_recipient_question"]
+        asked = db.execute(
+            "SELECT detail FROM activity WHERE account_id=? AND task_id=? AND event=? ORDER BY id DESC LIMIT 1",
+            (account_id, previous["event_id"], _VOICE_QUESTION),
+        ).fetchone()
+        if asked is None:
+            return None
+        voice = json.loads(asked["detail"])
+        options, epoch, question_binding = voice["options"], voice["epoch"], None
+    else:
+        result = json.loads(row["result"])
+        options, epoch, question_binding = (
+            result["presentation"]["mail_recipient_question"],
+            row["epoch"],
+            row["binding"],
+        )
     choice = options["choices"].get(key)
     if address is None and choice is None:
         return None
-    # Only a reply on the original timed route may resume this request.
     if (
-        row["binding"] != binding
-        or row["epoch"] != account["epoch"]
+        epoch != account["epoch"]
         or not previous["created"] <= source["created"] <= now < previous["created"] + _QUESTION_SECONDS
         or not current_db(db, account_id, previous["event_id"])
         or not current_db(db, account_id, event_id)
-        or source["provider_time"] is None
-        or not _delivered_question(
+        or (not spoken and source["provider_time"] is None)
+    ):
+        raise ProviderError(ANSWER_UNAVAILABLE)
+    provider_time = source["provider_time"]
+    answer_at = source["created"] if provider_time is None else min(source["created"], provider_time)
+    if voice is not None:
+        observed = _voice_question_played(
+            db, account_id, previous["event_id"], event_id, voice, answer_at, spoken=spoken
+        )
+    else:
+        observed = (spoken or binding == question_binding) and _delivered_question(
             db,
             account_id,
             question,
             result["reply"],
-            min(source["created"], source["provider_time"]),
-            account["epoch"],
+            answer_at,
+            epoch,
             account["sms_provider"],
-            binding,
+            question_binding,
         )
-    ):
+    if not observed:
         raise ProviderError(ANSWER_UNAVAILABLE)
     contact = {}
     if choice is not None:
@@ -279,32 +372,47 @@ def _answer(db, account, event_id, text, binding, now):
         address, contact = saved["address"], {"alias_key": key, "revision": choice}
     if address is None or retarget_named_mail(previous["content"], address) is None:
         raise ProviderError(ANSWER_UNAVAILABLE)
-    return RecipientAnswer(previous["event_id"], event_id, previous["content"], address, contact)
+    return RecipientAnswer(
+        previous["event_id"], event_id, previous["content"], address, contact, question_binding
+    )
 
 
-def capture_answer(db, account, event_id, text, binding, now):
+def capture_answer(db, account, event_id, text, binding, now, *, spoken=False):
     try:
-        value = _answer(db, account, event_id, text, binding, now)
+        value = _answer(db, account, event_id, text, binding, now, spoken=spoken)
     except ProviderError:
         return {"mail_recipient_answer": ANSWER_UNAVAILABLE}
-    return {"mail_recipient_answer": value.digest()} if value else {}
+    return {"mail_recipient_answer": value.digest(spoken=spoken)} if value else {}
 
 
-def read_answer(db, account, task_args, now):
+def capture_voice_answer(db, account_id, event_id, text, now):
+    account = db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+    if account is None or account["sms_provider"] == "local":
+        return {}
+    return capture_answer(db, account, event_id, text, None, now, spoken=True)
+
+
+def read_answer(db, account, task_args, now, *, spoken=False):
     expected = task_args["mail_recipient_answer"]
     if expected == ANSWER_UNAVAILABLE:
         raise ProviderError(ANSWER_UNAVAILABLE)
     answer = _answer(
-        db, account, task_args["event_id"], task_args["text"], task_args.get("messages_binding"), now
+        db,
+        account,
+        task_args["event_id"],
+        task_args["text"],
+        task_args.get("messages_binding"),
+        now,
+        spoken=spoken,
     )
-    if answer is None or answer.digest() != expected:
+    if answer is None or answer.digest(spoken=spoken) != expected:
         raise ProviderError(ANSWER_UNAVAILABLE)
     return answer
 
 
-def bind_answer(db, account_id, task_args, name, arguments, now):
+def bind_answer(db, account_id, task_args, name, arguments, now, *, spoken=False):
     account = db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
-    answer = read_answer(db, account, task_args, now)
+    answer = read_answer(db, account, task_args, now, spoken=spoken)
     if name != "gmail.send" or any(arguments.get(field) != val for field, val in answer.literals().items()):
         raise ProviderError(ANSWER_UNAVAILABLE)
     return {

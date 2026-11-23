@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Active increment — carry the mail recipient question between voice and text
+
+- A spoken answer can resume a delivered text question. A browser voice
+  question can resume through timed text or the same voice session after
+  the exact playback is marked complete. The existing separate approval
+  still governs the send.
+- Fixtures withheld drafts after partial playback, from another voice
+  session or after the original native grant changed. A signed phone
+  fixture answered a delivered SMS question and reached exact review.
+- Two rehearsals reached one exact Gmail fixture send each after approval.
+  The exact draft took 0.20 s. The model-mediated direction took 13.86 s
+  and surfaced an inappropriate generated subject for a new message.
+- The packaged run passed 661 checks. Sixteen focused tests passed three
+  repeats. Synthetic phone-quality name recognition matched four of six
+  clips, including both “Alex Rivera” clips.
+- Carrier-originated voice questions still need playback or delivered
+  text evidence for short answers. Owner disabled, $0. Live handset
+  delivery still needs Bandwidth send access.
+  See [voice recipient evidence](docs/mail-recipient-review.md#carry-the-recipient-question-between-text-and-voice).
+
 ## Active increment — resume a mail draft from a short recipient answer
 
 - A timed answer on the same route can select a displayed contact or give

@@ -62,7 +62,7 @@ def revision_reply(preferences, transport, revision):
     )
 
 
-def _propose_review(pilot, account, event_id, name, arguments, current, **details):
+def _propose_review(pilot, account, event_id, name, arguments, current, *, question_binding=None, **details):
     route = pilot.voice_text_route(account)
     if route is None:
         return None, None
@@ -70,7 +70,11 @@ def _propose_review(pilot, account, event_id, name, arguments, current, **detail
     account_id = account["id"]
 
     def authorized():
-        return current() and pilot.messages_binding_current(account_id, binding)
+        return (
+            current()
+            and pilot.messages_binding_current(account_id, binding)
+            and pilot.messages_binding_current(account_id, question_binding)
+        )
 
     action = pilot.store.propose_from_channel(
         account_id,
@@ -410,7 +414,26 @@ def respond(
     except ProviderError as error:
         return clarification(error), None
     mail_contact = None
+    recipient = None
+    captured_answer = intake.get("mail_recipient_answer")
     context_reduced = False
+    if captured_answer is not None:
+        if "gmail.send" not in pilot.model_capabilities(account_id):
+            return contacts.ANSWER_REPLY, None
+        try:
+            with pilot.store.db() as db:
+                recipient = contacts.read_answer(
+                    db,
+                    account,
+                    {"event_id": event_id, "text": text, "mail_recipient_answer": captured_answer},
+                    pilot.store.clock(),
+                    spoken=True,
+                )
+        except ProviderError:
+            return contacts.ANSWER_REPLY, None
+        if not pilot.messages_binding_current(account_id, recipient.question_binding):
+            return contacts.ANSWER_REPLY, None
+        action = recipient.exact_action()
     if action is None:
         from .model_readiness import available, WAIT_REPLY
 
@@ -424,6 +447,8 @@ def respond(
             if question := contacts.ambiguity(pilot.store, account_id, text):
                 if not current():
                     raise ProviderError("voice-turn-interrupted")
+                if timings is not None:
+                    timings.update(question.presentation())
                 return question.question(preferences, channel="voice"), None
         if pilot.reasoner is None:
             return (
@@ -457,6 +482,11 @@ def respond(
             context["memories"].append(contacts.context(mail_contact))
         if revision:
             context["memories"].append(revisions.context_memory(revision))
+        if recipient is not None:
+            try:
+                recipient.scope_reasoning(context["history"], context)
+            except ProviderError:
+                return contacts.ANSWER_REPLY, None
         if cancellation is not None:
             context["cancellation"] = cancellation
         try:
@@ -485,7 +515,9 @@ def respond(
         action = plan.get("action")
         context_reduced = plan.get("host_context_reduced") is True
     elif timings is not None:
-        if bound_question_answer:
+        if recipient is not None:
+            timings["planning_path"] = "mail-recipient-answer"
+        elif bound_question_answer:
             timings["planning_path"] = (
                 "calendar-date-answer"
                 if is_date_answer(text)
@@ -498,6 +530,11 @@ def respond(
             )
     if not current():
         raise ProviderError("voice-turn-interrupted")
+    if recipient is not None and action is not None:
+        try:
+            action = recipient.check_action(action)
+        except ProviderError:
+            return contacts.ANSWER_REPLY, None
     if action is None:
         from .reply_guard import _is_work_request, _normalized_text, present
 
@@ -604,12 +641,18 @@ def respond(
             revision_id=revision["id"] if revision else None,
             calendar_plan=calendar_context,
             mail_contact=mail_contact,
+            mail_recipient_answer=captured_answer,
+            question_binding=recipient.question_binding if recipient else None,
         )
     except contacts.RecipientAmbiguity as question:
         if not current():
             raise ProviderError("voice-turn-interrupted") from None
+        if timings is not None:
+            timings.update(question.presentation())
         return question.question(preferences, channel="voice"), None
     except ProviderError as error:
+        if error.code == contacts.ANSWER_UNAVAILABLE:
+            return contacts.ANSWER_REPLY, None
         if error.code != contacts.CONFIRMATION_NEEDED:
             raise
         return contacts.CONFIRMATION_REPLY, None

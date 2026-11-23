@@ -16,6 +16,7 @@ import re
 import secrets
 
 from ..text_channel import TwilioWebhook
+from . import contacts
 from .bandwidth_voice import BANDWIDTH_VOICE_PREFIX, BandwidthVoiceAdapter, dispatch_bandwidth_voice
 from .company_controls import voice_capture_policy
 from .contracts import ProviderError
@@ -533,7 +534,9 @@ class VoiceRuntime:
             from .work_status import capture_spoken_status
 
             prepare_revision(self.store, db, self.account_id, event_id, text, channel="voice")
-            status_intake = capture_spoken_status(self.store, db, account, event_id, text)
+            status_intake = (capture_spoken_status(self.store, db, account, event_id, text) or {}) | (
+                contacts.capture_voice_answer(db, self.account_id, event_id, text, self.store.clock())
+            )
             db.execute(
                 "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'voice-turn-received',?,?)",
                 (
@@ -572,6 +575,8 @@ class VoiceRuntime:
 
                 if not self._account(db) or not current() or not current_db(db, self.account_id, event_id):
                     raise ProviderError("voice-turn-interrupted")
+                if question := presentation_evidence.pop("mail_recipient_question", None):
+                    contacts.record_voice_question(db, account, event_id, question, reply, self.store.clock())
                 fields: tuple[str, ...] = ("work_status", "model_guard", "model_error")
                 if self.provider == "bandwidth":
                     fields += ("apply_pronunciations", "style_preview")

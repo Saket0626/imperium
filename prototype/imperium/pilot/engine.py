@@ -18,7 +18,6 @@ from .policy import (
     calendar_briefing_source,
     next_occurrence,
     owner_mail_literals,
-    retarget_named_mail,
     parse_contact_request,
     render_briefing,
     schedule_status,
@@ -628,9 +627,7 @@ class Pilot:
                     recipient = contacts.read_answer(db, account, task["args"], self.store.clock())
             except ProviderError:
                 return self._reply(task, contacts.ANSWER_REPLY)
-            literals = recipient.literals()
-            if set(literals) == {"to", "subject", "body"}:
-                action = {"name": "gmail.send", "arguments": literals}
+            action = recipient.exact_action()
         if action is None:
             from .model_readiness import available
 
@@ -675,15 +672,10 @@ class Pilot:
                 timezone=account["timezone"],
             )
             if recipient is not None:
-                if "gmail.send" not in context["capabilities"]:
+                try:
+                    recipient.scope_reasoning(history, context)
+                except ProviderError:
                     return self._reply(task, contacts.ANSWER_REPLY)
-                history[-1] = {
-                    **history[-1],
-                    "content": retarget_named_mail(recipient.original_request, recipient.address),
-                }
-                context.setdefault("catalog_capabilities", context["capabilities"])
-                context["capabilities"] = {"gmail.send": context["capabilities"]["gmail.send"]}
-                context.pop("calendar_reference", None)
             plan, usage = self.reasoner.respond(
                 history=history,
                 memories=memories,
@@ -708,9 +700,10 @@ class Pilot:
         if not messages_current():
             raise ProviderError("text-authority-changed")
         if recipient is not None and action is not None:
-            if action["name"] != "gmail.send" or action["arguments"].get("to") != recipient.address:
+            try:
+                action = recipient.check_action(action)
+            except ProviderError:
                 return self._reply(task, contacts.ANSWER_REPLY)
-            action["arguments"] = {**action["arguments"], **recipient.literals()}
         if action is None:
             from .reply_guard import present
 
