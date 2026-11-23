@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest buffered model result evidence in docs/inference-readiness.md.
+  Bind managed replies to the same verified generation across model
+  recovery. Start the supervisor and managed clients from the same package.
+  Owner disabled, $0.
+
 - Latest startup cache preparation evidence in docs/public-model-restart.md.
   Prepare and verify the seed with the exact public catalog and pinned
   runtime in isolated state. Owner disabled, $0.

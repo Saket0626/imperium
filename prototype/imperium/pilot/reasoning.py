@@ -331,6 +331,13 @@ class ChatReasoner:
         except Exception:
             return False
 
+    def _ready_generation(self) -> int | None:
+        from .model_readiness import ManagedReadiness
+
+        if isinstance(self.readiness, ManagedReadiness):
+            return self.readiness.generation()
+        return 0 if self.ready() else None
+
     def close(self):
         if self.owns_session:
             self.session.close()
@@ -369,7 +376,8 @@ class ChatReasoner:
         catalog_capabilities=None,
         calendar_reference=None,
     ):
-        if not self.ready():
+        generation = self._ready_generation()
+        if generation is None:
             raise ProviderError("reasoning-not-ready", retryable=True)
         local = urlsplit(self.endpoint).scheme == "http"
         local_context = local and (self.owns_session or cancellation is not None)
@@ -529,6 +537,8 @@ class ChatReasoner:
                     reduced = _reduced_messages(messages, history_start, retained, memories, latest)
                     if reduced is None:
                         raise
+                    if self._ready_generation() != generation:
+                        raise ProviderError("reasoning-not-ready", retryable=True) from None
                     request["messages"] = _with_system_mode(reduced, self.system_message_mode)
                     context_reduced = True
                     response = _stream_local(self.endpoint, request, headers, timeout, signal, budget=budget)
@@ -604,7 +614,7 @@ class ChatReasoner:
                         raise ValueError()
                     observed[name] = count
             budget.check()
-            if not self.ready():
+            if self._ready_generation() != generation:
                 raise ProviderError("reasoning-not-ready", retryable=True)
             _record_model_metrics(data, metrics)
             budget.mark("complete_ms")

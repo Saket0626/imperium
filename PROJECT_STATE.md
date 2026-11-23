@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — discard replies from a replaced local model
+
+- Text and voice now require the same verified inference generation from
+  request admission to the parsed result. A normal heartbeat preserves the
+  turn. Transport loss, model replacement and detected resume retire it.
+- The previous package returned a real buffered Qwen answer after a wrapper
+  restart. The updated package rejected the delayed answer, then answered a
+  fresh question. The existing web and worker processes survived both runs.
+  A separate signed RCS fixture verified one approved Calendar write per run.
+- All 460 targeted wheel tests passed, plus three repeats of four focused
+  cases. Both managed stacks exited cleanly. Owner runtime disabled and $0.
+- The live handset round trip still needs Bandwidth send authorization.
+  Carrier playback remains open. See [inference recovery evidence](docs/inference-readiness.md#discard-buffered-answers-when-the-model-restarts).
+
 ## Active increment — prepare a cache for the current local model recipe
 
 - The old archived startup seed was incompatible with the current recipe.

@@ -219,12 +219,17 @@ class ProofTests(unittest.TestCase):
         child = object()
         gate.tick(child, True)
         gate.thread.join(2)
-        self.assertTrue(gate.tick(child, True)["ready"])
+        before = gate.tick(child, True)
+        self.assertTrue(before["ready"])
         wall[0] += 30
         self.assertFalse(gate.tick(child, True)["ready"])
         gate.thread.join(2)
-        self.assertTrue(gate.tick(child, True)["ready"])
-        self.assertFalse(gate.tick(child, False)["ready"])
+        resumed = gate.tick(child, True)
+        self.assertTrue(resumed["ready"])
+        self.assertGreater(resumed["generation"], before["generation"])
+        lost = gate.tick(child, False)
+        self.assertFalse(lost["ready"])
+        self.assertGreater(lost["generation"], resumed["generation"])
 
     def test_failures_are_bounded_and_close_drops_late_success(self):
         def failed(token):
@@ -241,6 +246,72 @@ class ProofTests(unittest.TestCase):
         self.assertIs(gate.thread, old_thread)
         gate.close()
         self.assertFalse(gate.tick(child, True)["ready"])
+
+    def test_completed_reply_requires_the_same_verified_inference_generation(self):
+        from test_pilot_reasoning import CAPABILITIES, Response, Session
+
+        for transition in ("heartbeat", "transport-loss", "replacement"):
+            with (
+                self.subTest(transition=transition),
+                TemporaryDirectory() as directory,
+                patch.dict(os.environ, {"VANCE_MANAGED_MODEL_INSTANCE": "a" * 32}),
+            ):
+                path = Path(directory) / "runtime/model-ready.json"
+                path.parent.mkdir()
+                gate = InferenceReadiness(lambda token: {})
+                self.addCleanup(gate.close)
+                child = object()
+                key = "fixture-key"
+
+                def publish_ready(identity):
+                    gate.tick(identity, True)
+                    gate.thread.join(2)
+                    snapshot = gate.tick(identity, True)
+                    self.assertTrue(snapshot["ready"])
+                    proof = gate.proof("a" * 32, key, snapshot)
+                    path.write_text(json.dumps(proof), encoding="utf-8")
+
+                publish_ready(child)
+                plan = {
+                    "reply": "I'll check your calendar.",
+                    "action": {"name": "calendar.availability", "arguments": {"start": "Friday"}},
+                }
+                response = Response(plan)
+                session = Session(response)
+                reasoner = ChatReasoner(
+                    "http://127.0.0.1:8089/v1/chat/completions",
+                    "fixture",
+                    session=session,
+                    readiness=guard({"state_directory": directory}, key),
+                )
+
+                def finish_response(chunk_size):
+                    yield response.raw[:10]
+                    if transition == "transport-loss":
+                        self.assertFalse(gate.tick(child, False)["ready"])
+                    publish_ready(object() if transition == "replacement" else child)
+                    self.assertTrue(reasoner.ready())
+                    yield response.raw[10:]
+
+                context = dict(
+                    history=[{"role": "user", "content": "Check Friday for me."}],
+                    memories=[],
+                    capabilities=CAPABILITIES,
+                    now="2026-11-19T12:00:00Z",
+                    timezone="UTC",
+                )
+                with patch.object(response, "iter_content", side_effect=finish_response):
+                    if transition == "heartbeat":
+                        self.assertEqual(reasoner.respond(**context)[0], plan)
+                    else:
+                        with self.assertRaises(ProviderError) as error:
+                            reasoner.respond(**context)
+                        self.assertEqual(error.exception.code, "reasoning-not-ready")
+                        self.assertTrue(error.exception.retryable)
+                self.assertTrue(response.closed)
+                self.assertEqual(len(session.calls), 1)
+                self.assertEqual(reasoner.respond(**context)[0], plan)
+                self.assertEqual(len(session.calls), 2)
 
     def test_same_model_after_health_loss_waits_for_idle_before_new_probe(self):
         checked, idle = threading.Event(), threading.Event()
@@ -306,10 +377,17 @@ class ProofTests(unittest.TestCase):
                 "expires_at": 110.0,
             }
             path.write_text(json.dumps(proof), encoding="utf-8")
+            self.assertFalse(ready())
+            proof["generation"] = 1
+            path.write_text(json.dumps(proof), encoding="utf-8")
             self.assertTrue(ready())
+            self.assertEqual(ready.generation(), 1)
             for fields in (
                 {"instance": "b" * 32},
                 {"key_digest": "bad"},
+                {"generation": 0},
+                {"generation": True},
+                {"generation": "1"},
                 {"updated_at": 80.0, "expires_at": 90.0},
                 {"updated_at": 101.0, "expires_at": 111.0},
                 {"ready": False},

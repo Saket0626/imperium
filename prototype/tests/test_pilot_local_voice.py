@@ -87,6 +87,7 @@ class LocalVoiceTests(unittest.TestCase):
                         "instance": instance_value,
                         "key_digest": hashlib.sha256(key_value.encode()).hexdigest(),
                         "ready": True,
+                        "generation": 1,
                         "updated_at": now,
                         "expires_at": now + TTL,
                     }

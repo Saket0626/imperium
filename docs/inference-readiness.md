@@ -11,6 +11,63 @@ The [full startup check](startup-canary-speech.md) supersedes the original
 three-attempt policy below. It gives startup one complete no-action probe and
 preserves the separate user-turn deadline.
 
+## Discard buffered answers when the model restarts
+
+The supervisor publishes the verified inference generation with each
+readiness heartbeat. Transport loss, wrapper replacement and a detected
+resume invalidate the generation. Text and voice capture the generation
+before inference and compare it after parsing the complete result. A changed
+or unavailable proof returns the existing retryable `reasoning-not-ready`
+error before a reply or tool proposal is handed back. A refreshed heartbeat
+in the same generation keeps the turn eligible. A context-limit fallback
+checks the generation before issuing a second request.
+
+Unstamped readiness files from an older supervisor fail closed for a
+managed client. Start the supervisor and managed clients from the same
+package when applying this change. Standalone explicitly configured
+clients still use their existing readiness behavior.
+
+The regression held a valid Calendar proposal while the proof renewed.
+The old adapter accepted it across both a transport recovery and a wrapper
+replacement. The updated adapter rejected both and accepted the exact
+same shape of proposal on a fresh turn. An ordinary heartbeat within one
+generation preserved the in-flight result. Generation also advances on a
+detected resume. The idle browser status check covers compatible proof
+reading from a separate process state directory.
+
+Two matched Windows runs used the pinned local Qwen3-4B, an authenticated
+loopback SSE turn and the verified synthetic startup cache. The harness
+held the complete model response, ended the owned wrapper by its process
+handle and waited for a verified replacement before releasing the buffer.
+The previous package returned the buffered answer after 13.95 s of recovery.
+The updated package returned `reasoning-not-ready` after 16.63 s of recovery
+and advanced from generation 1 to 3. The web and worker processes survived
+both replacements. Fresh Qwen turns succeeded in both runs. A separate
+signed RCS fixture verified one exact Calendar write per run after review
+delivery and owner approval. Both supervisors exited normally, their
+loopback ports closed, and the cache digest matched. These are two observed
+local recovery timings with an artificial response hold and fixture effects.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/model-generation-fence
+$wheel = (Get-Item .vance/wheels/model-generation-fence/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k completed_reply_requires -k fresh_current_instance -k resume_and_transport_loss -k idle_company_status test_pilot_readiness test_pilot_local_voice
+& $python -m unittest -q test_pilot_readiness test_pilot_reasoning test_pilot_model_runtime test_pilot_model_supervision test_pilot_supervision test_pilot_local_voice test_pilot_voice_service test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_privacy test_pilot_company_controls test_pilot_context_handoff
+& $python -u .vance/probe-model-generation.py prior .vance/NEW-model-generation-prior
+& $python -u .vance/probe-model-generation.py fenced .vance/NEW-model-generation-fenced
+```
+
+The private results are indexed in `.vance/model-generation-evidence.json`.
+All 460 targeted packaged tests passed. Four focused cases also passed
+three repeated runs. Ruff, formatting, targeted typing, compilation and
+dependency checks passed. All 160 packaged runtime files matched source.
+The owner database and protected configuration matched their recorded
+digests. Owner runtime disabled, $0.
+Live handset delivery and carrier playback remain open.
+
 ## Tell the owner when a model retry is queued
 
 When a text model request times out and qualifies for another attempt,
@@ -82,8 +139,8 @@ Supervised callers require an atomic proof bound to the runtime instance and
 per-run key digest, with a10-second wall-clock freshness window. Missing, stale,
 future, malformed or mismatched proofs fail closed. Plain manual adapters retain
 their explicit setup contract; standalone model HTTP health is not inference proof.
-Model results also recheck readiness before returning. Availability is separate
-from approval/dispatch authority and cannot grant it.
+Model results also recheck the original inference generation before returning.
+Availability is separate from approval and dispatch authority.
 
 The worker continues running independently during warmup. Only model-dependent
 SMS conversations defer for5seconds, without consuming their task retry/model

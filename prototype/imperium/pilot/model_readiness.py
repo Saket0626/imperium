@@ -34,32 +34,46 @@ def guard(config, key):
     if instance is None:
         return None
     path = Path(config["state_directory"]) / "runtime" / "model-ready.json"
-    digest = hashlib.sha256((key or "").encode()).hexdigest()
+    return ManagedReadiness(path, instance, key)
 
-    def ready():
+
+class ManagedReadiness:
+    def __init__(self, path, instance, key):
+        self.path = path
+        self.instance = instance
+        self.key_digest = hashlib.sha256(key.encode()).hexdigest() if key else None
+
+    def __call__(self):
+        return self.generation() is not None
+
+    def generation(self) -> int | None:
+        """Read a fresh proof and return the generation shared by its heartbeats."""
         try:
-            if not re.fullmatch(r"[a-f0-9]{32}", instance) or not key:
-                return False
-            with path.open("rb") as stream:
+            if not re.fullmatch(r"[a-f0-9]{32}", self.instance) or not self.key_digest:
+                return None
+            with self.path.open("rb") as stream:
                 raw = stream.read(4097)
             if len(raw) > 4096:
-                return False
+                return None
             proof = json.loads(raw)
             if type(proof) is not dict:
-                return False
+                return None
             now = time.time()
-            return (
-                proof.get("instance") == instance
-                and proof.get("key_digest") == digest
+            generation = proof.get("generation")
+            if (
+                proof.get("instance") == self.instance
+                and proof.get("key_digest") == self.key_digest
                 and proof.get("ready") is True
+                and type(generation) is int
+                and generation > 0
                 and type(proof.get("updated_at")) in (int, float)
                 and 0 <= now - proof["updated_at"] <= TTL
                 and proof.get("expires_at") == proof["updated_at"] + TTL
-            )
-        except (OSError, ValueError, KeyError, TypeError):
-            return False
-
-    return ready
+            ):
+                return generation
+        except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
+            pass
+        return None
 
 
 def startup_capabilities(config):
@@ -132,6 +146,9 @@ class InferenceReadiness:
         self.generation += 1
         self.result = {"ready": False, "state": state, "attempts": 0}
 
+    def _snapshot(self):
+        return dict(self.result, generation=self.generation)
+
     def tick(self, identity, healthy):
         with self.lock:
             now, wall = self.clock(), self.wall()
@@ -142,7 +159,7 @@ class InferenceReadiness:
             )
             self.last_tick, self.last_wall = now, wall
             if self.closed:
-                return dict(self.result)
+                return self._snapshot()
             if (
                 identity is not self.identity
                 or resumed
@@ -154,10 +171,8 @@ class InferenceReadiness:
                 )
                 self._invalidate("waiting-for-transport")
                 self.identity = identity
-            if not healthy or identity is None:
-                return dict(self.result)
-            if self.result["ready"] or self.result["state"] == "failed":
-                return dict(self.result)
+            if not healthy or identity is None or self.result["ready"] or self.result["state"] == "failed":
+                return self._snapshot()
             if self.thread is None or not self.thread.is_alive():
                 self.token = Cancellation()
                 generation, token = self.generation, self.token
@@ -167,7 +182,7 @@ class InferenceReadiness:
                     target=self._run, args=(generation, token, wait_for_slot), daemon=True
                 )
                 self.thread.start()
-            return dict(self.result)
+            return self._snapshot()
 
     def _run(self, generation, token, wait_for_slot):
         try:
