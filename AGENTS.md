@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest browser voice work evidence in docs/voice-turn-timing.md. An unrelated
+  answer can carry a visual and optional spoken update about the same approved
+  action. The fresh lease and original authority still control playback. Stop,
+  quiet controls and context changes suppress the update. Actual microphone and
+  carrier timing remain open. Owner disabled, $0.
+
 - Latest lead Calendar connection evidence in docs/lead-workflows.md.
   Availability stays bound to its lead and Google permission epoch.
   Disconnect clears retired copies and fixture reconnection kept one

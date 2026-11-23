@@ -242,7 +242,7 @@ function submitText(text,review=null){
   clearWorkProgress();
   // Retire unfinished microphone setup before admitting the typed turn.
   if(micStarting)shutdownMic();
-  if(pending||replyIsPlaying()||speechSynthesis.speaking)stopSpeaking();else cancelCapture();
+  if(pending||replyIsPlaying()||speechSynthesis.speaking)stopSpeaking(true,false,{nextTurn:true});else cancelCapture();
   endSpeech=performance.now();turnStart=0;
   const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
   submittedRequest={id,auto:true,timing:{kind:'text',sentAt:endSpeech}};pending=true;
@@ -319,14 +319,15 @@ function cancelSpeechOutput(includePending=true){
   if(sample&&primaryActive){sample.interrupted=true;metrics();}
   return active;
 }
-function stopSpeaking(notify=true,keepCapture=false){
+function stopSpeaking(notify=true,keepCapture=false,{nextTurn=false}={}){
   const active=cancelSpeechOutput();
   const request=submittedRequest?.id;
   submittedRequest=null;
   if(keepCapture)awaitingTranscript=null;else cancelCapture();
   // Let the host save the latest cumulative prefix before request teardown can retire it.
-  if(notify&&connected)send({type:'interrupt',generation,heard,...(keepCapture?{capture:wireCapture.id}:{})});
-  if(!keepCapture&&request)send({type:'cancel-reply',request});
+  const replacement=nextTurn?{next_turn:true}:{};
+  if(notify&&connected)send({type:'interrupt',generation,heard,...(keepCapture?{capture:wireCapture.id}:replacement)});
+  if(!keepCapture&&request)send({type:'cancel-reply',request,...replacement});
   pending=false;
   status('Paused. Pending work has not been cancelled.');
   return active;
@@ -362,7 +363,7 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
 }
 function startCapture(watch=false){
   if(!watch){clearWorkProgress();clearTranscriptReview();}
-  if(!watch&&submittedRequest){send({type:'cancel-reply',request:submittedRequest.id});submittedRequest=null;awaitingTranscript=null;}
+  if(!watch&&submittedRequest){send({type:'cancel-reply',request:submittedRequest.id,next_turn:true});submittedRequest=null;awaitingTranscript=null;}
   captureId=null;extraSilence=0;
   transcribing=!watch;voicedMs=0;silenceMs=0;hadSpeech=false;turnStart=performance.now();
   const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -392,7 +393,7 @@ async function microphone(){
   if(!connected||!recognitionAvailable||companyMuted)return;
   if(micStarting){await shutdownMic();return;}
   if(stream){if(transcribing)releaseCapture(true);else if(!finishing)await shutdownMic();return;}
-  if(pending||speechSynthesis.speaking)stopSpeaking();
+  if(pending||speechSynthesis.speaking)stopSpeaking(true,false,{nextTurn:true});
   const epoch=++micEpoch;micStarting=true;
   try{
     const ownedStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:false},video:false});
@@ -420,7 +421,7 @@ async function microphone(){
         if(voicedMs>=Math.max(150,Math.min(600,Number(el('sustain').value)||240))){
           hadSpeech=true;
           if(!recognitionInterruptions){
-            if(speechSynthesis.speaking||pending){const recent=preroll;stopSpeaking();preroll=recent;}
+            if(speechSynthesis.speaking||pending){const recent=preroll;stopSpeaking(true,false,{nextTurn:true});preroll=recent;}
             if(!transcribing&&!finishing&&el('barge').checked)startCapture();
           }
         }
@@ -598,8 +599,9 @@ ws.onmessage=({data})=>{
     if(value.request&&value.request!==submittedRequest?.id)return;
     if(value.generation!==generation||!pending)return;
     updateSavedPatience(value.voice);
-    if(value.action_state==='proposed'&&/^[a-f0-9]{32}$/.test(value.action_id??''))
-      workProgressTarget={generation,action:value.action_id,request:value.request??null,speed:value.voice?.speed||1,
+    const workAction=value.work_action_id??(value.action_state==='proposed'?value.action_id:null);
+    if(typeof workAction==='string'&&/^[a-f0-9]{32}$/.test(workAction))
+      workProgressTarget={generation,action:workAction,request:value.request??null,speed:value.voice?.speed||1,
         offeredAt:null,preparedAt:null,eligible:false,played:false};
     pending=false;reply=value.text;companyPreference(value.company);const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery,value.request??null,value.apply_pronunciations===true);return;
   }

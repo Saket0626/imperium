@@ -102,6 +102,8 @@ class _WorkProgress:
     announced: bool = False
     visible: bool = False
     speech_checked: bool = False
+    browser_delivery: tuple[int, str | None] | None = None
+    company_scope: int | None = None
 
 
 @dataclass(frozen=True)
@@ -573,10 +575,10 @@ class LocalVoiceSession:
                 "next_generation": self.interrupt(),
             }
 
-    def work_progress(self, work):
+    def work_progress(self, work, *, follow_earlier=False):
         from .work_status import foreground_progress
 
-        earlier = self._carrier_live is not None and work.generation != self.generation
+        earlier = (self._carrier_live is not None or follow_earlier) and work.generation != self.generation
         with self.store.read_db(timeout=0) as db:
             active = self._active_session(db, preferences=True)
             if (
@@ -1019,18 +1021,18 @@ class BrowserVoiceLab:
                     }
                 )
 
-        def work_is_current(work):
+        def work_is_current(work, delivery):
             assert session is not None
             return (
                 foreground_work is work
                 and pending_text is None
-                and (work.generation, work.event_id) == (session.generation, session.event_id)
+                and delivery == work.browser_delivery == (session.generation, session.request_id)
             )
 
         def observe_work(work):
             assert session is not None
             try:
-                return session.work_progress(work)
+                return session.work_progress(work, follow_earlier=True)
             except sqlite3.OperationalError as error:
                 if not _sqlite_busy(error):
                     raise
@@ -1043,13 +1045,13 @@ class BrowserVoiceLab:
                 work = foreground_work
                 if work is None or now < work.next_poll:
                     return
-                if not work_is_current(work):
-                    foreground_work = None
+                delivery = work.browser_delivery
+                if delivery is None or not work_is_current(work, delivery):
                     return
                 work.next_poll = now + WORK_POLL_SECONDS
             watching, progress = observe_work(work)
             with work_lock:
-                if not work_is_current(work):
+                if not work_is_current(work, delivery):
                     return
                 if not watching:
                     foreground_work = None
@@ -1066,40 +1068,71 @@ class BrowserVoiceLab:
                     if work.announced or now - work.observed_at < WORK_PROGRESS_SECONDS:
                         return
                     work.announced = work.visible = True
-            send(
-                {
-                    "type": "work-progress",
-                    "action_id": work.action_id,
-                    "generation": work.generation,
-                    "request": work.request,
-                    "message": message,
-                    "as_of": as_of,
-                }
-            )
+                send(
+                    {
+                        "type": "work-progress",
+                        "action_id": work.action_id,
+                        "generation": delivery[0],
+                        "request": delivery[1],
+                        "message": message,
+                        "as_of": as_of,
+                    }
+                )
 
         def prepare_work_playback(value):
             nonlocal work_echo
             with work_lock:
                 work = foreground_work
+                delivery = work.browser_delivery if work is not None else None
                 if (
                     work is None
-                    or not work_is_current(work)
+                    or delivery is None
+                    or not work_is_current(work, delivery)
                     or not work.visible
                     or work.speech_checked
                     or type(value["generation"]) is not int
                     or (value["generation"], value["request"], value["action_id"])
-                    != (work.generation, work.request, work.action_id)
+                    != (*delivery, work.action_id)
                 ):
                     return
                 work.speech_checked = True
                 lease = work.lease
             _, progress = observe_work(work)
             with work_lock:
-                if progress is None or lease != progress[0] or not work_is_current(work):
+                if progress is None or lease != progress[0] or not work_is_current(work, delivery):
                     return
                 _, message, as_of = progress
-                work_echo = (work.generation, message)
+                work_echo = (delivery[0], message)
                 send(value | {"type": "work-playback", "message": message, "as_of": as_of})
+
+        def publish_reply(reply, generation, request_id):
+            nonlocal echo_reply, foreground_work
+            assert session is not None
+            with work_lock:
+                if reply is None or pending_text is not None or not session.current(generation):
+                    return
+                reply["request"] = request_id
+                echo_reply = (generation, reply["text"]) if reply["type"] == "reply" else None
+                if work_updates and echo_reply is not None and not session.crew_profile:
+                    timing, company = reply["timing"], reply["company"]
+                    scope = company["scope"]
+                    if timing.get("suppress_work_progress") or company["active"] or company.get("muted"):
+                        foreground_work = None
+                    elif reply["action_id"]:
+                        foreground_work = _WorkProgress(
+                            generation, request_id, session.event_id, reply["action_id"], company_scope=scope
+                        )
+                    elif foreground_work is not None and scope != foreground_work.company_scope:
+                        foreground_work = None
+                    # Keep the original action binding. Only its presentation moves to the new turn.
+                    if (
+                        foreground_work is not None
+                        and not foreground_work.announced
+                        and "work_status" not in timing
+                    ):
+                        foreground_work.browser_delivery = (generation, request_id)
+                        reply["work_action_id"] = foreground_work.action_id
+                send(reply)
 
         def feed_frames(frames, communication):
             if session is None:
@@ -1436,17 +1469,9 @@ class BrowserVoiceLab:
                                     }
                                 )
                         else:
-                            if reply is not None and session.current(generation):
-                                reply["request"] = request_id
-                                echo_reply = (generation, reply["text"]) if reply["type"] == "reply" else None
-                                send(reply)
-                                if work_updates and reply.get("action_id") and not session.crew_profile:
-                                    with work_lock:
-                                        foreground_work = _WorkProgress(
-                                            generation, request_id, event_id, reply["action_id"]
-                                        )
-                                if analysis and capture == analysis.binding:
-                                    analysis.invalidate()
+                            publish_reply(reply, generation, request_id)
+                            if analysis and capture == analysis.binding:
+                                analysis.invalidate()
                 except ConnectionClosed:
                     # The handler owns session cleanup after the socket closes.
                     pass
@@ -1607,6 +1632,7 @@ class BrowserVoiceLab:
                         with work_lock:
                             session.interrupt()
                             pending_text = None
+                            foreground_work = None
                         abandon()
                         echo_reply = None
                         draft_scope = None
@@ -1644,6 +1670,7 @@ class BrowserVoiceLab:
                     if changed:
                         session.interrupt()
                         pending_text = None
+                        foreground_work = None
                 if changed:
                     # An authenticated text/control context change also fences this browser.
                     abandon()
@@ -1819,9 +1846,12 @@ class BrowserVoiceLab:
                 elif kind == "interrupt" and set(value) in (
                     interrupt_fields,
                     interrupt_fields | {"capture"},
+                    interrupt_fields | {"next_turn"},
                 ):
                     with work_lock:
                         if value["generation"] == session.generation:
+                            if "next_turn" in value and value["next_turn"] is not True:
+                                continue
                             keep_capture = (
                                 value.get("capture") is not None
                                 and media is not None
@@ -1834,6 +1864,8 @@ class BrowserVoiceLab:
                             pending_text = None
                             new_generation = session.interrupt()
                             if not keep_capture:
+                                if not value.get("next_turn"):
+                                    foreground_work = None
                                 abandon()
                             send(
                                 {
@@ -1875,9 +1907,7 @@ class BrowserVoiceLab:
                                 }
                             )
                         continue
-                    if reply is not None and session.current(generation):
-                        echo_reply = (generation, reply["text"])
-                        send(reply)
+                    publish_reply(reply, generation, request_id)
                 elif (
                     kind == "reply-presentation"
                     and set(value) == {"type", "generation", "request", "mode"}
@@ -1963,6 +1993,10 @@ class BrowserVoiceLab:
                         if value["generation"] != session.generation:
                             send({"type": "watch-ended", "capture": capture})
                             continue
+                    else:
+                        with work_lock:
+                            if foreground_work is not None:
+                                foreground_work.browser_delivery = None
                     abandon()
                     capture_context, muted, review_required = voice_capture_policy(
                         self.pilot.store, self.account_id
@@ -2015,14 +2049,23 @@ class BrowserVoiceLab:
                 elif kind == "mic-cancel" and set(value) == {"type", "capture"}:
                     if media and value["capture"] == media.capture:
                         abandon()
-                elif kind == "cancel-reply" and set(value) == {"type", "request"}:
+                elif kind == "cancel-reply" and set(value) in (
+                    {"type", "request"},
+                    {"type", "request", "next_turn"},
+                ):
+                    if "next_turn" in value and value["next_turn"] is not True:
+                        continue
                     request_id = value["request"]
                     if media and media.capture == request_id:
                         abandon()
                     with work_lock:
                         if pending_text and pending_text[2] == request_id:
                             pending_text = None
+                            if not value.get("next_turn"):
+                                foreground_work = None
                         if session.request_id and session.request_id == request_id:
+                            if not value.get("next_turn"):
+                                foreground_work = None
                             send(
                                 {
                                     "type": "interrupted",

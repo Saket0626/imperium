@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — keep browser voice updates with an earlier action
+
+- A side question can interrupt a spoken reply and get its own answer while
+  an approved action runs. Its reply can carry one pending work update. The
+  update keeps the original owner turn and action, and checks the current
+  worker lease before display and again before optional speech.
+- The prior wheel missed the notice after a side question. The candidate
+  verified the Calendar receipt once per fixture and refused stale or duplicate
+  playback. Stop, listening-only, lease expiry and private context changes kept
+  later updates quiet. See docs/voice-turn-timing.md.
+- The first packaged build passed 658 related tests. The final package passed
+  199 focused tests after the manual microphone fence. Three browser contracts
+  and seven final fixture runs passed.
+- The owner runtime is disabled. The prior Bandwidth rejection and uncertain
+  SMS are preserved. No live provider requests or spending. Next, repeat the
+  side question with microphone input and capture heard playback before a
+  separate authorized handset run.
+
 ## Active increment — bind lead availability to its Google connection and lead
 
 - Meeting proposals and dispatch recheck the account's permission epoch,

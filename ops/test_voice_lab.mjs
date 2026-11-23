@@ -290,6 +290,31 @@ bargedUtterance.onend();assert.equal(events.length,beforeBarge+2);
 assert.equal(vm.runInContext('wireCapture.confirmed&&transcribing',context),true);
 vm.runInContext('cancelCapture()',context);
 
+// A typed side question interrupts playback but retains the server's work watch.
+proposeWork(18);
+const beforeSide=events.length;
+vm.runInContext("submitText('What is a workshop?')",context);
+assert.equal(events[beforeSide],'cancel');
+assert.deepEqual(events[beforeSide+1],{type:'interrupt',generation:18,heard:0,next_turn:true});
+const sideRequest=events.at(-1).request;
+assert.equal(events.at(-1).type,'text');
+receive({type:'interrupted',generation:19});
+receive({type:'turn',generation:20,request:sideRequest,text:'What is a workshop?'});
+receive({type:'reply',generation:20,request:sideRequest,text:'A hands-on session.',voice:{},work_action_id:action});
+const sideReply=utterances.at(-1);
+const sideUpdate={...update,generation:20,request:sideRequest,message:'Still checking your Calendar request.'};
+receive({...sideUpdate,generation:18});
+receive({...sideUpdate,request:null});
+assert.equal(element('work-progress').hidden,true);
+receive(sideUpdate);
+assert.equal(element('work-progress').textContent,sideUpdate.message);
+sideReply.onend();
+assert.deepEqual(events.at(-1),{type:'prepare-work-playback',generation:20,request:sideRequest,action_id:action});
+element('stop').onclick();
+assert.equal(element('work-progress').hidden,true);
+receive({...sideUpdate,type:'work-playback'});
+assert.equal(utterances.at(-1),sideReply);
+
 // Exercise actual capture callbacks: analysis patience is bounded and explicit
 // user controls win. A cancelled capture cannot change the next capture's timer.
 let processor;
@@ -301,7 +326,10 @@ element('auto').checked=true;element('barge').checked=false;element('patience').
 assert.equal(element('mic').disabled,true);
 receive({type:'recognition-state',state:'ready',elapsed_ms:1400,capture_protocol:'vance-capture-v2'});
 assert.equal(element('mic').disabled,false);
+vm.runInContext("submittedRequest={id:'earlier-reply'}",context);
 await element('mic').onclick();
+assert.deepEqual(events.find(value=>value.type==='cancel-reply'&&value.request==='earlier-reply'),
+  {type:'cancel-reply',request:'earlier-reply',next_turn:true});
 receive({type:'capture',capture:'first'});receive({type:'cadence',capture:'first',extra_silence_ms:200});
 processor.port.onmessage({data:{rms:.1,ms:200}});
 let finishes=events.filter(e=>e.type==='mic-finish').length;

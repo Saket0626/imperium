@@ -153,10 +153,12 @@ Reference: [ws primary implementation](https://github.com/websockets/ws),
 ## Work status during a Calendar wait
 
 The authenticated browser lab shows one inline update when the action proposed
-in its current turn has been observed running under the same worker lease for
+in the conversation has been observed running under the same worker lease for
 at least two seconds. Proposed and queued work stay quiet. The notice says the
 work is still in progress and the result is pending. It clears when that evidence
-stops being current or the user moves on. The worker can finish independently.
+stops being current or a new turn starts. An unanswered side question pauses
+updates. Once VANCE answers, a still-pending update can follow in the new turn.
+The worker can finish independently.
 The browser renders this notice as text outside the conversation transcript.
 
 A matched loopback probe held the Calendar response while a worker used the
@@ -232,6 +234,47 @@ stop time and an owner hearing the update remain unmeasured.
 
 Private replay commands and report hashes are in
 `.vance/audible-work-evidence-index.json`.
+
+### Answer a side question before the work update
+
+The browser keeps following the original action while answering an unrelated
+question. The original owner turn, action and worker lease supply the evidence.
+The latest answered turn supplies the generation and request for the visual
+update and any playback request. Typing over a spoken reply saves only the
+heard portion and lets the next answer carry the watch. Opening the microphone
+defers updates until a new answer can carry them. The notice names the
+earlier request, plays after the ordinary reply if opted in, and stays outside
+chat history. A newer proposal, a quiet command, an explicit Stop, or a private
+context change can retire the watch without cancelling approved work.
+
+In the matched loopback, the previous wheel at `a2919e3` answered the side
+question while Calendar was held but showed no update in the next 3.5 seconds.
+Source and the final wheel each ran five cases using a signed SMS fixture for
+review and approval and the production connector against fixture Calendar.
+Each showed one action-specific notice in the two eligible cases and stayed
+quiet after Stop, listening-only, or loss of the worker lease. The final
+wheel's side answers took 46–62 ms, with eligible updates 2.03 seconds after
+question submission. A stale playback request and a repeat grant were denied.
+Each run verified the exact saved Calendar result, a matching fixture text and
+one connector read after approval replay. Two additional packaged runs stayed
+quiet after moving into and out of a private context, or after pressing Stop
+and asking another ordinary question. These timings use an injected model.
+The browser source contract covers typing over speech and stale update playback.
+A WebSocket capture fixture also withheld the notice during manual capture and
+allowed it after the recognized side question was answered.
+Actual microphone input, acoustic timing, and owner phone acceptance remain open.
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest -v test_pilot_local_voice.LocalVoiceTests.test_loopback_work_update_follows_side_question_after_playback_interruption
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/browser-earlier-work-final
+.\.vance\activity-env\Scripts\python.exe .vance/probe-browser-earlier-work.py wheel confirmed
+.\.vance\activity-env\Scripts\python.exe .vance/probe-browser-earlier-work.py wheel boundary-final
+```
+
+The matched reports and package checks are listed in
+`.vance/browser-earlier-work-evidence-index.json`. The owner runtime remained
+disabled, the earlier Bandwidth records stayed intact, and spending was $0.
 
 ## Interruption followed by a Calendar correction
 

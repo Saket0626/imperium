@@ -640,6 +640,109 @@ class LocalVoiceTests(unittest.TestCase):
         self.assertEqual(self.session.work_progress(work), (False, None))
         self.assertEqual(self.store.task(target)["state"], "running")
 
+    def test_loopback_work_update_follows_side_question_after_playback_interruption(self):
+        from imperium.pilot.local_voice import WORK_PROGRESS_PROTOCOL
+
+        try:
+            from websockets.sync.client import connect
+            from websockets.sync.server import serve
+        except ImportError:
+            self.skipTest("optional voice-lab dependency not installed")
+
+        class Recognizer:
+            def __init__(self, model):
+                pass
+
+            def reset(self):
+                pass
+
+            def feed(self, pcm):
+                return True, "What is a planning meeting?"
+
+            def flush(self):
+                return ""
+
+        lab = BrowserVoiceLab(self.pilot, "owner", port=0, model=object())
+        self.model.plan = {
+            "reply": "",
+            "action": {"name": "calendar.create", "arguments": {"summary": "Fixture review"}},
+        }
+        with (
+            patch("imperium.pilot.local_voice.WORK_PROGRESS_SECONDS", 0),
+            patch("imperium.pilot.local_voice.OfflineRecognizer", Recognizer),
+            serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server,
+        ):
+            port = server.socket.getsockname()[1]
+            lab.port, lab.origin = port, f"http://127.0.0.1:{port}"
+            serving = threading.Thread(target=server.serve_forever)
+            serving.start()
+            try:
+                with connect(f"ws://127.0.0.1:{port}/session", origin=lab.origin, proxy=None) as wire:
+
+                    def send(**value):
+                        wire.send(json.dumps(value))
+
+                    def receive(kind):
+                        value = json.loads(wire.recv(timeout=3))
+                        while value["type"] == "recognition-state":
+                            value = json.loads(wire.recv(timeout=3))
+                        self.assertEqual(value["type"], kind, value)
+                        return value
+
+                    def turn(message, request):
+                        send(type="text", text=message, request=request)
+                        return receive("turn"), receive("reply")
+
+                    send(token=lab.token, work_progress_protocol=WORK_PROGRESS_PROTOCOL)
+                    receive("ready")
+                    first_request, side_request = "1" * 24, "2" * 24
+                    original, proposed = turn("Create a Calendar event for the review.", first_request)
+                    action = proposed["action_id"]
+                    send(type="interrupt", generation=original["generation"], heard=0, next_turn=True)
+                    self.assertFalse(receive("interrupted")["external_work_cancelled"])
+                    self.model.plan = {"reply": "A workshop is a hands-on session.", "action": None}
+                    _, reply = turn("What is a workshop?", side_request)
+                    self.assertIn("hands-on session", reply["text"])
+                    self.assertIsNone(reply["action_id"])
+                    self.assertEqual(reply["work_action_id"], action)
+                    capture = "3" * 24
+                    send(type="mic-start", auto=True, capture=capture, format="pcm16")
+                    wire.send(packet(capture, 0, 0, bytes(3200)))
+                    receive("transcript")
+                    with self.store.db() as db:
+                        db.execute(
+                            "UPDATE tasks SET state='running', lease='fixture', lease_until=? WHERE id=?",
+                            (self.now + 60, action),
+                        )
+                    with self.assertRaises(TimeoutError):
+                        wire.recv(timeout=1.15)
+                    send(type="mic-finish", capture=capture)
+                    receive("transcript")
+                    receive("mic-stop")
+                    newer = receive("turn")
+                    self.assertEqual(newer["text"], "What is a planning meeting?")
+                    self.assertEqual(receive("reply")["work_action_id"], action)
+                    progress = receive("work-progress")
+                    binding = {
+                        "action_id": action,
+                        "generation": newer["generation"],
+                        "request": capture,
+                    }
+                    self.assertEqual({key: progress[key] for key in binding}, binding)
+                    self.assertIn("Calendar request", progress["message"])
+                    send(type="prepare-work-playback", **(binding | {"request": first_request}))
+                    send(type="prepare-work-playback", **binding)
+                    playback = receive("work-playback")
+                    self.assertEqual({key: playback[key] for key in binding}, binding)
+                    send(type="prepare-work-playback", **binding)
+                    send(type="interrupt", generation=newer["generation"], heard=0)
+                    self.assertFalse(receive("interrupted")["external_work_cancelled"])
+                    self.assertEqual(self.store.task(action)["state"], "running")
+            finally:
+                server.shutdown()
+                serving.join(3)
+                self.assertTrue(lab.idle.wait(3))
+
     def test_loopback_status_waits_for_playback_and_drops_revoked_offer(self):
         try:
             from websockets.exceptions import ConnectionClosed
