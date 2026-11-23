@@ -414,6 +414,17 @@ def respond(
     if action is None:
         from .model_readiness import available, WAIT_REPLY
 
+        mail_contact = contacts.for_turn(pilot.store, account_id, text) if not local_profile else None
+        if (
+            not local_profile
+            and mail_contact is None
+            and revision is None
+            and "gmail.send" in pilot.model_capabilities(account_id)
+        ):
+            if question := contacts.ambiguity(pilot.store, account_id, text):
+                if not current():
+                    raise ProviderError("voice-turn-interrupted")
+                return question.question(preferences, channel="voice"), None
         if pilot.reasoner is None:
             return (
                 "Open conversation needs the local model. Company on habitat offers local routines and drafts.",
@@ -442,7 +453,6 @@ def respond(
             wording_profile=effective_profile(preferences, "voice"),
             channel="voice",
         )
-        mail_contact = contacts.for_turn(pilot.store, account_id, text)
         if mail_contact is not None:
             context["memories"].append(contacts.context(mail_contact))
         if revision:
@@ -595,6 +605,10 @@ def respond(
             calendar_plan=calendar_context,
             mail_contact=mail_contact,
         )
+    except contacts.RecipientAmbiguity as question:
+        if not current():
+            raise ProviderError("voice-turn-interrupted") from None
+        return question.question(preferences, channel="voice"), None
     except ProviderError as error:
         if error.code != contacts.CONFIRMATION_NEEDED:
             raise

@@ -335,6 +335,16 @@ _EVENTS = {
         "friend": "I've saved the exact proposal for you to review. ",
     },
     "clarification": {"butler": "Please clarify: ", "robotic": "Clarify: ", "friend": "Could you clarify: "},
+    "mail_recipient_choices": {
+        "butler": "Whom should I address the email to, ",
+        "robotic": "Which recipient, ",
+        "friend": "Who should I email, ",
+    },
+    "mail_recipient_address": {
+        "butler": "Could you give me the exact email address for ",
+        "robotic": "What is the exact email address for ",
+        "friend": "What's the email address for ",
+    },
     "correction": {
         "butler": "The correction is: ",
         "robotic": "Correction: ",

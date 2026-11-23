@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest recipient clarification evidence in docs/mail-recipient-review.md.
+  Ask before drafting when a supported name matches distinct addresses,
+  and recheck newly competing contacts within the proposal transaction.
+  Owner disabled, $0.
+
 - Latest conditional mail evidence in docs/mail-recipient-review.md.
   Explicit holds require exact owner review against standing grants.
   Apply the same check before dispatch of older queued tasks. Owner disabled,

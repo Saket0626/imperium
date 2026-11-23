@@ -46,9 +46,10 @@ _MAIL_RECIPIENT_ONLY_REMAINDER = re.compile(
     r"(?:\s+(?:exactly the same|unchanged|the same))?)?[.!]?\s*$",
     re.IGNORECASE,
 )
+_OWNER_MAIL_INTRO = r"^\s*(?:(?:please|can you|could you|would you)\s+){0,2}"
 _DIRECT_MAIL_PREFIX = (
-    r"^\s*(?:(?:please|can you|could you|would you)\s+){0,2}"
-    r"(?:(?:draft (?:and|then) )?send (?:(?:an?|the) )?(?:e-?mail|message|note) to|e-?mail)\s+"
+    _OWNER_MAIL_INTRO
+    + r"(?:(?:draft (?:and|then) )?send (?:(?:an?|the) )?(?:e-?mail|message|note) to|e-?mail)\s+"
 )
 _MAIL_DESTINATION_END = (
     r"(?=[.!]?$|:\s|[ \t]+(?:with[ \t]+(?:subject|body)\b|saying\b|that\b|(?:now|please)[.!]?$))"
@@ -63,9 +64,15 @@ _DIRECT_MAIL_ALIAS = re.compile(
     re.IGNORECASE,
 )
 _DRAFT_MAIL_PREFIX = (
-    r"^\s*(?:(?:please|can you|could you|would you)\s+){0,2}"
-    r"(?:draft|compose|prepare) (?:(?:an?|the) )?(?:e-?mail|message|note)"
+    _OWNER_MAIL_INTRO + r"(?:draft|compose|prepare) (?:(?:an?|the) )?(?:e-?mail|message|note)"
     r"(?: for (?:my )?(?:review|approval))? to\s+"
+)
+_NAMED_MAIL_REQUEST = re.compile(
+    rf"(?:{_DIRECT_MAIL_PREFIX}|{_DRAFT_MAIL_PREFIX})(?P<name>{MAIL_ALIAS}?)"
+    r"(?=[.!?]?$|:\s|[ \t]+(?:about\b|regarding\b|saying\b|that\b|asking\b|"
+    r"with\s+(?:exact\s+)?(?:subject|body)\b))"
+    rf"|{_OWNER_MAIL_INTRO}send\s+(?P<before_email>{MAIL_ALIAS}?)\s+(?:an?|the)\s+e-?mail\b",
+    re.IGNORECASE,
 )
 _MAIL_QUOTED_VALUE = r'"(?:[^"\\]|\\.)*"|“[^”]*”'
 _MAIL_LITERAL = re.compile(
@@ -103,6 +110,12 @@ def owner_mail_alias(text):
     if match is not None and not _ADDRESS_IN_TEXT.search(unquoted_instructions(text[match.end() :])):
         return match["alias"]
     return None
+
+
+def named_mail_recipient(text):
+    """Recognize a name for ambiguity checks without extending standing-send authority."""
+    match = _NAMED_MAIL_REQUEST.match(text.strip())
+    return (match["name"] or match["before_email"]) if match else None
 
 
 def unquoted_instructions(text: str) -> str:

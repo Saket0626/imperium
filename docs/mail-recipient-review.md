@@ -1,5 +1,56 @@
 # Recipient evidence for standing mail grants
 
+## Ask which recipient the owner means
+
+Supported named email requests check for multiple distinct addresses under
+the requested name before calling the model. An exact owner-confirmed alias
+keeps its existing meaning. Where two unexpired directory entries match,
+VANCE can name their saved aliases in the question. A structured name/address
+note can also reveal ambiguity. VANCE asks for the exact address in that case
+and keeps the note's addresses out of the reply. These lookups give no send
+authority. If new ambiguity appears during inference, the proposal transaction
+asks the same question before saving a draft.
+
+The old worker saved a wrong-recipient review when an injected model returned
+the first Alex. It also saved that review when a second directory entry appeared
+during inference. The new package produced zero proposals and zero Gmail
+requests in those cases. Voice asked using two current Unicode aliases with no
+model call. Another check covered account isolation, directory expiry and two
+aliases for the same address. An explicit follow-up request naming the exact
+address still supports drafting, delivery of the review and exact approval.
+Bare follow-up names use ordinary conversational context.
+
+The pinned Qwen3-4B also ran two signed RCS replays with the production catalog.
+The previous package's model asked the right question in both, taking 10.86 and
+14.02 s from intake. The new worker asked in 0.08 and 0.05 s with zero model
+calls and zero proposals on the ambiguous turn. The Friend replay used an
+owner note and the Butler replay used confirmed aliases. A fresh request in
+each specified the exact address. After review delivery and exact approval,
+each sent one verified Gmail fixture message to that address. Replayed approval
+caused zero extra sends. This is local inference and simulated carrier and Gmail
+evidence. Both local model listeners closed.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/conditional-draft-review-final/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -u .vance/probe-signed-ambiguous-mail.py .vance/NEW-ambiguous-mail-prior
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/named-mail-ambiguity
+$wheel = (Get-Item .vance/wheels/named-mail-ambiguity/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k ambiguous_mail_recipient -k conditional_send -k matching_saved_alias -k contact_replaced_during test_pilot_draft_review test_pilot_rbm
+& $python -m unittest -q test_pilot_policy test_pilot_draft_review test_pilot_google test_pilot_google_review test_pilot_service test_pilot_bandwidth_integration test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_local_voice test_pilot_voice_service test_pilot_privacy test_pilot_revisions test_pilot_context_handoff test_pilot_profiles
+& $python -u .vance/probe-signed-ambiguous-mail.py .vance/NEW-ambiguous-mail-fenced --candidate
+```
+
+All 637 targeted packaged tests passed. Eight focused cases passed three
+repeated runs. Ruff, compilation, dependency and four-module typing checks
+passed. The engine retains the same pre-existing typing diagnostic as the
+baseline. All 160 runtime files matched the packaged bytes. The local reports
+are indexed in `.vance/named-mail-ambiguity-evidence.json`. Owner runtime
+disabled, $0. Live handset delivery remains gated by the outbound `403`.
+
 ## Hold a send while the owner decides
 
 The existing exact approval policy now recognizes explicit holds such as

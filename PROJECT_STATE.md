@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — clarify ambiguous email recipients before drafting
+
+- Signed text and voice ask a focused question when distinct current
+  addresses match the requested name. Confirmed aliases supply choices.
+  Structured notes can flag ambiguity and carry no send authority.
+- A guessed model proposal and a contact added during inference both
+  produced a wrong-recipient review on the old fixture path. The updated
+  path asks and creates zero draft records or provider effects.
+- The actual local model asked correctly on two signed RCS baseline runs.
+  The new worker asked in under 0.1 s on both matched runs and called no
+  model for those turns. Both explicit follow-up requests produced one
+  exact fixture send each after review delivery and fresh approval.
+- All 637 targeted packaged tests passed. Eight focused cases passed three
+  repeated runs.
+- Owner runtime disabled, $0. Live handset verification still needs
+  Bandwidth to resolve the outbound 403. See [recipient evidence](docs/mail-recipient-review.md#ask-which-recipient-the-owner-means).
+
 ## Active increment — keep conditional sends pending for exact review
 
 - An explicit hold requires exact review even when a standing grant

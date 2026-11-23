@@ -621,6 +621,16 @@ class Pilot:
         if action is None:
             from .model_readiness import available
 
+            mail_contact = contacts.for_turn(self.store, account_id, text)
+            if (
+                mail_contact is None
+                and revision is None
+                and "gmail.send" in self.model_capabilities(account_id)
+            ):
+                if question := contacts.ambiguity(self.store, account_id, text):
+                    if not messages_current():
+                        raise ProviderError("text-authority-changed")
+                    return self._reply(task, question.question(account["preferences"]))
             model_ready = available(self.reasoner)
             if task["error"] == "reasoning-deadline-exceeded" and self.model_slot_idle is not None:
                 from .model_readiness import RETRY_SLOT_WAIT_SECONDS
@@ -638,7 +648,6 @@ class Pilot:
             if not history or history[-1]["role"] != "user" or history[-1]["content"] != text:
                 history.append({"role": "user", "content": text, "created": task["created"]})
             memories = self.store.memories(account_id)
-            mail_contact = contacts.for_turn(self.store, account_id, text)
             if mail_contact is not None:
                 memories.append(contacts.context(mail_contact))
             if revision:
@@ -766,6 +775,10 @@ class Pilot:
                 mail_contact=mail_contact,
                 require_review=context_reduced,
             )
+        except contacts.RecipientAmbiguity as question:
+            if not messages_current():
+                raise ProviderError("text-authority-changed") from None
+            return self._reply(task, question.question(account["preferences"]))
         except ProviderError as error:
             if error.code != contacts.CONFIRMATION_NEEDED:
                 raise

@@ -7,12 +7,26 @@ import secrets
 import unicodedata
 
 from .contracts import ProviderError
-from .policy import MAIL_ALIAS, owner_mail_alias
+from .policy import MAIL_ALIAS, mentioned_addresses, named_mail_recipient, owner_mail_alias
+from .profiles import render_event
 from .store import utc
 
 
 CONFIRMATION_NEEDED = "mail-contact-needs-confirmation"
 CONFIRMATION_REPLY = "I couldn't confirm the recipient against your saved contact. Please check the address and repeat the request."
+
+
+class RecipientAmbiguity(ProviderError):
+    def __init__(self, name, choices=()):
+        super().__init__("mail-recipient-ambiguous")
+        self.name, self.choices = name, choices
+
+    def question(self, preferences, *, channel="sms"):
+        if self.choices:
+            return render_event(
+                "mail_recipient_choices", " or ".join(self.choices) + "?", preferences, channel
+            )
+        return render_event("mail_recipient_address", self.name + "?", preferences, channel)
 
 
 def _alias(alias):
@@ -93,6 +107,53 @@ def for_turn(store, account_id, text):
         return dict(row) if row is not None else None
 
 
+def ambiguity(store, account_id, text):
+    name = _requested_name(text)
+    if name is None:
+        return None
+    with store.db() as db:
+        return _ambiguity(db, account_id, name, store.clock())
+
+
+def _requested_name(text):
+    name = named_mail_recipient(unicodedata.normalize("NFKC", text))
+    return name if name and len(name) <= 80 else None
+
+
+def _ambiguity(db, account_id, name, now):
+    key, name = _alias(name)
+    prefix = key + " "
+    confirmed = db.execute(
+        "SELECT min(name) AS name,address FROM mail_contacts WHERE account_id=? "
+        "AND (expires IS NULL OR expires>?) AND (alias_key=? OR (alias_key>=? AND alias_key<?)) "
+        "GROUP BY address ORDER BY min(alias_key) LIMIT 3",
+        (account_id, now, key, prefix, key + "!"),
+    ).fetchall()
+    if len(confirmed) > 1:
+        choices = tuple(row["name"] for row in confirmed) if len(confirmed) == 2 else ()
+        return RecipientAmbiguity(name, choices)
+    addresses = {row["address"] for row in confirmed}
+    # A bounded name/address note can reveal uncertainty. It can neither
+    # populate verified choices nor select a destination for a send.
+    for (content,) in db.execute(
+        "SELECT content FROM memories WHERE account_id=? ORDER BY updated DESC LIMIT 50", (account_id,)
+    ):
+        for entry in re.split(r"[;\n]", content):
+            label, _, address = entry.partition(":")
+            address = address.strip()
+            try:
+                label_key, _ = _alias(label)
+            except ValueError:
+                continue
+            if (label_key == key or label_key.startswith(prefix)) and mentioned_addresses(address) == [
+                address
+            ]:
+                addresses.add(address)
+                if len(addresses) > 1:
+                    return RecipientAmbiguity(name)
+    return None
+
+
 def context(contact):
     return {
         "name": contact["name"],
@@ -105,8 +166,15 @@ def bind(db, account_id, event_id, operation, arguments, contact, now, *, revisi
     """Freeze the observed contact revision into the action before queueing."""
     if operation != "gmail.send":
         return {}
+    source = db.execute(
+        "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+        (account_id, event_id),
+    ).fetchone()
     if contact is None:
         if revision_id is None:
+            if source is not None and (name := _requested_name(source[0])):
+                if question := _ambiguity(db, account_id, name, now):
+                    raise question
             return {}
         target = db.execute(
             "SELECT t.args FROM action_revisions r JOIN tasks t ON t.id=r.target_id AND t.account_id=r.account_id "
@@ -123,10 +191,6 @@ def bind(db, account_id, event_id, operation, arguments, contact, now, *, revisi
         if not current(db, account_id, previous, now):
             raise ProviderError(CONFIRMATION_NEEDED)
         return {"mail_contact": previous["mail_contact"]}
-    source = db.execute(
-        "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
-        (account_id, event_id),
-    ).fetchone()
     live = _resolve(db, account_id, source[0], now) if source is not None else None
     if live is None or dict(live) != contact or contact["address"] != arguments.get("to"):
         raise ProviderError(CONFIRMATION_NEEDED)

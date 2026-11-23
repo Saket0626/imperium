@@ -267,6 +267,34 @@ class RecipientReviewTests(unittest.TestCase):
         self.assertEqual(str(sent["Subject"]), self.arguments["subject"])
         self.assertEqual(sent.get_content().rstrip("\r\n"), self.arguments["body"])
 
+    def test_ambiguous_mail_recipient_on_voice_uses_saved_names_and_no_inference(self):
+        contacts.save(self.store, "owner", "Álex Chen", "alex.chen@example.test")
+        contacts.save(self.store, "owner", "Álex Rivera", "alex.rivera@example.test")
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        self.pilot.reasoner = SimpleNamespace(respond=lambda **_: self.fail("unexpected model request"))
+        text = "Could you draft an email to Álex about the slides?"
+        result = session.generate(text, *session.begin(text))
+        self.assertIsNone(result.get("action_id"))
+        self.assertIn("Álex Chen", result["text"])
+        self.assertIn("Álex Rivera", result["text"])
+        self.assertEqual(self.http.calls, [])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+    def test_ambiguous_mail_recipient_counts_distinct_unexpired_addresses_for_this_account(self):
+        self.store.register("other", "+13125550109", "+13125550108", "AC" + "9" * 32, "UTC")
+        contacts.save(self.store, "owner", "Alex Chen", "alex.chen@example.test")
+        contacts.save(self.store, "owner", "Alex Chen Work", "alex.chen@example.test")
+        contacts.save(self.store, "other", "Alex Rivera", "alex.rivera@example.test")
+        self.store.remember("other", "Records", "Alex Park: alex.park@example.test", "other-note")
+        text = "Email Alex saying I am late."
+        self.assertIsNone(contacts.ambiguity(self.store, "owner", text))
+        contacts.save(self.store, "owner", "Alex Rivera", "alex.rivera@example.test", hours=1)
+        self.assertEqual(contacts.ambiguity(self.store, "owner", text).choices, ("Alex Chen", "Alex Rivera"))
+        self.now += 3600
+        self.assertIsNone(contacts.ambiguity(self.store, "owner", text))
+
     def test_conditional_send_requires_approval_even_with_a_standing_grant(self):
         text = "Email alex@example.test that the slides are ready, but only after I say yes."
         task = self.propose(text, 2)

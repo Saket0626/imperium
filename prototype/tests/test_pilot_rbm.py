@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from imperium.pilot import contacts
 from imperium.pilot.rbm import RbmChannel, RbmTesterGrant, RbmWebhook
 from imperium.pilot.company_controls import settings
 from imperium.pilot.local_voice import LocalVoiceSession
@@ -404,6 +405,82 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(str(message["Subject"]), pay["subject"])
         self.assertEqual(message.get_content().rstrip("\r\n"), pay["body"])
         self.assertFalse(self.sms_attempts)
+
+    def test_ambiguous_mail_recipient_from_an_owner_note_never_becomes_a_draft(self):
+        first, second = "alex.chen@example.test", "alex.rivera@example.test"
+        self.plan = {
+            "action": {
+                "name": "gmail.send",
+                "arguments": {"to": first, "subject": "Arrival", "body": "I will be late."},
+            },
+            "reply": "",
+        }
+        self.store.grant("owner", "gmail.send", {"to": first}, self.now + 1200)
+        self.assertEqual(
+            self.incoming("remember", f"Remember contacts: Alex Chen: {first}; Alex Rivera: {second}"),
+            "accepted",
+        )
+        self.drain()
+        self.assertEqual(self.incoming("ambiguous", "Send Alex an email saying I will be late."), "accepted")
+        self.drain()
+        _, question = self.requests[-1]
+        self.assertIn("Alex", question)
+        self.assertNotIn(first, question)
+        self.assertNotIn(second, question)
+        self.assertIn("?", question)
+        self.assertEqual(self.model_inputs, [])
+        self.assertEqual(self.http.calls, [])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+        pay = dict(self.plan["action"]["arguments"], to=second)
+        self.plan["action"]["arguments"] = pay
+        self.assertEqual(
+            self.incoming(
+                "specific", f'Draft an email to {second} with subject "Arrival" and body "I will be late."'
+            ),
+            "accepted",
+        )
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        review = self.requests[-1][0]
+        action = self.store.task(review)["sms_review_action"]
+        self.assertEqual(self.store.task(action)["args"]["arguments"], pay)
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
+        command = "APPROVE " + action
+        self.assertEqual(self.incoming("approve-specific", command), "accepted")
+        self.assertEqual(self.incoming("approve-specific", command), "duplicate")
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(str(self.http.parsed("sent1")["To"]), second)
+        self.assertFalse(self.sms_attempts)
+
+    def test_ambiguous_mail_recipient_uses_the_current_directory_before_commit(self):
+        contacts.save(self.store, "owner", "Alex Chen", "alex.chen@example.test")
+
+        def inferred(**_):
+            contacts.save(self.store, "owner", "Alex Rivera", "alex.rivera@example.test")
+            return {
+                "action": {
+                    "name": "gmail.send",
+                    "arguments": {"to": "alex.chen@example.test", "subject": "Arrival", "body": "Late"},
+                },
+                "reply": "",
+            }, {}
+
+        self.pilot.reasoner = SimpleNamespace(respond=inferred)
+        self.assertEqual(self.incoming("race", "Email Alex saying I am late."), "accepted")
+        self.drain()
+        _, question = self.requests[-1]
+        self.assertIn("Alex", question)
+        self.assertIn("?", question)
+        self.assertIn("Alex Chen", question)
+        self.assertIn("Alex Rivera", question)
+        self.assertEqual(self.http.calls, [])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
 
     def delivered_mail_review(self):
         self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
