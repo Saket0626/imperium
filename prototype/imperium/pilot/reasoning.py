@@ -29,6 +29,13 @@ Respond to the user's latest words in the same language. If they are sharing an 
 specific point briefly and let the conversation rest. If a request has an unclear reference, ask one focused
 question about that reference. Never propose, offer or claim external work. There are no tools in this turn.
 Use a single short sentence. Output JSON with action:null and the sentence in reply."""
+_GREETING = re.compile(
+    r"(?:hello|hi|hey|good (?:morning|afternoon|evening))(?:(?:,? +)vance)?[.!]?", re.IGNORECASE | re.ASCII
+)
+_GREETING_INSTRUCTION = (
+    "Vance greeting v1. Reply with one brief greeting in the user's language. "
+    "A greeting by itself is enough. No work claims. Set action to null."
+)
 SYSTEM = """You are Vance, one personal assistant across life, school and business.
 Respond conversationally and concisely for SMS. Use context across turns. Introduce yourself when appropriate.
 Never claim a message was delivered, an action completed, a source checked or a figure current without evidence.
@@ -251,6 +258,13 @@ def _reduced_messages(messages, history_start, retained, memories, latest):
     return reduced
 
 
+def _standalone_greeting(history):
+    if len(history) != 1 or type(history[0]) is not dict or history[0].get("role") != "user":
+        return False
+    text = history[0].get("content")
+    return type(text) is str and len(text) <= 40 and _GREETING.fullmatch(text.strip()) is not None
+
+
 class ChatReasoner:
     def __init__(
         self,
@@ -418,6 +432,19 @@ class ChatReasoner:
             if metrics is not None and type(metrics) is not dict:
                 raise ValueError()
             catalog, scope = _catalog_context(capabilities, catalog_capabilities)
+            greeting = (
+                local
+                and self.owns_session
+                and conversation_mode == "assistant"
+                and not memories
+                and calendar_reference is None
+                and _standalone_greeting(history)
+            )
+            reply_only = acknowledgment or greeting
+            if greeting:
+                # Keep the common prefix warm for the next work turn. The schema
+                # and parser admit no action from this opening.
+                capabilities, scope = {}, None
             prompt = (
                 _ACKNOWLEDGMENT
                 if acknowledgment
@@ -461,7 +488,7 @@ class ChatReasoner:
             # prefix. Keep the clock in its own host instruction, never in owner
             # content or a saved memory. The current owner turn remains last.
             latest = retained.pop() if retained and retained[-1]["role"] == "user" else None
-            if acknowledgment and latest is None:
+            if reply_only and latest is None:
                 raise ValueError()
             history_start = len(messages)
             messages.extend(retained)
@@ -474,7 +501,8 @@ class ChatReasoner:
                     }
                 )
             if not acknowledgment:
-                messages.append({"role": "system", "content": _clock_instruction(now, timezone)})
+                clock = _clock_instruction(now, timezone)
+                messages.append({"role": "system", "content": _GREETING_INSTRUCTION if greeting else clock})
             if calendar_reference is not None:
                 if conversation_mode != "assistant" or latest is None or "calendar.plan" not in capabilities:
                     raise ValueError("calendar-reference-outside-planning")
@@ -505,7 +533,7 @@ class ChatReasoner:
             request = {
                 "model": self.model,
                 "messages": _with_system_mode(messages, self.system_message_mode),
-                "max_tokens": min(self.max_tokens, 96) if acknowledgment else self.max_tokens,
+                "max_tokens": min(self.max_tokens, 96) if reply_only else self.max_tokens,
                 "temperature": 0.4,
                 "response_format": {
                     "type": "json_schema",

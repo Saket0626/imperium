@@ -9,6 +9,78 @@ candidate is faster but fails the work checks, so it is **not accepted or promot
 This increment adds measured diagnostics and optional template settings; ordinary
 conversation remains model-generated. Full goal/Batches A/B/C stay open.
 
+## Generate a standalone opening and keep the model ready for work
+
+The local assistant can give an initial standalone greeting a reply-only
+schema. It uses the selected wording profile and a short greeting instruction.
+The reply comes from the existing model. The opening preserves the common
+prompt prefix for the next turn and skips sending clock details. The code
+admits no action from that model response. A greeting with a request, prior
+dialogue, memory, or a calendar reference retains the ordinary path. Hosted
+adapters and Company keep their existing behavior.
+
+The unprimed tests explain why removing the common catalog from the whole
+opening is a poor trade on this CPU. Two full-catalog greetings hit the
+60-second deadline. Both substantive follow-ups completed once the slot
+became idle. The speculative short prompt produced both greetings in
+3.69 and 6.28 seconds, but both substantive follow-ups then hit the
+deadline while processing the uncached catalog. The short-prompt wheel is
+kept as lab evidence.
+
+The cache-preserving wheel and the original each ran two fresh starts of
+the same pinned CPU model with the same verified public startup slot. Each
+greeting was followed by either an ordinary factual question or an exact
+Gmail draft request.
+
+| Case | Original reply text | Cache-preserving reply text | Evaluated greeting prompt tokens |
+| --- | ---: | ---: | ---: |
+| Friend voice opening | 7.48 s | 8.14 s | 127 → 45 |
+| Butler text opening | 14.98 s | 11.42 s | 304 → 198 |
+| Factual question after the opening | 10.67 s | 9.97 s | — |
+| Exact Gmail draft after the opening | 17.72 s | 17.56 s | — |
+
+Both versions answered the question correctly and proposed the exact
+fixture recipient, subject and body. The updated follow-ups reused
+3,935 and 3,942 prompt tokens. The two timing observations are mixed.
+They establish the reduced prompt work, and both subsequent requests
+completed. The raw and restored runs all closed the owned wrappers and
+released the loopback port. The public startup seed's hash matched before
+and after both restored runs. No tool executor, audio, provider action,
+or spending was involved.
+
+The application fixture acknowledged a generated local voice greeting
+as played, then sent a substantive text. The text model call included
+the acknowledged greeting and used the full work schema. An action
+proposed by a nonconforming model during the greeting is rejected.
+The comparisons measure validated reply text. Acoustic latency and live
+handset and carrier acceptance remain open.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/voice-handoff-google-recheck/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/greeting-preserved-prefix/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -X utf8 -u .vance/probe-model-initial-greeting-restored.py .vance/NEW-greeting-restored-original
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -X utf8 -u .vance/probe-model-initial-greeting-restored.py .vance/NEW-greeting-restored-scoped
+& $python -m unittest -q test_pilot_reasoning test_pilot_readiness test_pilot_model_runtime test_pilot_model_gateway test_pilot_model_supervision test_pilot_supervision test_pilot_context_handoff
+& $python -m unittest -q test_pilot_profiles test_pilot_profile_threads test_pilot_reply_evidence test_pilot_local_voice test_pilot_voice_service test_pilot_voice_contention test_pilot_reply_benchmark test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_google_review test_pilot_revisions
+```
+
+The raw trials use `.vance/probe-model-initial-greeting.py` with the
+`voice-handoff-google-recheck` and `initial-model-greeting` wheels. Private
+results are in the `.vance/initial-greeting-*` directories. Two initial
+driver attempts stopped before launch while resolving the local endpoint
+port and synthetic capability envelope. The matched runs used the same
+case list and pinned artifacts.
+
+All 637 targeted packaged tests passed. The three focused tests passed
+in three repeated runs. Ruff, formatting, targeted mypy, compilation
+and dependency checks passed. All 160 runtime paths matched source.
+Owner runtime disabled, $0.
+
 ## Controlled local comparison
 
 Both models use six CPU threads, the existing pinned signed runtime, 8,192 context,

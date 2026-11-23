@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — generate a greeting without dropping the work prefix
+
+- An isolated first greeting uses the local model and the selected wording
+  profile with a reply-only schema. The shared prompt prefix stays available
+  for the next turn. Prior context and mixed requests use the full path.
+- In eight owned Qwen3-4B trials, the short cold prompt moved the timeout
+  from the greeting to the following request. The retained version used
+  fewer prompt tokens in both restored trials and completed the factual
+  answer and exact Gmail draft. Greeting times were mixed.
+- All 637 targeted packaged tests passed. Owner runtime disabled, $0.
+  Acoustic and live handset acceptance remain open.
+  See [model timing evidence](docs/voice-model-timing.md#generate-a-standalone-opening-and-keep-the-model-ready-for-work).
+
 ## Active increment — recheck spoken work from text
 
 - The first timely text on the route that received the voice handoff can

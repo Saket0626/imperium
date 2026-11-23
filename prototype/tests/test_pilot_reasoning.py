@@ -117,6 +117,72 @@ class ReasoningTests(unittest.TestCase):
         args = {**self.input, **changes}
         return self.reasoner.respond(**args)
 
+    def test_owned_local_openings_generate_profiled_replies_with_no_tools(self):
+        reasoner = ChatReasoner("http://127.0.0.1:8080/v1/chat/completions", "local-model")
+        self.addCleanup(reasoner.close)
+        for text, profile, channel in (
+            ("Hello!", "friend", "voice"),
+            ("Good evening, Vance.", "butler", "sms"),
+            ("Hi Vance", "robotic", "voice"),
+        ):
+            with self.subTest(text=text):
+                generated = {"reply": f"Model response in {profile} style.", "action": None}
+                with patch(
+                    "imperium.pilot.reasoning._stream_local", return_value=Response(generated)
+                ) as stream:
+                    result, _ = reasoner.respond(
+                        **(self.input | {"history": [{"role": "user", "content": text}]}),
+                        wording_profile=profile,
+                        channel=channel,
+                    )
+                self.assertEqual(result, generated)
+                request = stream.call_args.args[1]
+                prompt, instruction, user = request["messages"]
+                self.assertIn("Vance greeting v1", instruction["content"])
+                self.assertIn(f"wording profile v2: {profile}", prompt["content"])
+                with patch("imperium.pilot.reasoning._stream_local", return_value=Response()) as substantive:
+                    reasoner.respond(
+                        **(
+                            self.input
+                            | {
+                                "history": [
+                                    {"role": "user", "content": "How many sides does a hexagon have?"}
+                                ]
+                            }
+                        ),
+                        wording_profile=profile,
+                        channel=channel,
+                    )
+                self.assertEqual(prompt, substantive.call_args.args[1]["messages"][0])
+                self.assertEqual(user, {"role": "user", "content": text})
+                self.assertEqual(request["max_tokens"], 96)
+                self.assertEqual(
+                    request["response_format"]["json_schema"]["schema"]["properties"]["action"],
+                    {"anyOf": [{"type": "null"}]},
+                )
+
+    def test_greeting_path_rejects_actions_and_preserves_requests_with_context(self):
+        reasoner = ChatReasoner("http://127.0.0.1:8080/v1/chat/completions", "local-model")
+        self.addCleanup(reasoner.close)
+        action = {"name": "calendar.availability", "arguments": {"start": "now"}}
+        with patch(
+            "imperium.pilot.reasoning._stream_local", return_value=Response({"reply": "", "action": action})
+        ):
+            with self.assertRaisesRegex(ProviderError, "reasoning-invalid-response"):
+                reasoner.respond(**self.input)
+        for changes in (
+            {"history": [{"role": "user", "content": "Hi, check my calendar."}]},
+            {"history": [{"role": "user", "content": "Is it ready?"}, *self.input["history"]]},
+            {"memories": [{"key": "reply_context", "value": "fixture"}]},
+            {"history": [{"role": "user", "content": "Hey?"}]},
+        ):
+            with self.subTest(changes=changes):
+                with patch("imperium.pilot.reasoning._stream_local", return_value=Response()) as stream:
+                    reasoner.respond(**(self.input | changes))
+                request = stream.call_args.args[1]
+                self.assertIn(INSTRUCTION_VERSION, request["messages"][0]["content"])
+                self.assertIn("calendar.availability", request["messages"][0]["content"])
+
     def test_acknowledgment_has_only_latest_text_and_no_action_schema(self):
         text = "The garden club picked a time."
         context = dict(

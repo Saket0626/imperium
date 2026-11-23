@@ -16,7 +16,9 @@ from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.google import CAPABILITIES
 from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
+from imperium.pilot.reasoning import ChatReasoner
 from imperium.pilot.store import Store, encode, identity, utc
+from test_pilot_reasoning import Response
 
 
 PAYLOAD = {"to": "work@example.test", "subject": "Private plan", "body": "Draft seven."}
@@ -98,6 +100,33 @@ class ContextHandoffTests(unittest.TestCase):
                 (encode(receipt), action_id),
             )
         return action_id
+
+    def test_generated_first_voice_greeting_flows_into_substantive_text(self):
+        reasoner = ChatReasoner("http://127.0.0.1:8080/v1/chat/completions", "local-model")
+        self.pilot.reasoner = reasoner
+        self.addCleanup(reasoner.close)
+        opening = "Good to hear from you."
+        answer = "A hexagon has six sides."
+        replies = [Response({"action": None, "reply": reply}) for reply in (opening, answer)]
+        with patch("imperium.pilot.reasoning._stream_local", side_effect=replies) as stream:
+            spoken = self.voice("Hello, Vance.")
+            self.assertEqual(spoken["text"], opening)
+            self.assertTrue(self.session.acknowledge(spoken["generation"], len(opening), complete=True))
+            task = self.running("How many sides does a hexagon have?")
+            self.pilot._conversation(task)
+        self.assertEqual(stream.call_count, 2)
+        first, second = [call.args[1] for call in stream.call_args_list]
+        self.assertIn("Vance greeting v1", first["messages"][-2]["content"])
+        self.assertEqual(first["messages"][0], second["messages"][0])
+        self.assertEqual(
+            first["response_format"]["json_schema"]["schema"]["properties"]["action"],
+            {"anyOf": [{"type": "null"}]},
+        )
+        self.assertIn("gmail.send", second["messages"][0]["content"])
+        self.assertIn({"role": "assistant", "content": opening}, second["messages"])
+        self.assertEqual(self.store.task(task["id"])["result"]["reply"], answer)
+        with self.store.read_db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
 
     def test_normal_status_cannot_return_after_company_starts_on_sms(self):
         action_id = self.saved_receipt()

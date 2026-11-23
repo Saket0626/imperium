@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest greeting evidence in docs/voice-model-timing.md. Keep the shared
+  prompt prefix warm when generating a reply-only opening. A shorter
+  cold prompt displaced the timeout to the next work turn. Preserve
+  the owned model and profile settings. Owner disabled, $0.
+
 - Latest handoff recheck evidence in docs/current-work-status.md. An
   explicit Google recheck can verify the same spoken action through the
   first timely text on the delivered route. No approval or replay.
