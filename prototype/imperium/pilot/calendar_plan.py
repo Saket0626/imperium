@@ -33,6 +33,7 @@ GUEST_HANDOFF_VOICE = (
     'Say "text me instead" to answer the guest question in your text thread. '
     "Or repeat the full meeting request and include each guest's email address or specify no guests."
 )
+_HANDOFF_QUESTION_SECONDS = 900
 CALENDAR_HANDOFF_EVENTS = {
     CLOCK_QUESTION: "text_handoff_calendar_clock",
     PERIOD_QUESTION: "text_handoff_calendar_period",
@@ -1744,7 +1745,7 @@ def calendar_handoff_draft(db, account_id, event_id):
     if handoff is not None:
         expected = json.loads(handoff["calendar_handoff"])
         previous = source_turn(db, account_id, expected["event_id"])
-    if not previous or not 0 <= source["created"] - previous["created"] < 900:
+    if not previous or not 0 <= source["created"] - previous["created"] < _HANDOFF_QUESTION_SECONDS:
         return None
     recent = db.execute(
         "SELECT task_id,event,detail FROM activity WHERE account_id=? AND task_id=? "
@@ -1757,7 +1758,7 @@ def calendar_handoff_draft(db, account_id, event_id):
     return proof if expected is None or proof == expected else None
 
 
-def calendar_handoff_current(db, account_id, proof):
+def calendar_handoff_deadline(db, account_id, proof):
     question = proof.get("question", GUEST_QUESTION)
     original = source_turn(db, account_id, proof["event_id"])
     recent = db.execute(
@@ -1765,7 +1766,14 @@ def calendar_handoff_current(db, account_id, proof):
         "ORDER BY id DESC LIMIT 1",
         (account_id, question, proof["event_id"]),
     ).fetchone()
-    return _handoff_proof(db, account_id, original, recent, question) == proof
+    if _handoff_proof(db, account_id, original, recent, question) != proof:
+        return None
+    return original["created"] + _HANDOFF_QUESTION_SECONDS
+
+
+def calendar_handoff_current(db, account_id, proof, now):
+    deadline = calendar_handoff_deadline(db, account_id, proof)
+    return deadline is not None and now < deadline
 
 
 def clear_handoff_questions(db, account_id):
@@ -1819,7 +1827,7 @@ def _delivered_handoff_proof(db, account_id, source, original, recent, handoff, 
     if (
         not proof
         or json.loads(handoff["calendar_handoff"]) != proof
-        or not 0 <= source["created"] - original["created"] < 900
+        or not 0 <= source["created"] - original["created"] < _HANDOFF_QUESTION_SECONDS
         or not current_db(db, account_id, source["event_id"])
         or not current_db(db, account_id, handoff["id"])
     ):
@@ -1830,7 +1838,7 @@ def _delivered_handoff_proof(db, account_id, source, original, recent, handoff, 
         return proof
     if handoff["state"] in {"waiting", "running", "submitted", "uncertain", "delivered"}:
         retry = {key: proof[key] for key in ("event_id", "source_digest", "handoff_task_id")}
-        raise ClockAnswerBeforeDelivery(retry, original["created"] + 900)
+        raise ClockAnswerBeforeDelivery(retry, original["created"] + _HANDOFF_QUESTION_SECONDS)
     raise ProviderError(error)
 
 

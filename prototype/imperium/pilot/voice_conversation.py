@@ -13,7 +13,12 @@ from .profiles import (
     parse_preference_command,
     render_event,
 )
-from .store import VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE, encode, utc
+from .store import (
+    VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION,
+    VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE,
+    encode,
+    utc,
+)
 from . import contacts, revisions
 
 
@@ -176,6 +181,10 @@ def respond(
             return "The text was delivered. We can continue there.", None
         if state == "uncertain":
             return render_event("text_handoff_uncertain", preferences=preferences, channel="voice"), None
+        if state == VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION:
+            return render_event(
+                "text_handoff_question_unavailable", preferences=preferences, channel="voice"
+            ), None
         if state == VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE:
             return render_event(
                 "text_handoff_route_unavailable", preferences=preferences, channel="voice"

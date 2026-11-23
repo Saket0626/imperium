@@ -24,8 +24,9 @@ from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 from .contracts import Evidence, ProviderError
+from .profiles import render_event
 from .sqlite_reads import read_connection
-from .store import VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE
+from .store import VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION, VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE
 
 _ACCOUNT = re.compile(r"AC[0-9a-fA-F]{32}")
 _CALL = re.compile(r"CA[0-9a-fA-F]{32}")
@@ -606,6 +607,8 @@ class VoiceTurnAdapter(ABC):
                     return self._hangup("The text was delivered. We can continue there.")
                 # A concurrent result can keep the call open while the receipt arrives.
                 reply = _HANDOFF_UNCERTAIN_REPLY
+            elif decision == VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION:
+                reply = render_event("text_handoff_question_unavailable", channel="voice")
             elif decision == VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE:
                 reply = (
                     "The text was delivered. That thread is unavailable right now. We can stay on the call."

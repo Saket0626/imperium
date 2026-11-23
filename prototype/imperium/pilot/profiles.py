@@ -508,6 +508,11 @@ _EVENTS = {
         "robotic": "Text delivered. The thread is unavailable. We can continue here.",
         "friend": "The text was delivered. That thread is unavailable right now. We can keep talking here.",
     },
+    "text_handoff_question_unavailable": {
+        "butler": "The text was delivered. A fresh Calendar request is needed. We can continue on this call.",
+        "robotic": "Text delivered. A fresh Calendar request is needed. We can continue here.",
+        "friend": "The text was delivered. We'll need a fresh Calendar request. We can keep talking here.",
+    },
     "text_handoff_unavailable": {
         "butler": "That text thread is unavailable at the moment. We can continue on this call.",
         "robotic": "The text thread is unavailable. We can continue here.",

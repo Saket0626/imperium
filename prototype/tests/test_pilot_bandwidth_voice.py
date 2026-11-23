@@ -3458,7 +3458,7 @@ class BandwidthVoiceTests(unittest.TestCase):
             "from 2 PM to 2:30 PM America/Chicago and invite Joe."
         )
 
-    def gather_calendar_handoff(self, request):
+    def gather_calendar_handoff(self, request, *, delay_after_question=0):
         entry = self.authenticate()
         status, pending = self.follow(entry, text=request)
         self.assertEqual(status, "200 OK")
@@ -3466,11 +3466,13 @@ class BandwidthVoiceTests(unittest.TestCase):
         status, question = self.follow(ET.fromstring(pending).find("Redirect"))
         self.assertEqual(status, "200 OK")
         self.assertEqual((self.actions(), self.payloads), ([], []))
+        self.now += delay_after_question
         status, pending = self.follow(ET.fromstring(question).find("Gather"), text="Text me instead.")
         self.assertEqual(status, "200 OK")
         self.wait(2)
-        status, _ = self.follow(ET.fromstring(pending).find("Redirect"))
+        status, reply = self.follow(ET.fromstring(pending).find("Redirect"))
         self.assertEqual(status, "200 OK")
+        return ET.fromstring(reply).find("Gather")
 
     def stream_calendar_question_to_text(self, request):
         decoder = SpeechFixture({b"\xa0": request, b"\x92": "Text me instead."})
@@ -3633,6 +3635,101 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.pilot.sync_google_disconnect("owner")
         self.drain()
         self.assertEqual((self.payloads, self.actions(), http.create_count), ([], [], 0))
+
+    def test_gather_calendar_handoff_does_not_send_an_expired_question(self):
+        http, request = self.calendar_guest_voice_request()
+        self.runtime.max_call_seconds = self.runtime.adapter.max_call_seconds = 1200
+        self.gather_calendar_handoff(request, delay_after_question=898)
+        self.now += 2
+        self.drain()
+        self.assertEqual((self.payloads, self.actions(), http.calls), ([], [], []))
+
+    def test_legacy_calendar_handoff_rechecks_the_question_after_sms_reservation(self):
+        http, request = self.calendar_guest_voice_request()
+        self.runtime.max_call_seconds = self.runtime.adapter.max_call_seconds = 1200
+        self.gather_calendar_handoff(request, delay_after_question=898)
+        with self.store.db() as db:
+            operation = db.execute(
+                "UPDATE tasks SET expires=?,args=json_set(json_remove(args,'$.calendar_handoff'),"
+                "'$.calendar_guest_handoff',json_extract(args,'$.calendar_handoff')) "
+                "WHERE json_type(args,'$.calendar_handoff')='object' RETURNING id",
+                (self.now + 120,),
+            ).fetchone()[0]
+        prepare = self.store.prepare_sms
+
+        def prepare_then_expire(task, **options):
+            decision = prepare(task, **options)
+            self.assertTrue(decision["allowed"])
+            self.now += 2
+            return decision
+
+        with patch.object(self.store, "prepare_sms", prepare_then_expire):
+            self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(operation)["state"], "failed")
+        self.assertEqual((self.payloads, self.actions(), http.calls), ([], [], []))
+
+    def test_gather_calendar_handoff_late_delivery_keeps_the_call_open(self):
+        http, request = self.calendar_guest_voice_request()
+        self.runtime.max_call_seconds = self.runtime.adapter.max_call_seconds = 1200
+        watch = self.gather_calendar_handoff(request, delay_after_question=898)
+        self.assertTrue(watch.attrib["gatherUrl"].endswith("handoff=1"))
+        self.assertTrue(self.pilot.run_once())
+        [handoff] = self.payloads
+        self.now += 2
+        self.deliver(0)
+        self.assertEqual(self.store.task(handoff["tag"])["state"], "delivered")
+        status, reply = self.follow(watch, text="Speech timeout elapsed before transcription", digits="")
+        self.assertEqual(status, "200 OK")
+        resumed = ET.fromstring(reply).find("Gather")
+        self.assertIsNotNone(resumed, reply)
+        self.assertIn("fresh Calendar request", resumed.findtext("SpeakSentence"))
+        self.assertNotIn("handoff=1", resumed.attrib["gatherUrl"])
+        status, pending = self.follow(resumed, text="123 + 456")
+        self.assertEqual(status, "200 OK")
+        self.wait(3)
+        self.assertIn("579", self.follow(ET.fromstring(pending).find("Redirect"))[1])
+        self.assertEqual((len(self.payloads), self.actions(), http.calls), (1, [], []))
+
+    def test_stream_calendar_handoff_late_rcs_delivery_keeps_the_call_open(self):
+        http, request = self.calendar_guest_voice_request()
+        texts = self.rcs_review_route()
+        self.runtime.max_call_seconds = self.runtime.adapter.max_call_seconds = 1200
+        decoder = SpeechFixture({b"\xa0": request, b"\x92": "Text me instead.", b"\x93": "123 + 456"})
+        spoken = []
+
+        def synthesize(reply, token):
+            token.check()
+            spoken.append(reply["text"])
+            return b"\x17" * 320
+
+        with (
+            self.stream_speech(lambda: decoder, synthesize, simulated_source=True) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+        ):
+
+            def expect_audio(phrase):
+                frame = json.loads(client.recv(timeout=4))
+                self.assertEqual(frame["eventType"], "playAudio", frame)
+                self.assertIn(phrase, spoken[-1])
+
+            send(b"\xa0" * 2240 + b"\xff" * 7360)
+            expect_audio("guest question in your text thread")
+            send(b"\xff" * 4800)
+            self.now += 898
+            send(b"\x92" * 2240 + b"\xff" * 7360)
+            expect_audio("queued a text")
+            self.assertTrue(self.pilot.run_once())
+            self.assertEqual(len(texts), 1)
+            self.now += 2
+            self.rcs_review_delivery(texts, 0)
+            expect_audio("fresh Calendar request")
+            send(b"\xff" * 4800 + b"\x93" * 2240 + b"\xff" * 7360)
+            expect_audio("579")
+            stop_media()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        self.assertEqual((len(texts), self.payloads, self.actions(), http.calls), (1, [], [], []))
 
     def test_calendar_guest_handoff_reuses_a_repeat_but_stays_with_its_topic(self):
         http, request = self.calendar_guest_voice_request()

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Calendar handoff deadline evidence in docs/voice-text-handoff.md.
+  The original answer window controls text dispatch and the call's
+  handoff decision. Late receipt evidence stays intact and the caller
+  can continue on voice. Owner disabled, $0.
+
 - Latest first-attempt Bandwidth receipt evidence in docs/bandwidth-provider.md.
   Configured reservations and final request checks are recorded separately.
   An early callback cannot unlock a review, while an authorized ambiguous

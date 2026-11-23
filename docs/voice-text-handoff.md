@@ -11,7 +11,7 @@ playback acknowledged.
 The handoff is an explicit host control. It requires an enabled, provisioned
 account, the current authenticated turn and an allowed contact policy. A private
 company turn stays in its scope. The Store creates one outbox task per voice event
-with a two-minute deadline. The worker rechecks contact policy, account state,
+with a deadline of up to two minutes. The worker rechecks contact policy, account state,
 context and the active native grant before dispatch. The SMS provider keeps its
 configured usage limit. Ending playback leaves an accepted handoff queued.
 Other pending work keeps its own approval and execution state.
@@ -19,6 +19,47 @@ Other pending work keeps its own approval and execution state.
 Voice confirms queuing. The outbox then records provider submission and matching
 delivery separately. A missing route or denied contact gives a spoken fallback.
 The standalone browser lab has no message adapter.
+
+## Keep the original Calendar answer deadline during a handoff
+
+A Calendar clarification keeps the original request's 15-minute answer
+window when the caller says “text me instead.” Its text may have less than
+two minutes to send. The worker also checks the exact question and its
+deadline immediately before dispatch. Older queued tasks with a longer
+deadline get the same check.
+
+If a carrier reports delivery after the question closes, VANCE keeps the
+delivery receipt and asks for a fresh Calendar request on the call. Gather
+and streaming voice both stay open. No edit or new approval follows from
+that receipt.
+
+At `f4055de`, the fixture sent an expired question. It also sent a legacy
+question after the worker's reservation crossed the deadline. A late SMS
+receipt ended a fixture Gather call, and a late RCS receipt closed the
+streaming connection. The updated fixtures made no SMS submission for
+either expired send. Both calls continued through a new question after
+late delivery, with one text each and no Google Calendar requests. The
+RCS case made zero SMS fallback submissions.
+
+The exact wheel passed 650 targeted tests. All four deadline cases
+passed three additional packaged runs. Ruff, targeted typing,
+compilation and dependency checks passed. All 160 packaged runtime
+files matched source.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-handoff-window
+$wheel = (Get-Item .vance/wheels/calendar-handoff-window/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k handoff -k exact_review -k streamed_calendar_result -k voice_reconciliation -k bound_rcs test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_calendar_plan test_pilot_local_voice test_pilot_voice_service test_pilot_voice test_pilot_context_handoff test_pilot_profiles test_pilot_profile_threads test_pilot_reply_evidence
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_privacy test_pilot_revisions test_pilot_sms_parts
+```
+
+The evidence is indexed in `.vance/calendar-handoff-window-evidence.json`.
+These are authenticated local fixtures. The owner runtime stayed disabled
+and spending was $0. Actual carrier and handset acceptance remain open.
 
 ## Carry a Calendar time question into the text thread
 

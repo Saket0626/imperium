@@ -35,6 +35,7 @@ STYLE_PREVIEW_REFERENCE = (
 VOICE_HANDOFF_TTL = 120
 VOICE_HANDOFF_KEY = "voice-handoff:"
 VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE = "delivered-route-unavailable"
+VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION = "delivered-question-unavailable"
 APPROVAL_SECONDS = 600
 ACTION_EXPIRED_BEFORE_DISPATCH = "action-expired-before-dispatch"
 REVIEW_CONTACT_STALE = "review-contact-stale"
@@ -1527,7 +1528,12 @@ class Store:
         self, account_id, event_id, current, *, binding, messages_current=None, allow_new=True
     ):
         """Queue a single owner contact from an explicit normal voice turn."""
-        from .calendar_plan import CALENDAR_HANDOFF_EVENTS, GUEST_QUESTION, calendar_handoff_draft
+        from .calendar_plan import (
+            CALENDAR_HANDOFF_EVENTS,
+            GUEST_QUESTION,
+            calendar_handoff_deadline,
+            calendar_handoff_draft,
+        )
         from .policy import contact_decision
         from .presence import alias, current_db
         from .profiles import render_event
@@ -1594,13 +1600,18 @@ class Store:
                 else "text_handoff"
             )
             args = {"body": render_event(event, preferences=preferences), "voice_handoff": True}
+            expires = now + VOICE_HANDOFF_TTL
             if question:
+                deadline = calendar_handoff_deadline(db, account_id, question)
+                if deadline is None or deadline <= now:
+                    return None
+                expires = min(expires, deadline)
                 args["calendar_handoff"] = question
             if binding is not None:
                 args["messages_binding"] = binding
             task_id = self._enqueue(db, account_id, "sms", args, key)
             alias(db, account_id, event_id, task_id)
-            db.execute("UPDATE tasks SET expires=? WHERE id=?", (now + VOICE_HANDOFF_TTL, task_id))
+            db.execute("UPDATE tasks SET expires=? WHERE id=?", (expires, task_id))
             return "waiting"
 
     @staticmethod
@@ -1661,6 +1672,7 @@ class Store:
         return None
 
     def _voice_handoff_state(self, db, account_id, event_id, messages_current):
+        from .calendar_plan import calendar_handoff_current
         from .policy import contact_decision
         from .presence import current_db
 
@@ -1675,17 +1687,21 @@ class Store:
             return "unavailable"
         state, binding = row["state"], row["binding"]
         now = self.clock()
+        question = json.loads(row["calendar_handoff"] or "null")
+        question_unavailable = question and not calendar_handoff_current(db, account_id, question, now)
         if (state == "submitted" or (state == "running" and row["stage"] == "issuing")) and row[
             "expires"
         ] <= now:
             return "uncertain"
         if state in {"waiting", "running"} and row["stage"] != "issuing":
-            if row["expires"] <= now:
+            if row["expires"] <= now or question_unavailable:
                 return "expired"
             if not contact_decision(json.loads(row["preferences"]), now)["allowed"] or (
                 binding is not None and not (messages_current and messages_current(binding))
             ):
                 return "unavailable"
+        if state == "delivered" and question_unavailable:
+            return VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION
         if (
             state == "delivered"
             and binding is not None
@@ -2368,7 +2384,7 @@ class Store:
                 if handoff := arguments.get("calendar_handoff", arguments.get("calendar_guest_handoff")):
                     from .calendar_plan import calendar_handoff_current
 
-                    if not calendar_handoff_current(db, task["account_id"], handoff):
+                    if not calendar_handoff_current(db, task["account_id"], handoff, self.clock()):
                         return False
                 return self._repair_review_current(db, task["account_id"], row)
             if task["kind"] != "action":
@@ -2615,7 +2631,9 @@ class Store:
             if row["calendar_handoff"]:
                 from .calendar_plan import calendar_handoff_current
 
-                if not calendar_handoff_current(db, task["account_id"], json.loads(row["calendar_handoff"])):
+                if not calendar_handoff_current(
+                    db, task["account_id"], json.loads(row["calendar_handoff"]), self.clock()
+                ):
                     return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
             from .privacy import blocked
 

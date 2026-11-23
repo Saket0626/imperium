@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — keep Calendar handoffs within their answer window
+
+- The text for a Calendar clarification keeps the original answer
+  deadline. The worker rechecks the deadline again at dispatch, even
+  for older reservations.
+- A late delivery preserves its receipt and gives the caller a way to
+  restart the Calendar request on the call. The authenticated SMS
+  and RCS fixtures kept both calls open and made no Google Calendar
+  requests. See docs/voice-text-handoff.md.
+- The final package passed 650 targeted tests. All four deadline
+  cases passed three additional packaged runs.
+- Actual handset and call acceptance remain open. The owner runtime
+  stayed disabled and spending was $0.
+
 ## Active increment — bind Bandwidth review delivery to the send attempt
 
 - The configured SMS worker records its reservation before OAuth and
