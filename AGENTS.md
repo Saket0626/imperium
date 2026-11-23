@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest wording evidence in docs/wording-evaluation.md. Keep correction
+  guidance close to the current turn. Judge whether a change retains the
+  subject and goal of earlier advice, and assess the explanation of
+  uncertainty separately from tone. Preserve the exact previews and keep
+  the model outside approval and execution. Owner disabled, $0.
+
 - Latest verified home-send recovery in docs/company-offline-analogs.md.
   Restore only the exact terminal verified receipt for the current epoch
   and Google identity. Preserve its original observation time. An accepted

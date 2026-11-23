@@ -139,7 +139,7 @@ class ReasoningTests(unittest.TestCase):
                 request = stream.call_args.args[1]
                 prompt, instruction, user = request["messages"]
                 self.assertIn("Vance greeting v1", instruction["content"])
-                self.assertIn(f"wording profile v2: {profile}", prompt["content"])
+                self.assertIn(f"wording profile v3: {profile}", prompt["content"])
                 with patch("imperium.pilot.reasoning._stream_local", return_value=Response()) as substantive:
                     reasoner.respond(
                         **(
@@ -201,7 +201,7 @@ class ReasoningTests(unittest.TestCase):
         self.assertEqual(request["timeout"], (5, 10))
         prompt, latest = payload["messages"]
         self.assertIn("conversation reply v1", prompt["content"])
-        self.assertIn("wording profile v2: butler", prompt["content"])
+        self.assertIn("wording profile v3: butler", prompt["content"])
         self.assertNotIn("Current owner local date", prompt["content"])
         self.assertEqual(latest, {"role": "user", "content": text})
         action_schema = payload["response_format"]["json_schema"]["schema"]["properties"]["action"]
@@ -555,6 +555,8 @@ class ReasoningTests(unittest.TestCase):
         self.assertIn(self.input["now"], first[-2]["content"])
         self.assertIn("2026-11-16T01:00:00+00:00", second[-2]["content"])
         self.assertIn(self.input["timezone"], second[-2]["content"])
+        self.assertIn("Replace the owner's corrected detail", second[-2]["content"])
+        self.assertIn("relevant risk that remains", second[-2]["content"])
         self.assertNotIn("Current UTC:", first[0]["content"])
 
     def test_clock_placement_keeps_existing_history_and_content_bounds(self):

@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — keep the earlier advice through a correction
+
+- Versioned wording examples now give Butler, Robotic and Friend distinct
+  patterns for everyday advice. Current-turn instructions help the model
+  preserve the roles and goal of earlier advice after an owner correction.
+- In a signed RCS fixture with local Qwen, all three profiles applied the
+  correct detail and mentioned a remaining risk. The previous build
+  reversed all three corrections and gave absolute assurances. Two
+  updated explanations still misstated or obscured how the risk changes.
+  The styles remain similar in some turns. All 18 messages matched their
+  saved replies, and the trial generated zero actions or Google calls.
+- All 554 packaged checks passed. The owner runtime stayed disabled and
+  spending was $0. Bandwidth HTTP 403 and iPhone RCS handset evidence
+  remain open. See [wording replay](docs/wording-evaluation.md#replay-a-correction-and-an-uncertain-premise-on-signed-text).
+
 ## Active increment — restore a verified home send after worker loss
 
 - Startup can recover an exact saved Gmail verification for a home

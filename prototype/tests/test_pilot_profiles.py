@@ -44,10 +44,11 @@ class ProfileTests(unittest.TestCase):
                 self.assertTrue(output.endswith(detail))
                 outputs.append(output)
                 instruction = profile_instruction(prefs)
-                self.assertIn("v2: " + profile, instruction)
+                self.assertIn("v3: " + profile, instruction)
                 self.assertIn("completion without supporting receipts", instruction)
                 self.assertIn("current calendar evidence", instruction)
                 self.assertIn(PRESETS[profile]["tone_example"], instruction)
+                self.assertNotIn("?", PRESETS[profile]["tone_example"])
                 self.assertTrue(all(preview_profile(style) not in instruction for style in PRESETS))
             self.assertEqual(len(set(outputs)), 3)
 

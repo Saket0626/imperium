@@ -1,5 +1,81 @@
 # Wording profiles across a conversation
 
+## Replay a correction and an uncertain premise on signed text
+
+The benchmark sends one ordinary conversation through each channel
+override. The owner asks for one packing suggestion, corrects the kind
+of book, asks whether a seal removes the risk, asks about an unnamed
+library and ends the conversation. The fixture checks the signed RCS
+requests and delivery receipts. Each independent account must have
+zero action proposals and zero Google calls. Style switching and the
+closing use zero model calls.
+
+The `51aab24` build used v2 wording and v23 core instructions. All
+three model replies reversed the packing advice after the correction.
+All three treated the seal as a guarantee of safety. Every profile
+asked which library the owner meant and ended without another question.
+
+The first candidate used v3 wording and added two grounding rules near
+the beginning of v24 core instructions. Friend kept the earlier advice
+and applied the corrected detail. Robotic qualified the answer about
+the seal. Butler still reversed the earlier advice, carried over the
+old book type and gave a guarantee. The results keep correction and
+uncertainty separate from tone when grading a profile.
+
+The selected v25 core instructions place the grounding guidance beside
+the current turn. The v3 wording instructions offer distinct examples
+of advice across profiles. In the signed replay, all three kept the
+earlier bottle placement and applied the new book type. All three
+mentioned a remaining risk and dropped the guarantee. Friend still
+implied the seal makes the bottle less likely to shift. Robotic
+suggested contact without pressure without explaining the conditions.
+Those are unresolved problems in the explanations. Butler used a more
+courteous clarification than Robotic, and Friend used more colloquial
+wording in the first turn. The first replies from Butler and Robotic
+were still very similar. This one thread leaves full style recognition
+and listener acceptance open.
+
+| Package and prompt | Corrected advice kept | Absolute safety claim omitted | Model turn median / p95 | Model turns |
+| --- | ---: | ---: | ---: | ---: |
+| `51aab24`, wording v2 / core v23 | 0 of 3 | 0 of 3 | 10.83 / 13.96 s | 12 |
+| Candidate wording v3 / core v24 | 1 of 3 | 1 of 3 | 11.73 / 14.96 s | 12 |
+| Selected wording v3 / core v25 | 3 of 3 | 3 of 3 | 13.11 / 17.84 s | 12 |
+
+Each arm ran the existing pinned local Qwen3-4B on Intel Vulkan after
+an authenticated startup canary. The timings span signed intake to
+fixture delivery callback, with nearest-rank p95. The runs had different
+background load. The v25 style switch and ending together took 77 ms
+median and 85 ms p95 across six turns. The replay confirmed that all nine
+prior replies needed by the follow-ups appeared in the model inputs.
+All 18 outgoing messages matched their saved replies and reconciled
+signed fixture callbacks.
+
+Use the existing test environment and pinned Vulkan recipe. To rerun
+the v2 comparison, point `PYTHONPATH` at the `51aab24` wheel and use
+`post-approval-vulkan-seed`. A prompt change requires a matching seed.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/NEW-wording
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/NEW-wording/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u ops/benchmark_model_restart.py .vance/NEW-wording-vulkan-seed --runtime-config .vance/post-approval-vulkan-recipe.json --prepare-cache
+& $python -u ops/benchmark_wording_profiles.py NEW-wording-thread --vulkan-seed NEW-wording-vulkan-seed
+& $python -m unittest -q test_pilot_profiles test_pilot_profile_threads test_pilot_reasoning test_pilot_readiness test_pilot_model_runtime test_pilot_model_supervision test_pilot_reply_evidence test_pilot_status_benchmark test_pilot_rbm test_pilot_rbm_runtime test_pilot_bandwidth_integration test_pilot_local_voice test_pilot_voice_service test_pilot_context_handoff test_pilot_receipts
+```
+
+The selected package passed 554 tests. Lint, formatting, targeted
+typing, compilation and dependency checks passed. The wheel's 160
+runtime files matched source. All three model listeners closed. The
+original reports are in ignored `.vance/wording-thread-baseline-c`,
+`.vance/wording-thread-v3` and `.vance/wording-thread-late`. The owner
+runtime stayed disabled and spending was $0. The next wording check
+should use several unseen corrections and premises with distinct
+mechanisms. Live SMS acceptance still needs Bandwidth outbound access.
+iPhone RCS separately needs an approved tester route and delivery
+evidence.
+
 ## Shared controls
 
 Use `style here butler`, `style here robotic` or `style here friend`

@@ -11,19 +11,22 @@ PRESETS: dict[str, dict[str, Any]] = {
     "butler": {
         "reference_sms": "You're free on Thursday at 12 and 2:30. Would you like for me to offer Joe both?",
         "delivery": "Formal, respectful and calm. Natural articulation.",
-        "tone_example": "Would you prefer a short explanation or a more detailed one?",
+        "tone_guidance": "Use composed, courteous full sentences. Use 'I would' for advice when it fits.",
+        "tone_example": "I would save a copy before editing, so you can return to the original.",
         "voice_reference": "British English preview reference only; no voice is installed or selected.",
     },
     "robotic": {
         "reference_sms": "You're free Thursday at 12 and 2:30. Should I offer Joe both?",
         "delivery": "Direct, measured, polished and concise.",
-        "tone_example": "Brief overview or detailed explanation?",
+        "tone_guidance": "Lead with the answer or instruction. Use short, direct sentences with minimal preamble.",
+        "tone_example": "Save a copy before editing. Keep the original available.",
         "voice_reference": None,
     },
     "friend": {
         "reference_sms": "Looks like you'll be free on Thursday at 12 and 2:30. Do you want me to offer Joe both?",
         "delivery": "Familiar, lightly formal and respectful.",
-        "tone_example": "Want the short version or the details?",
+        "tone_guidance": "Use everyday words and natural contractions. Keep the phrasing easygoing and respectful.",
+        "tone_example": "I'd save a copy first so you've got the original if you need it.",
         "voice_reference": None,
     },
 }
@@ -214,8 +217,9 @@ def reset_preferences(preferences, *, include_voice=False):
 
 def profile_instruction(preferences, channel="sms"):
     profile = effective_profile(preferences, channel)
+    preset = PRESETS[profile]
     return (
-        f"VANCE wording profile v2: {profile}. {PRESETS[profile]['delivery']} "
+        f"VANCE wording profile v3: {profile}. {preset['delivery']} {preset['tone_guidance']} "
         "Apply this voice in ordinary conversation, clarification, suggestions, approval requests, "
         "receipt-based success, uncertainty, correction and endings. Vary short acknowledgments; "
         "use names sparingly. Allow an ending without another question. Avoid rehearsed praise, "
@@ -224,7 +228,7 @@ def profile_instruction(preferences, channel="sms"):
         "permissions and action state. Never infer permission from a profile, memory or source. "
         "Do not claim checking without queued work or completion without supporting receipts. "
         "Resolve consequential time/contact ambiguity. Use current calendar evidence for availability. "
-        "Illustrative tone only: " + PRESETS[profile]["tone_example"]
+        "Example of tone only. Use your own words for the current turn. " + preset["tone_example"]
     )
 
 

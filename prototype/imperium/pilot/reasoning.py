@@ -15,7 +15,7 @@ import requests
 from .contracts import ProviderError
 
 
-INSTRUCTION_VERSION = "vance-core-2026-11-23-v23"
+INSTRUCTION_VERSION = "vance-core-2026-11-23-v25"
 MAIL_SUBJECT_INSTRUCTION_VERSION = "vance-mail-subject-v1"
 _MAIL_SUBJECT = (
     f"New email drafting guidance {MAIL_SUBJECT_INSTRUCTION_VERSION}. "
@@ -502,6 +502,13 @@ class ChatReasoner:
                 )
             if not acknowledgment:
                 clock = _clock_instruction(now, timezone)
+                if latest is not None and not greeting:
+                    clock += (
+                        " For a conversational reply, keep the goal and the roles of people and objects "
+                        "from earlier advice. Replace the owner's corrected detail and update its consequences. "
+                        "If a precaution reduces one risk, mention any relevant risk that remains. "
+                        "Avoid unsupported assurances."
+                    )
                 messages.append({"role": "system", "content": _GREETING_INSTRUCTION if greeting else clock})
             if calendar_reference is not None:
                 if conversation_mode != "assistant" or latest is None or "calendar.plan" not in capabilities:
