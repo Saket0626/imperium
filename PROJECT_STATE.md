@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Active increment — keep conditional sends pending for exact review
+
+- An explicit hold requires exact review even when a standing grant
+  covers the recipient. The worker checks the same request before issuing
+  an older queued action. One trailing hold preserves literal mail fields.
+- Signed SMS and RCS fixtures caught an early send and loss of a literal
+  body in the previous package. The updated runtime verified the exact
+  Gmail fields after fresh approval and one write per fixture operation.
+- Two signed RCS rehearsals with local Qwen recalled the corrected name,
+  held the draft through premature approval and sent one exact fixture
+  message each after the review was delivered and freshly approved.
+- All 623 targeted packaged tests passed. Five focused cases passed three
+  repeated runs.
+- The original 24-case direct replay passed 20 critical checks. Both
+  ambiguous-contact attempts guessed an address. The production-catalog
+  signed contact case is the next model check. See [model replay](docs/batch-a-evidence.md#recheck-the-original-dialogue-cases-with-the-current-model-instructions).
+- Owner disabled, $0. Handset delivery still needs provider send access.
+  See [conditional mail evidence](docs/mail-recipient-review.md#hold-a-send-while-the-owner-decides).
+
 ## Active increment — discard replies from a replaced local model
 
 - Text and voice now require the same verified inference generation from

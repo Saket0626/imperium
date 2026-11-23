@@ -72,9 +72,27 @@ _MAIL_LITERAL = re.compile(
     rf"(?:{_DIRECT_MAIL_PREFIX}|{_DRAFT_MAIL_PREFIX})(?:(?P<address>{_MAIL_ADDRESS})|{MAIL_ALIAS})\s+with\s+"
     rf"(?:(?:exact\s+)?subject\s+(?P<subject>{_MAIL_QUOTED_VALUE})"
     rf"(?:\s+and\s+(?:exact\s+)?body\s+(?P<body>{_MAIL_QUOTED_VALUE}))?"
-    rf"|(?:exact\s+)?body\s+(?P<body_only>{_MAIL_QUOTED_VALUE}))"
-    r"(?:\s+now|[.!]\s+save (?:it|this) for (?:my )?(?:review|approval))?[.!?]?",
+    rf"|(?:exact\s+)?body\s+(?P<body_only>{_MAIL_QUOTED_VALUE}))",
     re.IGNORECASE | re.DOTALL,
+)
+_MAIL_LITERAL_END = re.compile(
+    r"(?:\s+now|[.!]\s+save (?:it|this) for (?:my )?(?:review|approval))?[.!?]?",
+    re.IGNORECASE,
+)
+_REVIEW_HOLD = re.compile(
+    r"\b(?:hold off|wait until|wait for my (?:go[- ]ahead|green light|say[- ]so)|"
+    r"only (?:after|once|when)|not (?:before|until))\b"
+    r"|\b(?:after|once|when|until) i(?:['’]ve| have)?\s+"
+    r"(?:say (?:yes|go ahead)|(?:see|seen|review(?:ed)?|check(?:ed)?|approv(?:e|ed)|confirm(?:ed)?)\b|"
+    r"look(?:ed)? (?:it |this |that )?over\b)",
+    re.IGNORECASE,
+)
+# A standalone hold can follow an exact draft. A second instruction may change
+# the payload, so leave compound requests to model interpretation and review.
+_MAIL_REVIEW_HOLD_END = re.compile(
+    rf"[\s.,;!?]*(?:but\s+)?(?:{_REVIEW_HOLD.pattern})"
+    r'(?:(?!\b(?:and|but|instead)\b)[^.,;!?"“”\n])*[.!?]?',
+    re.IGNORECASE,
 )
 
 
@@ -130,8 +148,12 @@ def owner_names_mail_destination(text, recipient):
 
 def owner_mail_literals(text: str) -> dict[str, str]:
     """Preserve a literal address and quoted payload in a bounded owner mail request."""
-    match = _MAIL_LITERAL.fullmatch(text.strip())
+    text = text.strip()
+    match = _MAIL_LITERAL.match(text)
     if not match:
+        return {}
+    remainder = text[match.end() :]
+    if not _MAIL_LITERAL_END.fullmatch(remainder) and not _MAIL_REVIEW_HOLD_END.fullmatch(remainder):
         return {}
     fields = {"to": match["address"]} if match["address"] is not None else {}
     for name, quoted in (("subject", match["subject"]), ("body", match["body"] or match["body_only"])):
@@ -150,7 +172,7 @@ def explicit_review_only(text):
     if type(text) is not str:
         return True
     instructions = unquoted_instructions(text).casefold()
-    if re.search(
+    if _REVIEW_HOLD.search(instructions) or re.search(
         r"\b(?:do not|don't|don’t|never)\s+send\b|\b(?:for|pending|awaiting)\s+(?:(?:my|your|owner|explicit)\s+)?(?:review|approval|confirmation)\b|\blet me (?:review|approve)\b|\bshow me (?:before|first)\b",
         instructions,
     ):

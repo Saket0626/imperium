@@ -1,5 +1,59 @@
 # Recipient evidence for standing mail grants
 
+## Hold a send while the owner decides
+
+The existing exact approval policy now recognizes explicit holds such as
+“only after”, “hold off”, and “wait for my go-ahead” in the authenticated
+request. The task stays proposed even when a standing grant covers the
+recipient. A legacy queued task is rechecked using its saved request before
+dispatch. The owner can approve the exact review once ready. The hold does
+not create a schedule or monitor the requested condition.
+
+Quoted mail content stays literal. A single trailing hold keeps any exact
+recipient, subject and body recognized in the original request. Compound
+requests with a later instruction go through model interpretation and review
+so the first quoted values cannot override that instruction.
+
+The previous packaged worker sent through the Gmail fixture on a direct
+SMS containing “only after I say yes” and on a reopened waiting task
+containing “wait for my go-ahead.” A signed RCS test also showed that the
+previous package lost the quoted body when a separate hold followed it.
+The updated worker made zero Gmail requests until approval. Its RCS
+review showed the literal body and rejected approval sent before delivery.
+A fresh approval produced one verified fixture send. The tests compare the
+actual fixture mailbox fields and replay the approval. The immediate-send
+and quoted-text controls retain their existing behavior.
+
+Two signed RCS threads used the pinned local Qwen3-4B and the current
+runtime catalog with Butler and Friend. Both recalled the workshop's
+corrected name. Qwen produced the exact requested draft in both threads.
+Signed intake to review took 19.69 and 19.14 s. Each fixture recorded zero
+Gmail writes after the hold and after a premature approval, then one exact
+write after delivery and a fresh approval. A duplicate did not resend it.
+The first harness attempt resolved the wrong task key after producing a
+held Butler draft. It is preserved with zero fixture writes. The completed
+rerun resolves the action from the actual RCS review. The local model
+listener closed. Both RCS and Gmail effects were fixtures on this run.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/conditional-draft-review-final
+$wheel = (Get-Item .vance/wheels/conditional-draft-review-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k conditional_send -k compound_hold -k restrictive_and_quoted test_pilot_draft_review test_pilot_rbm
+& $python -m unittest -q test_pilot_policy test_pilot_draft_review test_pilot_google test_pilot_google_review test_pilot_service test_pilot_bandwidth_integration test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_local_voice test_pilot_voice_service test_pilot_privacy test_pilot_revisions test_pilot_context_handoff
+& $python -u .vance/probe-signed-conditional-draft.py .vance/NEW-signed-conditional-draft
+```
+
+Reports are indexed in `.vance/conditional-draft-review-evidence.json`.
+All 623 targeted packaged tests passed and five focused cases passed three
+repeated runs. Ruff, targeted typing, compilation and dependency checks
+passed. All 160 packaged runtime files matched source. The owner database
+and configuration matched their recorded digests. The owner runtime stayed
+disabled and spending was $0. The actual handset round trip still depends
+on Bandwidth send authorization.
+
 A standing Gmail grant defines which addresses VANCE may use. The authenticated
 request identifies the destination for the current message. A model proposal can
 use a standing grant for a direct send when the proposed address matches the

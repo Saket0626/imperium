@@ -368,6 +368,43 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(self.store.task(self.requests[-1][0])["result"]["transport"], "RCS")
         self.assertFalse(self.sms_attempts)
 
+    def test_conditional_send_keeps_the_literal_draft_and_needs_delivered_review(self):
+        pay = dict(fixtures.PAYLOAD, body='Please use "v2" of the slides.')
+        self.store.grant("owner", "gmail.send", {"to": pay["to"]}, self.now + 1200)
+        self.plan = {
+            "action": {"name": "gmail.send", "arguments": dict(pay, body="Send the slides now.")},
+            "reply": "",
+        }
+        text = (
+            f"Send an email to {pay['to']} with exact subject {json.dumps(pay['subject'])} "
+            f"and exact body {json.dumps(pay['body'])}. Hold off until I've seen it."
+        )
+        self.assertEqual(self.incoming("hold-draft", text), "accepted")
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        review, review_text = self.requests[-1]
+        action = self.store.task(review)["sms_review_action"]
+        self.assertIn(json.dumps(pay["body"]), review_text)
+        saved = self.store.task(action)
+        self.assertEqual(saved["state"], "proposed")
+        self.assertEqual(saved["args"]["arguments"], pay)
+        self.assertTrue(saved["args"]["approval_required"])
+        self.assertEqual(self.incoming("early-approval", f"APPROVE {action}"), "accepted")
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("confirmed", f"APPROVE {action}"), "accepted")
+        self.assertEqual(self.incoming("confirmed", f"APPROVE {action}"), "duplicate")
+        self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        message = self.http.parsed("sent1")
+        self.assertEqual(str(message["To"]), pay["to"])
+        self.assertEqual(str(message["Subject"]), pay["subject"])
+        self.assertEqual(message.get_content().rstrip("\r\n"), pay["body"])
+        self.assertFalse(self.sms_attempts)
+
     def delivered_mail_review(self):
         self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
         self.assertEqual(

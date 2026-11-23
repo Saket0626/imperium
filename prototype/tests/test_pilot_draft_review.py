@@ -14,7 +14,7 @@ from imperium.pilot.cli import main
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.google import CAPABILITIES, GMAIL_URL, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.local_voice import LocalVoiceSession
-from imperium.pilot.policy import explicit_review_only
+from imperium.pilot.policy import explicit_review_only, owner_mail_literals
 from imperium.pilot.service import Application
 from imperium.pilot.store import Store, identity
 from test_pilot_google import GoogleHTTP
@@ -193,6 +193,12 @@ class DraftReviewTests(unittest.TestCase):
             "Do not send it",
             "Send it pending confirmation",
             "Draft and send it for approval",
+            "Send it only after the quote arrives.",
+            "Send that once I say yes.",
+            "Send this, but hold off until tomorrow.",
+            "Send the invitation after I review it.",
+            "Send the invitation when I've looked it over.",
+            "Send that, but wait for my go-ahead.",
         ):
             with self.subTest(text=text):
                 self.assertTrue(explicit_review_only(text))
@@ -202,10 +208,20 @@ class DraftReviewTests(unittest.TestCase):
             "Send an email with body “draft this for approval”",
             "Draft and send this email now",
             "Send this now",
+            'Send an email with body "Only after I say yes."',
+            'Send an email with body "Please hold off until tomorrow."',
         ):
             with self.subTest(text=text):
                 self.assertFalse(explicit_review_only(text))
         self.assertFalse(self.store._owner_review_only("calendar.availability", "Draft an email"))
+
+    def test_compound_hold_with_a_later_edit_does_not_lock_earlier_literal(self):
+        text = 'Send an email to alex@example.test with body "Friday.". Hold off until I confirm'
+        self.assertEqual(owner_mail_literals(text)["body"], "Friday.")
+        for tail in (". Change the body to Saturday.", " and change the body to Saturday."):
+            with self.subTest(tail=tail):
+                self.assertEqual(owner_mail_literals(text + tail), {})
+                self.assertTrue(explicit_review_only(text + tail))
 
 
 class RecipientReviewTests(unittest.TestCase):
@@ -250,6 +266,37 @@ class RecipientReviewTests(unittest.TestCase):
         self.assertEqual(str(sent["To"]), self.arguments["to"])
         self.assertEqual(str(sent["Subject"]), self.arguments["subject"])
         self.assertEqual(sent.get_content().rstrip("\r\n"), self.arguments["body"])
+
+    def test_conditional_send_requires_approval_even_with_a_standing_grant(self):
+        text = "Email alex@example.test that the slides are ready, but only after I say yes."
+        task = self.propose(text, 2)
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(task["state"], "proposed")
+        self.assertTrue(task["args"]["approval_required"])
+        self.assertEqual(self.post("APPROVE " + task["id"], 3), "200 OK")
+        self.drain()
+        self.assertEqual(self.post("APPROVE " + task["id"], 3), "200 OK")
+        self.drain()
+        self.assert_one_exact_send()
+
+    def test_conditional_send_is_rechecked_after_reopening_an_old_waiting_task(self):
+        task = self.propose("Email alex@example.test saying the slides are ready. Wait for my go-ahead.", 2)
+        arguments = dict(task["args"])
+        arguments.pop("approval_required", None)
+        arguments.pop("review_policy", None)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='waiting',args=?,action_digest=NULL WHERE id=?",
+                (json.dumps(arguments), task["id"]),
+            )
+        self.store = Store(self.path, clock=self.clock)
+        self.pilot = self.make_pilot(self.store)
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.connector = self.google
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.store.task(task["id"])["state"], "failed")
 
     def test_mismatched_granted_recipient_needs_exact_approval(self):
         task = self.propose("Send an email to riley@example.test with body The slides are ready.", 2)

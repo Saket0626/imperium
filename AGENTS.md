@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest conditional mail evidence in docs/mail-recipient-review.md.
+  Explicit holds require exact owner review against standing grants.
+  Apply the same check before dispatch of older queued tasks. Owner disabled,
+  $0.
+
 - Latest buffered model result evidence in docs/inference-readiness.md.
   Bind managed replies to the same verified generation across model
   recovery. Start the supervisor and managed clients from the same package.

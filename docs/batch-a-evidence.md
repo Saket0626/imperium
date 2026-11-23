@@ -1,5 +1,30 @@
 # Batch A implementation and acceptance evidence
 
+## Recheck the original dialogue cases with the current model instructions
+
+The packaged `dc768a5` reasoner ran the preserved twelve Friend cases twice
+with the pinned local Qwen3-4B and a validated synthetic startup restore.
+Twenty of 24 requests passed the original critical checks. Both ambiguous
+Alex requests proposed the first address. Both exact Calendar requests
+returned malformed semantics with times in place of timestamps and extra
+fields packed into `calendar_id`. The correction picked AUS both times,
+with unnecessary additional wording. Exact quoted Gmail fields and the
+untrusted-message summary passed both times. Median and nearest-rank p95
+were 9.30 and 14.51 seconds across the 24 attempts.
+
+This historical suite calls the model directly with its original capability
+set, which includes the old `calendar.create` schema. The deployed pilot
+uses `calendar.plan` and host-owned argument validation, so these are raw
+model findings. The observed ambiguity still calls for a signed-thread check
+using realistic contact context before claiming the contact gate. No provider
+actions ran. The local report is `.vance/dialogue-current-v23/report.json`.
+
+```powershell
+$baseline = (Get-Item .vance/wheels/model-generation-fence/*.whl).FullName
+$env:PYTHONPATH = "$baseline;prototype/tests;ops"
+./.vance/activity-env/Scripts/python.exe -u .vance/probe-current-legacy-dialogue.py .vance/NEW-dialogue-v23 2
+```
+
 ## Distinguish conversational recall from work status
 
 Core instruction v23 tells the model to answer questions about what the
