@@ -344,6 +344,45 @@ final passing runs. Next, measure the same turn over an approved microphone
 and compare it with observed handset playback and verified follow-up text
 when the carrier route can be exercised.
 
+### Give the saved Calendar result after the current reply
+
+The private browser session can show the verified result of the availability
+check it is following. If the worker finishes during a side question, the
+answer goes first. With **Speak work updates** enabled, the browser waits
+for ordinary reply speech to finish and requests a fresh playback grant for
+the same action and turn. The host rechecks the exact provider window and
+saved receipt. A changed or withdrawn result loses its grant and the browser
+clears the offer. Stop retires the notice while the approved action can
+continue. The work update stays outside the saved conversation.
+
+The previous wheel at `3f1a765` completed the check and saved a result
+without announcing it in the browser. Four packaged cases used the production
+Google connector with held fixture responses and authenticated SMS review and
+approval. The browser showed three results about 0.94–0.99 seconds after
+fixture release. One waited until the side answer was ready. One was withdrawn
+before playback when the saved fixture lost its provider window. Stop kept
+the fourth case quiet. Each case verified one Calendar read and a matching
+fixture text. A stale request and duplicate playback request were refused.
+
+A separate speech fixture completed the same read while a synthetic question
+was arriving. Real Vosk recognized the question, then the browser received the
+answer and the saved busy window. Windows SAPI rendered the optional update,
+and offline recognition read back “busy from nine to ten.” Speech input was
+synthetic, and playback timing and owner hearing remain open. Phone voice
+continues to use its existing work-progress path and text fallback.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/browser-calendar-result
+$python = '.\.vance\activity-env\Scripts\python.exe'
+& $python .vance/probe-browser-calendar-result.py baseline
+& $python .vance/probe-browser-calendar-result.py wheel
+& $python .vance/probe-browser-result-spoken.py final settled
+```
+
+Reports and package hashes are listed in
+`.vance/browser-calendar-result-evidence-index.json`. The owner runtime stayed
+disabled, the earlier Bandwidth evidence was preserved, and spending was $0.
+
 ## Interruption followed by a Calendar correction
 
 The previous revision intake missed the transcript “wait actually

@@ -640,6 +640,128 @@ class LocalVoiceTests(unittest.TestCase):
         self.assertEqual(self.session.work_progress(work), (False, None))
         self.assertEqual(self.store.task(target)["state"], "running")
 
+    def save_calendar_result(self, action, **changes):
+        arguments = self.store.task(action)["args"]["arguments"]
+        receipt = {
+            "provider": "google",
+            "operation": "calendar.availability",
+            "external_id": None,
+            "verified": True,
+            "retrieved_at": utc(self.now),
+            "data": {
+                "time_min": arguments["time_min"],
+                "time_max": arguments["time_max"],
+                "coverage": "selected-calendars-only",
+                "provider_window": {key: arguments[key] for key in ("time_min", "time_max")},
+                "calendars": {"primary": {"busy": []}},
+            },
+        }
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET state='verified',result=? WHERE id=?", (encode(receipt | changes), action)
+            )
+
+    def test_foreground_calendar_result_rejects_unusable_receipts_and_cancelled_work(self):
+        from imperium.pilot.google import CAPABILITIES
+
+        self.pilot.capabilities = CAPABILITIES
+        reply = self.turn("When am I free tomorrow from 9 AM to 10 AM?")
+        action = reply["action_id"]
+        work = _WorkProgress(reply["generation"], None, self.session.event_id, action)
+        for changes in (
+            {"verified": False},
+            {"retrieved_at": utc(self.now - 1)},
+            {"data": {"coverage": "selected-calendars-only"}},
+        ):
+            with self.subTest(changes=changes):
+                self.save_calendar_result(action, **changes)
+                self.assertEqual(self.session.work_progress(work, include_result=True), (False, None))
+        self.save_calendar_result(action)
+        watching, offered = self.session.work_progress(work, include_result=True)
+        self.assertTrue(watching)
+        self.assertIn("No busy time was returned", offered.message)
+        with self.store.db() as db:
+            db.execute(
+                "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
+                ("owner", action, "cancellation-requested", "{}", self.now),
+            )
+        self.assertEqual(self.session.work_progress(work, include_result=True), (False, None))
+
+    def test_loopback_calendar_result_follows_progress_and_rechecks_the_saved_receipt(self):
+        from imperium.pilot.google import CAPABILITIES
+        from imperium.pilot.local_voice import WORK_PROGRESS_PROTOCOL, WORK_RESULT_PROTOCOL
+
+        try:
+            from websockets.sync.client import connect
+            from websockets.sync.server import serve
+        except ImportError:
+            self.skipTest("optional voice-lab dependency not installed")
+
+        self.pilot.capabilities = CAPABILITIES
+        lab = BrowserVoiceLab(self.pilot, "owner", port=0)
+        with (
+            patch("imperium.pilot.local_voice.WORK_PROGRESS_SECONDS", 0),
+            serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server,
+        ):
+            port = server.socket.getsockname()[1]
+            lab.port, lab.origin = port, f"http://127.0.0.1:{port}"
+            serving = threading.Thread(target=server.serve_forever)
+            serving.start()
+            try:
+                with connect(f"ws://127.0.0.1:{port}/session", origin=lab.origin, proxy=None) as wire:
+
+                    def send(**frame):
+                        wire.send(json.dumps(frame))
+
+                    def receive(expected):
+                        frame = json.loads(wire.recv(timeout=3))
+                        self.assertEqual(frame["type"], expected, frame)
+                        return frame
+
+                    def turn(text, request):
+                        send(type="text", text=text, request=request)
+                        receive("turn")
+                        return receive("reply")
+
+                    send(
+                        token=lab.token,
+                        work_progress_protocol=WORK_PROGRESS_PROTOCOL,
+                        work_result_protocol=WORK_RESULT_PROTOCOL,
+                    )
+                    self.assertTrue(receive("ready")["work_results"])
+                    original = turn("When am I free tomorrow from 9 AM to 10 AM?", "1" * 24)
+                    action = original["action_id"]
+                    with self.store.db() as db:
+                        db.execute(
+                            "UPDATE tasks SET state='running',lease='fixture',lease_until=? WHERE id=?",
+                            (self.now + 60, action),
+                        )
+                    self.assertEqual(receive("work-progress")["action_id"], action)
+                    side = turn("What is a workshop?", "2" * 24)
+                    self.assertEqual(side["work_action_id"], action)
+                    self.save_calendar_result(action)
+                    outcome = receive("work-result")
+                    binding = {key: outcome[key] for key in ("generation", "request", "action_id")}
+                    self.assertEqual(
+                        binding,
+                        {"generation": side["generation"], "request": side["request"], "action_id": action},
+                    )
+                    self.assertIn("No busy time was returned", outcome["message"])
+                    send(type="prepare-work-result", **(binding | {"generation": original["generation"]}))
+                    send(type="prepare-work-result", **binding)
+                    self.assertEqual(receive("work-result-playback")["message"], outcome["message"])
+                    send(type="prepare-work-result", **binding)
+                    self.now += 1
+                    self.save_calendar_result(action)
+                    self.assertIsNone(receive("work-result")["message"])
+                    self.assertFalse(
+                        any(outcome["message"] == row["content"] for row in self.store.history("owner"))
+                    )
+            finally:
+                server.shutdown()
+                serving.join(3)
+                self.assertTrue(lab.idle.wait(3))
+
     def test_loopback_work_update_follows_side_question_after_playback_interruption(self):
         from imperium.pilot.local_voice import WORK_PROGRESS_PROTOCOL
 

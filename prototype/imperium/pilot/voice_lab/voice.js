@@ -17,7 +17,7 @@ let priorityPending=null,browserMute=false,browserMuteRequest=null,crewPriorityC
 let activitySamples=[];
 let endpointEnabled=false,endpointSamples=[];
 let replyPresentation=false;
-let workProgressTarget=null,workUtterance=null,workSpeechSupported=false,watchTalkAt=-Infinity;
+let workProgressTarget=null,workUtterance=null,workSpeechSupported=false,workResultsSupported=false,watchTalkAt=-Infinity;
 let homeScope=null,homeRequest=null,homeDraft=null,homeOffset=0;
 let companyScope=0,availability=null;
 const sampleClocks=new WeakMap();
@@ -114,7 +114,7 @@ function prepareWorkSpeech(){
   if(!target?.eligible||target.preparedAt!==null||now-target.offeredAt>8000||!workVoice())return;
   target.preparedAt=now;
   sample.work_notice_to_check_ms=elapsed(now,target.offeredAt);metrics();
-  send({type:'prepare-work-playback',generation:target.generation,request:target.request,action_id:target.action});
+  send({type:target.result?'prepare-work-result':'prepare-work-playback',generation:target.generation,request:target.request,action_id:target.action});
 }
 function playWorkSpeech(target,message){
   if(target.preparedAt===null||!target.eligible||target.played)return;
@@ -443,7 +443,7 @@ async function microphone(){
   }
   finally{if(epoch===micEpoch)micStarting=false;}
 }
-ws.onopen=()=>{if(!closed)send({token,playback_protocol:'vance-status-playback-v1',work_progress_protocol:'vance-foreground-work-v1',company_status_protocol:'vance-company-status-v1'});token='';};
+ws.onopen=()=>{if(!closed)send({token,playback_protocol:'vance-status-playback-v1',work_progress_protocol:'vance-foreground-work-v1',work_result_protocol:'vance-foreground-result-v1',company_status_protocol:'vance-company-status-v1'});token='';};
 function clearPrivateMedia(notify=false){
   stopSpeaking(notify);shutdownMic();clearActivity();suspendSpeech();clearTranscriptReview();
   heard=0;reply='';presentedReply=null;el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
@@ -507,7 +507,7 @@ ws.onmessage=({data})=>{
   if(value.type==='ready')endpointEnabled=value.endpoint_protocol==='vance-asr-endpoint-v1';
   if(value.type==='ready')crewPriorityControl=value.priority_control===true;
   if(value.type==='ready')replyPresentation=value.presentation_protocol==='vance-reply-presentation-v1';
-  if(value.type==='ready'){workSpeechSupported=value.work_speech===true;el('speak-work').disabled=!workSpeechSupported;}
+  if(value.type==='ready'){workSpeechSupported=value.work_speech===true;workResultsSupported=value.work_results===true;el('speak-work').disabled=!workSpeechSupported;}
   if(value.type==='ready')el('activity-state').textContent=value.activity?.mode==='shadow'?'Local speech timing is ready. It observes audio only while your microphone is on.':'Local speech timing is off.';
   if(value.type==='ready'){connected=true;priorityPending=value.priority_pending??null;recognitionInterruptions=value.interruption_protocol==='vance-recognition-interruption-v1';voicePreference(value.voice);companyPreference(value.company);receiveAvailability(value.company_availability);el('analysis-state').textContent=value.analysis?.mode?.startsWith('fixture:')?`Synthetic local analysis: ${value.analysis.mode.slice(8)}. Type voice analysis on to opt in; voice analysis off stops it. These cues are scripted, not measurements of you.`:'Vocal analysis is off. No audio is uploaded.';el('send').disabled=priorityPending!==null;el('stop').disabled=false;recognitionState({state:value.recognition?.state||(value.asr?'ready':'unavailable'),capture_protocol:value.capture_protocol});setTimeout(()=>ws.close(),value.expires_in*1000);return;}
   if(value.type==='recognition-state'){recognitionState(value);return;}
@@ -608,13 +608,22 @@ ws.onmessage=({data})=>{
   if(value.type==='error'){if(value.request&&value.request!==submittedRequest?.id)return;if(value.generation!==undefined&&value.generation!==generation)return;if(value.context_changed===true){clearPrivateMedia();companyPreference(value.company);generation=value.live_generation;}pending=false;status(value.message);}
   if(value.type==='waiting'){if(value.request&&value.request!==submittedRequest?.id)return;status(value.message);}
   if(value.type==='progress'){if(value.stage!=='reply'||!pending||value.generation!==generation||(value.request&&value.request!==submittedRequest?.id))return;status(value.message);}
-  if(value.type==='work-progress'||value.type==='work-playback'){
+  if(['work-progress','work-playback','work-result','work-result-playback'].includes(value.type)){
     const target=workProgressTarget;
     if(!target||target.generation!==value.generation||target.action!==value.action_id||(value.request??null)!==target.request)return;
-    if(value.message!==null&&(typeof value.message!=='string'||!value.message||value.message.length>200))return;
-    if(value.type==='work-playback'){if(value.message!==null)playWorkSpeech(target,value.message);return;}
+    const result=value.type==='work-result'||value.type==='work-result-playback';
+    if(result&&!workResultsSupported)return;
+    if(value.message!==null&&(typeof value.message!=='string'||!value.message||value.message.length>(result?500:200)))return;
+    if(value.type.endsWith('-playback')){
+      if(result===!!target.result&&value.message!==null)playWorkSpeech(target,value.message);
+      return;
+    }
+    if(!result&&target.result)return;
     if(value.message===null){clearWorkProgress();return;}
-    if(target.offeredAt!==null)return;
+    if(result){
+      if(target.result)return;
+      stopWorkSpeech();Object.assign(target,{result:true,offeredAt:null,preparedAt:null,played:false});
+    }else if(target.offeredAt!==null)return;
     target.offeredAt=performance.now();target.eligible=el('speak').checked&&el('speak-work').checked;
     const line=el('work-progress');line.textContent=value.message;line.hidden=false;prepareWorkSpeech();
   }

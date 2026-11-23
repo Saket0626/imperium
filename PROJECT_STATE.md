@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — present a verified Calendar result in the browser
+
+- The active foreground availability check can show its exact saved result
+  after a side answer. Optional speech rechecks the receipt. Stop, the current
+  context and a changed result still control presentation. The update stays
+  out of chat history.
+- Four packaged fixture runs verified one Calendar read each. Three offered
+  the result, one withdrew the changed receipt, and Stop kept one session quiet.
+  A real Vosk and Windows SAPI file replay verified the result during synthetic
+  speech. See docs/voice-turn-timing.md.
+- All 527 related packaged tests, five phone work-progress tests and three
+  browser contracts passed. All 160 runtime files matched source.
+- The owner runtime stayed disabled and spending was $0. Live microphone,
+  carrier and handset progression remain open.
+
 ## Active increment — keep Bandwidth message words whole
 
 - New trial SMS parts prefer word boundaries within the existing GSM-7 limit.

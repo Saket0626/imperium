@@ -44,6 +44,7 @@ from .voice_capture import CAPTURE_ID, PROTOCOL, CaptureError, CaptureStream
 from .voice_interruption import InterruptionGate, VERSION as INTERRUPTION_VERSION
 from .voice_activity import SpeechActivity, SileroActivity, VERSION as ACTIVITY_VERSION
 from .voice_endpoint import EndpointPolicy, VERSION as ENDPOINT_VERSION
+from .work_status import ForegroundCalendarResult
 
 
 SCHEMA = """
@@ -68,6 +69,7 @@ PLAYBACK_PROTOCOL = "vance-status-playback-v1"
 BROWSER_STATUS_POLL_SECONDS = 0.1
 PRESENTATION_PROTOCOL = "vance-reply-presentation-v1"
 WORK_PROGRESS_PROTOCOL = "vance-foreground-work-v1"
+WORK_RESULT_PROTOCOL = "vance-foreground-result-v1"
 COMPANY_STATUS_PROTOCOL = "vance-company-status-v1"
 WORK_PROGRESS_SECONDS = 2.0
 WORK_POLL_SECONDS = 0.5
@@ -104,6 +106,8 @@ class _WorkProgress:
     speech_checked: bool = False
     browser_delivery: tuple[int, str | None] | None = None
     company_scope: int | None = None
+    result_offer: ForegroundCalendarResult | None = None
+    result_checked: bool = False
 
 
 @dataclass(frozen=True)
@@ -575,7 +579,7 @@ class LocalVoiceSession:
                 "next_generation": self.interrupt(),
             }
 
-    def work_progress(self, work, *, follow_earlier=False):
+    def work_progress(self, work, *, follow_earlier=False, include_result=False):
         from .work_status import foreground_progress
 
         earlier = (self._carrier_live is not None or follow_earlier) and work.generation != self.generation
@@ -592,9 +596,19 @@ class LocalVoiceSession:
             ):
                 return False, None
             account = {"id": self.account_id, "epoch": self.epoch, "preferences": json.loads(active[0])}
+            if include_result:
+                account["timezone"] = db.execute(
+                    "SELECT timezone FROM accounts WHERE id=?", (self.account_id,)
+                ).fetchone()[0]
             try:
                 return foreground_progress(
-                    self.store, db, account, work.event_id, work.action_id, earlier=earlier
+                    self.store,
+                    db,
+                    account,
+                    work.event_id,
+                    work.action_id,
+                    earlier=earlier,
+                    include_result=include_result,
                 )
             except ProviderError:
                 return False, None
@@ -1032,11 +1046,11 @@ class BrowserVoiceLab:
         def observe_work(work):
             assert session is not None
             try:
-                return session.work_progress(work, follow_earlier=True)
+                return session.work_progress(work, follow_earlier=True, include_result=work_results)
             except sqlite3.OperationalError as error:
                 if not _sqlite_busy(error):
                     raise
-                return True, None
+                return None
 
         def poll_work_progress():
             nonlocal foreground_work
@@ -1049,9 +1063,32 @@ class BrowserVoiceLab:
                 if delivery is None or not work_is_current(work, delivery):
                     return
                 work.next_poll = now + WORK_POLL_SECONDS
-            watching, progress = observe_work(work)
+            observed = observe_work(work)
             with work_lock:
                 if not work_is_current(work, delivery):
+                    return
+                if observed is None and work.result_offer is not None:
+                    return  # Retain the visible snapshot until a journal read succeeds.
+                watching, progress = observed or (True, None)
+                if work.result_offer is not None or isinstance(progress, ForegroundCalendarResult):
+                    if work.result_offer == progress:
+                        return
+                    if work.result_offer is not None:
+                        foreground_work = None
+                        progress = None  # Withdraw rather than speak a changed receipt.
+                    else:
+                        work.result_offer = progress
+                        work.visible = False
+                    send(
+                        {
+                            "type": "work-result",
+                            "action_id": work.action_id,
+                            "generation": delivery[0],
+                            "request": delivery[1],
+                            "message": progress.message if progress is not None else None,
+                            "as_of": progress.retrieved_at if progress is not None else None,
+                        }
+                    )
                     return
                 if not watching:
                     foreground_work = None
@@ -1079,7 +1116,7 @@ class BrowserVoiceLab:
                     }
                 )
 
-        def prepare_work_playback(value):
+        def prepare_work_playback(value, *, result=False):
             nonlocal work_echo
             with work_lock:
                 work = foreground_work
@@ -1088,22 +1125,41 @@ class BrowserVoiceLab:
                     work is None
                     or delivery is None
                     or not work_is_current(work, delivery)
-                    or not work.visible
-                    or work.speech_checked
+                    or (not result and (not work.visible or work.speech_checked))
+                    or (result and (work.result_offer is None or work.result_checked))
                     or type(value["generation"]) is not int
                     or (value["generation"], value["request"], value["action_id"])
                     != (*delivery, work.action_id)
                 ):
                     return
-                work.speech_checked = True
+                if result:
+                    work.result_checked = True
+                else:
+                    work.speech_checked = True
                 lease = work.lease
-            _, progress = observe_work(work)
+                offer = work.result_offer
+            observed = observe_work(work)
+            if observed is None:
+                return
+            _, progress = observed
             with work_lock:
-                if progress is None or lease != progress[0] or not work_is_current(work, delivery):
+                if progress is None or not work_is_current(work, delivery):
                     return
-                _, message, as_of = progress
+                if result:
+                    if offer is None or progress != offer or work.result_offer is not offer:
+                        return
+                    message, as_of = offer.message, offer.retrieved_at
+                else:
+                    if (
+                        not isinstance(progress, tuple)
+                        or lease != progress[0]
+                        or work.result_offer is not None
+                    ):
+                        return
+                    _, message, as_of = progress
                 work_echo = (delivery[0], message)
-                send(value | {"type": "work-playback", "message": message, "as_of": as_of})
+                kind = "work-result-playback" if result else "work-playback"
+                send(value | {"type": kind, "message": message, "as_of": as_of})
 
         def publish_reply(reply, generation, request_id):
             nonlocal echo_reply, foreground_work
@@ -1116,6 +1172,7 @@ class BrowserVoiceLab:
                 if work_updates and echo_reply is not None and not session.crew_profile:
                     timing, company = reply["timing"], reply["company"]
                     scope = company["scope"]
+                    status = timing.get("work_status", {})
                     if timing.get("suppress_work_progress") or company["active"] or company.get("muted"):
                         foreground_work = None
                     elif reply["action_id"]:
@@ -1124,12 +1181,22 @@ class BrowserVoiceLab:
                         )
                     elif foreground_work is not None and scope != foreground_work.company_scope:
                         foreground_work = None
+                    elif (
+                        work_results
+                        and foreground_work is not None
+                        and status.get("task_id") == foreground_work.action_id
+                        and status.get("state") == "verified"
+                    ):
+                        foreground_work = None
                     # Keep the original action binding. Only its presentation moves to the new turn.
                     if (
                         foreground_work is not None
-                        and not foreground_work.announced
+                        and (not foreground_work.announced or work_results)
+                        and foreground_work.result_offer is None
                         and "work_status" not in timing
                     ):
+                        if foreground_work.browser_delivery != (generation, request_id):
+                            foreground_work.visible = False
                         foreground_work.browser_delivery = (generation, request_id)
                         reply["work_action_id"] = foreground_work.action_id
                 send(reply)
@@ -1495,9 +1562,17 @@ class BrowserVoiceLab:
                 type(auth) is not dict
                 or "token" not in auth
                 or set(auth)
-                - {"token", "playback_protocol", "work_progress_protocol", "company_status_protocol"}
+                - {
+                    "token",
+                    "playback_protocol",
+                    "work_progress_protocol",
+                    "work_result_protocol",
+                    "company_status_protocol",
+                }
                 or auth.get("playback_protocol", PLAYBACK_PROTOCOL) != PLAYBACK_PROTOCOL
                 or auth.get("work_progress_protocol", WORK_PROGRESS_PROTOCOL) != WORK_PROGRESS_PROTOCOL
+                or auth.get("work_result_protocol", WORK_RESULT_PROTOCOL) != WORK_RESULT_PROTOCOL
+                or ("work_result_protocol" in auth and "work_progress_protocol" not in auth)
                 or auth.get("company_status_protocol", COMPANY_STATUS_PROTOCOL) != COMPANY_STATUS_PROTOCOL
                 or type(auth["token"]) is not str
                 or not secrets.compare_digest(auth["token"], self.token)
@@ -1507,6 +1582,7 @@ class BrowserVoiceLab:
                 return
             status_playback = "playback_protocol" in auth
             work_updates = "work_progress_protocol" in auth
+            work_results = "work_result_protocol" in auth
             company_status = "company_status_protocol" in auth
             acquired = self.slot.acquire(blocking=False)
             if (
@@ -1580,6 +1656,7 @@ class BrowserVoiceLab:
                     "playback_protocol": PLAYBACK_PROTOCOL,
                     "work_progress_protocol": WORK_PROGRESS_PROTOCOL,
                     "work_speech": work_updates,
+                    "work_results": work_results,
                     "presentation_protocol": PRESENTATION_PROTOCOL,
                     "activity": {
                         "protocol": ACTIVITY_VERSION,
@@ -1878,10 +1955,10 @@ class BrowserVoiceLab:
                             )
                 elif (
                     work_updates
-                    and kind == "prepare-work-playback"
+                    and (kind == "prepare-work-playback" or work_results and kind == "prepare-work-result")
                     and set(value) == {"type", "generation", "request", "action_id"}
                 ):
-                    prepare_work_playback(value)
+                    prepare_work_playback(value, result=kind == "prepare-work-result")
                 elif (
                     status_playback
                     and kind == "prepare-playback"

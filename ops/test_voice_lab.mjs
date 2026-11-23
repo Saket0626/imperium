@@ -41,9 +41,10 @@ assert.equal(element('voice').value,'installed');
 const socket=sockets[0];socket.onopen();
 assert.equal(events.at(-1).token,'test-token');
 assert.equal(events.at(-1).work_progress_protocol,'vance-foreground-work-v1');
+assert.equal(events.at(-1).work_result_protocol,'vance-foreground-result-v1');
 assert.equal(events.at(-1).company_status_protocol,'vance-company-status-v1');
 const receive=value=>socket.onmessage({data:JSON.stringify(value)});
-receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',work_speech:true,expires_in:60});
+receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',work_speech:true,work_results:true,expires_in:60});
 element('voice').onchange();assert.equal(events.at(-1).type,'voice-select');
 assert.equal(events.at(-1).voice_id,'installed');
 receive({type:'voice-selected',voice:{voice_id:'installed'}});
@@ -150,7 +151,7 @@ receive({type:'turn',generation:7,text:'Company erase'});
 assert.equal(element('speak').checked,false);
 assert.equal(element('thread').children.length,1);
 assert.equal(element('thread').children[0].textContent,'You: Company erase');
-receive({type:'ready',asr:false,work_speech:true,expires_in:60,
+receive({type:'ready',asr:false,work_speech:true,work_results:true,expires_in:60,
   company:{active:true,context:'fixture',recall:'facts',checkins:'off',scope:1},
   company_availability:{scope:1,link:'offline',conversation:'unavailable'}});
 assert.equal(element('recall').value,'facts');assert.equal(element('apply-recall').disabled,false);
@@ -182,7 +183,7 @@ receive({type:'context-changed',generation:8,company:{active:false,scope:5,muted
 assert.equal(availability.hidden,true);
 
 // Crew media holds during a durable browser or reconnect mute until its matching receipt.
-receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',work_speech:true,priority_control:true,expires_in:60});
+receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',work_speech:true,work_results:true,priority_control:true,expires_in:60});
 element('speak').checked=true;
 element('priority').onclick();
 const crewRequest=events.at(-1);
@@ -198,7 +199,7 @@ receive({type:'context-changed',generation:8,control:'browser-signal',company:{a
 assert.equal(events.findLast(event=>event?.type==='priority-received').control,'browser-signal');
 assert.equal(element('send').disabled,false);
 assert.equal(element('mic').disabled,true);
-receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',work_speech:true,priority_control:true,priority_pending:'reconnect-signal',expires_in:60});
+receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',work_speech:true,work_results:true,priority_control:true,priority_pending:'reconnect-signal',expires_in:60});
 assert.equal(element('mic').disabled,true);
 assert.equal(element('send').disabled,true);
 receive({type:'context-changed',generation:8,control:'reconnect-signal',company:{active:false,muted:true}});
@@ -310,10 +311,32 @@ receive(sideUpdate);
 assert.equal(element('work-progress').textContent,sideUpdate.message);
 sideReply.onend();
 assert.deepEqual(events.at(-1),{type:'prepare-work-playback',generation:20,request:sideRequest,action_id:action});
+const result={...sideUpdate,type:'work-result',message:'No busy time was returned for that window.'};
+receive({...result,generation:18});
+assert.equal(element('work-progress').textContent,sideUpdate.message);
+receive(result);
+assert.equal(element('work-progress').textContent,result.message);
+assert.deepEqual(events.at(-1),{type:'prepare-work-result',generation:20,request:sideRequest,action_id:action});
+receive({...sideUpdate,type:'work-playback'});
+assert.equal(utterances.at(-1),sideReply);
+receive({...result,type:'work-result-playback'});
+const resultSpeech=utterances.at(-1);
+assert.equal(resultSpeech.text,result.message);
+receive({...result,message:null});
+assert.equal(element('work-progress').hidden,true);
+assert.equal(events.at(-1),'cancel');
 element('stop').onclick();
 assert.equal(element('work-progress').hidden,true);
 receive({...sideUpdate,type:'work-playback'});
-assert.equal(utterances.at(-1),sideReply);
+assert.equal(utterances.at(-1),resultSpeech);
+
+proposeWork(21);
+const beforeResultReplyEnd=events.length;
+receive({...result,generation:21,request:null});
+assert.equal(events.length,beforeResultReplyEnd);
+utterances.at(-1).onend();
+assert.deepEqual(events.at(-1),{type:'prepare-work-result',generation:21,request:null,action_id:action});
+element('stop').onclick();
 
 // Exercise actual capture callbacks: analysis patience is bounded and explicit
 // user controls win. A cancelled capture cannot change the next capture's timer.

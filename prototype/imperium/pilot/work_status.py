@@ -1,6 +1,8 @@
 """Read-only, owner/context-bound task status; model text never supplies evidence."""
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 import re
 
@@ -735,13 +737,55 @@ def resolve_briefing(store, account, arguments, event_id):
     )
 
 
-def foreground_progress(store, db, account, event_id, task_id, *, earlier=False):
+@dataclass(frozen=True)
+class ForegroundCalendarResult:
+    message: str
+    retrieved_at: str
+    receipt: str
+
+
+def _foreground_calendar_result(db, task, account, current, now):
+    from .revisions import latest_target
+
+    if (
+        task["args"].get("name") != "calendar.availability"
+        or task["held_for_revision"]
+        or task["cancellation_requested"]
+        or latest_target(db, account["id"], task["id"]) != task["id"]
+    ):
+        return None
+    receipt = task["result"]
+    if type(receipt) is not dict:
+        return None
+    retrieved_at = parse_provider_time(receipt.get("retrieved_at"))
+    if retrieved_at is None or not current["created"] <= retrieved_at <= now + 1:
+        return None
+    message = render_receipt(
+        "calendar.availability",
+        receipt,
+        task["args"].get("arguments"),
+        profile=effective_profile(account["preferences"], "voice"),
+        timezone=account["timezone"],
+        spoken_status=True,
+        spoken_preview_limit=1,
+        allow_fallback=False,
+    )
+    if message is None:
+        return None
+    fingerprint = sha256(json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return ForegroundCalendarResult(message, utc(retrieved_at), fingerprint)
+
+
+def foreground_progress(store, db, account, event_id, task_id, *, earlier=False, include_result=False):
     """Observe one exact normal-context action without changing its lifecycle."""
-    _owner_turn(db, account, event_id)
+    current = _owner_turn(db, account, event_id)
     task = _visible_task(db, account, task_id)
+    now = store.clock()
+    if include_result and task is not None and task["state"] == "verified":
+        result = _foreground_calendar_result(db, task, account, current, now)
+        return result is not None, result
     if task is None or task["state"] not in {"proposed", "waiting", "running"}:
         return False, None
-    now = store.clock()
     if (
         task["state"] != "running"
         or task["stage"] not in {"ready", "issuing"}

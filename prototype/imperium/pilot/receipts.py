@@ -490,6 +490,7 @@ def render_receipt(
     timezone="America/Chicago",
     spoken_status=False,
     spoken_preview_limit=3,
+    allow_fallback=True,
 ):
     """Render connector evidence, or an honest bounded fallback when incomplete.
 
@@ -497,6 +498,7 @@ def render_receipt(
     use Friend. IDs, retrieval timestamps and full content remain in activity.
     """
     profile = profile if type(profile) is str and profile in _PROFILES else "friend"
+    fallback = _unknown(profile) if allow_fallback else None
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)
@@ -508,7 +510,7 @@ def render_receipt(
             or type(evidence.data) is not dict
             or type(args) is not dict
         ):
-            return _unknown(profile)
+            return fallback
         _instant(evidence.retrieved_at)
         zone = ZoneInfo(timezone)
         data = evidence.data
@@ -519,6 +521,11 @@ def render_receipt(
         if capability == "gmail.read":
             return _mail_read(data, args, evidence, profile)
         if capability == "calendar.availability":
+            if not allow_fallback and verified_availability_window(data) != (
+                _instant(args["time_min"]),
+                _instant(args["time_max"]),
+            ):
+                return None
             return _availability(
                 data,
                 args,
@@ -551,4 +558,4 @@ def render_receipt(
         ZoneInfoNotFoundError,
     ):
         pass
-    return _unknown(profile)
+    return fallback

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest browser Calendar completion evidence in docs/voice-turn-timing.md.
+  The current conversation can show one exact saved availability result and
+  authorize optional speech after the other reply. Stop or a changed receipt
+  can withdraw the presentation. Owner disabled, $0.
+
 - Latest Bandwidth word-boundary evidence in docs/bandwidth-provider.md.
   New parts prefer complete words and the same trial limits. Existing reviews
   keep their exact parts, and approval still requires complete delivery.
