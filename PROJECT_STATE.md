@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — match early SMS delivery to the accepted ID
+
+- The configured SMS worker journals a bounded set of early callbacks and
+  applies the receipt matching the provider's validated response. Lease
+  recovery uses the same native ID and submission attempt.
+- The signed fixture verified one exact Gmail send after fresh review
+  delivery and approval. An ambiguous response with conflicting IDs kept
+  the review unapproved. The read-only trace marks the conflict.
+- The final wheel passed 815 tests, including 210 Bandwidth voice tests.
+  All five focused tests passed four packaged runs.
+- The packaged read-only trace preserved the original uncertain probe and
+  confirmed the separate saved outbound HTTP 403. Bandwidth needs to
+  confirm the existing trial's send permission using the saved correlation
+  before the next distinct handset test. Owner runtime disabled, $0.
+  See [receipt selection evidence](docs/bandwidth-provider.md#match-an-early-callback-to-the-accepted-message).
+
 ## Active increment — ask for a repeat on a weak quiet-time correction
 
 - The streaming phone path checks aligned recognition confidence on

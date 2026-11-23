@@ -165,7 +165,7 @@ def _lead_command(args, config, store):
 def _bandwidth_sms_journal(db, account_id, task_id, row):
     from .bandwidth import delivery_error_code, request_correlations, submission_error_type, valid_message_id
     from .provider_time import parse_provider_time
-    from .store import utc
+    from .store import pending_bandwidth_receipt_ids, utc
 
     scoped = (
         "SELECT id,detail,created FROM activity WHERE account_id=:account AND task_id=:task "
@@ -217,13 +217,20 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
                     reason = submission_error_type(status, json.loads(types[0]["detail"]).get("error_type"))
                     if reason is not None:
                         submission["provider_error_type"] = reason
+    message_id = row["message_id"] if valid_message_id(row["message_id"]) else None
+    conflicting_ids = (
+        message_id is None
+        and len(pending_bandwidth_receipt_ids(db, account_id, task_id, submission_attempt)) > 1
+    )
     terminal = db.execute(
         scoped
         + "AND json_extract(detail,'$.phase') IN ('terminal-held','terminal-applied','terminal-conflict') "
-        "AND json_extract(detail,'$.attempt')=:attempt ORDER BY id DESC LIMIT 1",
-        keys | {"attempt": submission_attempt},
+        "AND json_extract(detail,'$.attempt')=:attempt "
+        "AND (json_extract(detail,'$.phase')!='terminal-held' OR "
+        "(:message IS NULL AND NOT :conflicting) OR json_extract(detail,'$.external_id')=:message) "
+        "ORDER BY id DESC LIMIT 1",
+        keys | {"attempt": submission_attempt, "message": message_id, "conflicting": conflicting_ids},
     ).fetchone()
-    message_id = row["message_id"]
     callback = None
     terminal_detail = None
     if terminal is not None:
@@ -253,10 +260,12 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
         "local_state": row["state"],
         "attempt": row["attempts"],
         "submission": submission,
-        "provider_message_id": message_id if valid_message_id(message_id) else None,
+        "provider_message_id": message_id,
         "callback": callback,
         "handset_verified": False,
     }
+    if conflicting_ids:
+        report["conflicting_callback_ids"] = True
     if rate_limit_conflict:
         if submission is not None and submission_attempt != row["attempts"]:
             report["submission_attempt"] = submission_attempt
@@ -282,6 +291,7 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
                 report["transport_handoff"]["provider_occurred_at"] = utc(at)
     if (
         message_id is None
+        and not conflicting_ids
         and row["stage"] == "issuing"
         and row["state"] in {"running", "uncertain"}
         and row["attempts"] > 0

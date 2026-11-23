@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest Bandwidth receipt evidence in docs/bandwidth-provider.md.
+  Early terminal callbacks are held by attempt and native ID after the
+  final request check. A validated response selects the matching receipt.
+  Competing IDs without acceptance cannot unlock an exact review.
+  The prior 403 and uncertain probe are preserved. Owner disabled, $0.
+
 - Latest quiet-time correction evidence in docs/recognition-interruption.md.
   The phone host asks for fresh words on a weak explicit correction
   before conversation admission, even when playback has finished.

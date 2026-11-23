@@ -39,6 +39,7 @@ VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION = "delivered-question-unavailable"
 APPROVAL_SECONDS = 600
 ACTION_EXPIRED_BEFORE_DISPATCH = "action-expired-before-dispatch"
 REVIEW_CONTACT_STALE = "review-contact-stale"
+_BANDWIDTH_PENDING_ID_LIMIT = 4
 # A prior build could queue approvals that would expire before an unissued lead task was due.
 _APPROVAL_CANDIDATE = (
     "(t.state='proposed' OR (t.state='waiting' AND t.stage='ready' AND t.attempts=0 "
@@ -71,6 +72,20 @@ def review_delivery_parts(db, account_id, task_id):
         "WHERE account_id=? AND sms_review_action=?",
         (account_id, task_id),
     ).fetchall()
+
+
+def pending_bandwidth_receipt_ids(db, account_id, operation, attempt):
+    return {
+        row[0]
+        for row in db.execute(
+            "SELECT DISTINCT json_extract(detail,'$.external_id') FROM activity "
+            "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+            "AND json_extract(detail,'$.provider')='bandwidth' "
+            "AND json_extract(detail,'$.phase')='terminal-held' AND json_extract(detail,'$.attempt')=? "
+            "LIMIT ?",
+            (account_id, operation, attempt, _BANDWIDTH_PENDING_ID_LIMIT),
+        )
+    }
 
 
 def _legacy_review_action(db, task):
@@ -3148,7 +3163,9 @@ class Store:
                 )
                 return False
             pending = (
-                self._bandwidth_pending(db, task["account_id"], task["id"], task["attempts"])
+                self._bandwidth_pending(
+                    db, task["account_id"], task["id"], task["attempts"], (result or {}).get("external_id")
+                )
                 if task["kind"] == "sms"
                 else None
             )
@@ -3250,15 +3267,16 @@ class Store:
             return True
 
     @staticmethod
-    def _bandwidth_pending(db, account_id, operation, attempt):
+    def _bandwidth_pending(db, account_id, operation, attempt, receipt=None):
         return db.execute(
             "SELECT json_extract(detail,'$.external_id'),json_extract(detail,'$.delivery'),"
             "json_extract(detail,'$.bandwidth_error_code') FROM activity "
             "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
             "AND json_extract(detail,'$.provider')='bandwidth' "
             "AND json_extract(detail,'$.phase')='terminal-held' AND json_extract(detail,'$.attempt')=? "
+            "AND (? IS NULL OR json_extract(detail,'$.external_id')=?) "
             "ORDER BY id DESC LIMIT 1",
-            (account_id, operation, attempt),
+            (account_id, operation, attempt, receipt, receipt),
         ).fetchone()
 
     @staticmethod
@@ -3289,7 +3307,7 @@ class Store:
         )
 
     @staticmethod
-    def _bandwidth_request_unstarted(db, account_id, operation, attempt):
+    def _bandwidth_request_phase(db, account_id, operation, attempt):
         phase = db.execute(
             "SELECT json_extract(detail,'$.phase') FROM activity "
             "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
@@ -3297,7 +3315,10 @@ class Store:
             "AND json_extract(detail,'$.phase') IN ('request-reserved','request-authorized') ORDER BY id DESC LIMIT 1",
             (account_id, operation, attempt),
         ).fetchone()
-        return phase is not None and phase[0] == "request-reserved"
+        return phase[0] if phase is not None else None
+
+    def _bandwidth_request_unstarted(self, db, account_id, operation, attempt):
+        return self._bandwidth_request_phase(db, account_id, operation, attempt) == "request-reserved"
 
     @staticmethod
     def _bandwidth_submission_evidence(db, account_id, operation, attempt):
@@ -3412,11 +3433,13 @@ class Store:
         status = responses[0] if len(responses) == 1 else None
         rejection = submission_rejection_code(status)
         state, result, error = None, None, None
+        receipt = None
         if rejection and not accepted:
             state, error = "failed", rejection
         elif status == 202 and len(accepted) == 1 and valid_message_id(accepted[0]):
             state = "submitted"
-            result = encode({"external_id": accepted[0], "delivery": "unknown"})
+            receipt = accepted[0]
+            result = encode({"external_id": receipt, "delivery": "unknown"})
         if state:
             db.execute(
                 "UPDATE tasks SET state=?,result=?,error=? WHERE account_id=? AND id=? "
@@ -3424,7 +3447,7 @@ class Store:
                 "AND (result IS NULL OR result='null') AND json_type(args,'$.messages_binding') IS NULL",
                 (state, result, error, account_id, operation, attempt),
             )
-        pending = self._bandwidth_pending(db, account_id, operation, attempt)
+        pending = self._bandwidth_pending(db, account_id, operation, attempt, receipt)
         if pending:
             self.delivery(
                 account_id,
@@ -3599,7 +3622,12 @@ class Store:
                     return retry_result
             # An event can contradict a prior 429, but it cannot settle a request
             # that reached only the configured reservation and OAuth stage.
-            if bandwidth and self._bandwidth_request_unstarted(db, account_id, row["id"], row["attempts"]):
+            request_phase = (
+                self._bandwidth_request_phase(db, account_id, row["id"], row["attempts"])
+                if bandwidth
+                else None
+            )
+            if request_phase == "request-reserved":
                 return "refused"
             if row["stage"] != "issuing":
                 return "refused"
@@ -3643,17 +3671,24 @@ class Store:
                 if final_submission_rejection(response) and not (native and response == 409):
                     return "refused"
                 if bandwidth:
+                    if accepted and accepted[0] != receipt:
+                        return "refused"
                     if previous == "running":
-                        pending = self._bandwidth_pending(db, account_id, row["id"], row["attempts"])
+                        limit = _BANDWIDTH_PENDING_ID_LIMIT if request_phase == "request-authorized" else 1
+                        pending = self._bandwidth_pending(db, account_id, row["id"], row["attempts"], receipt)
                         if pending:
-                            if pending[0] != receipt:
-                                return "refused"
                             if pending[1] == status:
                                 return "duplicate"
                             if uncertain_delivery:
                                 return "ignored"
                             if pending[1] != "uncertain":
                                 return "refused"
+                        elif (
+                            not accepted
+                            and len(pending_bandwidth_receipt_ids(db, account_id, row["id"], row["attempts"]))
+                            >= limit
+                        ):
+                            return "refused"
                         self._record_bandwidth_terminal(
                             db,
                             account_id,
@@ -3670,6 +3705,14 @@ class Store:
                     if response == 429 or (response == 202 and result.get(receipt_key) != receipt):
                         return "refused"
                     if recovering and response is None:
+                        return "refused"
+                    # Competing IDs for one tag need independent acceptance to identify the message.
+                    if (
+                        not accepted
+                        and result.get(receipt_key) is None
+                        and pending_bandwidth_receipt_ids(db, account_id, row["id"], row["attempts"])
+                        - {receipt}
+                    ):
                         return "refused"
                 if native and row["rcs_submit_phase"] == "authorized" and not native_uncertain:
                     held = self._rcs_held_receipts(db, account_id, row["id"], row["attempts"])

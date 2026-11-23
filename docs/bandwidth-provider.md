@@ -1,5 +1,53 @@
 # Bandwidth Build pilot
 
+## Match an early callback to the accepted message
+
+After the configured SMS request passes its final dispatch check, the
+callback handler can hold terminal evidence for up to four distinct native
+message IDs on that attempt while the response is pending. The worker
+applies only the receipt for the ID in the validated HTTP 202 response.
+Recovery after worker exit uses the same ID and attempt. If the response
+is ambiguous and held IDs disagree, the exact review remains undelivered
+for approval purposes. The read-only journal flags conflicting candidate
+IDs without choosing a delivery status. A provider receipt and physical
+handset observation remain separate evidence. [Bandwidth Build response
+and callback contract](https://dev.bandwidth.com/docs/messaging/build-free-trial/).
+
+The `6138e75` package discarded a matching receipt when another native
+ID arrived first. Under a fixture HTTP 500 it applied the first of the
+competing receipts. The updated WSGI and mounted worker fixtures checked
+the matching receipt in both callback orders and after lease recovery.
+A fresh SMS approval after the matched final review part produced one
+verified Gmail fixture send with the reviewed recipient, subject and body.
+The delivered fixture reply distinguished Gmail Sent confirmation from
+recipient delivery.
+The ambiguous response stayed uncertain across reopen and callback
+redelivery, and no approval could queue the action. The fixture sent one
+POST for the final review part in each case. Legacy single-receipt,
+definite rejection, 429, duplicate and expiry behavior also passed.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-receipt-selection-final
+$wheel = (Get-Item .vance/wheels/bandwidth-receipt-selection-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k keeps_the_matching_early -k conflicting_early_ids -k validated_acceptance_recovers -k different_id_cannot_override -k concurrent_conflicting_callbacks test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_service test_pilot_profiles test_pilot_profile_threads test_pilot_reply_evidence test_pilot_number_verification test_pilot_readiness
+& $python -m unittest -q test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_privacy test_pilot_company_controls test_pilot_revisions test_pilot_google test_pilot_google_review test_pilot_context_handoff test_pilot_receipts
+& $python -m unittest -q test_pilot_bandwidth_voice
+```
+
+The package passed 815 tests, including 210 in the Bandwidth voice suite.
+All five focused tests passed in four packaged runs. Ruff, targeted typing,
+compilation and dependency checks passed, and all 160 wheel paths matched
+source. The local record is `.vance/bandwidth-receipt-selection-evidence.json`.
+The packaged read-only trace confirmed the existing outbound HTTP 403 and
+saved correlation, with no accepted native ID or callback. The earlier
+uncertain probe and owner database were preserved. Bandwidth still needs to
+confirm free-trial send authorization using the saved request ID, followed by
+a distinct authorized handset test. Owner runtime disabled, $0.
+
 ## Require a recorded send before accepting review delivery
 
 The configured Bandwidth worker records the attempt reservation in

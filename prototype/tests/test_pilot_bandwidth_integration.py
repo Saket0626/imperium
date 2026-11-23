@@ -2642,6 +2642,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertTrue(self.pilot.run_once())
         saved = self.store.task(operation)
         self.assertEqual((saved["state"], saved["result"]["external_id"]), ("submitted", "accepted-id"))
+        self.assertIsNone(self.read_sms_trace(operation)["callback"])
         self.assertEqual(self.post([self.terminal(operation, "unrelated-id")]), "403 Forbidden")
         self.assertEqual(self.post([self.terminal(operation, "accepted-id")]), "200 OK")
         self.assertEqual(self.store.task(operation)["state"], "delivered")
@@ -2916,6 +2917,7 @@ class BandwidthIntegrationTests(unittest.TestCase):
         for case, early_id, after_recovery in (
             ("no-callback", None, "submitted"),
             ("same-callback", "configured-1", "delivered"),
+            ("matching-among-callbacks", "configured-1", "delivered"),
             ("expired-receipt", "configured-1", "uncertain"),
             ("other-callback", "wrong-id", "submitted"),
         ):
@@ -2931,7 +2933,10 @@ class BandwidthIntegrationTests(unittest.TestCase):
                             if case == "expired-receipt"
                             else self.terminal(op, early_id)
                         )
-                        self.assertEqual(self.post([event]), "200 OK")
+                        events = [event]
+                        if case == "matching-among-callbacks":
+                            events += [self.terminal(op, "wrong-id")]
+                        self.assertEqual(self.post(events), "200 OK")
                     return original(url, **kwargs)
 
                 session.post = post_with_callback
@@ -4082,6 +4087,102 @@ class BandwidthIntegrationTests(unittest.TestCase):
             event = self.terminal(part["id"], submitted["result"]["external_id"])
             self.assertEqual(self.post([event]), "200 OK")
         return action, parts[-1]["id"]
+
+    def test_bandwidth_exact_review_keeps_the_matching_early_delivery(self):
+        action, operation = self.prepare_bandwidth_review_for_first_attempt()
+        worker, session = self.configured_status_transport(lambda: None)
+        post = session.post
+        matching = self.terminal(operation, "configured-1")
+        unrelated = self.terminal(operation, "other-id", "message-failed")
+        acknowledgments = []
+
+        def early_callbacks(url, **kwargs):
+            if "json" in kwargs:
+                acknowledgments.append(self.post([unrelated, matching, matching]))
+                self.assertEqual(self.store.task(operation)["state"], "running")
+                self.assertFalse(self.store.approve("owner", action))
+            return post(url, **kwargs)
+
+        session.post = early_callbacks
+        self.assertTrue(worker.run_once())
+        review = self.store.task(operation)
+        self.assertEqual((review["state"], review["result"]["external_id"]), ("delivered", "configured-1"))
+        self.assertEqual(acknowledgments, ["200 OK"])
+        self.assertEqual(self.read_sms_trace(operation)["callback"]["stage"], "applied")
+        self.assertEqual(self.post([unrelated]), "403 Forbidden")
+
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        mailbox = GoogleHTTP()
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, tokens, session=mailbox, clock=lambda: self.now
+        )
+        self.now += 1
+        approval = self.event("APPROVE " + action, "approval-after-early-delivery")
+        self.assertEqual(self.post([approval, approval]), "200 OK")
+        first_notice = len(self.payloads)
+        while self.pilot.run_once():
+            self.now += 11
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(mailbox.send_count, 1)
+        sent = mailbox.parsed("sent1")
+        self.assertEqual(str(sent["To"]), "a@example.test")
+        self.assertEqual(str(sent["Subject"]), "Draft")
+        self.assertEqual(sent.get_content().rstrip("\r\n"), "Approved note.")
+        notices = []
+        for payload in self.payloads[first_notice:]:
+            task = self.store.task(payload["tag"])
+            if task["parent"] == action:
+                terminal = self.terminal(task["id"], task["result"]["external_id"])
+                self.assertEqual(self.post([terminal]), "200 OK")
+                self.assertEqual(self.store.task(task["id"])["state"], "delivered")
+                notices.append(payload["text"])
+        receipt_text = " ".join(notices)
+        self.assertIn("Confirmed in Gmail's Sent folder", receipt_text)
+        self.assertIn("recipient delivery is unconfirmed", receipt_text)
+        self.assertEqual(len(session.calls), 2)
+
+    def test_bandwidth_conflicting_early_ids_without_acceptance_cannot_unlock_review(self):
+        action, operation = self.prepare_bandwidth_review_for_first_attempt()
+        worker, session = self.configured_status_transport(lambda: None)
+        post = session.post
+        callbacks = [self.terminal(operation, f"candidate-{index}") for index in range(5)]
+        acknowledgments = []
+
+        def ambiguous_response(url, **kwargs):
+            response = post(url, **kwargs)
+            if "json" not in kwargs:
+                return response
+            acknowledgments.extend(self.post([event]) for event in callbacks)
+            response.close()
+            return Response(500, {})
+
+        session.post = ambiguous_response
+        self.assertTrue(worker.run_once())
+        self.assertEqual(self.store.task(operation)["state"], "uncertain")
+        self.assertEqual(acknowledgments, ["200 OK"] * 4 + ["403 Forbidden"])
+        self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
+        self.assertEqual(self.post(callbacks), "403 Forbidden")
+        self.assertIsNone(self.store.task(operation)["result"])
+        trace = self.read_sms_trace(operation)
+        self.assertTrue(trace["conflicting_callback_ids"])
+        self.assertIsNone(trace["provider_message_id"])
+        self.assertIsNone(trace["callback"])
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(len(session.calls), 2)
 
     def test_bandwidth_first_attempt_callback_during_oauth_cannot_settle_a_later_ambiguous_send(self):
         action, operation = self.prepare_bandwidth_review_for_first_attempt()
