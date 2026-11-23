@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VANCE voice lab</title>
+  <link rel="stylesheet" href="/voice.css">
+  <script src="/voice.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="label">VANCE</p>
+      <h1>Voice lab</h1>
+      <p>Speak with an audio-native model on this computer. This lab has no connected apps.</p>
+    </header>
+    <p id="status" role="status">Microphone off</p>
+    <div class="controls">
+      <button id="start">Start conversation</button>
+      <button id="finish" disabled>Finish turn</button>
+      <button id="interrupt" disabled>Interrupt</button>
+      <button id="end" disabled>End session</button>
+    </div>
+    <div id="thread" role="log" aria-label="VANCE replies"></div>
+  </main>
+</body>
+</html>

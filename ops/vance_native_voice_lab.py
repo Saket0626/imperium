@@ -1,0 +1,173 @@
+"""Start the private VANCE audio-native microphone lab on Windows."""
+
+import argparse
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from functools import partial
+from http import HTTPStatus
+import json
+from pathlib import Path
+import secrets
+import socket
+from tempfile import TemporaryDirectory
+from threading import Lock
+
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.client import connect
+from websockets.sync.server import serve
+
+from probe_native_voice import local_model, open_session, send
+
+
+ROOT = Path(__file__).resolve().parent
+PAGE = ROOT / "native_voice_lab"
+CAPTURE = ROOT.parent / "prototype/imperium/pilot/voice_lab/capture.js"
+ASSETS = {
+    "/": ("text/html; charset=utf-8", PAGE / "index.html"),
+    "/voice.js": ("text/javascript; charset=utf-8", PAGE / "voice.js"),
+    "/capture.js": ("text/javascript; charset=utf-8", CAPTURE),
+    "/voice.css": ("text/css; charset=utf-8", PAGE / "voice.css"),
+}
+
+
+def static(origin, connection, request):
+    if request.path == "/session":
+        return None
+    if request.path not in ASSETS:
+        return connection.respond(HTTPStatus.NOT_FOUND, "Page unavailable.")
+    content_type, path = ASSETS[request.path]
+    response = connection.respond(HTTPStatus.OK, path.read_text(encoding="utf-8"))
+    response.headers["Content-Type"] = content_type
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = (
+        f"default-src 'self'; connect-src 'self' {origin.replace('http:', 'ws:')}; "
+        "frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+    )
+    return response
+
+
+def relay_input(client, model, rate):
+    pending_samples = 0
+    try:
+        for message in client:
+            if isinstance(message, bytes):
+                if not 0 < len(message) <= 3200 or len(message) % 2:
+                    break
+                pending_samples += len(message) // 2
+                if pending_samples > 21 * rate:
+                    break
+                send(model, "input_audio_buffer.append", audio=base64.b64encode(message).decode("ascii"))
+            elif message == "finish" and pending_samples:
+                send(model, "response.create")
+                pending_samples = 0
+            elif message == "interrupt":
+                send(model, "response.cancel")
+            else:
+                break
+    finally:
+        model.close()
+
+
+def relay_output(client, model):
+    response_id = None
+    for message in model:
+        event = json.loads(message)
+        event_type = event["type"]
+        if event_type == "response.created":
+            response_id = event["response"]["id"]
+            send(client, "reply-start")
+        elif event_type == "response.done" and event["response"]["id"] == response_id:
+            response_id = None
+            send(client, "reply-end", status=event["response"]["status"])
+        elif event_type == "error":
+            send(client, "error")
+            return
+        elif response_id is not None and event.get("response_id") == response_id:
+            if event_type == "response.output_text.delta":
+                send(client, "text", delta=event["delta"])
+            elif event_type == "response.output_audio.delta":
+                pcm = base64.b64decode(event["delta"], validate=True)
+                if not pcm or len(pcm) % 2 or len(pcm) > 48000:
+                    raise ValueError("invalid-native-audio-frame")
+                client.send(pcm)
+
+
+def session(port, key, token, slot, client):
+    try:
+        presented = client.recv(timeout=4)
+    except (TimeoutError, ConnectionClosed):
+        return
+    if not isinstance(presented, str) or not secrets.compare_digest(presented, token):
+        client.close(code=1008)
+        return
+    if not slot.acquire(blocking=False):
+        send(client, "busy")
+        return
+    try:
+        with (
+            connect(
+                f"ws://127.0.0.1:{port}/v1/realtime",
+                additional_headers={"Authorization": f"Bearer {key}"},
+                open_timeout=10,
+                close_timeout=1,
+                max_size=262144,
+                proxy=None,
+            ) as model,
+            ThreadPoolExecutor(1) as pool,
+        ):
+            input_rate, output_rate = open_session(model)
+            if input_rate != 16000:
+                raise ValueError("lab-capture-requires-16-khz")
+            send(client, "ready", rate=output_rate)
+            forward = pool.submit(relay_input, client, model, input_rate)
+            try:
+                relay_output(client, model)
+            finally:
+                client.close()
+                with suppress(ConnectionClosed):
+                    forward.result(timeout=5)
+    except (ValueError, OSError, ConnectionClosed, RuntimeError):
+        with suppress(ConnectionClosed):
+            send(client, "error")
+    finally:
+        slot.release()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server", type=Path, required=True)
+    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--projector", type=Path, required=True)
+    args = parser.parse_args()
+    token = secrets.token_urlsafe(24)
+    with TemporaryDirectory(prefix="vance-voice-lab-") as temporary:
+        with (
+            local_model(args.server, args.model, args.projector, Path(temporary) / "model.log") as (
+                port,
+                key,
+            ),
+            socket.socket() as listener,
+        ):
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+            with serve(
+                partial(session, port, key, token, Lock()),
+                sock=listener,
+                origins=[origin],
+                process_request=partial(static, origin),
+                compression=None,
+                max_size=4096,
+                close_timeout=1,
+            ) as lab:
+                print(f"{origin}/#{token}", flush=True)
+                try:
+                    lab.serve_forever()
+                except KeyboardInterrupt:
+                    pass
+
+
+if __name__ == "__main__":
+    main()

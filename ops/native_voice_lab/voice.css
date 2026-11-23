@@ -1,0 +1,44 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: #10181b;
+  color: #f0f5f3;
+}
+
+body { margin: 0; }
+
+main {
+  box-sizing: border-box;
+  max-width: 650px;
+  margin: 0 auto;
+  padding: min(12vh, 7rem) 1.5rem 3rem;
+}
+
+.label { color: #9cddca; letter-spacing: .22em; font-weight: 650; }
+h1 { margin: 0; font-size: clamp(2.6rem, 8vw, 4.4rem); letter-spacing: -.065em; }
+p { color: #b4c2c3; line-height: 1.55; }
+
+#status {
+  margin-top: 2rem;
+  color: #a4e0cf;
+  font-weight: 600;
+}
+
+.controls { display: flex; flex-wrap: wrap; gap: .65rem; }
+
+button {
+  border: 1px solid #385257;
+  border-radius: .65rem;
+  padding: .75rem 1rem;
+  background: #17282a;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#start { background: #a8e5d1; color: #10221c; }
+button:focus-visible { outline: 2px solid #d6fff1; outline-offset: 3px; }
+button:disabled { opacity: .43; cursor: default; }
+#thread { max-height: 42vh; overflow-y: auto; margin-top: 1.5rem; }
+#thread p { padding: .95rem 0; border-top: 1px solid #2d4144; margin: 0; color: #eef7f4; }

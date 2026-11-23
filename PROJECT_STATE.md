@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Audio-native browser lab
+
+- LFM3-Audio-2B ran on this Windows PC using the existing signed
+  llama-server. Four spoken synthetic turns shared session context.
+  Median post-turn first PCM was 432 ms. Cancelling at the first frame
+  took 110 ms to acknowledge. The client dropped late audio and the
+  next spoken turn recovered.
+- The local Chrome mic lab runs audio through the existing capture
+  worklet and schedules the model's speech. A browser interrupt stopped
+  both queued buffers and scheduled no additional audio over 750 ms.
+  The lab has no account or tool access. Factual accuracy, vocal-cue
+  sensitivity, independent listening and an actual call remain open.
+  $0, owner service disabled.
+  [Run and compare the lab](docs/native-voice-lab.md).
+
 ## Active increment — EVI architecture and Pocket TTS streaming
 
 - Hume's EVI 3 combined audio and text generation with parallel

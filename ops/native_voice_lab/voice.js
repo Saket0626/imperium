@@ -1,0 +1,231 @@
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const status = (message) => { byId("status").textContent = message; };
+const token = location.hash.slice(1);
+history.replaceState(null, "", location.pathname);
+
+let socket;
+let context;
+let microphone;
+let capture;
+let rate;
+let epoch = 0;
+let reply;
+let busy = false;
+let discard = false;
+let nextPlay = 0;
+let utterance = false;
+let voiced = 0;
+let quiet = 0;
+let frames = 0;
+let deferred = null;
+const historyFrames = [];
+const playing = new Set();
+
+function controls() {
+  byId("start").disabled = Boolean(socket);
+  byId("finish").disabled = !utterance;
+  byId("interrupt").disabled = !((busy && !discard) || playing.size);
+  byId("end").disabled = !socket;
+}
+
+function stopPlayback() {
+  for (const source of playing) source.stop();
+  playing.clear();
+  nextPlay = 0;
+}
+
+function interrupt() {
+  stopPlayback();
+  if (busy && !discard) {
+    discard = true;
+    socket.send("interrupt");
+  }
+  controls();
+}
+
+function release() {
+  epoch += 1;
+  stopPlayback();
+  microphone?.getTracks().forEach((track) => track.stop());
+  capture?.disconnect();
+  if (context) context.close().catch(() => {});
+  if (socket) {
+    socket.onclose = null;
+    socket.close();
+  }
+  microphone = capture = context = socket = deferred = null;
+  busy = discard = utterance = false;
+  voiced = quiet = frames = 0;
+  historyFrames.length = 0;
+  reply = null;
+  byId("thread").replaceChildren();
+  controls();
+}
+
+function submit() {
+  busy = true;
+  discard = false;
+  socket.send("finish");
+  status("VANCE is responding…");
+}
+
+function finish() {
+  if (!utterance) return;
+  utterance = false;
+  historyFrames.length = 0;
+  voiced = quiet = frames = 0;
+  if (deferred) deferred.finished = true;
+  else submit();
+  controls();
+}
+
+function sendInput(pcm) {
+  if (deferred) deferred.frames.push(pcm);
+  else socket.send(pcm);
+  frames += 1;
+}
+
+function onPcm(pcm) {
+  if (!socket || socket.readyState !== WebSocket.OPEN || deferred?.finished) return;
+  const samples = new Int16Array(pcm);
+  let power = 0;
+  for (const sample of samples) power += sample * sample;
+  const threshold = playing.size ? 1050 : 450;
+  const speech = Math.sqrt(power / samples.length) >= threshold;
+
+  if (!utterance) {
+    historyFrames.push(pcm);
+    if (historyFrames.length > 4) historyFrames.shift();
+    voiced = speech ? voiced + 1 : 0;
+    if (voiced < (playing.size ? 3 : 2)) return;
+    if (busy) deferred = {frames: [], finished: false};
+    interrupt();
+    utterance = true;
+    for (const previous of historyFrames) sendInput(previous);
+    historyFrames.length = 0;
+    status("Listening…");
+    controls();
+    return;
+  }
+
+  sendInput(pcm);
+  quiet = speech ? 0 : quiet + 1;
+  if (quiet >= 8 || frames >= 200) finish();
+}
+
+function play(pcm) {
+  if (discard || !context) return;
+  const samples = new Int16Array(pcm);
+  const buffer = context.createBuffer(1, samples.length, rate);
+  const output = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i += 1) output[i] = samples[i] / 32768;
+  if (nextPlay - context.currentTime > 4) {
+    release();
+    status("Playback fell behind. Start a new conversation to continue.");
+    return;
+  }
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(context.destination);
+  source.onended = () => {
+    playing.delete(source);
+    if (socket && !busy && !utterance && !playing.size) status("Listening…");
+    controls();
+  };
+  playing.add(source);
+  const at = nextPlay >= context.currentTime ? nextPlay : context.currentTime + .065;
+  source.start(at);
+  nextPlay = at + buffer.duration;
+  status("VANCE is speaking");
+  controls();
+}
+
+function responseEnded() {
+  busy = discard = false;
+  if (!deferred && !playing.size && socket) status("Listening…");
+  if (deferred) {
+    const queued = deferred;
+    deferred = null;
+    for (const pcm of queued.frames) socket.send(pcm);
+    if (queued.finished) submit();
+  }
+  controls();
+}
+
+async function openMic(current) {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true},
+  });
+  if (epoch !== current) {
+    stream.getTracks().forEach((track) => track.stop());
+    return;
+  }
+  microphone = stream;
+  await context.audioWorklet.addModule("/capture.js");
+  if (epoch !== current) return;
+  const input = context.createMediaStreamSource(stream);
+  capture = new AudioWorkletNode(context, "vance-capture");
+  const silence = context.createGain();
+  silence.gain.value = 0;
+  input.connect(capture).connect(silence).connect(context.destination);
+  capture.port.onmessage = ({data}) => { if (data.pcm && epoch === current) onPcm(data.pcm); };
+  status("Listening…");
+}
+
+function start() {
+  if (!token) {
+    status("Open the private link printed by the voice lab.");
+    return;
+  }
+  const current = ++epoch;
+  context = new AudioContext();
+  context.resume().catch(() => {});
+  socket = new WebSocket(`ws://${location.host}/session`);
+  socket.binaryType = "arraybuffer";
+  socket.onopen = () => socket.send(token);
+  socket.onmessage = ({data}) => {
+    if (epoch !== current) return;
+    if (typeof data !== "string") {
+      play(data);
+      return;
+    }
+    const event = JSON.parse(data);
+    if (event.type === "ready") {
+      rate = event.rate;
+      openMic(current).catch(() => {
+        if (epoch !== current) return;
+        release();
+        status("Microphone unavailable. Allow access and start again.");
+      });
+    } else if (event.type === "reply-start") {
+      reply = document.createElement("p");
+      byId("thread").append(reply);
+    } else if (event.type === "text" && reply && !discard) {
+      reply.textContent += event.delta;
+      byId("thread").scrollTop = byId("thread").scrollHeight;
+    } else if (event.type === "reply-end") {
+      responseEnded();
+    } else if (event.type === "error" || event.type === "busy") {
+      release();
+      status(event.type === "busy" ? "A conversation is already open." : "Voice model unavailable. Start again.");
+    }
+  };
+  socket.onclose = () => {
+    if (epoch !== current) return;
+    release();
+    status("Voice session closed. Microphone off.");
+  };
+  status("Connecting to the local voice model…");
+  controls();
+}
+
+byId("start").onclick = start;
+byId("finish").onclick = finish;
+byId("interrupt").onclick = interrupt;
+byId("end").onclick = () => {
+  release();
+  status("Microphone off");
+};
+window.addEventListener("pagehide", release);
