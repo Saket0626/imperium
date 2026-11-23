@@ -1177,8 +1177,11 @@ class RbmRuntimeTests(unittest.TestCase):
                         self.assertFalse(self.store.account("owner")["enabled"])
                     elif during_oauth == "status":
                         self.assertTrue(self.store.cancel("owner", work["id"]))
-                    elif during_oauth == "receipt-mismatch":
-                        receipt["data"]["to"] = "different@example.test"
+                    elif during_oauth in {"receipt-mismatch", "read-receipt-changed"}:
+                        if during_oauth == "read-receipt-changed":
+                            receipt["data"]["message"]["texts"][0]["text"] = "The saved message changed."
+                        else:
+                            receipt["data"]["to"] = "different@example.test"
                         with self.store.db() as db:
                             db.execute("UPDATE tasks SET result=? WHERE id=?", (json.dumps(receipt), action))
                     elif during_oauth == "review-corrected":
@@ -1245,38 +1248,54 @@ class RbmRuntimeTests(unittest.TestCase):
                 operation = stale["id"]
                 worker._run_task(stale, status_only=True)
                 worker.run_once()  # A refreshed reply can be ready after the transport check.
-            elif during_oauth == "receipt-mismatch":
-                incoming = self.text("sdk-write-result-source", "Email the review to sam@example.test.")
+            elif during_oauth in {"receipt-mismatch", "read-receipt-changed"}:
+                reading = during_oauth == "read-receipt-changed"
+                incoming = self.text(
+                    "sdk-result-source",
+                    "Read the rehearsal email." if reading else "Email the review to sam@example.test.",
+                )
                 self.assertEqual(self.request(incoming.body, signature=incoming.signature)[0], "200 OK")
                 turn = self.store.claim()
-                name = "gmail.send"
-                args = {"to": "sam@example.test", "subject": "Review", "body": "The exact note."}
-                action = self.store.enqueue(
-                    "owner", "action", {"name": name, "arguments": args}, "sdk-write", parent=turn["id"]
-                )
-                self.assertTrue(self.store.finish(turn, "verified"))
-                work = self.store.claim()
-                self.assertEqual(work["id"], action)
-                self.assertTrue(self.store.mark_issuing(work))
-                receipt = Evidence(
-                    "google",
-                    name,
-                    "sent-id",
-                    utc(self.store.clock()),
-                    {
+                if reading:
+                    name, external_id = "gmail.read", "fixture-mail"
+                    args = {"message_id": external_id}
+                    data = {
+                        "message": {
+                            "status": "gmail-message",
+                            "id": external_id,
+                            "coverage": "complete",
+                            "headers": [{"name": "Subject", "value": "Rehearsal"}],
+                            "texts": [{"text": "The original rehearsal note."}],
+                        },
+                        "attachments_retrieved": False,
+                    }
+                else:
+                    name, external_id = "gmail.send", "sent-id"
+                    args = {"to": "sam@example.test", "subject": "Review", "body": "The exact note."}
+                    data = {
                         "status": "verified-in-sent-mailbox",
                         "to": args["to"],
                         "subject": args["subject"],
                         "message_id": "sent-id",
                         "thread_id": "thread-id",
-                    },
-                ).as_dict()
+                    }
+                action = self.store.enqueue(
+                    "owner", "action", {"name": name, "arguments": args}, "sdk-result", parent=turn["id"]
+                )
+                self.assertTrue(self.store.finish(turn, "verified"))
+                work = self.store.claim()
+                self.assertEqual(work["id"], action)
+                if not reading:
+                    self.assertTrue(self.store.mark_issuing(work))
+                receipt = Evidence("google", name, external_id, utc(self.store.clock()), data).as_dict()
                 reply = render_receipt(name, receipt, args)
                 self.assertTrue(self.store.finish(work, "verified", result=receipt, reply=reply))
                 notice = self.store.claim()
                 operation = notice["id"]
                 self.assertEqual(notice["args"]["messages_binding"], turn["args"]["messages_binding"])
-                self.assertIn(args["to"], notice["args"]["body"])
+                self.assertIn(
+                    "The original rehearsal note." if reading else args["to"], notice["args"]["body"]
+                )
                 worker._run_task(notice)
             elif during_oauth in review_modes or rejected_review:
                 text = "Draft an email to sam@example.test"
@@ -1351,6 +1370,11 @@ class RbmRuntimeTests(unittest.TestCase):
         self.assertEqual(
             (task["state"], task["stage"], task["error"]), ("cancelled", "ready", "status-no-longer-current")
         )
+
+    def test_verified_gmail_read_notice_with_replaced_receipt_cannot_post_on_rcs(self):
+        operation, posts = self.sdk_dispatch("read-receipt-changed")
+        self.assertEqual(posts, [])
+        self.assertEqual(self.store.task(operation)["error"], "status-no-longer-current")
 
     def test_signed_launch_change_during_sdk_oauth_blocks_rcs_reply(self):
         operation, posts = self.sdk_dispatch("launch")

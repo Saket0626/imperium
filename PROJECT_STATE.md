@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — bind queued Google read replies to their receipts
+
+- The last SMS and native text dispatch check now includes Gmail and
+  Calendar reads. A missing or changed receipt stops the unsent parts.
+  Google disconnect clears cached receipt data, text and its fingerprint.
+- Signed Calendar and Gmail fixtures reproduced three stale submissions
+  on the previous package. In the updated runs the old text stayed local,
+  a previously issued prefix kept its delivery receipt, and an unchanged
+  legacy part kept its exact text and outbox ID. The package passed 704
+  broader and six signed phone checks. Owner runtime disabled, $0. The
+  saved Bandwidth 403 still gates live handset acceptance.
+  [Read evidence](docs/receipt-grounded-replies.md#bind-queued-google-reads-to-their-saved-receipts).
+
 ## Active increment — retire delayed notices after separate Calendar updates
 
 - Delayed confirmations now check for a newer verified version of the

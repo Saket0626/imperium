@@ -23,6 +23,7 @@ from .sqlite_reads import read_connection
 
 
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
+_GOOGLE_READ_NOTICES = {"gmail.read", "gmail.search", "calendar.list", "calendar.availability"}
 EXACT_REVIEW_COMMAND = re.compile(r"(approve|cancel)\s+([a-f0-9]{32})", re.IGNORECASE)
 HOME_DRAFT_REFERENCE = (
     "An earlier owner turn stored a home draft. Its payload stays in the private draft view."
@@ -3198,7 +3199,7 @@ class Store:
         )
 
     def _verified_action_reply(self, db, task, row, digest):
-        """Recheck a direct or reconciled write notice against the saved action and receipt."""
+        """Recheck a connected result notice against its saved action and receipt."""
         from .presence import current_db
         from .profiles import effective_profile
         from .provider_time import parse_provider_time
@@ -3213,7 +3214,9 @@ class Store:
             "LEFT JOIN messages m ON m.account_id=t.account_id AND m.event_id=t.id "
             "AND m.role='assistant' AND m.journal_reply=1 "
             "WHERE t.id=? AND t.account_id=? AND t.kind='action' AND t.epoch=? "
-            "AND json_extract(t.args,'$.name') IN ('gmail.send','gmail.reply','calendar.create','calendar.update') "
+            "AND json_extract(t.args,'$.name') IN "
+            "('gmail.send','gmail.reply','calendar.create','calendar.update',"
+            "'gmail.read','gmail.search','calendar.list','calendar.availability') "
             "AND EXISTS(SELECT 1 FROM activity a WHERE a.task_id=t.id AND a.account_id=t.account_id "
             "AND a.event='verified')",
             (action_id, account_id, task["epoch"]),
@@ -3222,7 +3225,8 @@ class Store:
             task["args"].get(marker) is True
             for marker in ("action_outcome_notice", "reconciled_action_notice")
         )
-        if verified is None and not replacement:
+        read_digest = task["args"].get("read_receipt_digest")
+        if verified is None and not replacement and read_digest is None:
             return None
         parts = self._action_notice_parts(db, account_id, action_id)
         if task["id"] not in parts:
@@ -3234,6 +3238,8 @@ class Store:
             return missing
         try:
             args, receipt = json.loads(verified["args"]), json.loads(verified["result"] or "null")
+            if read_digest is not None and _reply_digest(encode(receipt)) != read_digest:
+                return missing
         except (TypeError, ValueError):
             return missing
         if (
@@ -3245,8 +3251,13 @@ class Store:
             != task["args"].get("messages_binding")
         ):
             return missing
+        read = args["name"] in _GOOGLE_READ_NOTICES
         received = parse_provider_time(receipt.get("retrieved_at")) if isinstance(receipt, dict) else None
-        if received is None or received > self.clock() + 1 or not receipt_matches({"args": args}, receipt):
+        if (
+            received is None
+            or received > self.clock() + 1
+            or (not read and not receipt_matches({"args": args}, receipt))
+        ):
             receipt = None
         elif args["name"] in {"calendar.create", "calendar.update"} and self._calendar_notice_superseded(
             db, task, receipt["data"], received
@@ -3263,7 +3274,9 @@ class Store:
             digest = _reply_digest(verified["content"])
         # An honest fallback already in the outbox is safe to deliver.
         # A stale confirmation must never be sent under the fallback's wording.
-        if receipt is None and _reply_digest(reply) != digest:
+        # Older reads have no receipt digest. Their saved wording must still
+        # match the read evidence before any part can leave.
+        if (receipt is None or (read and read_digest is None)) and _reply_digest(reply) != digest:
             return missing
         action |= {"args": args, "approval_binding": verified["approval_binding"]}
         return action, reply, part_ids, digest
@@ -3395,6 +3408,8 @@ class Store:
             metadata = {"status_reply_digest": updated}
             if action_parts is not None:
                 metadata["action_outcome_notice"] = True
+            if read_digest := task["args"].get("read_receipt_digest"):
+                metadata["read_receipt_digest"] = read_digest
             self._enqueue_reply(
                 db,
                 origin,
@@ -3544,6 +3559,8 @@ class Store:
                         and state == "verified"
                         and (result or {}).get("provider") == "google"
                     )
+                    if verified_google_reply and task["args"].get("name") in _GOOGLE_READ_NOTICES:
+                        metadata["read_receipt_digest"] = _reply_digest(encode(result))
                     self._enqueue_reply(
                         db,
                         task,

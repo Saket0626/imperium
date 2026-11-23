@@ -1,5 +1,56 @@
 # Work status and actionless model replies
 
+## Bind queued Google reads to their saved receipts
+
+Gmail and Calendar read results now use the same final text dispatch check
+as write confirmations. Each new part carries a fingerprint of the verified
+receipt used to render it. If the receipt disappears or changes, the outbox
+retires the unsent text. Older queued reads can send the saved text when it
+still matches a rendering from the current receipt. A wording preference
+change can refresh a new unsent reply while keeping its receipt binding.
+Google disconnect clears the receipt, cached text and fingerprint. There
+is no additional connector read at the send boundary.
+
+The previous package sent a Calendar reply after its receipt was cleared
+during Bandwidth OAuth. It also sent the stale unsent suffix after the
+recorded busy intervals changed and the worker reopened. Its configured
+RCS SDK sent an older Gmail body when the receipt changed during OAuth.
+The updated cases withheld those requests. Callback delivery for an
+already submitted SMS part remained valid. The unchanged older Calendar
+fixture used its original outbox ID and exact text. The style and
+disconnect cases verified the fingerprint through refresh and erasure.
+The spoken Calendar fixtures also withheld the waiting text when the
+provider window disappeared during synthesis or playback. Interrupting
+speech alone still allowed the text backed by the unchanged receipt.
+Two local 8 kHz replays using Vosk and Windows speech also preserved a
+valid result through the spoken reply and matching fixture text. The
+independent decoder recovered both the 9–10 a.m. busy interval and the
+8 a.m.–noon checked window in both voices.
+
+The wheel passed 704 broader checks and six signed phone checks. Eleven
+focused cases passed in three repeated runs. All 160 packaged runtime
+files matched the checkout. Lint, formatting, targeted typing,
+compilation and dependency checks passed.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/calendar-notice-event-version/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q -k stops_if_receipt_disappears -k retires_only_unsent_parts_after_receipt_changes -k gmail_read_notice test_pilot_bandwidth_integration test_pilot_rbm_runtime
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-read-notice-proof
+$wheel = (Get-Item .vance/wheels/google-read-notice-proof/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k calendar_read_notice -k gmail_read_notice -k signed_handset_thread -k verified_action_notice test_pilot_bandwidth_integration test_pilot_rbm_runtime
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_rbm_runtime test_pilot_messages test_pilot_mac_messages test_pilot_service test_pilot_context_handoff
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_receipts test_pilot_revisions test_pilot_calendar_plan test_pilot_privacy test_pilot_presence test_pilot_local_voice
+& $python -m unittest -q -k calendar_notice -k streamed_calendar_result test_pilot_bandwidth_voice
+& $python -c "from pathlib import Path; p=Path('.vance/probe-spoken-calendar-boundaries.py'); exec(compile(p.read_text(encoding='utf-8').replace('spoken-calendar-boundaries','google-read-notice-proof'),str(p),'exec'))"
+```
+
+These are local signed-route and provider fixtures. Owner runtime
+disabled, $0. The saved Bandwidth 403 still gates live handset acceptance.
+
 ## Retire a delayed Calendar reply after a separate verified update
 
 The text outbox looks for verified updates to the same event and calendar

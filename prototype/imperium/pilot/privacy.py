@@ -534,10 +534,11 @@ def clear_google_reply_caches(db, account_id, *, old_epochs_only=False):
         )
         UPDATE tasks SET
             result=CASE WHEN kind='sms' THEN result ELSE NULL END,
-            args=CASE WHEN kind='sms' THEN json_remove(args,'$.body') ELSE args END
+            args=CASE WHEN kind='sms' THEN json_remove(args,'$.body','$.read_receipt_digest') ELSE args END
         WHERE account_id=:account AND (
             id IN (SELECT id FROM outputs) OR
-            (kind='sms' AND parent IN (SELECT id FROM outputs) AND json_type(args,'$.body') IS NOT NULL)
+            (kind='sms' AND parent IN (SELECT id FROM outputs)
+              AND (json_type(args,'$.body') IS NOT NULL OR json_type(args,'$.read_receipt_digest') IS NOT NULL))
         )""",
         {"account": account_id, "old_epochs_only": int(old_epochs_only)},
     )

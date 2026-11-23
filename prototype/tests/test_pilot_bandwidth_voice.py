@@ -3642,12 +3642,19 @@ class BandwidthVoiceTests(unittest.TestCase):
                     for part in self.payloads[before_result:]
                     if self.store.task(part["tag"])["parent"] == action
                 ]
-                self.assertTrue(result_parts)
-                for part in result_parts:
-                    self.assertEqual(self.store.task(part["tag"])["state"], "delivered")
-                text = "".join(re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in result_parts)
-                self.assertIn("9:00 AM CST", text)
-                self.assertIn("10:00 AM CST", text)
+                if change_receipt or change_during_playback:
+                    self.assertEqual(result_parts, [])
+                    notice = self.store.task(identity("owner", "sms", action + ":reply:0"))
+                    self.assertEqual(
+                        (notice["state"], notice["error"]), ("cancelled", "status-no-longer-current")
+                    )
+                else:
+                    self.assertTrue(result_parts)
+                    for part in result_parts:
+                        self.assertEqual(self.store.task(part["tag"])["state"], "delivered")
+                    text = "".join(re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in result_parts)
+                    self.assertIn("9:00 AM CST", text)
+                    self.assertIn("10:00 AM CST", text)
                 self.assertEqual(len(http.calls), 1)
                 method, url, request = http.calls[0]
                 self.assertEqual((method, url), ("POST", CALENDAR_URL + "/freeBusy"))

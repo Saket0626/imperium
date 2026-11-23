@@ -3368,6 +3368,140 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(tuple(suffix), ("cancelled", "status-no-longer-current"))
         self.assertEqual(mailbox.calls, before)
 
+    def calendar_read_notice(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.store.grant("owner", "calendar.availability", {"calendar_ids": ["primary"]}, self.now + 600)
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        calendar = GoogleHTTP()
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.local_token_store = tokens
+        self.pilot.connector = lambda owner: GoogleConnector(
+            owner, tokens, session=calendar, clock=lambda: self.now
+        )
+        request = self.event("Check my calendar November 17, 2026 from 9 AM to 11 AM.", "read-notice")
+        self.assertEqual(self.post([request, request]), "200 OK")
+        self.assertTrue(self.pilot.run_once())
+        turn = self.store.task(identity("owner", "conversation", "read-notice"))
+        action = turn["result"]["action"]
+        for _ in range(5):
+            if self.store.task(action)["state"] == "verified":
+                break
+            self.assertTrue(self.pilot.run_once())
+            self.now += 11
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(
+            [(method, url) for method, url, _ in calendar.calls], [("POST", CALENDAR_URL + "/freeBusy")]
+        )
+        notice = self.store.claim()
+        self.assertEqual(notice["parent"], action)
+        self.assertIn("Nov 17, 2026", notice["args"]["body"])
+        return action, notice, calendar
+
+    def test_calendar_read_notice_stops_if_receipt_disappears_during_oauth(self):
+        action, notice, calendar = self.calendar_read_notice()
+
+        def remove_receipt():
+            self.assertEqual(self.store.task(notice["id"])["stage"], "issuing")
+            with self.store.db() as db:
+                db.execute("UPDATE tasks SET result=NULL WHERE id=?", (action,))
+
+        worker, session = self.configured_status_transport(remove_receipt)
+        worker._run_task(notice)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        self.assertEqual(self.store.task(notice["id"])["error"], "status-no-longer-current")
+        self.assertFalse(worker.run_once())
+        self.assertEqual(len(calendar.calls), 1)
+
+    def test_calendar_read_notice_retires_only_unsent_parts_after_receipt_changes(self):
+        action, notice, calendar = self.calendar_read_notice()
+        self.pilot._run_task(notice)
+        issued = self.store.task(notice["id"])
+        self.assertEqual(issued["state"], "submitted")
+        receipt = self.store.task(action)["result"]
+        receipt["data"]["calendars"]["primary"]["busy"] = []
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET result=? WHERE id=?", (encode(receipt), action))
+            suffix = db.execute("SELECT id FROM tasks WHERE sms_previous=?", (issued["id"],)).fetchone()[0]
+        callback = self.terminal(issued["id"], issued["result"]["external_id"])
+        self.assertEqual(self.post([callback, callback]), "200 OK")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.now += 11
+        before = list(self.payloads)
+        self.assertTrue(self.pilot.run_once())
+        self.assertFalse(self.pilot.run_once())
+        self.assertEqual(self.payloads, before)
+        self.assertEqual(self.store.task(issued["id"])["state"], "delivered")
+        self.assertEqual(self.store.task(suffix)["error"], "status-no-longer-current")
+        self.assertEqual(len(calendar.calls), 1)
+
+    def test_calendar_read_notice_keeps_legacy_wire_text_if_receipt_is_unchanged(self):
+        action, notice, calendar = self.calendar_read_notice()
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE tasks SET args=json_remove(args,'$.read_receipt_digest') WHERE parent=? AND kind='sms'",
+                (action,),
+            )
+        self.store = Store(self.path, clock=lambda: self.now)
+        worker, session = self.configured_status_transport(lambda: None)
+        worker._run_task(self.store.task(notice["id"]))
+        payloads = [kw["json"] for url, kw in session.calls if url == BUILD_URL.format(account="1234567")]
+        [payload] = payloads
+        self.assertEqual((payload["tag"], payload["text"]), (notice["id"], notice["args"]["body"]))
+        self.assertEqual(self.store.task(notice["id"])["state"], "submitted")
+        self.assertEqual(len(calendar.calls), 1)
+
+    def test_calendar_read_notice_keeps_receipt_binding_after_a_style_change(self):
+        action, notice, calendar = self.calendar_read_notice()
+        self.store.set_preferences("owner", {"communication": {"wording_profile": "butler"}})
+        self.pilot._run_task(notice)
+        self.assertEqual(self.store.task(notice["id"])["error"], "status-replaced")
+        refreshed = self.store.claim()
+        self.assertIn("I checked your selected calendars for", refreshed["args"]["body"])
+        self.assertEqual(refreshed["args"]["read_receipt_digest"], notice["args"]["read_receipt_digest"])
+
+        receipt = self.store.task(action)["result"]
+        receipt["data"]["calendars"]["primary"]["busy"] = []
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET result=? WHERE id=?", (encode(receipt), action))
+        before = list(self.payloads)
+        self.pilot._run_task(refreshed)
+        self.assertEqual(self.store.task(refreshed["id"])["error"], "status-no-longer-current")
+        self.assertEqual(self.payloads, before)
+        self.assertEqual(len(calendar.calls), 1)
+
+    def test_calendar_read_notice_clears_binding_and_body_on_google_disconnect(self):
+        action, notice, calendar = self.calendar_read_notice()
+        self.assertIn("read_receipt_digest", notice["args"])
+
+        def disconnect():
+            self.assertEqual(self.store.task(notice["id"])["stage"], "issuing")
+            self.assertTrue(self.store.revoke("owner", "google"))
+
+        worker, session = self.configured_status_transport(disconnect)
+        worker._run_task(notice)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        self.assertIsNone(self.store.task(action)["result"])
+        with self.store.read_db() as db:
+            queued = db.execute("SELECT args FROM tasks WHERE parent=? AND kind='sms'", (action,)).fetchall()
+        self.assertGreater(len(queued), 1)
+        for row in queued:
+            args = json.loads(row["args"])
+            self.assertNotIn("body", args)
+            self.assertNotIn("read_receipt_digest", args)
+        self.assertEqual(len(calendar.calls), 1)
+
     def calendar_notice_correction_fixture(self, *, independent=False, other_event=False):
         self.now = datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp()
         with self.store.db() as db:

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest queued Google read evidence in docs/receipt-grounded-replies.md.
+  Bind new result parts to their saved receipt. Recheck at final dispatch,
+  preserve issued delivery evidence and clear derived fingerprints on
+  Google disconnect. Reuse the saved receipt without another provider read.
+
 - Latest Calendar notice evidence in docs/receipt-grounded-replies.md.
   Match a newer verified update by account, epoch, calendar and event ID.
   The approved predecessor ETag can order tied timestamps. Keep the
