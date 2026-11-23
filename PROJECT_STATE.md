@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — keep home drafts across acknowledgment loss
+
+- Authenticated `HOME QUEUE` saves the exact draft with the inbound
+  receipt in its original Company context. A failed commit rolls back both.
+- Signed SMS, process exit and torn-journal fixtures verified one local
+  draft after 72 hours of simulated link loss. Reconnect queued no send.
+  A fresh delivered review and approval verified one exact fixture message.
+  Erasure cleared the unacknowledged draft and blocked duplicate restoration.
+- The final wheel passed 601 tests. All three focused checks passed four
+  packaged runs, and all 160 runtime files matched source.
+- Physical outage and participant rehearsal remain open. Owner runtime
+  disabled, $0. See [home draft intake evidence](docs/home-link-recovery.md#save-an-authenticated-home-draft-before-acknowledging-intake).
+
 ## Active increment — shorten the silent tail of phone replies
 
 - The mounted Windows speech path keeps the lead-in, speech and interior

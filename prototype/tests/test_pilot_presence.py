@@ -997,7 +997,7 @@ os._exit(23)
         self.assertEqual(self.mailbox.messages, {replacement: PAYLOAD})
         self.assertEqual(self.store.task(replacement)["state"], "verified")
 
-    def test_worker_restart_keeps_accepted_local_draft_intake_before_its_save(self):
+    def test_worker_restart_keeps_legacy_draft_intake_before_its_save(self):
         self.sms("Company on habitat")
         self.sms("Company online")
         draft_event = "draft-intake-before-restart"
@@ -1006,6 +1006,9 @@ os._exit(23)
         )
         task = identity("owner", "conversation", draft_event)
         self.assertEqual(self.store.task(task)["state"], "waiting")
+        # Older versions persisted the receipt and turn before writing the draft.
+        with self.store.db() as db:
+            db.execute("DELETE FROM home_drafts WHERE account_id='owner'")
         self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"], [])
         with self.store.db() as db:
             db.execute("UPDATE tasks SET due=? WHERE kind='sms'", (self.now + 600,))

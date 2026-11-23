@@ -2014,6 +2014,111 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(any("waiting for exact approval" in text for text in messages))
         self.assertEqual({self.store.task(review["id"])["state"] for review in reviews}, {"delivered"})
 
+    def test_home_draft_intake_survives_link_changes_and_expired_acknowledgment(self):
+        from imperium.pilot import presence
+
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.pilot.capabilities.update(CAPABILITIES)
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 4 * 86400,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        mailbox = GoogleHTTP()
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, tokens, session=mailbox, clock=lambda: self.now
+        )
+        payload = {
+            "to": "home@example.test",
+            "subject": "Rehearsal",
+            "body": "Quiet evening.\nSave this verbatim.",
+        }
+
+        def text(body, event_id, *, created=None, auth=True):
+            self.now += 1
+            return self.post([self.event(body, event_id, created=created)], auth=auth)
+
+        self.assertEqual(text("Company on habitat", "habitat"), "200 OK")
+        self.assertEqual(text("Company online", "online"), "200 OK")
+        command = "  home QUEUE " + json.dumps(payload) + "  "
+        self.assertEqual(text(command, "unsigned", auth=False), "403 Forbidden")
+        self.assertEqual(
+            text('HOME QUEUE {"to":"home@example.test","to":"other@example.test"}', "bad"), "200 OK"
+        )
+        self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"], [])
+        with self.store.db() as db:
+            db.execute(
+                "CREATE TRIGGER fixture_draft_write BEFORE INSERT ON home_drafts "
+                "BEGIN SELECT raise(ABORT,'fixture journal failure'); END"
+            )
+        self.assertEqual(text(command, "during-link"), "503 Service Unavailable")
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM receipts WHERE event_id='during-link'").fetchone())
+            db.execute("DROP TRIGGER fixture_draft_write")
+        self.assertEqual(text(command, "during-link"), "200 OK")
+        draft_id = identity("owner", "home-draft", "during-link")
+        task_id = identity("owner", "conversation", "during-link")
+        self.assertEqual(self.store.task(task_id)["state"], "waiting")
+
+        self.assertEqual(text("Company offline", "loss"), "200 OK")
+        self.assertEqual(text(command, "during-link"), "200 OK")
+        self.now += 3 * 86400
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        presence.recover_home_link(self.store)
+        while self.pilot.run_once():
+            self.now += 11
+        self.assertEqual(self.store.task(task_id)["state"], "failed")
+        self.assertEqual(self.store.task(task_id)["error"], "expired")
+        [saved] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        self.assertEqual((saved["id"], saved["payload"], saved["review_id"]), (draft_id, payload, None))
+        self.assertEqual(text("Company online", "recovery"), "200 OK")
+        self.assertEqual(text("Company on drycrew", "new-context"), "200 OK")
+        self.assertEqual(text(command, "stale-context", created=self.now - 1), "200 OK")
+        self.assertEqual(presence.inspect(self.store, "owner", "drycrew")["drafts"], [])
+        while self.pilot.run_once():
+            self.now += 11
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+        self.assertEqual(text("Company on habitat", "original-context"), "200 OK")
+        while self.pilot.run_once():
+            self.now += 11
+        self.assertEqual(text("HOME REVIEW " + draft_id, "fresh-review"), "200 OK")
+        while self.pilot.run_once():
+            self.now += 11
+        [saved] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        action = self.store.task(saved["review_id"])
+        self.assertEqual(action["state"], "proposed")
+        self.assertEqual(action["args"]["arguments"], payload)
+        self.assertFalse(self.store.approve("owner", action["id"]))
+        self.assertEqual(mailbox.calls, [])
+        with self.store.read_db() as db:
+            review_ids = db.execute(
+                "SELECT id FROM tasks WHERE sms_review_action=?", (action["id"],)
+            ).fetchall()
+        self.assertTrue(review_ids)
+        for row in review_ids:
+            review = self.store.task(row["id"])
+            delivered = self.terminal(review["id"], review["result"]["external_id"])
+            self.assertEqual(self.post([delivered]), "200 OK")
+        self.assertEqual(text("APPROVE " + action["id"], "approved"), "200 OK")
+        self.assertEqual(text("APPROVE " + action["id"], "approved"), "200 OK")
+        while self.pilot.run_once():
+            self.now += 11
+        self.assertEqual(self.store.task(action["id"])["state"], "verified")
+        self.assertEqual(mailbox.send_count, 1)
+        received = mailbox.parsed("sent1")
+        self.assertEqual(str(received["To"]), payload["to"])
+        self.assertEqual(str(received["Subject"]), payload["subject"])
+        self.assertEqual(received.get_content().replace("\r\n", "\n").rstrip("\n"), payload["body"])
+
     def test_link_loss_after_company_off_retires_timed_home_approval_without_replay(self):
         from imperium.pilot import presence
 

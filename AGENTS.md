@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Home draft intake evidence in docs/home-link-recovery.md.
+  A valid private text saves its draft with the inbound receipt before the
+  reply worker runs. Link loss or reply expiration leaves the draft local.
+  A fresh exact review and approval govern sending. Owner disabled, $0.
+
 - Latest Windows phone reply evidence in docs/speech-pipeline-timing.md.
   The mounted stream retains the original lead-in and speech and trims
   only excess trailing digital silence. Both Calendar fixtures kept the

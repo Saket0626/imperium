@@ -2128,7 +2128,10 @@ class PrivacyTests(unittest.TestCase):
     def test_crash_before_erasure_worker_resumes_requested_scope_by_job_id(self):
         self.sms("Company on habitat")
         self.sms("Remember plant: " + SECRET)
-        self.draft()
+        event = "draft-intake-before-erase"
+        self.assertEqual(self.store.receive("owner", event, "HOME QUEUE " + json.dumps(MAIL)), "accepted")
+        [draft] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        self.assertEqual(draft["payload"], MAIL)
         self.store.receive("owner", "erase-before-crash", "Company erase")
         job = self.store.status("owner")["privacy"][0]
         self.assertEqual(job["state"], "requested")
@@ -2139,6 +2142,8 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(result["state"], "complete")
         self.assertNotIn(SECRET, self.active_dump())
         self.assertEqual(presence.inspect(self.store, "owner", "habitat")["facts"], [])
+        self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"], [])
+        self.assertEqual(self.store.receive("owner", event, "HOME QUEUE " + json.dumps(MAIL)), "duplicate")
         self.assertEqual(presence.inspect(self.store, "owner", "habitat")["drafts"], [])
 
 

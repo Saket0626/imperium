@@ -556,6 +556,16 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
     db.execute(
         "INSERT INTO company_turns VALUES(?,?,?,?,?)", (account_id, event_id, context, generation, command)
     )
+    wording = text.strip()
+    if channel == "sms" and command is None and wording.upper().startswith(_HOME_QUEUE):
+        # The authenticated receipt and local draft commit together. A link
+        # change or expired reply must not discard an already accepted draft.
+        try:
+            payload = _payload(wording[len(_HOME_QUEUE) :])
+        except ValueError:
+            pass  # The reply worker supplies the existing format explanation.
+        else:
+            _save_home_draft(db, account_id, context, event_id, payload, store.clock())
     if channel == "sms" and text.strip().lower().rstrip(".! ") == "company erase":
         from .privacy import request_in_db
 
@@ -715,6 +725,16 @@ def _validate_payload(value):
         raise ValueError("home-payload-too-long-or-invalid-subject")
     encode(value).encode("utf-8")  # Refuse unpaired escape sequences before SQLite.
     return value
+
+
+def _save_home_draft(db, account_id, context, event_id, payload, now):
+    draft_id = identity(account_id, "home-draft", event_id)
+    db.execute(
+        "INSERT OR IGNORE INTO home_drafts(id,account_id,context,payload,state,created,epoch) "
+        "SELECT ?,id,?,?,'queued-local',?,epoch FROM accounts WHERE id=? AND enabled=1",
+        (draft_id, context, encode(payload), now, account_id),
+    )
+    return draft_id
 
 
 def browser_home_drafts(store, account_id, command, live):
@@ -1168,15 +1188,11 @@ def respond(
                 'Use HOME QUEUE {"to":"name@example.com","subject":"...","body":"exact message"}. Nothing was queued or sent.',
                 None,
             )
-        draft_id = identity(account_id, "home-draft", event_id)
         with store.db() as db:
             db.execute("BEGIN IMMEDIATE")
             _assert_current(store, db, account, event_id, live)
-            db.execute(
-                "INSERT OR IGNORE INTO home_drafts(id,account_id,context,payload,state,created,epoch) "
-                "VALUES(?,?,?,?,'queued-local',?,?)",
-                (draft_id, account_id, context, encode(payload), store.clock(), account["epoch"]),
-            )
+            # Existing text journals and typed voice turns can still be waiting to save.
+            draft_id = _save_home_draft(db, account_id, context, event_id, payload, store.clock())
         if local_profile:
             return f"Saved home draft {draft_id} on this device.", None
         return (

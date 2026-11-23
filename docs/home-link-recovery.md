@@ -1,5 +1,64 @@
 # Messages home across link loss
 
+## Save an authenticated home draft before acknowledging intake
+
+A valid `HOME QUEUE` in an authenticated text turn inside an active
+Company context now saves the literal draft in the same SQLite transaction
+as the inbound receipt. The conversation task can still acknowledge it.
+Its expiry or a later link change leaves the already saved draft intact.
+The draft keeps its original account, private context, epoch and stable
+ID. A repeated provider event reuses its receipt and draft. Reconnect
+still requires a fresh, delivered exact review and explicit approval for
+any send. Browser draft edits and the prior worker path for older queued
+text remain available.
+
+The previous wheel acknowledged the callback even when a fixture trigger
+would have rejected the draft write. In the updated signed Bandwidth
+rehearsal, the trigger caused HTTP 503 and rolled back the receipt. Retrying
+the same event after removing the trigger saved one exact multiline draft.
+An unsigned callback, duplicate JSON fields and a stale input from another
+Company context created no drafts. The reply expired during a simulated
+72-hour link loss. Restart and link confirmation kept the draft local and
+made zero Gmail requests. After a fresh review delivered, two copies of
+the same signed approval produced one verified Gmail fixture message with
+the reviewed recipient, subject and body.
+
+Two runs per wheel used an abrupt process exit immediately after intake
+and a separate detached SQLite WAL truncated across its final commit.
+The detached image recovered neither the inbound receipt nor the draft;
+its retransmission committed once. After 72 hours and a worker restart,
+each updated scenario preserved its draft. The previous wheel's
+acknowledgment tasks expired without a saved draft in both scenarios.
+A separate erasure regression cleared the new draft before its reply ran
+and refused to restore it on duplicate intake.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-draft-intake
+$prior = (Get-Item .vance/wheels/phone-silence-tail/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/home-draft-intake/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$run = 0
+foreach ($build in @('previous','updated','updated','previous')) {
+    $source = if ($build -eq 'previous') { $prior } else { $wheel }
+    $env:PYTHONPATH = "$source;prototype/tests;ops"
+    $run += 1
+    & $python -u .vance/probe-home-draft-intake.py $build ".vance/NEW-home-draft-intake-$run.json"
+}
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k home_draft_intake_survives -k legacy_draft_intake -k crash_before_erasure_worker test_pilot_bandwidth_integration test_pilot_presence test_pilot_privacy
+& $python -m unittest -q test_pilot_presence test_pilot_privacy test_pilot_company_controls test_pilot_context_handoff test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_google_review test_pilot_revisions
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_google test_pilot_service test_pilot_adversarial
+& $python -m unittest -q -k company -k home -k google_disconnect test_pilot_bandwidth_voice
+```
+
+The final wheel passed 601 tests. Three focused checks passed four
+additional packaged runs. Ruff, targeted typing, compilation and dependency
+checks passed, and all 160 runtime files matched source. The evidence index
+is `.vance/home-draft-intake-evidence.json`. These are simulated link and
+journal faults. Physical outage and participant rehearsal remain open.
+Owner runtime disabled, $0.
+
 ## Recover a committed rejection after a torn task update
 
 The Google journal records an HTTP 429 from a mutation separately from
