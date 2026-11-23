@@ -530,8 +530,10 @@ class VoiceRuntime:
                 ),
             )
             from .revisions import prepare as prepare_revision
+            from .work_status import capture_followup, is_followup
 
             prepare_revision(self.store, db, self.account_id, event_id, text, channel="voice")
+            status_intake = capture_followup(self.store, db, account, event_id) if is_followup(text) else None
             db.execute(
                 "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'voice-turn-received',?,?)",
                 (
@@ -562,6 +564,7 @@ class VoiceRuntime:
                 timings=presentation_evidence,
                 pronunciation_playback=self.provider == "bandwidth",
                 carrier_provider=self.provider,
+                status_intake=status_intake,
             )
             with self.store.db() as db:
                 db.execute("BEGIN IMMEDIATE")

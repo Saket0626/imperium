@@ -140,6 +140,7 @@ def respond(
     timings=None,
     pronunciation_playback=False,
     carrier_provider=None,
+    status_intake=None,
 ):
     """Return verified presentation or an exact saved proposal, not model claims.
 
@@ -199,7 +200,16 @@ def respond(
     from .work_status import respond as work_status
 
     status_started = time.perf_counter()
-    status = work_status(pilot.store, account, text, event_id, channel="voice")
+    intake = status_intake or {}
+    status = work_status(
+        pilot.store,
+        account,
+        text,
+        event_id,
+        channel="voice",
+        followup=intake.get("status_followup"),
+        bound_target=intake.get("status_target"),
+    )
     if status is not None:
         reply, evidence = status
         if timings is not None:

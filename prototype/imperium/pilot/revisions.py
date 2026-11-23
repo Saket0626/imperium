@@ -380,11 +380,13 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
     from .policy import parse_contact_request
     from .work_status import explicit_task_id, is_followup, is_overview
 
-    if channel == "sms" and (
-        explicit_task_id(text) is not None
-        or is_followup(text)
-        or is_overview(text)
-        or parse_contact_request(text, current["created"], account["timezone"]) is not None
+    if is_followup(text) or (
+        channel == "sms"
+        and (
+            explicit_task_id(text) is not None
+            or is_overview(text)
+            or parse_contact_request(text, current["created"], account["timezone"]) is not None
+        )
     ):
         return None
     normalized_control = control_name(control_text(text, channel=channel))

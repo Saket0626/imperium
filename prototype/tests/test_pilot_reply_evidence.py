@@ -275,6 +275,38 @@ class ReplyEvidenceTests(unittest.TestCase):
                 self.assertEqual(self.store.task(task_id)["attempts"], 0)
         self.assertEqual(self.model.calls, calls)
 
+    def test_short_voice_followup_keeps_its_intake_target_and_refreshes_before_playback(self):
+        from imperium.pilot.revisions import link_action
+
+        task_id = self.proposal()
+        self.change(task_id, state="verified", stage="issuing", result=encode(self.receipt()))
+        calls = self.model.calls
+        self.pilot.daily_model_calls = 0
+        question = "Did it go through?"
+        turn = self.session.begin(question)
+        self.session.request_id = "short-status"
+        self.assertEqual(self.store.receive("owner", "later-work", "Prepare another email."), "accepted")
+        later = self.store.enqueue(
+            "owner", "action", {"name": "gmail.send", "arguments": {}}, "later-work", state="proposed"
+        )
+        with self.store.db() as db:
+            link_action(db, "owner", "later-work", later)
+        pending = self.session.generate(question, *turn, defer_status_playback=True)
+        self.assertEqual(pending["type"], "playback-pending")
+        self.change(task_id, state="uncertain", result=None)
+        playback = self.session.prepare_playback(turn[0], "short-status", include_binding=True)
+        self.assertEqual(playback["status_target"], task_id)
+        self.assertEqual(playback["timing"]["work_status"]["state"], "uncertain")
+        self.assertIn("reconcile before retrying", playback["text"])
+        self.assertNotIn("Gmail's Sent folder", playback["text"])
+        self.assertEqual(playback["timing"]["model_ms"], 0)
+        ambiguous = self.voice("Any update on that?")
+        self.assertIn("Which task", ambiguous["text"])
+        self.assertEqual(ambiguous["timing"]["work_status"]["resolution"], "ambiguous")
+        self.assertNotIn("status_target", ambiguous)
+        self.assertEqual(self.model.calls, calls)
+        self.assertEqual(self.store.task(later)["state"], "proposed")
+
     def test_status_overview_distinguishes_local_failure_from_unverified_dispatch(self):
         task_id = self.proposal()
         self.change(task_id, state="failed", stage="issuing")
@@ -577,8 +609,13 @@ class ReplyEvidenceTests(unittest.TestCase):
     def test_status_phrase_does_not_override_model_clarification(self):
         self.proposal()
         self.model.plan = {"action": None, "reply": "The email draft or your meeting proposal?"}
-        for phrase in ("Did you send it?", "Is it done?", "What's the status?"):
+        for phrase in ("Did you send it?", "What's the status?"):
             self.assertEqual(self.voice(phrase)["text"], self.model.plan["reply"])
+
+    def test_unbound_short_voice_followup_keeps_the_conversation_path(self):
+        self.model.plan = {"action": None, "reply": "Which thing are you referring to?"}
+        self.assertEqual(self.voice("Is it done?")["text"], self.model.plan["reply"])
+        self.assertEqual(self.model.calls, 1)
 
     def test_model_selected_status_keeps_all_work_states_distinct_without_proposals(self):
         task_id = self.proposal()

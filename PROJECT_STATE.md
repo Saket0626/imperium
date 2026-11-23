@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — read saved work on a short voice follow-up
+
+- Voice binds a recent task inside authenticated intake and keeps the
+  speech-onset boundary. Browser playback and signed phone delivery
+  recheck the same saved task. A later correction cannot retarget it.
+- Matched Vosk and SAPI replays with Qwen warm returned identical audio
+  by build. The new first packets took 0.872 and 0.926 seconds without
+  inference. The independently recognized uncertainty opening reached
+  the receiver in 1.064 seconds. The verified opening grade failed in
+  both builds. These are local socket measurements.
+- The final wheel passed 546 tests. Live carrier and physical listening
+  remain open. Owner runtime disabled, $0. See [voice follow-up evidence](docs/current-work-status.md#answer-a-short-spoken-follow-up-from-saved-work).
+
 ## Active increment — answer status when the result text failed
 
 - Short SMS and native text status follow-ups bind a single visible task

@@ -44,7 +44,7 @@ from .voice_capture import CAPTURE_ID, PROTOCOL, CaptureError, CaptureStream
 from .voice_interruption import InterruptionGate, VERSION as INTERRUPTION_VERSION
 from .voice_activity import SpeechActivity, SileroActivity, VERSION as ACTIVITY_VERSION
 from .voice_endpoint import EndpointPolicy, VERSION as ENDPOINT_VERSION
-from .work_status import ForegroundCalendarResult
+from .work_status import ForegroundCalendarResult, capture_followup, is_followup
 
 
 SCHEMA = """
@@ -151,6 +151,7 @@ class LocalVoiceSession:
         self.reply_uses_journal = False
         self.playback_offer: tuple[str, dict[str, Any]] | None = None
         self.browser_status: _BrowserStatus | None = None
+        self.status_intake: tuple[str, dict[str, str]] | None = None
         self.request_id = None
         self.listening_context: int | None = None
         self.pilot.sync_google_disconnect(account_id)
@@ -260,6 +261,7 @@ class LocalVoiceSession:
             self.reply = None
             self.playback_offer = None
             self.browser_status = None
+            self.status_intake = None
             self.generation += 1
             self.event_id = None
             self.request_id = None
@@ -330,6 +332,7 @@ class LocalVoiceSession:
                 expected_context = self.context_generation()
             generation = self.interrupt()
             self.event_id = "local-voice:" + self.id + ":" + str(generation)
+            status_intake = None
             try:
                 with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
                     db.execute("BEGIN IMMEDIATE")
@@ -365,6 +368,9 @@ class LocalVoiceSession:
                         prepare_revision(
                             self.store, db, self.account_id, self.event_id, text, channel="voice"
                         )
+                        if is_followup(text):
+                            account = {"id": self.account_id, "epoch": self.epoch}
+                            status_intake = capture_followup(self.store, db, account, self.event_id)
             except Exception as error:
                 self.event_id = self.request_id = None
                 self.reply = None
@@ -381,6 +387,8 @@ class LocalVoiceSession:
             ):
                 self.listening_context = None
             self.generation_cleanup = "saved"
+            if status_intake:
+                self.status_intake = (self.event_id, status_intake)
             self.busy = True
             return generation, self.event_id, self.token
 
@@ -411,6 +419,7 @@ class LocalVoiceSession:
                 action_id = None
                 timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None)
             else:
+                intake = self.status_intake
                 reply, action_id = respond(
                     self.pilot,
                     self.account_id,
@@ -423,6 +432,7 @@ class LocalVoiceSession:
                     timings=timings,
                     pronunciation_playback=True,
                     carrier_provider="bandwidth" if self._carrier_live is not None else None,
+                    status_intake=intake[1] if intake and intake[0] == event_id else None,
                 )
             with self.lock:
                 if not self.current(generation):

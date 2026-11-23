@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest spoken status evidence in docs/current-work-status.md.
+  Short voice follow-ups use the saved task from the speech-onset boundary
+  without inference. Recheck the same task before playback. Matched local
+  audio replays passed; physical listening remains open. Owner disabled, $0.
+
 - Latest text status recovery evidence in docs/current-work-status.md.
   Short status follow-ups use the saved task after work has ended, with
   the same context and revision checks. Ambiguity asks for clarification.

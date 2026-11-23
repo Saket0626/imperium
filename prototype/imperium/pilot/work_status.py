@@ -444,6 +444,8 @@ def respond(store, account, text, event_id, *, channel, followup=None, bound_tar
             raise ProviderError("work-status-source-changed")
         now = store.clock()
         evidence = {"version": VERSION, "as_of": utc(now)}
+        if followup == "selection-changed":
+            return _selection_changed(now)
         if followup == "ambiguous":
             return _AMBIGUOUS, evidence | {"resolution": "ambiguous"}
         task = _visible_task(db, account, bound_target)
@@ -580,7 +582,9 @@ def capture_followup(store, db, account, event_id):
     if current["company_context"] is not None:
         return {}
     plausible, changed = _linked_status_tasks(db, account, current)
-    if changed or not plausible:
+    if changed:
+        return {"status_followup": "selection-changed"}
+    if not plausible:
         return {}
     if len(plausible) == 1:
         return {"status_target": plausible[0]["id"], "status_followup": "bound"}

@@ -1215,6 +1215,45 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertIn("waiting for exact approval", persisted["content"])
         self.assertEqual(persisted["journal_reply"], 1)
 
+    def test_signed_phone_short_followup_reads_committed_sms_work_without_model(self):
+        from imperium.pilot.contracts import Evidence
+        from imperium.pilot.revisions import link_action
+
+        payload = {"to": "crew@example.test", "subject": "Review recap", "body": "The exact note."}
+        self.assertEqual(self.store.receive("owner", "sms-work", "Draft a recap."), "accepted")
+        self.assertTrue(self.store.finish(self.store.claim(), "verified"))
+        action = self.store.enqueue(
+            "owner", "action", {"name": "gmail.send", "arguments": payload}, "verified-sms-work"
+        )
+        receipt = Evidence(
+            "google",
+            "gmail.send",
+            "sent1",
+            utc(self.now),
+            {
+                "status": "verified-in-sent-mailbox",
+                "message_id": "sent1",
+                "thread_id": "thread1",
+                "to": payload["to"],
+                "subject": payload["subject"],
+            },
+        )
+        with self.store.db() as db:
+            link_action(db, "owner", "sms-work", action)
+        self.assertTrue(self.store.finish(self.store.claim(), "verified", result=receipt.as_dict()))
+        self.pilot.daily_model_calls = 0
+        self.authenticate()
+        self.turn("Is that done?")
+        self.assertEqual(self.wait_turn(), "ready")
+        _, body = self.request(f"/voice/result?call={CALL}&turn=1")
+        self.assertIn("recipient delivery is unconfirmed", body)
+        self.assertIn("crew@example.test", body)
+        self.assertEqual(self.model.contexts, [])
+        with self.store.db() as db:
+            activity = db.execute("SELECT detail FROM activity WHERE event='voice-presentation'").fetchone()
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 1)
+        self.assertEqual(json.loads(activity[0])["work_status"]["task_id"], action)
+
     def test_signed_phone_reads_a_home_draft_from_the_current_company_context(self):
         from imperium.pilot.presence import inspect
 

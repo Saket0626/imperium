@@ -1432,11 +1432,6 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.rcs_review_delivery(texts, receipt_index)
                 if finish_before_repeat:
                     self.assertEqual(self.model.contexts, [])
-                    self.pilot.daily_model_calls = 1
-                    self.model.plan = {
-                        "reply": "The model answer is not evidence.",
-                        "action": {"name": "task.status", "arguments": {"family": "calendar"}},
-                    }
                     provider_requests = len(http.calls)
                     self.now += 1
                     send(native.status_audio if native is not None else b"\x92" * (160 * 22))
@@ -1461,7 +1456,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(
             host.report["outcome"], "call-ended-by-fence" if disconnected else "carrier-stop", host.report
         )
-        self.assertEqual(len(self.model.contexts), int(finish_before_repeat))
+        self.assertEqual(self.model.contexts, [])
         with self.store.read_db() as db:
             transcripts = db.execute(
                 "SELECT content FROM messages WHERE account_id='owner' AND role='user' "

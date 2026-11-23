@@ -578,6 +578,24 @@ class RevisionTests(unittest.TestCase):
         self.assertIsNone(playback["action_id"])
         self.assertEqual(self.calendar.writes, [])
 
+    def test_short_voice_status_keeps_the_context_at_speech_onset(self):
+        original = self.proposal()
+        intake = self.store.intake_context("owner")
+        spoken_at = self.store.clock()
+        self.model.plan["action"]["arguments"] = deepcopy(FRIDAY)
+        corrected = self.turn(f"REVISE {original}: Friday December 4")["action_id"]
+        self.assert_pending_replacement(original, corrected)
+        self.pilot.daily_model_calls = 0
+        text = "Any update?"
+        generation, event_id, token = self.session.begin(text, received_at=spoken_at, intake_context=intake)
+        reply = self.session.generate(text, generation, event_id, token)
+        self.assertIn("That request changed", reply["text"])
+        self.assertEqual(reply["timing"]["work_status"]["resolution"], "selection-changed")
+        self.assertNotIn("task_id", reply["timing"]["work_status"])
+        self.assertEqual(reply["timing"]["model_ms"], 0)
+        self.assertEqual(self.turn(text)["timing"]["work_status"]["task_id"], corrected)
+        self.assertEqual(self.calendar.writes, [])
+
     def test_status_lineage_requires_a_current_context_for_implicit_references(self):
         original = self.proposal()
         self.turn("Company on habitat")

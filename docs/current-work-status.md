@@ -1,5 +1,67 @@
 # Current work status across text and voice
 
+## Answer a short spoken follow-up from saved work
+
+Browser voice, signed phone callbacks and streaming calls now bind short
+status questions to the visible task linked at intake. Streaming keeps the
+speech-onset history boundary. The browser and phone still recheck the same
+record before playback or returning audio. A change after speech onset asks
+the owner to ask again. Multiple possibilities prompt a clarification.
+Questions without matching work still use the conversation model. No
+spoken status question grants execution or approval authority.
+
+The browser regression captured one verified email, then introduced a
+different proposal before generation. The same email changed to uncertain
+before playback, and VANCE spoke uncertainty tied to the original task.
+An authenticated phone callback recovered a verified SMS-linked result
+with the model allowance set to zero. A further fixture applied a Calendar
+correction after the original speech boundary, then verified that a new
+question could select the replacement. The signed streaming Calendar
+fixture reported the verified result after its exact approved correction
+with zero inference calls. These checks used local fixture transports.
+
+The paired audio run used the pinned local Qwen3-4B, Vosk and Windows
+SAPI. Both wheels loaded and primed the same model in separate local
+processes. Each received the same two synthetic inputs through the
+authenticated local phone socket. The saved Gmail proof was seeded.
+Both builds returned the same text and identical output audio in each
+pair. Each row has one sample per wheel.
+
+| Saved result | Prior / updated model time | Prior / updated first packet at host | Prior / updated first verified word packet at receiver |
+| --- | ---: | ---: | ---: |
+| Verified | 13.625 / 0 s | 14.661 / 0.926 s | Opening grade failed in both |
+| Uncertain | 4.344 / 0 s | 5.247 / 0.872 s | 5.470 / 1.064 s |
+
+The host time starts at its estimated caller speech end. The receiver's
+word metric uses the synthetic input's signal end and independently aligned
+audio. The independent decoder could not verify the verified reply's
+opening words in either build. Acoustic arrival, listener comfort, carrier
+playback and repeatability across more speakers remain open. Neither
+build contacted a live provider, and both model processes exited cleanly.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-bound-followup
+$prior = (Get-Item .vance/wheels/handset-saved-followup/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/voice-bound-followup/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+foreach ($arm in @('prior','updated')) {
+    $build = if ($arm -eq 'prior') { $prior } else { $wheel }
+    $env:PYTHONPATH = "$build;prototype/tests;ops"
+    & $python -u .vance/probe-voice-bound-followup.py ".vance/NEW-voice-followup-$arm"
+}
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_reply_evidence test_pilot_voice_service test_pilot_revisions test_pilot_local_voice test_pilot_voice_intake_time test_pilot_voice_worker_storage
+& $python -m unittest -q test_pilot_service test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_context_handoff test_pilot_privacy test_pilot_presence test_pilot_status_benchmark
+& $python -m unittest -q -k status -k spoken_calendar_restatement -k stale_calendar_refresh -k stale_phone_update -k mounted_pin test_pilot_bandwidth_voice
+```
+
+The wheel passed 546 packaged tests, including 17 streaming phone cases.
+The five focused checks passed three additional runs. All 160 packaged
+runtime files matched source. Ruff, targeted typing, compilation and
+dependency checks passed. The private evidence index is
+`.vance/voice-bound-followup-evidence.json`. Owner runtime disabled, $0.
+
 ## Answer a short status text after a result reply fails
 
 The short text follow-ups already recognized at intake now bind to one
