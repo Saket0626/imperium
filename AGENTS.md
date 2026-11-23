@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- For Hume use the metadata-only readiness check with separate product
+  keys. Media stays gated by entitlement, verified free usage, consent
+  and retention. The neural voice previews in docs/hume-integration.md
+  are a listening comparison. Keep the measured latency and heard phone
+  acceptance separate from offline intelligibility.
+
 - Use the read-only Bandwidth turn journal to collect pilot evidence
   from the exact inbound receipt. Preserve handset observation as a
   separate item. Current epoch and erasure checks apply to the report.

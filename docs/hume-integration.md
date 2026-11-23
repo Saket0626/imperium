@@ -2,7 +2,8 @@
 
 Reviewed November 16, 2026 (America/Chicago). Preliminary Batch B research;
 not evidence of account access, a working adapter or a listening evaluation.
-No Hume request, audio upload, signup, key creation or paid setup was performed.
+At that checkpoint there had been no Hume request, upload, signup, key
+creation or paid setup.
 
 An opt-in protocol/sidecar and phone-audio boundary are now implemented with
 synthetic and real loopback WebSocket tests. See [adapter evidence](expression-adapter.md).
@@ -13,6 +14,71 @@ The [phone-audio comparison](voice-analysis-lab.md#bandwidth-phone-audio-compari
 uses the same parser beside Vosk and Windows synthesis. A fresh
 opted-in fixture changed speed. Delayed, interrupted or unreliable
 analysis retained ordinary delivery.
+
+## Check current access without audio
+
+Hume's historical EVI reference announced that hosted EVI and
+text-to-speech access would end November 13, 2026. The old URL now
+redirects to Audio Decisions. Hume's current live-audio guidance puts
+its analysis beside speech recognition and synthesis. VANCE uses
+local Vosk for recognition, with Hume reserved for vocal cues and
+structured evaluation. [EVI reference](https://dev.hume.ai/voice/reference/speech-to-speech-evi)
+· [Hume's realtime pipeline](https://dev.hume.ai/audio-decisions/docs/realtime).
+
+The standalone `hume-readiness` command checks for
+`VANCE_HUME_EXPRESSION_API_KEY` and
+`VANCE_HUME_AUDIO_DECISIONS_API_KEY` independently. With
+`--check-provider`, it submits one HTTPS metadata GET per configured
+product to that product's run-list endpoint. The command requests
+one record, reports only the access category and HTTP status, and
+omits the key, response body and run metadata. It uses no writable
+VANCE store. A successful result proves access to the run list.
+Media entitlement, billing, consent and retention remain separate.
+[Expression runs](https://dev.hume.ai/expression-measurement/docs/runs)
+· [Audio Decisions runs](https://dev.hume.ai/audio-decisions/docs/runs).
+
+```powershell
+$env:PYTHONPATH = 'prototype'
+.\.venv\Scripts\python.exe -m imperium.pilot.cli hume-readiness --check-provider
+```
+
+On November 23 neither named credential was configured. Separately,
+both first-party run-list endpoints returned HTTP 401 to an
+unauthenticated GET. This confirms the endpoints answered. The
+Hume account and media permissions remain unverified. No audio was
+transmitted and spending was $0.
+
+The package passed 81 access, expression, recognition and voice
+analysis checks. Lint, formatting and targeted typing passed.
+
+## Evaluate a local neural voice
+
+The isolated Windows test used the published Sherpa-ONNX Kokoro
+English bundle with runtime `1.12.40`, NumPy `2.4.6` and four CPU
+threads. It rendered the same synthetic calendar reply with Emma,
+George and Michael. The existing SAPI renderer used Microsoft David
+for the comparison. The WAV files and metrics are in
+`.vance/voice-upgrade-preview`. Neither a live call nor provider
+audio was involved. [Kokoro model package and voice IDs](https://github.com/k2-fsa/sherpa-onnx/blob/master/c-api-examples/kokoro-tts-en-c-api.c).
+
+| Voice | First synthesis callback | WAV completion | Clip length |
+| --- | ---: | ---: | ---: |
+| SAPI David | Unmeasured | 57 ms | 6.82 s |
+| Kokoro Emma | 1.45 s | 2.06 s | 5.33 s |
+| Kokoro George | 1.13 s | 1.80 s | 5.97 s |
+| Kokoro Michael | 1.16 s | 1.89 s | 5.75 s |
+
+One sample per voice. The neural model loaded in 0.97 s in that
+process. Each clip was converted to phone-grade 8 kHz μ-law and
+decoded by the existing Vosk model. Vosk recovered Thursday, noon,
+two thirty and Joe in all four clips. This is a basic intelligibility
+check. The samples allow a direct listening comparison, while the
+faster first-audio target and interruptible phone playback remain open.
+No voice setting or synthesis backend was changed in the owner runtime.
+
+```powershell
+.\.vance\kokoro-voice-env\Scripts\python.exe .vance/render-kokoro-preview.py
+```
 
 ## Product and access boundaries
 
@@ -28,10 +94,8 @@ authentication does not establish endpoint entitlement. Keep provider keys serve
 side and track the two products separately. [Expression authentication](https://dev.hume.ai/expression-measurement/docs/authentication),
 [Audio Decisions authentication](https://dev.hume.ai/audio-decisions/docs/authentication).
 
-The owner's EVI sunset reference remains a research direction. Its original
-dated notice was not independently recovered in this review; the redirected old
-URL does not prove the exact retirement/deletion dates. Do not treat historical
-EVI retention settings as current Expression Measurement settings.
+Use the dated historical notice as evidence for EVI's retirement.
+Verify retention and deletion separately for the current products.
 
 ## Published transport, billing and limits
 

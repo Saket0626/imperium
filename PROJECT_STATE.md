@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — Hume access and a local neural voice preview
+
+- The metadata-only CLI checks Expression Measurement and Audio
+  Decisions separately. Neither product has a local key. Unauthenticated
+  endpoint checks returned 401 and sent zero audio. Hume remains an
+  analysis sidecar. Vosk handles speech recognition.
+- Three Kokoro voices rendered the same calendar reply locally.
+  Vosk recovered the time and name after 8 kHz μ-law conversion for
+  each and the SAPI baseline. The neural renderer exceeded one second
+  to its first callback on this sample. The active owner voice is
+  unchanged. Human listening and the signed phone playback trial are
+  open. Owner runtime disabled, $0.
+  [Hume connection and voice evidence](docs/hume-integration.md).
+
 ## Pilot launch priority
 
 - The immediate dependency is Bandwidth's outbound Build HTTP 403.

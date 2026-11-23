@@ -590,6 +590,8 @@ def parser():
     rcs_check.add_argument(
         "--check-provider", action="store_true", help="Read the configured tester, launch and capabilities"
     )
+    hume_check = sub.add_parser("hume-readiness", help="Check Hume product access without sending audio")
+    hume_check.add_argument("--check-provider", action="store_true", help="Read Hume run-list access")
     imessage_check = sub.add_parser("imessage-readiness", help="Read metadata for one selected Messages chat")
     imessage_check.add_argument("--database", required=True, type=Path, help="Explicit Messages SQLite path")
     imessage_check.add_argument("--binding-file", required=True, help="Private JSON route and optional GUID")
@@ -723,6 +725,11 @@ def parser():
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
+        if args.command == "hume-readiness":
+            from .hume_readiness import inspect_access
+
+            print(json.dumps(inspect_access(check_provider=args.check_provider), indent=2))
+            return 0
         if args.command == "imessage-readiness":
             from .mac_messages import inspect_readiness
 
