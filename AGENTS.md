@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest played-prefix evidence in docs/voice-text-handoff.md. Stop
+  retires the reply immediately. If the journal is busy, recover only the
+  acknowledged prefix under its original scope. Owner disabled, $0.
+
 - Latest operator mute evidence in docs/drycrew-contact-loss.md. Admit a
   browser turn against the last mute it acknowledged. Recheck before
   committing resume and leave microphone and speech start explicit.

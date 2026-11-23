@@ -76,6 +76,7 @@ WORK_RESULT_PROTOCOL = "vance-foreground-result-v1"
 COMPANY_STATUS_PROTOCOL = "vance-company-status-v1"
 WORK_PROGRESS_SECONDS = 2.0
 WORK_POLL_SECONDS = 0.5
+PLAYBACK_RECOVERY_SECONDS = 0.25
 _RECEIVE_NOW = object()
 _PRIORITY_UNBOUND = object()
 _LISTEN_START = {"just listen", "please just listen"}
@@ -133,6 +134,13 @@ class _BrowserStatus:
     evidence: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class _PlayedPrefix:
+    event_id: str
+    content: str
+    journal_reply: bool
+
+
 class LocalVoiceSession:
     """One owner, one active generation; bounded and independently cancellable."""
 
@@ -154,6 +162,7 @@ class LocalVoiceSession:
         self.busy = False
         self.reply = None
         self.reply_uses_journal = False
+        self._pending_prefix: _PlayedPrefix | None = None
         self.playback_offer: tuple[str, dict[str, Any]] | None = None
         self.browser_status: _BrowserStatus | None = None
         self.status_intake: tuple[str, dict[str, str]] | None = None
@@ -272,21 +281,44 @@ class LocalVoiceSession:
             self.request_id = None
             self.token.cancel()
             self.token = Cancellation()
-            self.interruption_persisted = event_id is None
-            if event_id:
-                try:
-                    with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
-                        db.execute(
-                            "UPDATE local_voice_turns SET state='interrupted',reply=NULL WHERE event_id=? "
-                            "AND state IN ('generating','ready')",
-                            (event_id,),
-                        )
-                except sqlite3.OperationalError as error:
-                    if not _sqlite_busy(error):
-                        raise
-                else:
-                    self.interruption_persisted = True
+            self.interruption_persisted = self._finish_interrupt(event_id, timeout=CONTROL_WRITE_TIMEOUT)
             return self.generation
+
+    def _finish_interrupt(self, event_id, *, timeout):
+        prefix = self._pending_prefix
+        if event_id is None and prefix is None:
+            return True
+        try:
+            with self.store.db(timeout=timeout) as db:
+                db.execute("BEGIN IMMEDIATE")
+                recovered = self._recover_prefix(db, prefix) if prefix else None
+                interrupted = event_id if event_id is not None else prefix.event_id if prefix else None
+                if interrupted is not None:
+                    self._retire_turn(db, interrupted)
+        except sqlite3.OperationalError as error:
+            if not _sqlite_busy(error):
+                raise
+            return False
+        if prefix is not None:
+            self.history_persisted = bool(recovered)
+            self._pending_prefix = None
+        return True
+
+    @staticmethod
+    def _retire_turn(db, event_id):
+        db.execute(
+            "UPDATE local_voice_turns SET state='interrupted',reply=NULL WHERE event_id=? "
+            "AND state IN ('generating','ready')",
+            (event_id,),
+        )
+
+    def retry_stopped_playback(self):
+        if self._pending_prefix is None:
+            return
+        with self.lock:
+            prefix = self._pending_prefix
+            if prefix is not None and prefix.event_id != self.event_id and not self.closed:
+                self.interruption_persisted = self._finish_interrupt(None, timeout=0)
 
     def context_generation(self, db=None):
         with nullcontext(db) if db is not None else self.store.db() as db:
@@ -356,6 +388,7 @@ class LocalVoiceSession:
             generation = self.interrupt()
             self.event_id = "local-voice:" + self.id + ":" + str(generation)
             status_intake = None
+            pending_prefix = self._pending_prefix
             try:
                 with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
                     db.execute("BEGIN IMMEDIATE")
@@ -371,6 +404,9 @@ class LocalVoiceSession:
                     ):
                         self.event_id = None
                         return generation, None, self.token
+                    if pending_prefix is not None:
+                        prefix_saved = self._recover_prefix(db, pending_prefix)
+                        self._retire_turn(db, pending_prefix.event_id)
                     db.execute(
                         "INSERT INTO local_voice_turns(event_id,session_id,account_id,generation,state,created) "
                         "VALUES(?,?,?,?,'generating',?)",
@@ -407,6 +443,9 @@ class LocalVoiceSession:
                 if isinstance(error, sqlite3.OperationalError) and _sqlite_busy(error):
                     raise ProviderError("voice-journal-busy", retryable=True) from None
                 raise
+            if pending_prefix is not None:
+                self.history_persisted = prefix_saved
+                self._pending_prefix = None
             if command in _LISTEN_START:
                 self.listening_context = expected_context
             elif (
@@ -666,6 +705,42 @@ class LocalVoiceSession:
             except ProviderError:
                 return False, None
 
+    def _save_prefix(self, db, prefix):
+        if prefix.content:
+            db.execute(
+                "INSERT INTO messages(account_id,event_id,role,content,created,journal_reply) "
+                "VALUES(?,?,'assistant',?,?,?) ON CONFLICT(account_id,event_id,role) "
+                "DO UPDATE SET content=excluded.content,journal_reply=excluded.journal_reply",
+                (self.account_id, prefix.event_id, prefix.content, self.store.clock(), prefix.journal_reply),
+            )
+
+    def _recover_prefix(self, db, prefix):
+        from .presence import current_db
+
+        original = db.execute(
+            "SELECT v.heard FROM local_voice_turns v JOIN local_voice_sessions s ON s.id=v.session_id "
+            "JOIN accounts a ON a.id=s.account_id JOIN messages m ON m.account_id=v.account_id "
+            "AND m.event_id=v.event_id AND m.role='user' WHERE v.account_id=? AND v.session_id=? "
+            "AND v.event_id=? AND v.state IN ('ready','interrupted') AND a.enabled=1 AND a.epoch=s.epoch "
+            "AND (a.provisioned=1 OR a.sms_provider='local') AND s.expires>?",
+            (self.account_id, self.id, prefix.event_id, self.store.clock()),
+        ).fetchone()
+        if (
+            original is None
+            or not current_db(db, self.account_id, prefix.event_id)
+            or not self.pilot.google_reply_current(self.account_id, db)
+            or (self.crew_profile and local_crew_mute_pending(self.store, db, self.account_id))
+        ):
+            return False
+        heard = len(prefix.content)
+        if original["heard"] < heard:
+            self._save_prefix(db, prefix)
+        db.execute(
+            "UPDATE local_voice_turns SET heard=MAX(heard,?),state='interrupted',reply=NULL WHERE event_id=?",
+            (heard, prefix.event_id),
+        )
+        return True
+
     def acknowledge(self, generation, heard, *, complete=False):
         if type(generation) is not int or type(heard) is not int or type(complete) is not bool:
             raise ValueError("local-voice-playback-ack")
@@ -674,6 +749,16 @@ class LocalVoiceSession:
                 return False  # This carrier supplies no playback acknowledgments.
             if self.closed or generation != self.generation or not self.event_id or self.reply is None:
                 return False
+            pending = self._pending_prefix
+            if (
+                not 0 <= heard <= len(self.reply)
+                or (complete and heard != len(self.reply))
+                or (
+                    pending is not None and pending.event_id == self.event_id and heard < len(pending.content)
+                )
+            ):
+                raise ValueError("local-voice-playback-ack")
+            prefix = _PlayedPrefix(self.event_id, self.reply[:heard], self.reply_uses_journal)
             try:
                 with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
                     db.execute("BEGIN IMMEDIATE")
@@ -685,23 +770,9 @@ class LocalVoiceSession:
                     ).fetchone()
                     if row["state"] != "ready" or self.reply is None:
                         return False
-                    if not row["heard"] <= heard <= len(self.reply) or (
-                        complete and heard != len(self.reply)
-                    ):
+                    if row["heard"] > heard:
                         raise ValueError("local-voice-playback-ack")
-                    if heard:
-                        db.execute(
-                            "INSERT INTO messages(account_id,event_id,role,content,created,journal_reply) "
-                            "VALUES(?,?,'assistant',?,?,?) ON CONFLICT(account_id,event_id,role) "
-                            "DO UPDATE SET content=excluded.content,journal_reply=excluded.journal_reply",
-                            (
-                                self.account_id,
-                                self.event_id,
-                                self.reply[:heard],
-                                self.store.clock(),
-                                self.reply_uses_journal,
-                            ),
-                        )
+                    self._save_prefix(db, prefix)
                     db.execute(
                         "UPDATE local_voice_turns SET heard=?,state=?,reply=NULL WHERE event_id=?",
                         (heard, "played" if complete else "ready", self.event_id),
@@ -713,8 +784,12 @@ class LocalVoiceSession:
             except sqlite3.OperationalError as error:
                 if not _sqlite_busy(error):
                     raise
+                if prefix.content:
+                    self._pending_prefix = prefix
                 self.history_persisted = False
                 return False
+            if pending is not None and pending.event_id == self.event_id:
+                self._pending_prefix = None
             self.history_persisted = True
             if complete:
                 self.reply = None
@@ -733,8 +808,11 @@ class LocalVoiceSession:
             self.generation += 1
             self.close_persisted = False
             self.token.cancel()
+            prefix, self._pending_prefix = self._pending_prefix, None
             try:
                 with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    recovered = self._recover_prefix(db, prefix) if prefix else None
                     db.execute(
                         "UPDATE local_voice_turns SET state='interrupted',reply=NULL WHERE session_id=? "
                         "AND state IN ('generating','ready')",
@@ -745,6 +823,8 @@ class LocalVoiceSession:
                 if not _sqlite_busy(error):
                     raise
                 return False
+            if prefix is not None:
+                self.history_persisted = bool(recovered)
             self.close_persisted = True
             return True
 
@@ -1730,6 +1810,7 @@ class BrowserVoiceLab:
             heartbeat = session.crew_profile and "crew_heartbeat_protocol" in auth
             next_availability_poll = self.clock() + 1
             next_status_poll = self.clock()
+            next_playback_recovery = self.clock()
             idle_poll = 0.05 if session.crew_profile else (0.1 if self.activity_factory else 1)
             send(
                 {
@@ -1869,6 +1950,10 @@ class BrowserVoiceLab:
                         availability = snapshot
                         send({"type": "company-availability", **snapshot})
                 if message is None:
+                    now = self.clock()
+                    if now >= next_playback_recovery:
+                        session.retry_stopped_playback()
+                        next_playback_recovery = now + PLAYBACK_RECOVERY_SECONDS
                     poll_activity()
                     continue
                 if priority_id != cleared_priority:

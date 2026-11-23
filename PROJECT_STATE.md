@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — recover the words played before Stop
+
+- A busy writer could discard the whole acknowledged speech prefix. The
+  voice host now retains only that prefix in local session memory for retry.
+  It saves it under the same account and context before the next voice
+  turn. The stop and any independent work remain separate.
+- Three Chrome and signed RCS fixture trials recovered the exact prefix
+  in the next text reply's context. A late acknowledgment and the
+  unheard tail did not enter history. Switching to another Company context
+  prevented recovery. All 420 packaged tests passed. The owner task is
+  disabled and spending was $0. Real carrier and handset verification
+  remain open.
+  See [played prefix handoff](docs/voice-text-handoff.md#keep-the-acknowledged-words-when-stop-meets-a-busy-journal).
+
 ## Active increment — honor the latest operator mute before resume
 
 - The previous wheel let a queued resume overtake a newer operator mute

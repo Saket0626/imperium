@@ -1674,6 +1674,46 @@ class RbmTests(unittest.TestCase):
         self.assertEqual([item[0] for item in self.requests].count(operation), 1)
         self.assertFalse(self.sms_attempts)
 
+    def test_voice_handoff_recovers_played_prefix_after_writer_contention(self):
+        proposal = self.store.enqueue(
+            "owner", "action", {"name": "gmail.send", "arguments": {}}, "independent-review", state="proposed"
+        )
+        original = self.store.task(proposal)
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        self.plan = {"action": None, "reply": "The notebook is blue. Its contents remain in the drawer."}
+        request = "Tell me about the notebook."
+        generation, event, token = voice.begin(request)
+        reply = voice.generate(request, generation, event, token)
+        prefix = "The notebook is blue."
+        self.assertTrue(reply["text"].startswith(prefix))
+        with self.store.db() as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            self.assertFalse(voice.acknowledge(generation, len(prefix)))
+            voice.interrupt()
+            self.assertIsNone(voice.reply)
+            self.assertFalse(voice.current(generation))
+        self.assertFalse(voice.acknowledge(generation, len(reply["text"]), complete=True))
+
+        handoff = "Text me instead."
+        self.assertIn("queued a text", voice.generate(handoff, *voice.begin(handoff))["text"])
+        self.drain()
+        [(operation, note)] = self.requests
+        self.assertEqual(note, "We can pick up here by text.")
+        self.assertEqual(self.delivery(operation), "reconciled")
+        self.assertEqual(self.incoming("next-from-voice", "What were we just talking about?"), "accepted")
+        self.drain()
+        history = self.model_inputs[-1]["history"]
+        self.assertIn(prefix, [entry["content"] for entry in history])
+        self.assertNotIn("Its contents", json.dumps(history))
+        self.assertEqual(self.store.task(proposal), original)
+        with self.store.read_db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 1)
+            heard = db.execute(
+                "SELECT state,heard FROM local_voice_turns WHERE event_id=?", (event,)
+            ).fetchone()
+            self.assertEqual(tuple(heard), ("interrupted", len(prefix)))
+
     def test_repeated_voice_handoff_keeps_the_native_receipt_after_route_removal(self):
         voice = LocalVoiceSession(self.pilot, "owner")
         self.addCleanup(voice.close)

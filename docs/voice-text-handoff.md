@@ -20,6 +20,58 @@ Voice confirms queuing. The outbox then records provider submission and matching
 delivery separately. A missing route or denied contact gives a spoken fallback.
 The standalone browser lab has no message adapter.
 
+## Keep the acknowledged words when Stop meets a busy journal
+
+The local browser can report the words it played while another process
+holds the journal writer lock. On Stop, VANCE immediately retires the
+reply and keeps only the acknowledged prefix in a single in-memory slot.
+It retries while idle or saves the prefix before the next admitted voice
+turn, including “text me instead.” Recovery checks the original session,
+account, context and current permissions. The stopped turn stays marked
+interrupted. Pending external work keeps its own saved state.
+
+If the process exits or the journal stays busy through session cleanup,
+the unsaved prefix is discarded. A context change or revoked access also
+prevents recovery. The recovered prefix supplies conversation history.
+It cannot serve as a completed playback receipt for accepting an answer
+to a sensitive follow-up question.
+
+The `4dd9e7d` package omitted the prefix from the next signed RCS turn
+when the browser acknowledgment and Stop both hit a held write lock.
+Two Chrome trials with synthetic speech events reproduced that omission.
+All three updated trials carried the exact prefix into the next text
+turn, with one delivered handoff in each trial. The unheard tail stayed
+out of history. A separate signed fixture checked that an independent
+Gmail proposal stayed pending. Loopback checks covered a writer release
+between Stop and next-turn admission, request cancellation, and a
+private context change before recovery.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-played-prefix-recovery
+$prior = (Get-Item .vance/wheels/crew-resume-barrier/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/voice-played-prefix-recovery/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -q -k voice_handoff_recovers_played_prefix test_pilot_rbm
+& $python -u .vance/probe-voice-prefix-text-handoff.py baseline .vance/NEW-voice-prefix-text-baseline.json 2
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u .vance/probe-voice-prefix-text-handoff.py candidate .vance/NEW-voice-prefix-text-candidate.json 3
+& $python -m unittest -q -k voice_handoff_recovers_played_prefix -k active_reply_stop -k request_cancel_reports_busy -k unlocked_retry -k busy_playback_ack -k played_prefix_saves_in_next_turn test_pilot_rbm test_pilot_voice_contention
+& $python -m unittest -q test_pilot_local_voice test_pilot_company_controls test_pilot_voice_contention test_pilot_voice_worker_storage test_pilot_context_handoff test_pilot_voice_service
+& $python -m unittest -q test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_privacy
+& $python -m unittest -q -k handoff -k priority_mute -k interruption -k recheck test_pilot_bandwidth_voice
+```
+
+These are browser protocol and signed transport fixture results. A live
+carrier conversation, actual playback and the matching text on the owner's
+handset still need verification. Owner runtime disabled, $0.
+
+All 420 distinct packaged tests passed. Six focused cases passed three
+repeat runs. Ruff, formatting, targeted mypy, compilation and dependency
+checks passed. All 160 packaged runtime files matched source. The
+protected owner database and configuration hashes matched.
+
 ## Keep the original Calendar answer deadline during a handoff
 
 A Calendar clarification keeps the original request's 15-minute answer

@@ -289,9 +289,15 @@ class VoiceContentionTests(unittest.TestCase):
                 self.assertIsNone(lab.session.reply)
                 self.assertFalse(lab.session.current(old))
                 self.assertFalse(lab.session.acknowledge(old, len(reply["text"])))
-            self.assertFalse(any(m["role"] == "assistant" for m in self.store.history("owner")))
+            self.send(ws, {"type": "text", "text": "Continue by text"})
+            self.until(ws, "reply")
+            self.assertEqual(
+                [m["content"] for m in self.store.history("owner") if m["role"] == "assistant"],
+                [reply["text"][:5]],
+            )
         with self.store.db() as db:
-            self.assertEqual(db.execute("SELECT state FROM local_voice_turns").fetchone()[0], "interrupted")
+            first = db.execute("SELECT state,heard FROM local_voice_turns ORDER BY generation").fetchone()
+            self.assertEqual(tuple(first), ("interrupted", 5))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
 
     def test_request_cancel_reports_busy_journal(self):
@@ -310,8 +316,56 @@ class VoiceContentionTests(unittest.TestCase):
                 self.assertFalse(stopped["external_work_cancelled"])
                 self.assertFalse(lab.session.current(generation))
         with self.store.db() as db:
-            self.assertEqual(db.execute("SELECT state FROM local_voice_turns").fetchone()[0], "interrupted")
+            first = db.execute("SELECT state,heard FROM local_voice_turns").fetchone()
+            self.assertEqual(tuple(first), ("interrupted", 5))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
+
+    def test_unlocked_retry_does_not_restore_a_prefix_after_switching_context(self):
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "Private project wording"
+        reply = session.generate(text, *session.begin(text))
+        with self.writer():
+            self.assertFalse(session.acknowledge(reply["generation"], 9))
+            session.interrupt()
+        self.assertEqual(self.store.receive("owner", "switch", "Company on drycrew"), "accepted")
+        session.retry_stopped_playback()
+        self.assertFalse(session.history_persisted)
+        self.assertIsNone(session._pending_prefix)
+        with self.store.read_db() as db:
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM messages WHERE role='assistant'").fetchone()[0], 0
+            )
+
+    def test_played_prefix_saves_in_next_turn_if_writer_unlocks_after_stop(self):
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "First fixture question"
+        reply = session.generate(text, *session.begin(text))
+        with self.writer() as release:
+            self.assertFalse(session.acknowledge(reply["generation"], 8))
+            session.interrupt()
+            interrupt = session.interrupt
+
+            def unlock_after_stop():
+                generation = interrupt()
+                self.assertFalse(session.interruption_persisted)
+                release.set()
+                with self.store.db(timeout=1) as barrier:
+                    barrier.execute("BEGIN IMMEDIATE")
+                return generation
+
+            with patch.object(session, "interrupt", unlock_after_stop):
+                fresh = session.begin("A second question")
+        self.assertTrue(session.history_persisted)
+        self.assertIsNone(session._pending_prefix)
+        with self.store.read_db() as db:
+            prefix, last_turn = db.execute(
+                "SELECT role,content FROM messages ORDER BY id DESC LIMIT 2"
+            ).fetchall()[::-1]
+            self.assertEqual(tuple(prefix), ("assistant", reply["text"][:8]))
+            self.assertEqual(tuple(last_turn), ("user", "A second question"))
+        session.generate("A second question", *fresh)
 
     def test_busy_playback_ack_is_reported_and_same_cumulative_ack_can_save_once(self):
         with self.lab(None) as (lab, ws):
