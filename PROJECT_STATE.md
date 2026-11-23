@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — read back uncertain mail recipient names
+
+- A short polite answer can select an exact displayed name. A close name
+  or extra word triggers a new question that keeps the original expiry and
+  route authority. Selection requires an exact answer.
+- Phone-quality synthetic speech reproduced “alec chin” and “please use
+  and alex rivera.” The updated worker asked again in both cases. After
+  complete playback and a clear answer, the exact draft reached review.
+  Signed RCS approval verified one fixture send. No model call was used.
+- Tests cover the original deadline, replaced native grant and a side
+  question reaching the model. The broad package passed 467 checks.
+  Twenty focused cases passed in three runs. Live handset delivery and
+  physical carrier playback remain open. Owner runtime disabled, $0.
+  See [recipient read-back](docs/mail-recipient-review.md#read-back-uncertain-recipient-names-by-voice).
+
 ## Active increment — carry the mail recipient question between voice and text
 
 - A spoken answer can resume a delivered text question. A browser voice

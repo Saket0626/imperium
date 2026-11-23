@@ -738,6 +738,117 @@ class RbmTests(unittest.TestCase):
                 self.assertFalse(self.model_inputs)
                 self.assertFalse(self.http.calls)
 
+    def test_recipient_readback_preserves_the_original_draft_for_a_polite_exact_answer(self):
+        contacts.save(self.store, "owner", "Alex Chen", "first@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "second@example.test")
+        self.store.grant("owner", "gmail.send", {"to": "second@example.test"}, self.now + 1200)
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        self.assertEqual(self.incoming("question", request), "accepted")
+        self.drain()
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.now += 1
+        for transcript in ("alec chin", "please use and alex rivera"):
+            readback = session.generate(transcript, *session.begin(transcript))
+            self.assertIsNone(readback["action_id"])
+            self.assertIn("Alex Chen", readback["text"])
+            self.assertIn("Alex Rivera", readback["text"])
+            self.assertTrue(session.acknowledge(readback["generation"], len(readback["text"]), complete=True))
+            self.now += 1
+        answer = "Please use Alex Rivera."
+        selected = session.generate(answer, *session.begin(answer))
+        self.assertFalse(self.model_inputs)
+        self.assertFalse(self.http.calls)
+        action = self.store.task(selected["action_id"])
+        self.assertEqual(action["state"], "proposed")
+        self.assertEqual(
+            action["args"]["arguments"],
+            {"to": "second@example.test", "subject": "Arrival", "body": "Ten minutes late."},
+        )
+        self.drain()
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("approve", "APPROVE " + action["id"]), "accepted")
+        self.assertEqual(self.incoming("approve", "APPROVE " + action["id"]), "duplicate")
+        self.drain()
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(str(self.http.parsed("sent1")["To"]), "second@example.test")
+
+    def test_recipient_readback_keeps_original_expiry_and_route_across_channels(self):
+        contacts.save(self.store, "owner", "Alex Chen", "first@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "second@example.test")
+        request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        for expired in (True, False):
+            with self.subTest(expired=expired):
+                session = LocalVoiceSession(self.pilot, "owner")
+                self.addCleanup(session.close)
+                self.assertEqual(self.incoming(f"question-{expired}", request), "accepted")
+                self.drain()
+                self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+                self.now += 895 if expired else 1
+                readback = session.generate("alec chin", *session.begin("alec chin"))
+                self.assertIn("Alex Chen", readback["text"])
+                self.assertTrue(
+                    session.acknowledge(readback["generation"], len(readback["text"]), complete=True)
+                )
+                if not expired:
+                    self.grant = replace(self.grant, revision="reconnected-rcs-grant")
+                self.now += 6
+                self.assertEqual(self.incoming(f"answer-{expired}", "Alex Rivera"), "accepted")
+                self.drain()
+                self.assertIn("repeat the email request", self.requests[-1][1])
+                self.assertIsNone(self.store.task(self.requests[-1][0])["sms_review_action"])
+                self.assertFalse(self.model_inputs)
+                self.assertFalse(self.http.calls)
+
+    def test_recipient_readback_leaves_an_unrelated_question_to_the_model(self):
+        contacts.save(self.store, "owner", "Alex Chen", "first@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "second@example.test")
+        request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        self.assertEqual(self.incoming("question", request), "accepted")
+        self.drain()
+        self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+        self.now += 1
+        self.plan = {"action": None, "reply": "The average distance is about 384,400 kilometers."}
+        self.assertEqual(self.incoming("separate", "How far is the Moon?"), "accepted")
+        self.drain()
+        self.assertEqual(len(self.model_inputs), 1)
+        self.assertIn("384,400", self.requests[-1][1])
+        self.assertFalse(self.http.calls)
+
+    def test_recipient_readback_needs_its_own_delivery_before_a_text_answer(self):
+        contacts.save(self.store, "owner", "Alex Chen", "first@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "second@example.test")
+        request = 'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        for delivered in (False, True):
+            with self.subTest(delivered=delivered):
+                self.now += 1
+                self.assertEqual(self.incoming(f"ask-{delivered}", request), "accepted")
+                self.drain()
+                self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
+                self.now += 1
+                self.assertEqual(self.incoming(f"readback-{delivered}", "alec chin"), "accepted")
+                self.drain()
+                retry, body = self.requests[-1]
+                self.assertIn("exact name", body)
+                if delivered:
+                    self.assertEqual(self.delivery(retry), "reconciled")
+                self.now += 1
+                self.assertEqual(self.incoming(f"answer-{delivered}", "I mean Alex Rivera"), "accepted")
+                self.drain()
+                action = self.store.task(self.requests[-1][0])["sms_review_action"]
+                if delivered:
+                    self.assertEqual(
+                        self.store.task(action)["args"]["arguments"]["to"], "second@example.test"
+                    )
+                    self.assertEqual(self.store.task(action)["state"], "proposed")
+                else:
+                    self.assertIsNone(action)
+                    self.assertIn("repeat the email request", self.requests[-1][1])
+                self.assertFalse(self.http.calls)
+                self.assertFalse(self.model_inputs)
+
     def delivered_mail_review(self):
         self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
         self.assertEqual(

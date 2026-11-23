@@ -333,9 +333,12 @@ class Pilot:
         account_id, text = task["account_id"], task["args"]["text"].strip()
         messages_binding = task["args"].get("messages_binding")
         messages = self.messages.get(account_id)
+        recipient = None
 
         def messages_current():
-            return self.messages_binding_current(account_id, messages_binding)
+            return self.messages_binding_current(account_id, messages_binding) and (
+                recipient is None or self.messages_binding_current(account_id, recipient.question_binding)
+            )
 
         if not messages_current():
             raise ProviderError("text-authority-changed")
@@ -617,7 +620,6 @@ class Pilot:
                 error = ProviderError("calendar-plan-needs-fresh-review")
             return self._reply(task, clarification(error))
         mail_contact = None
-        recipient = None
         context_reduced = False
         if "mail_recipient_answer" in task["args"]:
             if "gmail.send" not in self.model_capabilities(account_id):
@@ -627,6 +629,12 @@ class Pilot:
                     recipient = contacts.read_answer(db, account, task["args"], self.store.clock())
             except ProviderError:
                 return self._reply(task, contacts.ANSWER_REPLY)
+            if not messages_current():
+                return self._reply(task, contacts.ANSWER_REPLY)
+            if isinstance(recipient, contacts.RecipientReadback):
+                return self._reply(
+                    task, recipient.question(account["preferences"]), presentation=recipient.presentation()
+                )
             action = recipient.exact_action()
         if action is None:
             from .model_readiness import available

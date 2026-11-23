@@ -1,5 +1,51 @@
 # Recipient evidence for standing mail grants
 
+## Read back uncertain recipient names by voice
+
+With a current, observed recipient question, phrases such as “please use
+Alex Rivera” and “I mean Alex Rivera” can select the exact displayed name.
+An exact address can also be given with those cues. A close transcript can
+trigger a read-back of the saved choices. Selection requires an exact match.
+The read-back check limits candidates to short phrases and compares them with this
+question's names. Unrelated questions still use normal reasoning.
+
+The repeated question carries the original request, deadline and route
+authority forward. It needs its own delivery or playback acknowledgment.
+The next valid answer picks up the original draft. A changed address, expired
+original request or replaced messaging grant stops the selection. The draft
+still requires a separate exact approval before Gmail submission.
+
+The matched audio replay used Windows SAPI, 8 kHz μ-law and the installed
+Vosk decoder. The previous package passed “alec chin” to the fixture
+reasoner, whose reply lost the question. The updated package repeated the saved
+choices for both “alec chin” and “please use and alex rivera,” with zero
+drafts or model requests. After simulated complete playback acknowledgments,
+“please use alex rivera” restored the exact draft. The signed RCS review and
+fresh approval produced one fixture Gmail message with the reviewed fields.
+Duplicate approval produced zero extra sends. Selection and read-back each
+took under 0.05 s after recognition in this isolated sample. The inputs were
+synthetic audio, the browser acknowledgments were simulated, and provider
+effects used fixtures.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/mail-recipient-channel-handoff/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -u .vance/probe-recipient-readback-audio.py .vance/NEW-mail-recipient-audio-prior
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/mail-recipient-readback
+$wheel = (Get-Item .vance/wheels/mail-recipient-readback/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k recipient_readback -k mail_recipient_answer -k ambiguous_mail_recipient test_pilot_rbm test_pilot_draft_review test_pilot_messages test_pilot_bandwidth_integration test_pilot_voice_service
+& $python -m unittest -q test_pilot_rbm test_pilot_draft_review test_pilot_messages test_pilot_bandwidth_integration test_pilot_voice_service test_pilot_local_voice test_pilot_context_handoff test_pilot_google_review test_pilot_privacy test_pilot_profiles test_pilot_reply_evidence
+& $python -u .vance/probe-recipient-readback-audio.py .vance/NEW-mail-recipient-audio-readback --fixed
+```
+
+The broad packaged run passed 467 checks. Twenty focused cases passed three
+repeats. Ruff, compilation, dependencies and three-module typing passed.
+All 160 runtime paths matched source. The private reports are indexed in
+`.vance/mail-recipient-readback-evidence.json`. Owner runtime disabled, $0.
+
 ## Carry the recipient question between text and voice
 
 An authenticated voice answer can resume a delivered text question.
@@ -41,8 +87,9 @@ In a separate six-clip synthetic experiment, Windows SAPI and 8 kHz μ-law
 fed the installed Vosk decoder. Both voices recognized the bare “Alex
 Rivera.” One voice rendered “Alex Chen” as “alec chin” and added “and” to
 “Please use Alex Rivera.” Four of six transcripts matched exactly. This
-short-answer contract uses a whole saved name or exact address. Polite
-phrases and uncertain name transcripts still need their own evaluation.
+original short-answer contract used a whole saved name or exact address.
+The [later read-back checks](#read-back-uncertain-recipient-names-by-voice)
+cover exact names in short polite phrases and those uncertain transcripts.
 
 ```powershell
 $python = './.vance/activity-env/Scripts/python.exe'

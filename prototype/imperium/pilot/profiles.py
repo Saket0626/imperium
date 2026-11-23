@@ -340,6 +340,11 @@ _EVENTS = {
         "robotic": "Which recipient, ",
         "friend": "Who should I email, ",
     },
+    "mail_recipient_repeat": {
+        "butler": "I could not confirm the recipient. ",
+        "robotic": "Recipient unclear. ",
+        "friend": "I didn't catch the exact name. ",
+    },
     "mail_recipient_address": {
         "butler": "Could you give me the exact email address for ",
         "robotic": "What is the exact email address for ",

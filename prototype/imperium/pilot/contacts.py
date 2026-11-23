@@ -1,6 +1,7 @@
 """Owner-confirmed local contacts. A contact supplies identity, never permission."""
 
 from dataclasses import asdict, dataclass
+from difflib import SequenceMatcher
 import hashlib
 import json
 import math
@@ -28,6 +29,8 @@ ANSWER_UNAVAILABLE = "mail-recipient-answer-unavailable"
 ANSWER_REPLY = "I couldn't match that answer to the current recipient question. Please repeat the email request with the full name or exact address."
 _QUESTION_SECONDS = 900
 _VOICE_QUESTION = "voice-mail-recipient-question"
+_ANSWER_INTRO = re.compile(r"^(?:please\s+use|use|i\s+mean|i\s+meant)\s+", re.IGNORECASE)
+_ANSWER_POLITE_END = re.compile(r",?\s+please$", re.IGNORECASE)
 
 
 class RecipientAmbiguity(ProviderError):
@@ -225,6 +228,65 @@ class RecipientAnswer:
         return {**action, "arguments": {**action["arguments"], **self.literals()}}
 
 
+@dataclass(frozen=True)
+class RecipientReadback:
+    original_event: str
+    original_digest: str
+    name: str
+    choices: dict[str, str]
+    aliases: tuple[str, ...]
+    question_binding: str | None
+
+    def digest(self, *, spoken=False):
+        return hashlib.sha256(encode({"readback": asdict(self), "spoken": spoken}).encode()).hexdigest()
+
+    def presentation(self):
+        return {
+            "mail_recipient_question": {
+                "name": self.name,
+                "choices": self.choices,
+                "original_event": self.original_event,
+                "original_digest": self.original_digest,
+                "original_binding": self.question_binding,
+            }
+        }
+
+    def question(self, preferences, *, channel="sms"):
+        again = render_event("mail_recipient_repeat", preferences=preferences, channel=channel)
+        return again + RecipientAmbiguity(self.name, self.aliases).question(preferences, channel=channel)
+
+
+def _needs_readback(key, cue, options):
+    if key is None or len(key.split()) > 4:
+        return False
+    if cue or key in {"yes", options["name"].casefold()}:
+        return True
+    # Similarity only triggers a question about the already displayed options.
+    return any(SequenceMatcher(None, key, alias).ratio() >= 0.74 for alias in options["choices"])
+
+
+def _readback(db, account_id, original, options, question_binding, now):
+    choices = options["choices"]
+    aliases = []
+    for alias, revision in choices.items():
+        current = db.execute(
+            "SELECT name FROM mail_contacts WHERE account_id=? AND alias_key=? AND revision=? "
+            "AND (expires IS NULL OR expires>?)",
+            (account_id, alias, revision, now),
+        ).fetchone()
+        if current is None:
+            raise ProviderError(ANSWER_UNAVAILABLE)
+        aliases.append(current["name"])
+    return RecipientReadback(
+        original["event_id"],
+        hashlib.sha256(original["content"].encode()).hexdigest(),
+        options["name"],
+        choices,
+        tuple(aliases),
+        question_binding,
+    )
+
+
 def record_voice_question(db, account, event_id, question, reply, now):
     detail = {
         "options": question,
@@ -294,6 +356,8 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
     from .presence import current_db
 
     text = text.strip().rstrip(".!?").rstrip()
+    text, cue = _ANSWER_INTRO.subn("", text, count=1)
+    text = _ANSWER_POLITE_END.sub("", text).rstrip()
     address = text if len(text) <= 254 and mentioned_addresses(text) == [text] else None
     try:
         key, _ = _alias(text)
@@ -331,11 +395,24 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
             row["binding"],
         )
     choice = options["choices"].get(key)
-    if address is None and choice is None:
+    repeat = address is None and choice is None and _needs_readback(key, cue, options)
+    if address is None and choice is None and not repeat:
         return None
+    original = previous
+    original_binding = question_binding
+    if original_event := options.get("original_event"):
+        original = source_turn(db, account_id, original_event)
+        if (
+            original is None
+            or original["id"] >= previous["id"]
+            or hashlib.sha256(original["content"].encode()).hexdigest() != options.get("original_digest")
+            or not current_db(db, account_id, original_event)
+        ):
+            raise ProviderError(ANSWER_UNAVAILABLE)
+        original_binding = options.get("original_binding")
     if (
         epoch != account["epoch"]
-        or not previous["created"] <= source["created"] <= now < previous["created"] + _QUESTION_SECONDS
+        or not previous["created"] <= source["created"] <= now < original["created"] + _QUESTION_SECONDS
         or not current_db(db, account_id, previous["event_id"])
         or not current_db(db, account_id, event_id)
         or (not spoken and source["provider_time"] is None)
@@ -360,6 +437,8 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
         )
     if not observed:
         raise ProviderError(ANSWER_UNAVAILABLE)
+    if repeat:
+        return _readback(db, account_id, original, options, original_binding, now)
     contact = {}
     if choice is not None:
         saved = db.execute(
@@ -370,10 +449,10 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
         if saved is None:
             raise ProviderError(ANSWER_UNAVAILABLE)
         address, contact = saved["address"], {"alias_key": key, "revision": choice}
-    if address is None or retarget_named_mail(previous["content"], address) is None:
+    if address is None or retarget_named_mail(original["content"], address) is None:
         raise ProviderError(ANSWER_UNAVAILABLE)
     return RecipientAnswer(
-        previous["event_id"], event_id, previous["content"], address, contact, question_binding
+        original["event_id"], event_id, original["content"], address, contact, original_binding
     )
 
 
@@ -413,7 +492,11 @@ def read_answer(db, account, task_args, now, *, spoken=False):
 def bind_answer(db, account_id, task_args, name, arguments, now, *, spoken=False):
     account = db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
     answer = read_answer(db, account, task_args, now, spoken=spoken)
-    if name != "gmail.send" or any(arguments.get(field) != val for field, val in answer.literals().items()):
+    if (
+        not isinstance(answer, RecipientAnswer)
+        or name != "gmail.send"
+        or any(arguments.get(field) != val for field, val in answer.literals().items())
+    ):
         raise ProviderError(ANSWER_UNAVAILABLE)
     return {
         "mail_answer_source": [answer.question_event, answer.answer_event],

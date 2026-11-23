@@ -433,6 +433,12 @@ def respond(
             return contacts.ANSWER_REPLY, None
         if not pilot.messages_binding_current(account_id, recipient.question_binding):
             return contacts.ANSWER_REPLY, None
+        if isinstance(recipient, contacts.RecipientReadback):
+            if not current():
+                raise ProviderError("voice-turn-interrupted")
+            if timings is not None:
+                timings.update(recipient.presentation())
+            return recipient.question(preferences, channel="voice"), None
         action = recipient.exact_action()
     if action is None:
         from .model_readiness import available, WAIT_REPLY
