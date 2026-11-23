@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest wording replays in docs/wording-evaluation.md use fresh threads
+  and an explicit scope control. Grade the intended object's movement and
+  the actual effect of a precaution separately. v25 remains in use. The
+  discarded candidate made an unsupported visibility claim. Owner disabled, $0.
+
 - Latest wording evidence in docs/wording-evaluation.md. Keep correction
   guidance close to the current turn. Judge whether a change retains the
   subject and goal of earlier advice, and assess the explanation of

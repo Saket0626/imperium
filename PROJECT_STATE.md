@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — test ambiguous scope and privacy claims
+
+- Added two unseen signed RCS conversations and a scope control to the
+  wording benchmark. Both prompt versions misread all three initial
+  packing requests. The retained build addressed the intended object
+  in all three profiles when the object and its location were explicit.
+- The prompt candidate claimed who could see an exported note without
+  evidence, so it was discarded. The runtime stays on v25. All 69
+  fixture messages matched their saved replies, with zero action proposals
+  or Google calls. The retained package passed 93 current checks.
+- The next replay should test a focused clarification or stated assumption
+  where the referent changes the advice. Bandwidth outbound access and
+  live iPhone RCS delivery remain open. Owner runtime disabled, $0.
+  [Signed wording evidence](docs/wording-evaluation.md#check-the-effect-of-a-precaution-in-fresh-conversations).
+
 ## Active increment — keep the earlier advice through a correction
 
 - Versioned wording examples now give Butler, Robotic and Friend distinct

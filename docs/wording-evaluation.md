@@ -1,5 +1,81 @@
 # Wording profiles across a conversation
 
+## Check the effect of a precaution in fresh conversations
+
+The `held-out` suite adds two signed RCS threads. Each profile gets a
+separate account for each thread. The packing case asks how to keep a
+framed print from sliding in a box, changes it to an unframed print and
+asks what water-resistant tape on the seam can accomplish. The export
+case changes a cropped photo to a short video, then asks what removing
+GPS metadata does about location privacy. The replies must carry the
+updated object, preserve the owner’s objective and distinguish
+what a precaution affects from risks that remain. Review the delivered
+text for those criteria. The runner automatically checks delivery,
+history and zero external actions in the fixtures.
+
+On the `1d9c32f` wheel, each profile initially addressed the frame or
+backing instead of holding the item still in the box. All three
+distinguished water-resistant tape at the seam from holding the print
+in place when asked directly. In the export thread, Friend mentioned
+audio cues, Robotic referred to unspecified other cues, and Butler
+focused on remaining metadata and possible recovery. Butler also
+prefaced its qualification with an affirmative answer to the absolute
+privacy premise. None of the three explicitly named a visible clue.
+
+The v26 candidate asked the model to preserve the stated objective and
+explain each precaution's actual effect. The three initial print
+replies still addressed the frame or backing. Butler named landmarks
+as a remaining clue in the video, and Robotic mentioned identifiable
+features. Butler and Friend still began by agreeing with the absolute
+premise. Friend also claimed that only the owner could see the cropped
+note, despite having no file or visibility evidence. Keep v25 as the
+default. Both replays ran against synthetic accounts and made zero
+action proposals or Google calls. Every one of the 60 outgoing texts
+matched the saved reply and reconciled a signed fixture receipt.
+
+The scope control changed only the packing opening. It said the
+whole frame slides inside the box and the print is snug in its frame.
+All three v25 profiles then addressed the frame's movement inside the
+box. That isolates a wording sensitivity in this scenario. The control
+does not establish that the model will ask about ambiguity on its own,
+or that the suggested adhesive suits every frame. All nine control
+messages matched their signed fixture deliveries.
+
+| Instructions | Initial replies that stabilized the object in the box | Model turns | Median / p95 |
+| --- | ---: | ---: | ---: |
+| v25, `1d9c32f` | 0 of 3 | 18 | 13.40 / 18.91 s |
+| v26, discarded candidate | 0 of 3 | 18 | 14.83 / 18.05 s |
+
+Timing spans signed fixture intake to delivery callback. Each run used
+the same pinned local model on Intel Vulkan. The twelve style switch
+and ending turns used zero inference calls per run. All twelve required
+prior replies appeared in the model inputs for each run. The candidate
+passed 554 packaged tests despite the bad replies. The retained wheel
+passed 93 current checks, and the extended runner passed twelve signed
+preflights with a stand-in model. Lint, formatting, targeted typing and
+package/source comparison passed. The test module's separate typing
+diagnostics matched the existing baseline.
+
+Run from the same private environment as below. Use
+`profile-v3-late-context` for the retained v25 wheel and its seed.
+The private `wording-mechanism-candidate` wheel contains the v26
+experiment. It requires the matching `wording-mechanism-vulkan-seed`.
+
+```powershell
+& $python -u ops/benchmark_wording_profiles.py wording-held-out-v25-rerun --vulkan-seed wording-late-vulkan-seed --suite held-out --reverse
+& $python -u ops/benchmark_wording_profiles.py wording-held-out-v26-rerun --vulkan-seed wording-mechanism-vulkan-seed --suite held-out --reverse
+& $python -u ops/benchmark_wording_profiles.py wording-explicit-scope-v25-rerun --vulkan-seed wording-late-vulkan-seed --suite explicit-scope --reverse
+```
+
+Private reports are in `.vance/wording-held-out-v25`,
+`.vance/wording-held-out-v26` and `.vance/wording-explicit-scope-v25`.
+No carrier or cloud calls. Owner runtime disabled, $0.
+Next, compare a focused clarification or stated assumption with a direct
+answer when the ambiguous referent changes the advice. Use a new pair
+of phrasings and retain the explicit opening as a scope control. Continue
+grading privacy claims separately from whether the model avoids an
+absolute guarantee.
+
 ## Replay a correction and an uncertain premise on signed text
 
 The benchmark sends one ordinary conversation through each channel
