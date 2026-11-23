@@ -4089,6 +4089,65 @@ class BandwidthVoiceTests(unittest.TestCase):
         )
         self.assertEqual(http.create_count, 1)
 
+    def test_delivered_gather_handoff_binds_the_first_sms_status_to_spoken_work(self):
+        http = self.calendar_fixture()
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        self.model.plan = {
+            "reply": "Draft prepared.",
+            "action": {
+                "name": "gmail.send",
+                "arguments": {"to": "earlier@example.test", "subject": "Separate", "body": "Earlier draft."},
+            },
+        }
+        self.sms(
+            'Draft an email to earlier@example.test with subject "Separate" and body "Earlier draft."',
+            "earlier-work",
+        )
+        self.drain()
+        [earlier] = self.actions()
+        self.now += 1
+        entry = self.authenticate()
+        self.model.plan = {
+            "reply": "Draft prepared.",
+            "action": {
+                "name": "gmail.send",
+                "arguments": {"to": "crew@example.test", "subject": "Radio check", "body": "Ready."},
+            },
+        }
+        request = 'Draft an email to crew@example.test with subject "Radio check" and body "Ready."'
+        status, xml = self.follow(entry, text=request)
+        self.assertEqual(status, "200 OK")
+        self.wait(1)
+        status, voice_review = self.follow(ET.fromstring(xml).find("Redirect"))
+        self.assertEqual(status, "200 OK")
+        _, spoken = self.actions()
+        self.now += 1
+        status, xml = self.follow(ET.fromstring(voice_review).find("Gather"), text="Text me instead.")
+        self.assertEqual(status, "200 OK")
+        self.wait(2)
+        status, queued = self.follow(ET.fromstring(xml).find("Redirect"))
+        self.assertEqual(status, "200 OK")
+        self.assertIn("queued a text", queued)
+        self.drain()
+        [handoff] = [
+            payload for payload in self.payloads if payload["text"] == "We can pick up here by text."
+        ]
+        self.now += 1
+        self.deliver(0)
+        self.assertEqual(self.store.task(handoff["tag"])["state"], "delivered")
+        self.now += 1
+        model_calls = len(self.model.contexts)
+        self.sms("Any update?", "status-after-gather-handoff")
+        turn = identity("owner", "conversation", "status-after-gather-handoff")
+        self.assertEqual(self.store.task(turn)["args"].get("status_target"), spoken["id"])
+        self.drain()
+        result = self.store.task(turn)["result"]
+        self.assertIn("waiting for exact approval", result["reply"])
+        self.assertEqual(result["presentation"]["work_status"]["task_id"], spoken["id"])
+        self.assertEqual(self.store.task(earlier["id"])["state"], "proposed")
+        self.assertEqual(http.calls, [])
+        self.assertEqual(len(self.model.contexts), model_calls)
+
     def gather_mail_recipient_handoff(self):
         http = self.calendar_fixture()
         self.pilot.daily_model_calls = 0

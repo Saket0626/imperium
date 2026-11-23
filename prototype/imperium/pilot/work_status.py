@@ -597,7 +597,84 @@ def _render_bound(db, task, account, current, now, channel):
     return _render(db, task, account, now, channel, rechecked=rechecked)
 
 
-def capture_followup(store, db, account, event_id):
+def voice_handoff_focus(store, db, account, event_id, now):
+    """Record one action from the preceding turn in this authenticated voice session."""
+    from .calendar_plan import _prior_owner_turn, source_turn
+    from .presence import current_db
+
+    account_id = account["id"]
+    turn = source_turn(db, account_id, event_id)
+    previous = _prior_owner_turn(db, account_id, turn) if turn else None
+    if (
+        previous is None
+        or not now - _RECENT_WORK_SECONDS <= previous["created"] <= now
+        or not current_db(db, account_id, previous["event_id"])
+        or not any(
+            store._earlier_voice_handoff_events(db, account_id, event_id, question_event=previous["event_id"])
+        )
+    ):
+        return None
+    source = previous["event_id"]
+    original, _ = store._voice_handoff_for_event(db, account_id, source)
+    if original is not None and original["current"] and original["status_handoff"]:
+        return json.loads(original["status_handoff"])
+    links = db.execute(
+        "SELECT action_id FROM owner_action_links WHERE account_id=? AND event_id=? LIMIT 2",
+        (account_id, source),
+    ).fetchall()
+    if len(links) == 1 and _visible_task(db, account, links[0]["action_id"]) is not None:
+        return {"source_event": source, "action_id": links[0]["action_id"]}
+    return None
+
+
+def _text_handoff_followup(store, db, account, current, provider_time, binding):
+    from .presence import current_db
+    from .revisions import latest_target
+
+    if provider_time is None:
+        return None
+    account_id = account["id"]
+    previous = db.execute(
+        "SELECT event_id,created FROM messages WHERE account_id=? AND role='user' AND id<=? ORDER BY id DESC LIMIT 1",
+        (account_id, _prior_boundary(current)),
+    ).fetchone()
+    if previous is None or not previous["event_id"].startswith(("local-voice:", "voice:")):
+        return None
+    handoff_event = previous["event_id"]
+    handoff, _ = store._voice_handoff_for_event(db, account_id, handoff_event)
+    if (
+        handoff is None
+        or not handoff["status_handoff"]
+        or not handoff["current"]
+        or handoff["state"] != "delivered"
+        or handoff["binding"] != binding
+        or not current_db(db, account_id, handoff_event)
+        or not current_db(db, account_id, handoff["id"])
+    ):
+        return None
+    delivery = parse_provider_time(handoff["retrieved"])
+    answered = min(current["created"], provider_time)
+    if delivery is None or delivery > answered or previous["created"] > answered:
+        return None
+    focus = json.loads(handoff["status_handoff"])
+    target, source = focus["action_id"], focus["source_event"]
+    link = db.execute(
+        "SELECT 1 FROM owner_action_links l JOIN messages m ON m.account_id=l.account_id "
+        "AND m.event_id=l.event_id AND m.role='user' WHERE l.account_id=? AND l.event_id=? AND l.action_id=? "
+        "AND m.created BETWEEN ? AND ?",
+        (account_id, source, target, current["created"] - _RECENT_WORK_SECONDS, previous["created"]),
+    ).fetchone()
+    if (
+        link is None
+        or not current_db(db, account_id, source)
+        or _visible_task(db, account, target) is None
+        or latest_target(db, account_id, target) != target
+    ):
+        return {"status_followup": "selection-changed"}
+    return {"status_target": target, "status_followup": "bound"}
+
+
+def capture_followup(store, db, account, event_id, *, provider_time=None, binding=None):
     """Keep a short status question tied to the owner's visible work at intake."""
     try:
         current = _owner_turn(db, account, event_id, include_company=True)
@@ -607,6 +684,8 @@ def capture_followup(store, db, account, event_id):
         return {}
     if current["company_context"] is not None:
         return {}
+    if handoff := _text_handoff_followup(store, db, account, current, provider_time, binding):
+        return handoff
     plausible, changed = _linked_status_tasks(db, account, current)
     if changed:
         return {"status_followup": "selection-changed"}

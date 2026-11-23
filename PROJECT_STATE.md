@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — carry the spoken task into text status
+
+- A delivered voice handoff can bind the first short status question on
+  the same authenticated route to one task from the preceding voice turn.
+  Early or wrong-route questions use the existing clarification.
+- Signed Bandwidth SMS and RCS fixtures selected the spoken draft alongside
+  unrelated text work. The status turn made no Google requests. A later
+  separately approved fixture write reached Gmail Sent exactly once.
+- All 616 targeted tests passed. Owner runtime disabled, $0. Live carrier
+  and handset verification remain open.
+  See [handoff work status](docs/current-work-status.md#carry-the-spoken-task-into-the-first-text-status-question).
+
 ## Active increment — recover the words played before Stop
 
 - A busy writer could discard the whole acknowledged speech prefix. The

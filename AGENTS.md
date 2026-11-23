@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest handoff status evidence in docs/current-work-status.md. Use one
+  saved action from the preceding voice turn only for the first timely
+  same-route status text after matching delivery. Owner disabled, $0.
+
 - Latest played-prefix evidence in docs/voice-text-handoff.md. Stop
   retires the reply immediately. If the journal is busy, recover only the
   acknowledged prefix under its original scope. Owner disabled, $0.

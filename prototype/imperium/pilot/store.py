@@ -1009,7 +1009,11 @@ class Store:
             if status_target is not None:
                 payload["status_target"] = status_target
             elif is_followup(text):
-                payload.update(capture_followup(self, db, account, event_id))
+                payload.update(
+                    capture_followup(
+                        self, db, account, event_id, provider_time=provider_time, binding=messages_binding
+                    )
+                )
             elif is_recheck_followup(text):
                 payload.update(capture_recheck(db, account, event_id, provider_time))
             elif (recheck_id := recheck_task_id(text)) is not None:
@@ -1592,12 +1596,13 @@ class Store:
         from .presence import alias, current_db
         from .profiles import render_event
         from .revisions import control_name, control_text
+        from .work_status import voice_handoff_focus
 
         key = VOICE_HANDOFF_KEY + event_id
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             account = db.execute(
-                "SELECT preferences,sms_provider FROM accounts WHERE id=? AND enabled=1 AND provisioned=1",
+                "SELECT id,epoch,preferences,sms_provider FROM accounts WHERE id=? AND enabled=1 AND provisioned=1",
                 (account_id,),
             ).fetchone()
             turn = db.execute(
@@ -1636,6 +1641,7 @@ class Store:
                 mail = mail_handoff_draft(db, account_id, event, preferences, now, binding)
                 if mail is None:
                     return None
+            focus = None if mail or question else voice_handoff_focus(self, db, account, event_id, now)
             for earlier in self._earlier_voice_handoff_events(db, account_id, event_id):
                 original_id = identity(account_id, "sms", VOICE_HANDOFF_KEY + earlier[0])
                 original = self._voice_handoff_row(db, account_id, original_id)
@@ -1648,9 +1654,11 @@ class Store:
                 if (pending or state in {"submitted", "uncertain", "delivered"}) and (
                     original["current"] and current_db(db, account_id, original_id)
                 ):
-                    if json.loads(original["calendar_handoff"] or "null") != question or json.loads(
-                        original["mail_handoff"] or "null"
-                    ) != (mail[0] if mail else None):
+                    if (
+                        json.loads(original["calendar_handoff"] or "null") != question
+                        or json.loads(original["mail_handoff"] or "null") != (mail[0] if mail else None)
+                        or json.loads(original["status_handoff"] or "null") != focus
+                    ):
                         if state != "delivered":
                             return None
                         break
@@ -1678,6 +1686,8 @@ class Store:
                     return None
                 expires = min(expires, deadline)
                 args["calendar_handoff"] = question
+            elif focus is not None:
+                args["status_handoff"] = focus
             if binding is not None:
                 args["messages_binding"] = binding
             task_id = self._enqueue(db, account_id, "sms", args, key)
@@ -1716,6 +1726,7 @@ class Store:
             "COALESCE(json_extract(t.args,'$.calendar_handoff'),"
             "json_extract(t.args,'$.calendar_guest_handoff')) AS calendar_handoff,"
             "json_extract(t.args,'$.mail_handoff') AS mail_handoff,json_extract(t.args,'$.body') AS body,"
+            "json_extract(t.args,'$.status_handoff') AS status_handoff,"
             "CASE WHEN json_extract(t.result,'$.delivery')='delivered' "
             "THEN json_extract(t.result,'$.retrieved_at') END AS retrieved "
             "FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? AND t.account_id=? "

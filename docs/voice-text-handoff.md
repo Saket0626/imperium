@@ -20,6 +20,9 @@ Voice confirms queuing. The outbox then records provider submission and matching
 delivery separately. A missing route or denied contact gives a spoken fallback.
 The standalone browser lab has no message adapter.
 
+A delivered neutral handoff can carry one saved task into the owner's
+first status question by text. [Work status evidence](current-work-status.md#carry-the-spoken-task-into-the-first-text-status-question)
+
 ## Keep the acknowledged words when Stop meets a busy journal
 
 The local browser can report the words it played while another process

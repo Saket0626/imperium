@@ -1674,6 +1674,105 @@ class RbmTests(unittest.TestCase):
         self.assertEqual([item[0] for item in self.requests].count(operation), 1)
         self.assertFalse(self.sms_attempts)
 
+    def voice_work_status_handoff(self):
+        earlier = fixtures.PAYLOAD | {"subject": "Earlier text work"}
+        self.plan = {"action": {"name": "gmail.send", "arguments": earlier}, "reply": "Draft prepared."}
+        self.assertEqual(self.incoming("earlier-work", "Draft that earlier email for me."), "accepted")
+        self.drain()
+        other = self.store.task(self.requests[-1][0])["sms_review_action"]
+        self.assertIsNotNone(other)
+
+        self.now += 1
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        spoken = 'Draft an email to voice@example.test with subject "Radio check" and body "I am ready."'
+        action = voice.generate(spoken, *voice.begin(spoken))["action_id"]
+        self.assertIsNotNone(action)
+        self.assertNotEqual(action, other)
+        self.now += 1
+        command = "Text me instead."
+        self.assertIn("queued a text", voice.generate(command, *voice.begin(command))["text"])
+        self.drain()
+        [(handoff, note)] = [
+            (op, text) for op, text in self.requests if text == "We can pick up here by text."
+        ]
+        self.assertEqual(note, "We can pick up here by text.")
+        return voice, action, other, handoff
+
+    def signed_conversation(self, identifier):
+        return self.store.task(
+            identity("owner", "conversation", self.channel._receipt_id(identity(identifier)))
+        )
+
+    def test_first_status_after_delivered_voice_handoff_uses_the_spoken_action(self):
+        voice, action, other, handoff = self.voice_work_status_handoff()
+        self.now += 1
+        self.assertEqual(self.delivery(handoff), "reconciled")
+        for operation, _ in self.requests:
+            if self.store.task(operation)["sms_review_action"] == action:
+                self.assertEqual(self.delivery(operation), "reconciled")
+        self.now += 1
+        command = "Text me instead."
+        self.assertIn("was delivered", voice.generate(command, *voice.begin(command))["text"])
+        self.drain()
+        self.assertEqual(sum(text == "We can pick up here by text." for _, text in self.requests), 1)
+        self.now += 1
+        self.assertEqual(self.incoming("work-status", "Did it go through?"), "accepted")
+        captured = self.signed_conversation("work-status")
+        self.assertEqual(captured["args"].get("status_target"), action)
+        model_calls = len(self.model_inputs)
+        self.drain()
+        result = self.store.task(captured["id"])["result"]
+        self.assertIn("waiting for exact approval", result["reply"])
+        self.assertEqual(result["presentation"]["work_status"]["task_id"], action)
+        self.assertEqual(len(self.model_inputs), model_calls)
+        self.assertEqual(self.http.calls, [])
+
+        self.now += 1
+        self.assertEqual(self.incoming("approve-spoken", "APPROVE " + action), "accepted")
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(self.store.task(other)["state"], "proposed")
+        self.assertEqual(self.http.send_count, 1)
+        message = self.http.parsed("sent1")
+        self.assertEqual(str(message["To"]), "voice@example.test")
+        self.assertEqual(str(message["Subject"]), "Radio check")
+        self.assertEqual(message.get_content().rstrip("\r\n"), "I am ready.")
+        self.assertEqual(self.incoming("verified-status", "STATUS " + action), "accepted")
+        self.drain()
+        reported = self.signed_conversation("verified-status")["result"]
+        self.assertIn("Sent folder", reported["reply"])
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_voice_handoff_focus_requires_delivery_before_the_signed_status_was_sent(self):
+        _, _, _, handoff = self.voice_work_status_handoff()
+        sent_before_delivery = self.now
+        self.now += 1
+        self.assertEqual(self.delivery(handoff), "reconciled")
+        self.now += 1
+        self.assertEqual(
+            self.incoming("early-status", "Any update?", sendTime=utc(sent_before_delivery)), "accepted"
+        )
+        captured = self.signed_conversation("early-status")
+        self.assertEqual(captured["args"].get("status_followup"), "ambiguous")
+        self.assertNotIn("status_target", captured["args"])
+        self.drain()
+        self.assertEqual(self.http.calls, [])
+
+    def test_voice_handoff_focus_requires_the_text_thread_that_got_the_note(self):
+        _, _, _, handoff = self.voice_work_status_handoff()
+        self.now += 1
+        self.assertEqual(self.delivery(handoff), "reconciled")
+        self.now += 1
+        self.assertEqual(
+            self.store.receive("owner", "sms-on-other-route", "Any update?", bandwidth_created_at=self.now),
+            "accepted",
+        )
+        captured = self.store.task(identity("owner", "conversation", "sms-on-other-route"))
+        self.assertEqual(captured["args"].get("status_followup"), "ambiguous")
+        self.assertNotIn("status_target", captured["args"])
+        self.assertEqual(self.http.calls, [])
+
     def test_voice_handoff_recovers_played_prefix_after_writer_contention(self):
         proposal = self.store.enqueue(
             "owner", "action", {"name": "gmail.send", "arguments": {}}, "independent-review", state="proposed"
