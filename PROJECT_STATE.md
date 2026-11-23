@@ -10,6 +10,11 @@
   through Calendar, an approved Google action, a correction and
   receipt verification. Keep the original uncertain send untouched.
   [Support handoff](docs/bandwidth-provider.md#november-16-owner-handset-checkpoint).
+- The current wheel matched all 160 runtime paths and passed the
+  complete signed handset fixture with exact approval and uncertainty.
+  Start the live run with a new greeting. Match acceptance, delivery
+  and handset receipt before exercising Google. The ticket still awaits
+  confirmation. [Current rehearsal](docs/batch-a-evidence.md#launch-rehearsal-on-the-current-package).
 
 ## Active increment — grow toward 100+ connected apps
 

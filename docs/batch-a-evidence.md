@@ -1161,6 +1161,31 @@ authorization confirmed using its saved rejection correlation. The
 owner runtime stayed disabled, the original SMS records matched their
 hashes, and spending was $0.
 
+### Launch rehearsal on the current package
+
+At `f22107e`, all 160 packaged runtime paths matched the current
+checkout. The full signed handset rehearsal passed on that wheel.
+It exercised unauthenticated intake rejection, the earlier-turn
+reference, the Calendar lookup, cancellation of the Thursday draft,
+fresh delivery and approval of the Friday draft, exact mailbox
+verification and no repeat send after an uncertain outcome.
+The run used fixture provider responses and a stand-in model.
+
+```powershell
+$wheel = Get-Item .vance/wheels/profile-v3-late-context/vance_pilot-0.1.0-py3-none-any.whl
+$parser = Get-Item .vance/mac-typedstream/*.whl
+$env:PYTHONPATH = "$($wheel.FullName);$($parser.FullName);prototype/tests;ops"
+.\.vance\activity-env\Scripts\python.exe -m unittest -v -k signed_handset_thread test_pilot_bandwidth_integration
+```
+
+For the first live run, confirm the free Build send access and start
+with a new owner-only greeting. Compare the provider's native ID and
+signed delivery callback with the text on the handset before asking
+for a Calendar lookup or any Google approval. Then use the reviewed
+payload and provider receipt to grade the Google action. The saved
+403 and earlier uncertain probe keep their existing journal states.
+Owner runtime disabled, $0.
+
 ## Implemented paths
 
 - Versioned Butler, Robotic and Friend wording with the owner's exact reference
