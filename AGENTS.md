@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest local packet-size comparison in docs/process-audio-stop.md.
+  Keep 40 ms outgoing packets. The matched 20 ms run saved about 3 ms
+  on the median interruption and stretched all four full control replies.
+  Owner disabled, $0.
+
 - Latest local phone output evidence in docs/process-audio-stop.md.
   Compare caller onset, carrier clear and actual Windows render on the
   same clock. The ordinary correction still takes about 0.88 s to go

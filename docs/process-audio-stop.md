@@ -1,5 +1,47 @@
 # Local render timing for manual and spoken interruptions
 
+## Compare 20 and 40 ms outgoing phone packets
+
+The same Windows receiver compared the shipped 40 ms `playAudio`
+packets with 20 ms packets. Both used the same 120 ms receiver buffer,
+Vosk configuration, recognition rules and synthetic inputs. Five cases
+ran on each packet size and repeated with inbound jitter and reversed
+packet-size order. The size change applies only in the comparison.
+
+| Measure | 40 ms packets | 20 ms packets |
+| --- | ---: | ---: |
+| Caller onset to last original signal, median / p95 (6 each) | 381 / 902 ms | 378 / 898 ms |
+| Caller onset to clear receipt, median / p95 (6 each) | 630 / 843 ms | 629 / 842 ms |
+| Jittered Friday correction, clear to last original signal | 59 ms | 56 ms |
+| Continuation after a backchannel, onset to last signal (2 each) | 183–195 ms | 200–245 ms |
+| Uninterrupted backchannel and noise reply, digital render span (4 each) | 5,440–5,480 ms | 5,530–5,580 ms |
+
+All ten paired input, original reply and replacement hashes matched.
+Both packet sizes passed all six intentional interruptions and all four
+controls. Each original reply in an uninterrupted control reached the
+receiver in full. Its measured render span grew by 60–110 ms in the
+paired 20 ms runs. In the ordinary Friday correction without jitter,
+both renders ended in a gap before the clear. In the jittered repeat,
+both reached the next audible part of the reply. The roughly 3 ms median
+gain across interruptions leaves the 300 ms sustained-stop target open.
+The shipping outgoing packet size remains 40 ms.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/phone-backchannel-evidence/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python ops/probe_phone_render_stop.py --model .vance/assets/vosk-model-small-en-us-0.15 --waveforms .vance/interruption-baseline-waveforms.json --compare-play-packets --repeats 2 --output .vance/NEW-phone-render-play-packet-ab.json
+& $python -m unittest -q test_pilot_render_grade test_pilot_phone_echo test_pilot_voice_timing test_pilot_voice_interruption
+```
+
+The report is `.vance/phone-render-play-packet-ab.json`, SHA-256
+`111943f71d6b2628355a6bf88cb71dc9be27508f9358588e26fe42cb11d826ed`.
+All 61 related packaged tests passed. The comparison used digital Windows
+render and a local authenticated socket. An earlier intent decision needs
+matched controls with returned echo and backchannels, plus handset evidence
+when carrier access permits. Owner runtime disabled, $0.
+
 ## Measure output from the signed local phone receiver
 
 `ops/probe_phone_render_stop.py` feeds signed local Bandwidth media through

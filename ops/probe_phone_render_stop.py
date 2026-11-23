@@ -11,7 +11,9 @@ from pathlib import Path
 from threading import Event, Thread
 import time
 from typing import Any
+from unittest.mock import patch
 
+from imperium.pilot import bandwidth_speech_host
 from imperium.pilot.audio import decode_mulaw
 from imperium.pilot.reasoning import Cancellation
 from imperium.pilot.windows_phone_synth import WindowsPhoneSynthesizer
@@ -129,9 +131,10 @@ class Receiver:
 
 
 def render_evidence(receiver, packets):
-    left = [at + frames * 1000 / RATE for at, frames, _, before, _ in packets if before >= MIN_RMS]
+    left = [(at, at + frames * 1000 / RATE) for at, frames, _, before, _ in packets if before >= MIN_RMS]
     right = [at for at, _, _, _, after in packets if after >= MIN_RMS]
-    last_old = max(left, default=None)
+    first_old = left[0][0] if left else None
+    last_old = left[-1][1] if left else None
     first_new = min(right, default=None)
     old_before_new = last_old is not None and first_new is not None and last_old <= first_new + 10
 
@@ -149,6 +152,10 @@ def render_evidence(receiver, packets):
         "last_original_upper_from_clear_ms": elapsed(last_old, receiver.clear_at),
         "replacement_render_from_first_packet_ms": elapsed(first_new, receiver.replacement_at),
         "original_precedes_replacement": old_before_new,
+        "original_render_span_ms": elapsed(last_old, first_old),
+        "longest_original_silent_gap_ms": round(
+            max((after[0] - before[1] for before, after in zip(left, left[1:])), default=0.0), 3
+        ),
     }
 
 
@@ -218,6 +225,9 @@ def main():
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--waveforms", type=Path, required=True)
     parser.add_argument("--repeats", choices=range(1, 4), type=int, default=1)
+    parser.add_argument(
+        "--compare-play-packets", action="store_true", help="Test 20 ms output packets against 40 ms"
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.output.exists():
@@ -271,19 +281,25 @@ def main():
                 )
             ]
             selected.extend(backchannel_continuations(cases["backchannel"][1], correction, (600,)))
+            default_ms = bandwidth_speech_host._PLAY_CHUNK * 1000 // PHONE_RATE
+            packet_sizes = (40, 20) if args.compare_play_packets else (default_ms,)
             for repeat in range(args.repeats):
+                ordered_sizes = packet_sizes[::-1] if repeat % 2 else packet_sizes
                 for case, data in selected:
-                    rows.append(
-                        exercise(
-                            model,
-                            synthesize,
-                            opening,
-                            case,
-                            data,
-                            capture["packets"],
-                            jitter=bool(repeat % 2),
-                        )
-                    )
+                    for packet_ms in ordered_sizes:
+                        with patch.object(
+                            bandwidth_speech_host, "_PLAY_CHUNK", packet_ms * PHONE_RATE // 1000
+                        ):
+                            row = exercise(
+                                model,
+                                synthesize,
+                                opening,
+                                case,
+                                data,
+                                capture["packets"],
+                                jitter=bool(repeat % 2),
+                            )
+                        rows.append(row | {"play_packet_ms": packet_ms, "repeat": repeat + 1})
     finally:
         stop.set()
         worker.join(8)

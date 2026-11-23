@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Active increment — compare outgoing packet sizes on local phone playback
+
+- The matched 40 ms and 20 ms replay passed all 20 call cases, including
+  the jitter repeat. Receiving shorter packets saved about 3 ms at the
+  median across interruptions and stretched uninterrupted renders by
+  60–110 ms. The shipping size stays at 40 ms.
+- All 61 related packaged tests passed. Owner runtime disabled, $0.
+  The 300 ms sustained-stop target and live handset evidence remain open.
+  See [packet-size evidence](docs/process-audio-stop.md#compare-20-and-40-ms-outgoing-phone-packets).
+
 ## Active increment — measure digital output from the local phone receiver
 
 - The Windows capture distinguishes a draining playback queue from a
