@@ -32,7 +32,7 @@ from imperium.pilot.service import Application
 from imperium.pilot.store import Store, encode, identity, review_text, utc
 from imperium.pilot.policy import contact_decision
 from test_pilot_bandwidth import Response, Session, token
-from test_pilot_google import CALENDAR_URL, GoogleHTTP, Response as GoogleResponse
+from test_pilot_google import CALENDAR_URL, FOLDED_SUBJECT, GoogleHTTP, Response as GoogleResponse
 
 
 class BandwidthIntegrationTests(unittest.TestCase):
@@ -379,12 +379,13 @@ class BandwidthIntegrationTests(unittest.TestCase):
         intake("handset-partial-repeat-approve", f"APPROVE {partial_id}")
         self.assertEqual(len(provider.calls), 2)
 
-        payload = {"to": "sam@example.test", "subject": "Lantern workshop", "body": "Can you come Thursday?"}
+        payload = {"to": "sam@example.test", "subject": FOLDED_SUBJECT, "body": "Can you come Thursday?"}
         plan["action"] = {"name": "gmail.send", "arguments": payload}
         reviewed = intake("handset-draft", "Draft the workshop email to sam@example.test.")
         original = reviewed["result"]["action"]
         original_review = handset_text(original).splitlines()
         self.assertIn('To: "sam@example.test"', original_review)
+        self.assertIn(f'Subject: "{FOLDED_SUBJECT}"', original_review)
         self.assertIn(f'Message: "{payload["body"]}"', original_review)
         literal = "Can you come Friday at 2 PM Central instead?"
         plan["action"] = {"name": "gmail.send", "arguments": {"body": "Friday"}}
@@ -396,7 +397,10 @@ class BandwidthIntegrationTests(unittest.TestCase):
         corrected_id = corrected["result"]["action"]
         self.assertNotEqual(original, corrected_id)
         self.assertEqual(self.store.task(original)["state"], "cancelled")
-        self.assertIn(f'Message: "{literal}"', handset_text(corrected_id).splitlines())
+        corrected_review = handset_text(corrected_id).splitlines()
+        self.assertIn('To: "sam@example.test"', corrected_review)
+        self.assertIn(f'Subject: "{FOLDED_SUBJECT}"', corrected_review)
+        self.assertIn(f'Message: "{literal}"', corrected_review)
         self.assertEqual(provider.send_count, 0)
         intake("handset-old-approve", f"APPROVE {original}")
         intake("handset-early-approve", f"APPROVE {corrected_id}")
@@ -413,8 +417,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
         receipt = handset_text(corrected_id, since=first_mail_result)
         self.assertIn("Confirmed in Gmail's Sent folder", receipt)
         self.assertIn("recipient delivery is unconfirmed", receipt)
+        self.assertIn(FOLDED_SUBJECT, receipt)
         self.assertEqual(str(provider.parsed("sent1")["To"]), payload["to"])
-        self.assertEqual(str(provider.parsed("sent1")["Subject"]), payload["subject"])
+        self.assertIn(("Subject", "\r\n " + payload["subject"]), tuple(provider.parsed("sent1").raw_items()))
         self.assertEqual(provider.parsed("sent1").get_body().get_content().rstrip(), literal)
         self.assertEqual(provider.send_count, 1)
 

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest folded Gmail subject evidence in docs/google-provider.md.
+  Verification preserves the approved subject through header folding.
+  Read-only recovery verifies the prior fixture without another send.
+  Owner disabled, $0.
+
 - Latest direct write receipt evidence in docs/receipt-grounded-replies.md.
   Text delivery rechecks ordinary Google confirmations against the saved
   receipt and route. The issued prefix of a multipart text keeps its

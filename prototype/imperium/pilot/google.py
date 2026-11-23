@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email import policy
-from email.message import EmailMessage
+from email.message import EmailMessage, Message
 from email.parser import BytesParser
 from email.utils import getaddresses
 import hashlib
@@ -156,6 +156,18 @@ def _digest(value):
 
 def _utc(now):
     return datetime.fromtimestamp(now, timezone.utc).isoformat()
+
+
+def _mail_subject(message: Message) -> str:
+    subject = str(message["Subject"])
+    if subject.startswith((" ", "\t")):
+        # The parser retains the field separator when the value starts on
+        # a continuation line. Keep any further whitespace in the subject.
+        separator = subject[0]
+        fold = ("\r\n" + separator, "\n" + separator)
+        if any(name.casefold() == "subject" and raw.startswith(fold) for name, raw in message.raw_items()):
+            return subject[1:]
+    return subject
 
 
 def _account_id(value):
@@ -1190,7 +1202,18 @@ class GoogleConnector:
             message["References"] = (references + " " + anchor).strip()
             thread_id = source["threadId"]
         message.set_content(args["body"])
-        raw = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+        serialized = message.as_bytes()
+        outgoing_headers = BytesParser(policy=policy.default).parsebytes(serialized, headersonly=True)
+        if _mail_subject(outgoing_headers) != subject:
+            # Older workers could submit a subject that did not round-trip.
+            # Keep any such operation on the read-only recovery path.
+            saved = self.tokens.operation(self.account_id, operation_id, digest)
+            if saved is not None and saved["state"] not in _RETRYABLE_WRITE_STATES:
+                return self._reconcile_mail(
+                    operation, operation_id, digest, message_id, args, thread_id, authorized
+                )
+            raise ProviderError("invalid-mail-subject")
+        raw = base64.urlsafe_b64encode(serialized).decode("ascii")
         scopes = [GMAIL_READ, GMAIL_SEND]
         saved, credentials = self._reserve_write(scopes, authorized, operation_id, digest)
         if saved["state"] != "new" and saved["state"] not in _RETRYABLE_WRITE_STATES:
@@ -1361,7 +1384,7 @@ class GoogleConnector:
                 not re.fullmatch(r"<[^<>\s]{1,500}>", actual_message_id)
                 or (not markers and actual_message_id != message_id)
                 or str(message.get("X-Vance-Operation", "")).strip() != digest
-                or str(message.get("Subject", "")) != args["subject"]
+                or _mail_subject(message) != args["subject"]
                 or type(body) is not str
                 or body.replace("\r\n", "\n") != expected_body
                 or message.defects

@@ -3,6 +3,60 @@
 This guide describes the connector contract and fixture tests. Separate
 owner-authorized Gmail and Calendar checks are in [live Google evidence](google-live-evidence.md).
 
+## Verify a Gmail subject that starts on a continuation line
+
+The mail serializer can start a long subject on the next line. The
+parser retains the separator in that case, so the connector accounts
+for that one space or tab before comparing the subject to the exact
+approved value. Further whitespace remains part of the comparison.
+The outgoing header also gets checked before the write is reserved. A
+new send stops if the format would lose approved spacing. Previously
+submitted operations remain eligible for read-only reconciliation.
+[Internet Message Format, header folding](https://www.rfc-editor.org/rfc/rfc5322.html#section-2.2.3)
+
+The signed handset fixture delivered the exact long-subject review,
+required fresh approval after a body correction and found one exact
+message in the Gmail fixture. The verified result text included the
+subject and kept recipient delivery unconfirmed. The Gmail reply
+fixture verified the same subject and correct thread. Changed words,
+an extra leading space and an extra internal space all left the
+operation unverified.
+
+A separate two-build replay reopened two encrypted operation journals
+created by the previous release. Both prior submissions had accepted
+API IDs and uncertain task outcomes. The folded subject recovered
+with one GET and a later replay used the saved result. The case whose
+approved spacing was lost remained uncertain after one GET. Each
+mailbox still held the one original message with unchanged raw bytes.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/verified-action-outbox-final/*.whl).FullName
+$focus = '-k','folded_subject','-k','first_continuation','-k','unrepresentable_subject','-k','reply_preserves_thread','-k','signed_handset_thread'
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -q @focus test_pilot_google test_pilot_bandwidth_integration
+& $python .vance/probe-folded-gmail-legacy.py seed .vance/NEW-folded-subject-cross-wheel
+
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/gmail-folded-subject
+$wheel = (Get-Item .vance/wheels/gmail-folded-subject/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python .vance/probe-folded-gmail-legacy.py recover .vance/NEW-folded-subject-cross-wheel
+& $python -m unittest -q @focus test_pilot_google test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_google test_pilot_receipts test_pilot_google_review test_pilot_revisions test_pilot_privacy test_pilot_presence test_pilot_reply_evidence
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_service test_pilot_rbm_runtime test_pilot_context_handoff test_pilot_messages test_pilot_sms_parts test_pilot_mac_messages
+& $python -m unittest -q test_pilot_voice_service
+& $python -m unittest -q -k gmail -k mail -k rate_limited test_pilot_bandwidth_voice
+```
+
+The final wheel passed 609 related tests, including 52 voice cases.
+Five of the six focused test methods exposed failures on the prior
+wheel. All six passed three final packaged runs. Lint, formatting,
+targeted typing, compilation and dependency checks passed. All 160
+wheel runtime files matched source. The private evidence index is
+`.vance/gmail-folded-subject-evidence.json`. Owner runtime disabled,
+$0. The message and handset checks used local provider fixtures.
+
 ## Preserve a Google rejection when retries end
 
 The managed worker records a terminal rate-limit rejection when the

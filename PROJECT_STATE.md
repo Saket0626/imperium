@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — verify folded Gmail subjects
+
+- Outbound subject verification accounts for the field separator on the
+  first continuation line and keeps the exact approved content.
+  The worker stops a new write if the outgoing format would lose spacing.
+- The prior wheel's accepted folded-subject message recovered from the
+  reopened journal with one fixture GET. A genuinely changed subject
+  stayed uncertain. Neither case replayed the original send.
+- The signed handset fixture confirmed the exact approved long-subject
+  email with a verified Gmail receipt. The final wheel passed 609 tests.
+  Live handset and carrier checks remain open. Owner runtime disabled,
+  $0.
+  See [Gmail evidence](docs/google-provider.md#verify-a-gmail-subject-that-starts-on-a-continuation-line).
+
 ## Active increment — recheck direct Google write confirmations
 
 - A direct or reconciled Gmail or Calendar write confirmation still
@@ -14,8 +28,8 @@
   send and stayed uncertain. The MIME serializer placed the entire
   subject on its first continuation line, and the parser retained the
   continuation space. Evidence is in
-  `.vance/gmail-folded-subject-shapes.json`. Recover this write using
-  exact header verification and read-only reconciliation.
+  `.vance/gmail-folded-subject-shapes.json`. The newer checkpoint above
+  records the recovery.
 - Owner runtime disabled, $0. The recorded Bandwidth HTTP 403 still gates
   handset acceptance. See [receipt evidence](docs/receipt-grounded-replies.md#recheck-ordinary-google-write-confirmations).
 

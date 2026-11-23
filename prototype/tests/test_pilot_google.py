@@ -29,6 +29,8 @@ from imperium.pilot.google import (
     revoke_google,
 )
 
+FOLDED_SUBJECT = "Trip notes from the practice session and a summary of the reviewed changes"
+
 
 class Response:
     def __init__(self, value=None, status=200):
@@ -338,6 +340,76 @@ class GoogleTests(unittest.TestCase):
         result = self.execute("gmail.send", self.email_args())
         self.assertTrue(result.verified)
         self.assertEqual(self.http.send_count, 1)
+
+    def test_subject_on_first_continuation_verifies_with_exact_spacing(self):
+        for index, subject in enumerate((FOLDED_SUBJECT, " " + FOLDED_SUBJECT)):
+            with self.subTest(subject=subject):
+                args = self.email_args() | {"subject": subject}
+                operation_id = f"folded-subject-{index}"
+                receipt = self.execute("gmail.send", args, operation_id)
+                raw = self.http.parsed(receipt.external_id)
+                self.assertIn(("Subject", "\r\n " + subject), tuple(raw.raw_items()))
+                self.assertEqual(receipt.data["subject"], subject)
+                before = list(self.http.calls)
+                self.assertEqual(self.execute("gmail.send", args, operation_id), receipt)
+                self.assertEqual(self.http.calls, before)
+        self.assertEqual(self.http.send_count, 2)
+
+    def test_folded_subject_reconciles_after_acceptance_without_resending(self):
+        args = self.email_args() | {"subject": FOLDED_SUBJECT}
+        self.http.fail_verify = True
+        with self.assertRaisesRegex(ProviderError, "gmail-send-unverified") as pending:
+            self.execute("gmail.send", args)
+        self.assertTrue(pending.exception.uncertain)
+        raw = self.http.parsed("sent1")
+        self.assertEqual(str(raw["To"]), args["to"])
+        self.assertEqual(raw.get_content().strip(), args["body"])
+        digest = str(raw["X-Vance-Operation"]).strip()
+        reopened = EncryptedTokenStore(self.temp.name, self.key)
+        saved = reopened.operation("owner", "task1", digest)
+        self.assertEqual(saved["state"], "uncertain")
+        self.assertEqual(saved["payload"]["message_id"], "sent1")
+        restarted = GoogleConnector("owner", reopened, session=self.http, clock=lambda: 2000)
+        before = len(self.http.calls)
+        receipt = restarted.reconcile("gmail.send", args, "task1", lambda: True)
+        self.assertEqual(receipt.external_id, "sent1")
+        self.assertEqual(receipt.data["subject"], args["subject"])
+        self.assertEqual(receipt.data["recipient_delivery"], "unknown")
+        self.assertEqual([method for method, _, _ in self.http.calls[before:]], ["GET"])
+        self.assertEqual(self.http.send_count, 1)
+
+    def test_folded_subject_reconciliation_rejects_changed_words_or_spacing(self):
+        args = self.email_args() | {"subject": FOLDED_SUBJECT}
+        for index, (original, different) in enumerate(
+            (
+                (b"summary", b"overview"),
+                (b"\r\n Trip notes", b"\r\n  Trip notes"),
+                (b"a summary", b"a  summary"),
+            )
+        ):
+            with self.subTest(change=different):
+                operation_id, sent_id = f"changed-subject-{index}", f"sent{index + 1}"
+                self.http.fail_verify = True
+                with self.assertRaisesRegex(ProviderError, "gmail-send-unverified"):
+                    self.execute("gmail.send", args, operation_id)
+                message = self.http.messages[sent_id]
+                raw = base64.urlsafe_b64decode(message["raw"])
+                self.assertIn(original, raw)
+                message["raw"] = base64.urlsafe_b64encode(raw.replace(original, different, 1)).decode()
+                before = len(self.http.calls)
+                with self.assertRaisesRegex(ProviderError, "gmail-send-unverified") as pending:
+                    self.connector.reconcile("gmail.send", args, operation_id, lambda: True)
+                self.assertTrue(pending.exception.uncertain)
+                self.assertEqual([method for method, _, _ in self.http.calls[before:]], ["GET"])
+        self.assertEqual(self.http.send_count, 3)
+
+    def test_unrepresentable_subject_stops_before_submission(self):
+        args = self.email_args() | {"subject": " An intentional leading space"}
+        with self.assertRaisesRegex(ProviderError, "invalid-mail-subject") as stopped:
+            self.execute("gmail.send", args)
+        self.assertFalse(stopped.exception.uncertain)
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.http.messages, {})
 
     def test_rewritten_send_timeout_recovers_on_reopened_execution_without_another_write(self):
         self.http.rewrite_message_id = True
@@ -710,7 +782,7 @@ class GoogleTests(unittest.TestCase):
                 "headers": [
                     {"name": "From", "value": "Source <sender@example.test>"},
                     {"name": "Reply-To", "value": "reply@example.test"},
-                    {"name": "Subject", "value": "Exact source subject"},
+                    {"name": "Subject", "value": FOLDED_SUBJECT},
                     {"name": "Message-ID", "value": "<source@example.test>"},
                     {"name": "References", "value": "<ancestor@example.test>"},
                 ]
@@ -719,13 +791,14 @@ class GoogleTests(unittest.TestCase):
         args = {
             "message_id": "source1",
             "to": "reply@example.test",
-            "subject": "Exact source subject",
+            "subject": FOLDED_SUBJECT,
             "body": "Approved reply",
         }
         result = self.execute("gmail.reply", args)
         parsed = self.http.parsed(result.external_id)
         self.assertEqual(parsed["In-Reply-To"], "<source@example.test>")
         self.assertEqual(parsed["References"], "<ancestor@example.test> <source@example.test>")
+        self.assertEqual(result.data["subject"], args["subject"])
         self.assertEqual(result.data["thread_id"], "thread-source")
         with self.assertRaisesRegex(ProviderError, "reply-source-changed"):
             self.execute("gmail.reply", args | {"to": "different@example.test"}, "task2")
