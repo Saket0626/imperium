@@ -2032,6 +2032,58 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(self.payloads, [])
         self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
 
+    def test_rcs_owner_recheck_keeps_its_native_thread_responsive(self):
+        http, texts, action, _ = self.uncertain_calendar_from_rcs()
+        reading, release, stop = (threading.Event() for _ in range(3))
+        calls, model_calls = len(http.calls), len(self.model.contexts)
+        first = len(texts)
+
+        def hold_read():
+            reading.set()
+            if not release.wait(12):
+                raise TimeoutError("Fixture Google read did not return")
+
+        def wait_for_reply(phrase):
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                if matched := [item for item in texts[first:] if phrase in item["text"]]:
+                    self.assertEqual(len(matched), 1)
+                    return matched[0]
+                time.sleep(0.025)
+            self.fail(f"No native reply containing {phrase!r}")
+
+        http.before = hold_read
+        self.rcs_text("native-held-calendar-recheck", "Could you check Google again?")
+        with ThreadPoolExecutor(1) as pool:
+            worker = pool.submit(self.pilot.run_worker, stop)
+            try:
+                self.assertTrue(reading.wait(4))
+                self.now += 3
+                self.rcs_text("native-question-during-check", "What time is it?")
+                wait_for_reply("Central")
+                acknowledgment = wait_for_reply("checking what Google recorded")
+                self.assertEqual(self.store.task(action)["state"], "uncertain")
+                self.assertEqual(self.payloads, [])
+                release.set()
+                verified = wait_for_reply("Confirmed in Google Calendar")
+                deadline = time.monotonic() + 4
+                while (
+                    self.store.task(verified["tag"])["state"] != "submitted" and time.monotonic() < deadline
+                ):
+                    time.sleep(0.025)
+                self.rcs_review_delivery([acknowledgment, verified], 0)
+                self.assertEqual(self.store.task(verified["tag"])["state"], "delivered")
+            finally:
+                release.set()
+                stop.set()
+            worker.result(timeout=5)
+        self.assertEqual(len(texts[first:]), 3)
+        self.assertEqual(self.payloads, [])
+        self.assertEqual(len(self.model.contexts), model_calls)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET"])
+        self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
+
     def test_spoken_owner_recheck_uses_bound_rcs_action(self):
         http, texts, action, notice = self.uncertain_calendar_from_rcs()
         session = LocalVoiceSession(self.pilot, "owner")

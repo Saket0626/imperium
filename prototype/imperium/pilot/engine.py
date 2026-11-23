@@ -1231,7 +1231,7 @@ class Pilot:
                 )
                 if task is None:
                     stop.wait(0.25 if pending else 1)
-                elif task["kind"] in {"action", "google_recheck"}:
+                elif task.get("connector_lane"):
                     pending[actions.submit(self._run_task, task)] = task
                 else:
                     self._run_task(task)

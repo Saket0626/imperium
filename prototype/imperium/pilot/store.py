@@ -979,6 +979,7 @@ class Store:
                 explicit_task_id,
                 is_followup,
                 is_recheck_followup,
+                recheck_task_id,
             )
 
             status_target = explicit_task_id(text)
@@ -988,6 +989,8 @@ class Store:
                 payload.update(capture_followup(self, db, account, event_id))
             elif is_recheck_followup(text):
                 payload.update(capture_recheck(db, account, event_id, provider_time))
+            elif (recheck_id := recheck_task_id(text)) is not None:
+                payload["recheck_target"] = recheck_id
             payload.update(self._text_contact_update(db, account, event_id, text, now, provider_time))
             cancel = re.fullmatch(r"(?i)cancel\s+([a-f0-9]{32})", text.strip())
             if cancel:
@@ -2257,7 +2260,7 @@ class Store:
         return result
 
     def claim(self, lease_seconds=120, *, action_slots=None, active_action_accounts=()):
-        """In the managed worker, a running action only shares its account with text."""
+        """A managed connector job shares its account with ordinary text."""
         now = self.clock()
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -2289,19 +2292,26 @@ class Store:
                 if _has_lead_actions(db)
                 else ""
             )
+            connector_task = (
+                "({task}.kind IN ('action','google_recheck') OR ({task}.kind='conversation' "
+                "AND json_type({task}.args,'$.recheck_target') IS 'text'))"
+            )
+            candidate = connector_task.format(task="t")
+            running = connector_task.format(task="r")
+            text_lane = f"(t.kind IN ('conversation','sms') AND NOT {candidate})"
             row = db.execute(
-                "SELECT t.id,t.kind,t.account_id,t.epoch,t.attempts,a.epoch AS live_epoch "
+                f"SELECT t.id,t.kind,t.account_id,t.epoch,t.attempts,a.epoch AS live_epoch,{candidate} AS connector_lane "
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.state='waiting' AND t.due<=:now AND a.enabled=1 AND a.sms_provider!='local' "
                 + lead_schedule
-                + "AND (:allow_actions OR t.kind NOT IN ('action','google_recheck')) "
-                "AND (t.kind IN ('conversation','sms') OR t.account_id NOT IN (SELECT value FROM json_each(:active))) "
+                + f"AND (:allow_actions OR NOT {candidate}) "
+                f"AND ({text_lane} OR t.account_id NOT IN (SELECT value FROM json_each(:active))) "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.sms_review_action) "
                 "AND NOT EXISTS(SELECT 1 FROM home_drafts d LEFT JOIN company_state s ON s.account_id=d.account_id "
                 "WHERE d.account_id=t.account_id AND d.review_id=t.id AND s.link IS NOT 'online') "
                 "AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.account_id=t.account_id AND r.state='running' "
-                "AND NOT (:parallel AND r.kind IN ('action','google_recheck') AND t.kind IN ('conversation','sms'))) "
+                f"AND NOT (:parallel AND {running} AND {text_lane})) "
                 "AND (t.sms_previous IS NULL OR EXISTS(SELECT 1 FROM tasks p WHERE p.id=t.sms_previous "
                 "AND p.account_id=t.account_id AND p.state IN ('submitted','delivered'))) "
                 "ORDER BY t.due,t.created,t.rowid LIMIT 1",
@@ -2332,7 +2342,10 @@ class Store:
                 "UPDATE tasks SET state='running',attempts=attempts+1,lease=?,lease_until=? WHERE id=?",
                 (secrets.token_hex(16), now + lease_seconds, task_id),
             )
-        return self.task(task_id)
+        task = self.task(task_id)
+        if action_slots is not None and task_id == row["id"] and row["connector_lane"]:
+            task["connector_lane"] = True
+        return task
 
     def claim_status_for(self, action, lease_seconds=120):
         """Claim one bound status request or reply while this exact action owns its lease."""
@@ -2522,6 +2535,10 @@ class Store:
 
     def work_notice_current(self, db, task):
         account_id, args = task["account_id"], task["args"]
+        if "google_recheck_wait" in args:
+            from .work_status import recheck_wait_current
+
+            return recheck_wait_current(self, db, task)
         if refresh := args.get("calendar_refresh_job"):
             return (
                 db.execute(
@@ -2954,6 +2971,7 @@ class Store:
             task["parent"] is None
             or task["args"].get("waiting_for_model")
             or task["args"].get("queued_action")
+            or task["args"].get("google_recheck_wait")
         ):
             return False
         account_id, parent_id = task["account_id"], task["parent"]
@@ -3176,6 +3194,7 @@ class Store:
             "AND id IS NOT ? "
             "AND (? IS NULL OR id IN (SELECT value FROM json_each(?))) "
             "AND json_extract(args,'$.waiting_for_model') IS NULL "
+            "AND json_extract(args,'$.google_recheck_wait') IS NULL "
             "AND (stage='issuing' OR state IN ('submitted','delivered','undelivered','uncertain')) LIMIT 1",
             (account_id, parent_id, unsent_reservation, action_parts, action_parts),
         ).fetchone()
@@ -3185,7 +3204,8 @@ class Store:
             "UPDATE tasks SET state='cancelled',lease=NULL,error=?,stage=CASE WHEN id=? THEN 'ready' ELSE stage END "
             "WHERE account_id=? AND parent=? AND kind='sms' AND state IN ('waiting','running') "
             "AND (? IS NULL OR id IN (SELECT value FROM json_each(?))) "
-            "AND (stage!='issuing' OR id=?) AND json_extract(args,'$.waiting_for_model') IS NULL",
+            "AND (stage!='issuing' OR id=?) AND json_extract(args,'$.waiting_for_model') IS NULL "
+            "AND json_extract(args,'$.google_recheck_wait') IS NULL",
             (
                 reason,
                 unsent_reservation,

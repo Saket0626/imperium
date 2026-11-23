@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest text recheck wait evidence in docs/current-work-status.md.
+  Keep chat responsive during a read while binding the wait notice and
+  final receipt to the authenticated route. Owner disabled, $0.
+
 - Latest recheck wait evidence in docs/current-work-status.md. Streaming
   presents progress from a durable read-only job. Keep the current voice
   scope and exact receipt at playback. Owner disabled, $0.

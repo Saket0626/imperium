@@ -2535,6 +2535,153 @@ class BandwidthIntegrationTests(unittest.TestCase):
             any("Confirmed in Gmail" in message["text"] for message in self.payloads[replies_before:])
         )
 
+    def test_owner_recheck_keeps_signed_sms_responsive_during_a_held_read(self):
+        action, notice, mailbox, _ = self.action_notice_fixture(with_review=True, owner_recheck=True)
+        self.assertTrue(self.store.finish(notice, "waiting", retry_at=self.now + 1000))
+        reading, release, pending, answered, confirmed, stop = (Event() for _ in range(6))
+        before, replies_before = len(mailbox.calls), len(self.payloads)
+        self.now += 61
+
+        def hold_read():
+            reading.set()
+            if not release.wait(12):
+                raise TimeoutError("Fixture Google read did not return")
+
+        mailbox.before = hold_read
+        original_send = self.adapter.client.send
+
+        def send(payload):
+            result = original_send(payload)
+            if "checking what Google recorded" in payload["text"]:
+                pending.set()
+            if "Central" in payload["text"]:
+                answered.set()
+            if "Confirmed in Gmail" in payload["text"]:
+                confirmed.set()
+            return result
+
+        self.adapter.client.send = send
+        first = self.event(f"RECHECK {action}", "held-sms-recheck")
+        with ThreadPoolExecutor(1) as pool:
+            worker = pool.submit(self.pilot.run_worker, stop)
+            try:
+                self.assertEqual(self.post([first, first]), "200 OK")
+                self.assertTrue(reading.wait(4))
+                self.now += 3
+                side = self.event("What time is it?", "question-during-recheck")
+                self.assertEqual(self.post([side]), "200 OK")
+                self.assertTrue(answered.wait(5), "The side question waited on Google")
+                self.assertTrue(pending.wait(3), "The held Google check was never acknowledged")
+                self.assertFalse(confirmed.is_set())
+                self.assertEqual(self.store.task(action)["state"], "uncertain")
+                self.assertEqual(self.post([first]), "200 OK")
+                release.set()
+                self.assertTrue(confirmed.wait(4))
+            finally:
+                release.set()
+                stop.set()
+            worker.result(timeout=5)
+        replies = self.payloads[replies_before:]
+        self.assertEqual(sum("checking what Google recorded" in item["text"] for item in replies), 1)
+        self.assertEqual(sum("Confirmed in Gmail" in item["text"] for item in replies), 1)
+        self.assertTrue(all(item["to"] == [self.store.account("owner")["owner"]] for item in replies))
+        for item in replies:
+            operation = item["tag"]
+            sent = self.store.task(operation)
+            self.assertEqual(sent["state"], "submitted")
+            callback = self.terminal(operation, receipt=sent["result"]["external_id"])
+            self.assertEqual(self.post([callback, callback]), "200 OK")
+            self.assertEqual(self.store.task(operation)["state"], "delivered")
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(
+            [(method, url) for method, url, _ in mailbox.calls[before:]],
+            [("GET", GMAIL_URL + "/messages"), ("GET", GMAIL_URL + "/messages/sent1")],
+        )
+        self.assertEqual(mailbox.send_count, 1)
+
+    def test_owner_recheck_withholds_reserved_wait_notice_if_google_finishes_during_oauth(self):
+        action, notice, mailbox, _ = self.action_notice_fixture(with_review=True, owner_recheck=True)
+        self.assertTrue(self.store.finish(notice, "waiting", retry_at=self.now + 1000))
+        reading, release = Event(), Event()
+        before, replies_before = len(mailbox.calls), len(self.payloads)
+        self.now += 61
+        self.assertEqual(
+            self.post([self.event(f"RECHECK {action}", "recheck-finishes-during-oauth")]), "200 OK"
+        )
+        recheck = self.store.claim(action_slots=1)
+
+        def hold_read():
+            reading.set()
+            if not release.wait(12):
+                raise TimeoutError("Fixture Google read did not return")
+
+        mailbox.before = hold_read
+        with ThreadPoolExecutor(1) as pool:
+            checking = pool.submit(self.pilot._run_task, recheck)
+            try:
+                self.assertTrue(reading.wait(4))
+                self.now += 3
+                wait_notice = self.store.claim(action_slots=0, active_action_accounts=("owner",))
+                self.assertEqual(wait_notice["args"]["google_recheck_wait"], recheck["lease"])
+
+                def finish_during_oauth():
+                    self.assertEqual(self.store.task(wait_notice["id"])["stage"], "issuing")
+                    release.set()
+                    checking.result(timeout=4)
+                    self.assertEqual(self.store.task(action)["state"], "verified")
+
+                pilot, session = self.configured_status_transport(finish_during_oauth)
+                pilot._run_task(wait_notice)
+                self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+                self.assertEqual(self.store.task(wait_notice["id"])["error"], "work-notice-stale")
+            finally:
+                release.set()
+        while self.pilot.run_once():
+            self.now += 11
+        replies = self.payloads[replies_before:]
+        self.assertEqual(sum("Confirmed in Gmail" in item["text"] for item in replies), 1)
+        self.assertFalse(any("checking what Google recorded" in item["text"] for item in replies))
+        self.assertEqual([method for method, *_ in mailbox.calls[before:]], ["GET", "GET"])
+        self.assertEqual(mailbox.send_count, 1)
+
+    def test_owner_recheck_refreshes_the_result_after_its_wait_notice_was_submitted(self):
+        action, notice, mailbox, _ = self.action_notice_fixture(with_review=True, owner_recheck=True)
+        self.assertTrue(self.store.finish(notice, "waiting", retry_at=self.now + 1000))
+        reading, release = Event(), Event()
+        self.now += 61
+        self.assertEqual(self.post([self.event(f"RECHECK {action}", "recheck-followup-refresh")]), "200 OK")
+        recheck = self.store.claim(action_slots=1)
+
+        def hold_read():
+            reading.set()
+            if not release.wait(12):
+                raise TimeoutError("Fixture Google read did not return")
+
+        mailbox.before = hold_read
+        before = len(self.payloads)
+        with ThreadPoolExecutor(1) as pool:
+            checking = pool.submit(self.pilot._run_task, recheck)
+            try:
+                self.assertTrue(reading.wait(4))
+                self.now += 3
+                wait_notice = self.store.claim(action_slots=0, active_action_accounts=("owner",))
+                self.pilot._run_task(wait_notice)
+                self.assertEqual(self.store.task(wait_notice["id"])["state"], "submitted")
+            finally:
+                release.set()
+            checking.result(timeout=4)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET state='uncertain',result=NULL WHERE id=?", (action,))
+        while self.pilot.run_once():
+            self.now += 11
+        replies = [item["text"] for item in self.payloads[before:]]
+        self.assertEqual(sum("checking what Google recorded" in reply for reply in replies), 1)
+        self.assertIn("may have reached Google", " ".join(replies))
+        self.assertNotIn("Confirmed in Gmail", " ".join(replies))
+        self.assertEqual(self.store.task(wait_notice["id"])["state"], "submitted")
+        self.assertEqual(mailbox.send_count, 1)
+
     def test_owner_recheck_does_not_cross_into_company_context(self):
         action, notice, mailbox, _ = self.action_notice_fixture(owner_recheck=True)
         self.assertTrue(self.store.finish(notice, "waiting", retry_at=self.now + 1000))

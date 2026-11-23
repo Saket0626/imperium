@@ -1,5 +1,69 @@
 # Current work status across text and voice
 
+## Keep texting during a Google recheck
+
+The managed worker runs a bound text recheck alongside ordinary chat and
+text delivery. The original conversation task still owns the exact
+Google operation, scope, route and final reply. When the check is still
+running after two seconds, the worker can send one brief progress text.
+That notice follows the account's contact policy and the same route as
+the request. Its lease and the visible original action are checked again
+before the carrier gets the payload.
+
+The previous wheel held the later signed SMS behind the Google read.
+The updated signed SMS and RCS fixtures each answered a later question
+while Google was waiting. Each delivered one progress note and returned
+the verified result in the same thread. Gmail performed its original
+operation search and exact message read. Calendar read the one existing
+event. Neither issued a new provider write. Signed fixture receipts
+settled the SMS and RCS results. A duplicate SMS callback repeated no
+read or reply.
+
+A Google result recorded during Bandwidth OAuth stopped the reserved
+progress text before POST. A separate case let the progress text submit,
+then made the saved outcome uncertain before the final reply. The final
+text refreshed from the current evidence and the progress receipt stayed
+intact. An unbound request still asks for clarification using the saved
+context. The managed worker is required for independent chat and work.
+
+The installed local Qwen3-4B also answered two general questions while
+fixture Gmail held the outcome read. The prism answer discussed how
+wavelengths refract differently, and the clear-sky answer explained
+scattering. The signed input-to-first-SMS-part times were 30.89 s and
+10.41 s after priming. Each used one model request and proposed no new
+action. After release, each run verified the original Gmail message with
+the two expected GETs. The initial model readiness prompt took 109.45 s.
+The isolated model exited cleanly and the loopback listener closed.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/voice-recheck-worker-final/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -q -k responsive_during_a_held_read test_pilot_bandwidth_integration
+
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/text-recheck-worker
+$wheel = (Get-Item .vance/wheels/text-recheck-worker/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k owner_recheck -k background_spoken_recheck test_pilot_bandwidth_integration test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_bandwidth test_pilot_service test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_mac_messages test_pilot_sms_parts test_pilot_number_verification
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_revisions test_pilot_receipts test_pilot_reply_evidence test_pilot_privacy test_pilot_presence test_pilot_status_benchmark test_pilot_context_handoff
+& $python -m unittest -q -k owner_recheck -k background_spoken_recheck -k streamed_status -k streamed_progress -k streamed_calendar_result -k cross_channel -k lineage test_pilot_bandwidth_voice
+& $python -u .vance/probe-text-recheck-local-model.py .vance/NEW-text-recheck-local-model
+```
+
+The exact wheel passed 693 distinct targeted tests. Twenty-two focused
+tests passed in each of three runs. All 160 packaged runtime files
+matched source. Ruff, formatting, compilation, dependencies and typing
+for Store and work status passed. Engine typing produced the same
+existing diagnostic on both builds. The private evidence index is
+`.vance/text-recheck-worker-evidence.json`.
+
+The protected owner journal matched its digest. Owner runtime disabled,
+zero live message or Google requests, $0. The signed-in Bandwidth
+browser was unavailable during this check. Provider confirmation of the
+saved 403 remains the next live handset dependency.
+
 ## Keep talking during a Google recheck
 
 On a streaming phone session or a browser session with connector and

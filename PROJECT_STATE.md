@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — keep texting during a Google recheck
+
+- The managed worker runs an authenticated bound recheck alongside
+  ordinary chat and delivery. A long check can send one progress text
+  on the original route, under the same lease and contact policy.
+- Signed SMS and RCS answered during a held Google read, then delivered
+  the saved result. Finishing during Bandwidth OAuth withheld the stale
+  progress POST. The original provider effects remained single writes.
+- The wheel passed 693 targeted tests. Twenty-two focused cases passed
+  in each of three runs.
+- Two installed local Qwen replies finished during fixture Gmail waits.
+  Signed intake to the first reply part took 10.41 s and 30.89 s.
+- Live handset and carrier calls remain open. Owner runtime disabled,
+  $0. See [text recheck wait evidence](docs/current-work-status.md#keep-texting-during-a-google-recheck).
+
 ## Active increment — keep talking during a Google recheck
 
 - A streaming voice recheck runs from a durable, read-only job. Voice can

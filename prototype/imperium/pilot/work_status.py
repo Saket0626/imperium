@@ -815,9 +815,26 @@ def _recheckable(task):
 def recheck(pilot, turn, account, target, route_current):
     """Verify the saved effect and commit the text reply with its receipt."""
     store = pilot.store
+    managed = turn.get("connector_lane") is True
 
     def live(db):
         return turn["expires"] > store.clock() and store.current(turn, _db=db) and route_current()
+
+    def announce(db):
+        due = store.clock() + 2
+        expires = min(turn["expires"], turn["lease_until"])
+        if due < expires:
+            reply = render_event("google_recheck_running", preferences=account["preferences"], channel="sms")
+            store._enqueue(
+                db,
+                account["id"],
+                "sms",
+                {"body": reply, "google_recheck_wait": turn["lease"]},
+                turn["id"] + ":google-check-wait",
+                due=due,
+                parent=turn["id"],
+                expires=expires,
+            )
 
     def finish(db, reply, status):
         if not store.finish(
@@ -828,9 +845,54 @@ def recheck(pilot, turn, account, target, route_current):
             _db=db,
         ):
             raise ProviderError("work-status-context-changed")
+        if managed:
+            db.execute(
+                "UPDATE tasks SET state='cancelled',lease=NULL,error='google-check-finished' "
+                "WHERE account_id=? AND parent=? AND kind='sms' AND stage='ready' "
+                "AND state IN ('waiting','running') AND json_type(args,'$.google_recheck_wait')='text'",
+                (account["id"], turn["id"]),
+            )
 
     _recheck(
-        pilot, account, turn["args"]["event_id"], target, turn["args"], live, channel="sms", finish=finish
+        pilot,
+        account,
+        turn["args"]["event_id"],
+        target,
+        turn["args"],
+        live,
+        channel="sms",
+        finish=finish,
+        announce=announce if managed else None,
+    )
+
+
+def recheck_wait_current(store, db, notice):
+    """Only the lease that began the exact read can publish its wait notice."""
+    from .presence import current_db
+    from .revisions import latest_target
+
+    account_id, args, now = notice["account_id"], notice["args"], store.clock()
+    parent = db.execute(
+        "SELECT args FROM tasks WHERE id=? AND account_id=? AND epoch=? AND kind='conversation' "
+        "AND state='running' AND lease=? AND lease_until>? AND expires>? "
+        "AND json_extract(args,'$.messages_binding') IS ?",
+        (
+            notice["parent"],
+            account_id,
+            notice["epoch"],
+            args["google_recheck_wait"],
+            now,
+            now,
+            args.get("messages_binding"),
+        ),
+    ).fetchone()
+    if parent is None or not current_db(db, account_id, notice["parent"]):
+        return False
+    source = json.loads(parent["args"])
+    target = source.get("recheck_target")
+    task = _visible_task(db, {"id": account_id, "epoch": notice["epoch"]}, target)
+    return _recheckable(task) and (
+        recheck_task_id(source["text"]) == target or latest_target(db, account_id, target) == target
     )
 
 
@@ -948,7 +1010,19 @@ def _recheck_reply(store, db, account, source, event_id, target, intake, channel
     }
 
 
-def _recheck(pilot, account, event_id, explicit, intake, live, *, channel, finish=None, subject_digest=None):
+def _recheck(
+    pilot,
+    account,
+    event_id,
+    explicit,
+    intake,
+    live,
+    *,
+    channel,
+    finish=None,
+    subject_digest=None,
+    announce=None,
+):
     from .google import GoogleConnector
     from .revisions import latest_target, receipt_matches
 
@@ -1006,7 +1080,15 @@ def _recheck(pilot, account, event_id, explicit, intake, live, *, channel, finis
             return can_read(db, authorized_turn(db))
 
     evidence = None
-    if subject is not None and current():
+    admitted = False
+    if subject is not None:
+        with store.db() as db:
+            if announce is not None:
+                db.execute("BEGIN IMMEDIATE")
+            admitted = can_read(db, authorized_turn(db))
+            if admitted and announce is not None:
+                announce(db)
+    if admitted:
         try:
             assert original is not None
             with pilot.connected(account_id) as connector:
