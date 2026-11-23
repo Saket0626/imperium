@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — ground generated email subjects
+
+- Versioned guidance asks Qwen for a subject drawn from the actual draft.
+  It applies to recognized new-email requests in the existing inference
+  call. Exact owner fields and distinct reply contracts retain their checks.
+- Matched local Qwen runs passed six of eight checks on the prior package
+  and eight of eight with guidance. The demo case dropped its invented
+  reply prefix twice. The literal `Re:` control survived both full runs.
+- Each reviewed email was verified against its fixture mailbox entry.
+  The isolated repeat's median was 19.51 s prior and 22.45 s with guidance.
+  The packaged suite passed 385 tests. Eight focused checks passed three
+  repeats. Owner disabled, $0. Live handset delivery still needs Bandwidth
+  send access. See [subject evidence](docs/mail-recipient-review.md#ground-generated-subjects-in-the-email-request).
+
 ## Active increment — read back uncertain mail recipient names
 
 - A short polite answer can select an exact displayed name. A close name

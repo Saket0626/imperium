@@ -7,7 +7,12 @@ from unittest.mock import Mock, patch
 import requests
 
 from imperium.pilot.contracts import ProviderError
-from imperium.pilot.reasoning import ChatReasoner, INSTRUCTION_VERSION, UnconfiguredReasoner
+from imperium.pilot.reasoning import (
+    ChatReasoner,
+    INSTRUCTION_VERSION,
+    MAIL_SUBJECT_INSTRUCTION_VERSION,
+    UnconfiguredReasoner,
+)
 
 
 CAPABILITIES = {
@@ -81,6 +86,32 @@ class ReasoningTests(unittest.TestCase):
             now="2026-11-15T20:00:00+00:00",
             timezone="America/Chicago",
         )
+
+    def test_draft_subject_guidance_only_applies_to_recognized_new_email_with_an_active_send_tool(self):
+        from imperium.pilot.google import CAPABILITIES as GOOGLE
+
+        gmail = {name: GOOGLE[name] for name in ("gmail.send", "gmail.reply")}
+        for text, capabilities, guided in (
+            ('Draft an email to sam@example.test with body "The lantern photos are ready."', gmail, True),
+            ("Send sam@example.test an email saying I have the keys.", gmail, True),
+            (
+                'Draft an email to Sam with exact subject "Re: Radio log" and body "The log is ready."',
+                gmail,
+                True,
+            ),
+            ("Reply to their last email confirming I have the keys.", gmail, False),
+            ("How many sides does a hexagon have?", gmail, False),
+            ("Email Sam saying I have the keys.", {"gmail.reply": gmail["gmail.reply"]}, False),
+        ):
+            with self.subTest(text=text, guided=guided):
+                self.respond(history=[{"role": "user", "content": text}], capabilities=capabilities)
+                messages = self.session.calls[-1][1]["json"]["messages"]
+                self.assertEqual(messages[-1], {"role": "user", "content": text})
+                contract = [row for row in messages if MAIL_SUBJECT_INSTRUCTION_VERSION in row["content"]]
+                self.assertEqual(len(contract), int(guided))
+                if contract:
+                    self.assertEqual(contract[0]["role"], "system")
+                    self.assertIn("preserve any subject", contract[0]["content"])
 
     def respond(self, **changes):
         args = {**self.input, **changes}

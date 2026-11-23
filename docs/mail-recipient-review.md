@@ -1,5 +1,71 @@
 # Recipient evidence for standing mail grants
 
+## Ground generated subjects in the email request
+
+`vance-mail-subject-v1` adds a host instruction when the current turn is a
+recognized new-email request and `gmail.send` is available. It asks Qwen to
+preserve a supplied subject and use the body's main topic when the subject
+is open. The guidance covers a follow-up that reuses a confirmed recipient.
+It uses the same inference call. Tool authority, exact approval and receipt
+verification stay with the existing executor. Ordinary questions and actual
+thread replies use their existing prompt path.
+
+The matched local Qwen runs used signed RCS, a typed voice selection for the
+running-late case, the same restored startup cache and isolated Gmail HTTP.
+The grader checked topic words and inappropriate reply prefixes when the
+subject was generated. It also checked the exact quoted body and recipient,
+the literal subject control and the ordinary answer. Topic words are a bounded
+rubric. The table preserves the actual phrasing for review.
+
+| Case | Previous instructions | Subject guidance |
+| --- | --- | --- |
+| Running late after voice recipient selection | Late Notice | Late |
+| Ask for an equipment quote | Request for Signed Equipment Quote | Signed equipment quote by Tuesday |
+| Thank someone for demo notes | Re: Scooter Demo Notes | Scooter demo notes |
+| Share photos | Lantern photos | Lantern photos ready to download |
+| Owner's literal subject | Re: Radio log | Re: Radio log |
+| Ordinary question | A hexagon has six sides. | A hexagon has six sides. |
+
+The first paired sample passed five of six checks on the prior package and
+six of six with the guidance. Both arms reached one fixture email per approved
+draft. The fixture mailbox matched each exact reviewed subject, body and
+recipient, including the literal `Re:` subject. The existing Gmail reply test
+verified its genuine thread and approved recipient. Both startup checks reused
+3,962 cached prompt tokens and closed their local listeners.
+
+The two-case repeat ran the guidance package first and the previous package
+second. The previous package again produced `Re: Scooter Demo Notes`.
+The guidance again produced `Scooter demo notes` and used `Late arrival` for
+the spoken-selection draft. Across both runs the previous package passed
+six of eight checks and the guidance passed eight of eight. The first six
+intake-to-reply medians were 14.86 and 24.65 s, with the guidance run sharing
+the host with packaged tests. In the isolated two-case repeat the medians
+were 19.51 and 22.45 s. These small samples leave the wider latency effect
+open. The guidance stays scoped to new draft requests.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/mail-recipient-readback/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -u .vance/probe-mail-draft-subject.py .vance/NEW-mail-draft-subject-prior
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/mail-draft-subject-guidance
+$wheel = (Get-Item .vance/wheels/mail-draft-subject-guidance/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u .vance/probe-mail-draft-subject.py .vance/NEW-mail-draft-subject-candidate
+& $python -u .vance/probe-mail-draft-subject.py .vance/NEW-mail-draft-subject-candidate-repeat arrival-voice demo
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -u .vance/probe-mail-draft-subject.py .vance/NEW-mail-draft-subject-prior-repeat arrival-voice demo
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_reasoning test_pilot_readiness test_pilot_model_supervision test_pilot_model_runtime test_pilot_rbm test_pilot_draft_review test_pilot_google test_pilot_google_review test_pilot_messages test_pilot_local_voice test_pilot_voice_service
+```
+
+The package passed 385 tests. Eight focused cases passed three repeats.
+Lint, compilation, dependencies and two-module typing passed. All 160
+runtime paths matched source. The four private reports are indexed in
+`.vance/mail-draft-subject-evidence.json`. Owner runtime disabled, $0.
+Live handset and carrier playback remain open.
+
 ## Read back uncertain recipient names by voice
 
 With a current, observed recipient question, phrases such as “please use

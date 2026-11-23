@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest generated mail subject evidence in docs/mail-recipient-review.md.
+  Guide Qwen on recognized new email requests while preserving caller-supplied
+  subjects, exact approval and the genuine reply contract. Owner disabled, $0.
+
 - Latest mail name read-back in docs/mail-recipient-review.md. Resolve only
   an exact displayed name or explicit address. A close transcript reissues
   the observed question with the original expiry and route. Owner disabled,

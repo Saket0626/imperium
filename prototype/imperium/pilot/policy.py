@@ -74,6 +74,11 @@ _NAMED_MAIL_REQUEST = re.compile(
     rf"|{_OWNER_MAIL_INTRO}send\s+(?P<before_email>{MAIL_ALIAS}?)\s+(?:an?|the)\s+e-?mail\b",
     re.IGNORECASE,
 )
+_NEW_MAIL_REQUEST = re.compile(
+    rf"(?:{_DIRECT_MAIL_PREFIX}|{_DRAFT_MAIL_PREFIX})"
+    rf"|{_OWNER_MAIL_INTRO}send\s+(?:{_MAIL_ADDRESS})\s+(?:an?|the)\s+e-?mail\b",
+    re.IGNORECASE,
+)
 _MAIL_QUOTED_VALUE = r'"(?:[^"\\]|\\.)*"|“[^”]*”'
 _MAIL_LITERAL = re.compile(
     rf"(?:{_DIRECT_MAIL_PREFIX}|{_DRAFT_MAIL_PREFIX})(?:(?P<address>{_MAIL_ADDRESS})|{MAIL_ALIAS})\s+with\s+"
@@ -116,6 +121,11 @@ def named_mail_recipient(text):
     """Recognize a name for ambiguity checks without extending standing-send authority."""
     match = _NAMED_MAIL_REQUEST.match(text.strip())
     return (match["name"] or match["before_email"]) if match else None
+
+
+def new_mail_request(text):
+    """A drafting cue for the model's wording guidance, with no policy authority."""
+    return bool(_NEW_MAIL_REQUEST.match(text) or _NAMED_MAIL_REQUEST.match(text))
 
 
 def retarget_named_mail(text, address):

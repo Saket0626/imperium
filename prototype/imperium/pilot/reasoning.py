@@ -16,6 +16,14 @@ from .contracts import ProviderError
 
 
 INSTRUCTION_VERSION = "vance-core-2026-11-23-v23"
+MAIL_SUBJECT_INSTRUCTION_VERSION = "vance-mail-subject-v1"
+_MAIL_SUBJECT = (
+    f"New email drafting guidance {MAIL_SUBJECT_INSTRUCTION_VERSION}. "
+    "For gmail.send, preserve any subject the owner supplies. If they leave the subject open, "
+    "use a short, specific subject grounded in the main topic or request in the outgoing body. "
+    "Avoid generic labels and reply or forward prefixes in a generated subject. "
+    "Use only details supported by the owner's request and the outgoing body."
+)
 _ACKNOWLEDGMENT = """Vance conversation reply v1.
 Respond to the user's latest words in the same language. If they are sharing an update, acknowledge its
 specific point briefly and let the conversation rest. If a request has an unclear reference, ask one focused
@@ -488,6 +496,11 @@ class ChatReasoner:
                     }
                 )
             if latest is not None:
+                if "gmail.send" in capabilities:
+                    from .policy import new_mail_request
+
+                    if new_mail_request(latest["content"]):
+                        messages.append({"role": "system", "content": _MAIL_SUBJECT})
                 messages.append(latest)
             request = {
                 "model": self.model,
