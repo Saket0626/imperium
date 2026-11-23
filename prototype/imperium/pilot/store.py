@@ -971,13 +971,21 @@ class Store:
             )
             if revision_id:
                 payload["revision_id"] = revision_id
-            from .work_status import capture_followup, explicit_task_id, is_followup
+            from .work_status import (
+                capture_followup,
+                capture_recheck,
+                explicit_task_id,
+                is_followup,
+                is_recheck_followup,
+            )
 
             status_target = explicit_task_id(text)
             if status_target is not None:
                 payload["status_target"] = status_target
             elif is_followup(text):
                 payload.update(capture_followup(self, db, account, event_id))
+            elif is_recheck_followup(text):
+                payload.update(capture_recheck(db, account, event_id, provider_time))
             payload.update(self._text_contact_update(db, account, event_id, text, now, provider_time))
             cancel = re.fullmatch(r"(?i)cancel\s+([a-f0-9]{32})", text.strip())
             if cancel:

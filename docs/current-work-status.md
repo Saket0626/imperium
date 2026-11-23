@@ -1,5 +1,54 @@
 # Current work status across text and voice
 
+## Keep a short Google recheck tied to the original request
+
+Text “Check Google again” to recheck an uncertain action when the
+prior request identifies one Gmail or Calendar write. An immediately
+preceding approval or status request can name that action. Otherwise,
+VANCE looks at recent connected work and asks for the task ID if the
+reference is ambiguous. The worker saves the selection at authenticated
+intake, rechecks it before a provider read and keeps the reply on the
+requesting route. A later unrelated message cannot redirect the check.
+`RECHECK <task-id>` still selects an exact action directly.
+
+The SMS fixture linked an uncertain Gmail write and queued a short
+recheck. A newer status request named a different action before the
+worker started. Gmail was searched for the original operation and the
+same message was verified without a second send. A short request with
+two plausible targets asked for clarification even after one was
+cancelled. A later correction held the original and prevented the
+queued recheck from reading Google. A signed SMS authored before newer
+voice activity also prompted for a task ID. The RCS fixture kept its
+target across journal reopen and verified the one existing event.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/owner-text-outcome-recheck/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -q -k signed_handset_thread -k short_owner_recheck -k rcs_owner_recheck test_pilot_bandwidth_integration test_pilot_bandwidth_voice
+
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/owner-text-bound-recheck
+$wheel = (Get-Item .vance/wheels/owner-text-bound-recheck/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k owner_recheck -k signed_handset_thread test_pilot_bandwidth_integration test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_service test_pilot_rbm_runtime test_pilot_messages test_pilot_mac_messages test_pilot_context_handoff test_pilot_sms_parts
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_revisions test_pilot_receipts test_pilot_reply_evidence test_pilot_privacy test_pilot_presence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_voice_service
+& $python -m unittest -q -k owner_recheck -k cross_channel_correction -k lineage test_pilot_bandwidth_voice
+```
+
+All five baseline scenarios lacked the intake binding. The updated wheel
+passed 628 distinct targeted tests, with seven focused cases passing
+three repeated runs. All 160 packaged runtime files matched source.
+Lint, formatting, compilation, dependencies and typing for Store and work
+status passed. Engine typing retained its existing diagnostic. The evidence
+index is `.vance/owner-text-bound-recheck-evidence.json`.
+
+These are local fixture results. Live handset and carrier checks remain
+open. The protected owner journal matched its recorded digest, the owner
+runtime stayed disabled and spending was $0.
+
 ## Recheck an uncertain Google action from text
 
 Send `RECHECK <task-id>` after an uncertain Gmail or Calendar result.

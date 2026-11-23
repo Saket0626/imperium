@@ -24,7 +24,7 @@ from imperium.pilot.cli import main
 from imperium.pilot.engine import Pilot
 from imperium.pilot.config import Adapters, build
 from imperium.pilot.contracts import Evidence, ProviderError
-from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
+from imperium.pilot.google import CAPABILITIES, GMAIL_URL, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.leads import LeadWorkflow
 from imperium.pilot.privacy import erase_company
 from imperium.pilot.revisions import link_action
@@ -443,7 +443,19 @@ class BandwidthIntegrationTests(unittest.TestCase):
         before_recheck = len(provider.calls)
         bad = self.event(f"RECHECK {uncertain_id}", "handset-unsigned-recheck")
         self.assertEqual(self.post([bad], auth=False), "403 Forbidden")
-        checked = intake("handset-recheck", f"RECHECK {uncertain_id}")
+        earlier = self.now + 1
+        self.now += 2
+        focus = f"STATUS {uncertain_id}"
+        voice.generate(focus, *voice.begin(focus))
+        stale = self.event("Check Google again.", "handset-delayed-recheck", created=earlier)
+        self.assertEqual(self.post([stale, stale]), "200 OK")
+        drain()
+        delayed = self.store.task(identity("owner", "conversation", "handset-delayed-recheck"))
+        self.assertEqual(delayed["result"]["presentation"]["work_status"]["resolution"], "selection-changed")
+        self.assertEqual(len(provider.calls), before_recheck)
+        intake("handset-recheck-focus", focus)
+        checked = intake("handset-recheck", "Could you check Google again?")
+        self.assertEqual(checked["args"]["recheck_target"], uncertain_id)
         self.assertEqual(self.store.task(uncertain_id)["state"], "verified")
         self.assertEqual([method for method, _, _ in provider.calls[before_recheck:]], ["GET"])
         self.assertEqual(checked["result"]["presentation"]["work_status"]["task_id"], uncertain_id)
@@ -2540,6 +2552,99 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(resolved["presentation"]["work_status"]["resolution"], "unavailable")
         self.assertNotIn(action, resolved["reply"])
         self.assertNotIn("crew@example.test", resolved["reply"])
+        self.assertEqual(mailbox.calls, before)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+
+    def record_recheck_context(self, key, action):
+        self.now += 1
+        self.assertEqual(self.post([self.event("Prepare that email.", key)]), "200 OK")
+        request = self.store.claim()
+        self.assertEqual(request["id"], identity("owner", "conversation", key))
+        self.assertTrue(self.store.finish(request, "verified"))
+        with self.store.db() as db:
+            link_action(db, "owner", key, action)
+
+    def test_short_owner_recheck_keeps_linked_action_when_a_new_focus_arrives(self):
+        action, notice, mailbox, _ = self.action_notice_fixture(owner_recheck=True)
+        self.assertTrue(self.store.finish(notice, "waiting", retry_at=self.now + 1000))
+        self.record_recheck_context("linked-check-context", action)
+        self.now += 1
+        request = self.event("Check Google again.", "linked-provider-check")
+        self.assertEqual(self.post([request, request]), "200 OK")
+        check = identity("owner", "conversation", "linked-provider-check")
+        self.assertEqual(self.store.task(check)["args"]["recheck_target"], action)
+        other = self.store.enqueue(
+            "owner",
+            "action",
+            {
+                "name": "gmail.send",
+                "arguments": {"to": "other@example.test", "subject": "Other", "body": "Draft."},
+            },
+            "new-focus-for-recheck",
+            state="proposed",
+        )
+        self.now += 1
+        self.assertEqual(self.post([self.event(f"STATUS {other}", "new-focus-after-intake")]), "200 OK")
+        before = len(mailbox.calls)
+        self.assertTrue(self.pilot.run_once())
+        result = self.store.task(check)["result"]
+        self.assertEqual(result["presentation"]["work_status"]["task_id"], action)
+        self.assertIn("crew@example.test", result["reply"])
+        self.assertNotIn("other@example.test", result["reply"])
+        self.assertEqual(
+            [(method, url) for method, url, _ in mailbox.calls[before:]],
+            [("GET", GMAIL_URL + "/messages"), ("GET", GMAIL_URL + "/messages/sent1")],
+        )
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(self.store.task(other)["state"], "proposed")
+        self.assertEqual(mailbox.send_count, 1)
+
+    def test_short_owner_recheck_preserves_ambiguity_at_intake(self):
+        action, notice, mailbox, _ = self.action_notice_fixture(owner_recheck=True)
+        self.assertTrue(self.store.finish(notice, "waiting", retry_at=self.now + 1000))
+        other = self.store.enqueue(
+            "owner",
+            "action",
+            {
+                "name": "gmail.send",
+                "arguments": {"to": "other@example.test", "subject": "Other", "body": "Draft."},
+            },
+            "other-recheck-target",
+            state="proposed",
+        )
+        for key, target in (("first-check-context", action), ("second-check-context", other)):
+            self.record_recheck_context(key, target)
+        self.now += 1
+        request = self.event("Check Google again, please.", "ambiguous-provider-check")
+        self.assertEqual(self.post([request, request]), "200 OK")
+        check = identity("owner", "conversation", "ambiguous-provider-check")
+        self.assertEqual(self.store.task(check)["args"]["recheck_followup"], "ambiguous")
+        self.assertTrue(self.store.cancel("owner", other))
+        before = list(mailbox.calls)
+        self.assertTrue(self.pilot.run_once())
+        result = self.store.task(check)["result"]
+        self.assertIn("Which Google action", result["reply"])
+        self.assertEqual(result["presentation"]["work_status"]["resolution"], "ambiguous")
+        self.assertEqual(mailbox.calls, before)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+
+    def test_short_owner_recheck_waits_when_a_correction_holds_the_action(self):
+        action, notice, mailbox, _ = self.action_notice_fixture(owner_recheck=True)
+        self.assertTrue(self.store.finish(notice, "waiting", retry_at=self.now + 1000))
+        self.record_recheck_context("pre-correction-check-context", action)
+        self.now += 1
+        request = self.event("Recheck Google.", "pre-correction-provider-check")
+        self.assertEqual(self.post([request]), "200 OK")
+        check = identity("owner", "conversation", "pre-correction-provider-check")
+        self.assertEqual(self.store.task(check)["args"]["recheck_target"], action)
+        self.now += 1
+        correction = self.event(f'REVISE {action}: subject exactly: "Later".', "hold-after-check-intake")
+        self.assertEqual(self.post([correction]), "200 OK")
+        before = list(mailbox.calls)
+        self.assertTrue(self.pilot.run_once())
+        result = self.store.task(check)["result"]
+        self.assertEqual(result["presentation"]["work_status"]["task_id"], action)
+        self.assertTrue(result["presentation"]["work_status"]["correction_pending"])
         self.assertEqual(mailbox.calls, before)
         self.assertEqual(self.store.task(action)["state"], "uncertain")
 

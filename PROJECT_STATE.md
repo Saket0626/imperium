@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — keep a short Google recheck tied to the original work
+
+- A short explicit request to check Google uses the one action named by
+  the prior turn or the recent linked work. Authenticated intake saves
+  its selection, and the worker rechecks context before calling Google.
+- SMS and RCS fixtures recovered the same writes and confirmed one
+  original effect each. Ambiguity, delayed cross-channel input and a
+  pending correction produced zero provider requests from the recheck.
+- The wheel passed 628 targeted tests. Seven focused cases passed
+  three repeated runs.
+- Live handset and carrier checks remain open. Owner runtime disabled,
+  $0. See [short recheck evidence](docs/current-work-status.md#keep-a-short-google-recheck-tied-to-the-original-request).
+
 ## Active increment — recheck an uncertain Google action from text
 
 - The explicit owner command checks one exact uncertain Google action.

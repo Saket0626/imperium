@@ -2004,7 +2004,15 @@ class BandwidthVoiceTests(unittest.TestCase):
         with self.store.db() as db:
             db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now + 1200, notice))
         self.now += 1
-        self.rcs_text("native-calendar-recheck", f"RECHECK {action}")
+        self.rcs_text("native-calendar-recheck", "Please check Google again.")
+        with self.store.read_db() as db:
+            queued_id = db.execute(
+                "SELECT id FROM tasks WHERE kind='conversation' AND json_extract(args,'$.text')=?",
+                ("Please check Google again.",),
+            ).fetchone()[0]
+        queued = self.store.task(queued_id)
+        self.assertEqual(queued["args"]["recheck_target"], action)
+        self.assertNotIn("status_target", queued["args"])
         self.pilot.store = self.store = Store(self.store.path, clock=lambda: self.now)
         calls_at = len(http.calls)
         receipt_index = len(texts)

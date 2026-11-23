@@ -375,9 +375,10 @@ class Pilot:
                     reply_expires=restriction["until"] if restriction else None,
                 )
             return self._reply(task, "Contact preferences updated: " + encode(update))
-        from .work_status import recheck, recheck_task_id, respond as work_status
+        from .work_status import is_recheck_followup, recheck, recheck_task_id, respond as work_status
 
-        if target := recheck_task_id(text):
+        target = recheck_task_id(text)
+        if target is not None or is_recheck_followup(text):
             return recheck(self, task, account, target, messages_current)
         if text.upper() == "RECHECK":
             return self._reply(task, "Text RECHECK followed by the task ID to check Google for the outcome.")

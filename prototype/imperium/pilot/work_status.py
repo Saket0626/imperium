@@ -31,6 +31,13 @@ _EXPLICIT = re.compile(
     r"(?:(?:work )?status|what(?: is|'s|’s) the status of)\s+([a-f0-9]{32})", re.IGNORECASE
 )
 _RECHECK = re.compile(r"(?:recheck|check again)\s+([a-f0-9]{32})", re.IGNORECASE)
+_RECHECK_FOLLOWUP = re.compile(
+    r"(?:(?:can|could|would)\s+you\s+|please\s+)?"
+    r"(?:recheck\s+google|check\s+google\s+again)(?:,?\s+please)?",
+    re.IGNORECASE,
+)
+_GOOGLE_WRITES = {name for name, capability in GOOGLE_CAPABILITIES.items() if capability["mutation"]}
+_RECENT_WORK_SECONDS = 900
 _FOLLOWUP = re.compile(r"(?:any update(?: on that)?|is (?:it|that) done|did (?:it|that) go through)", re.I)
 HOME_STATUS = re.compile(r"home status\s+([a-f0-9]{32})", re.IGNORECASE)
 _OWNER_ID = re.compile(r"(?<![A-Za-z0-9])[a-fA-F0-9]{32}(?![A-Za-z0-9])")
@@ -171,7 +178,7 @@ def google_write_issuing(task):
         except ValueError:
             return False
     name = args.get("name") if isinstance(args, dict) else None
-    return isinstance(name, str) and bool(GOOGLE_CAPABILITIES.get(name, {}).get("mutation"))
+    return isinstance(name, str) and name in _GOOGLE_WRITES
 
 
 def google_write_rate_limited(task):
@@ -528,7 +535,7 @@ def _recent_action_links(db, account_id, current):
         "WHERE m.account_id=? AND m.role='user' AND m.id<=? AND m.created>=? "
         "AND NOT EXISTS(SELECT 1 FROM company_turns c WHERE c.account_id=m.account_id AND c.event_id=m.event_id) "
         "ORDER BY m.id DESC LIMIT 6",
-        (account_id, _prior_boundary(current), current["created"] - 900),
+        (account_id, _prior_boundary(current), current["created"] - _RECENT_WORK_SECONDS),
     ).fetchall()
 
 
@@ -582,7 +589,9 @@ def _render_bound(db, task, account, current, now, channel):
     target = task["id"]
     if target not in _owner_ids(current) and latest_target(db, account["id"], target) != target:
         return _selection_changed(now, target)
-    rechecked = channel == "sms" and recheck_task_id(current["content"]) == target
+    rechecked = channel == "sms" and (
+        recheck_task_id(current["content"]) == target or is_recheck_followup(current["content"])
+    )
     return _render(db, task, account, now, channel, rechecked=rechecked)
 
 
@@ -617,6 +626,55 @@ def capture_followup(store, db, account, event_id):
     if len(running) == 1:
         capture["status_target"] = running[0]
     return capture
+
+
+def is_recheck_followup(text):
+    return _RECHECK_FOLLOWUP.fullmatch(text.strip().rstrip(".!?").rstrip()) is not None
+
+
+def capture_recheck(db, account, event_id, provider_time):
+    """Bind a request to recheck Google before later turns can change its meaning."""
+    from .presence import current_db
+    from .revisions import latest_target
+
+    try:
+        current = _owner_turn(db, account, event_id)
+    except ProviderError:
+        return {}
+    prior = db.execute(
+        "SELECT event_id,created,content FROM messages WHERE account_id=? AND role='user' AND id<=? "
+        "ORDER BY id DESC LIMIT 1",
+        (account["id"], _prior_boundary(current)),
+    ).fetchone()
+    if provider_time is not None and (
+        provider_time < current["created"] - _RECENT_WORK_SECONDS
+        or (prior is not None and prior["created"] > provider_time)
+    ):
+        return {"recheck_followup": "selection-changed"}
+    if (
+        prior is not None
+        and prior["created"] >= current["created"] - _RECENT_WORK_SECONDS
+        and current_db(db, account["id"], prior["event_id"])
+    ):
+        previous = prior["content"]
+        focus = explicit_task_id(previous) or recheck_task_id(previous)
+        if focus is None and (approval := re.fullmatch(r"(?i)approve\s+([a-f0-9]{32})", previous.strip())):
+            focus = approval[1].lower()
+        if focus is not None:
+            task = _visible_task(db, account, focus)
+            if task is None or not _in_family(task, _GOOGLE_WRITES):
+                return {}
+            if latest_target(db, account["id"], focus) != focus:
+                return {"recheck_followup": "selection-changed"}
+            return {"recheck_target": focus}
+    candidates, changed = _linked_status_tasks(db, account, current, GOOGLE_CAPABILITIES)
+    if changed:
+        return {"recheck_followup": "selection-changed"}
+    if len(candidates) > 1:
+        return {"recheck_followup": "ambiguous"}
+    if candidates and _in_family(candidates[0], _GOOGLE_WRITES):
+        return {"recheck_target": candidates[0]["id"]}
+    return {}
 
 
 def _home_reference(text):
@@ -747,10 +805,13 @@ def _recheckable(task):
 def recheck(pilot, turn, account, target, route_current):
     """Recover an existing write through the connector's read-only boundary."""
     from .google import GoogleConnector
-    from .revisions import receipt_matches
+    from .revisions import latest_target, receipt_matches
 
     store, tokens = pilot.store, pilot.local_token_store
     account_id, event_id = account["id"], turn["args"]["event_id"]
+    explicit = target
+    if explicit is None:
+        target = turn["args"].get("recheck_target")
 
     def authorized_turn(db):
         if turn["expires"] <= store.clock() or not store.current(turn, _db=db) or not route_current():
@@ -759,7 +820,9 @@ def recheck(pilot, turn, account, target, route_current):
             source = _owner_turn(db, account, event_id, include_company=True)
         except ProviderError:
             return None
-        return source if recheck_task_id(source["content"]) == target else None
+        content = source["content"]
+        matches = is_recheck_followup(content) if explicit is None else recheck_task_id(content) == explicit
+        return source if matches else None
 
     with store.db() as db:
         source = authorized_turn(db)
@@ -781,6 +844,8 @@ def recheck(pilot, turn, account, target, route_current):
         ):
             return False
         if _visible_task(db, account, target) != original:
+            return False
+        if explicit is None and latest_target(db, account_id, target) != target:
             return False
         return tokens.status(account_id).get("subject") == subject
 
@@ -822,8 +887,12 @@ def recheck(pilot, turn, account, target, route_current):
                     (account_id, target, encode({"reconciled": True, "source": "owner-text"}), store.clock()),
                 )
                 store.retire_unsubmitted_action_notice(db, account_id, target)
-        if source["company_context"] is None:
+        if source["company_context"] is None and target is not None:
             reply, status = refresh(store, db, account, event_id, target, channel="sms")
+        elif source["company_context"] is None:
+            resolution = turn["args"].get("recheck_followup", "unavailable")
+            reply = "Which Google action should I recheck? Text RECHECK and the task ID."
+            status = {"version": VERSION, "resolution": resolution, "as_of": utc(store.clock())}
         else:
             reply, status = (
                 UNAVAILABLE,

@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest short recheck evidence in docs/current-work-status.md.
+  Signed text saves the selected Google action at intake. Ambiguous or
+  delayed input does not pick new work. Owner disabled, $0.
+
 - Latest owner text recheck evidence in docs/current-work-status.md.
   The explicit command recovers an uncertain Gmail or Calendar action
   using its original operation. SMS and RCS fixtures passed.
