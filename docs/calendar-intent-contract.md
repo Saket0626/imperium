@@ -168,6 +168,60 @@ $env:PYTHONPATH = $wheel.FullName + ';prototype/tests;ops'
 The owner task remained disabled and spend was $0. Inference latency
 for model-dependent turns and live handset verification remain open.
 
+### Read exact relative windows while inference starts
+
+VANCE can prepare an exact primary-calendar review from a standalone request
+such as “When am I free tomorrow from 8 AM to noon?” The host recognizes
+clear read intent, a relative day and a full clock window. It uses the
+authenticated intake time and the stated or saved timezone. The same review
+and permission checks govern dispatch. A worker processing the request
+after midnight keeps the date the owner meant when they asked.
+
+If signed sending and intake timestamps resolve to different dates in the
+applicable zone, VANCE asks for an exact date before preparing the review.
+An answer to a missing AM or PM is usable after the earlier question was
+presented. Previously delivered date and clock questions remain usable.
+Quoted requests, compound instructions, and requests for other calendars
+continue through ordinary reasoning.
+
+With inference unavailable, the `a81487a` wheel left all twelve signed
+SMS cases waiting and its four spoken cases returned the model-loading
+reply. The new path prepared a review and verified one read in each case
+after fresh signed approval. The fixture compared the exact request and
+returned window, matched the result text and replayed the approval.
+The spoken cases used the same paced 16 kHz synthetic audio on both wheels
+and the real Vosk decoder. No Google or carrier traffic ran.
+
+| Local fixture interval | n | Median | Nearest-rank p95 |
+| --- | ---: | ---: | ---: |
+| Signed text callback to delivered fixture review | 12 | 173 ms | 216 ms |
+| End of synthetic speech clip to browser review text | 4 | 98 ms | 120 ms |
+| Signed approval to verified result in the SMS cases | 12 | 228 ms | 255 ms |
+
+A separate local Qwen rehearsal used the same first typed request as the
+earlier `a81487a` voice experiment, which took 57.56 seconds in model
+inference. With the direct path, review reached the browser in 47–58 ms in
+two cases, and both reviews used zero model inference. The first and second
+open-ended side questions still took 54.47 and 17.61 seconds in Qwen. This
+isolated rehearsal used raw server readiness and left the first open-ended
+turn with a cold catalog. These are local reply-text timings. Acoustic
+playback and real handset delivery remain open.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/relative-availability-verified
+$python = '.\.vance\activity-env\Scripts\python.exe'
+& $python .vance/probe-relative-calendar.py baseline sms
+& $python .vance/probe-relative-calendar.py baseline speech
+& $python .vance/probe-relative-calendar.py final sms
+& $python .vance/probe-relative-calendar.py final speech
+& $python .vance/probe-relative-calendar-side-question.py final --qwen-vulkan
+```
+
+The experiment reports and package hashes are listed in
+`.vance/relative-availability-evidence-index.json`. The final wheel passed
+543 related tests and all 160 runtime files matched source. Owner state and
+the original uncertain SMS were preserved. Spending was $0.
+
 ## Use natural morning or afternoon answers for a saved Calendar question
 
 A saved AM/PM question now accepts “in the morning,” “in the

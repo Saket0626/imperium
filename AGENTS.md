@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest exact relative read evidence in docs/calendar-intent-contract.md.
+  Standalone bounded availability checks prepare a review without model
+  inference. Intake date, signed timestamps, permissions and exact provider
+  receipts still govern the work. Actual carrier evidence remains open.
+  Owner disabled, $0.
+
 - Latest spoken side-question evidence in docs/voice-turn-timing.md. Real
   local recognition and file synthesis replayed two synthetic questions while
   a reviewed Calendar fixture waited. The general-question instruction is

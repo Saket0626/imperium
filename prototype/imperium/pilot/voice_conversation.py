@@ -340,10 +340,10 @@ def respond(
         CARRIER_TIME_QUESTIONS,
         GUEST_HANDOFF_VOICE,
         GuestListQuestion,
-        absolute_availability_action,
         acknowledge_unlinked_create,
         clarification,
         digest,
+        direct_availability_action,
         for_turn,
         is_date_answer,
         is_guest_answer,
@@ -365,7 +365,7 @@ def respond(
         action = question_answer_action(pilot, account, event_id, text) if not revision else None
         bound_question_answer = action is not None
         if action is None and not revision and not local_profile:
-            action = absolute_availability_action(pilot, account, event_id, text)
+            action = direct_availability_action(pilot, account, event_id, text)
     except ProviderError as error:
         return clarification(error), None
     mail_contact = None
@@ -441,7 +441,10 @@ def respond(
                 else ("calendar-guest-answer" if is_guest_answer(text) else "calendar-clock-answer")
             )
         else:
-            timings["planning_path"] = "calendar-absolute-availability"
+            date_kind = action["arguments"]["day"]["kind"]
+            timings["planning_path"] = (
+                "calendar-absolute-availability" if date_kind == "date" else "calendar-relative-availability"
+            )
     if not current():
         raise ProviderError("voice-turn-interrupted")
     if action is None:

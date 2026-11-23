@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — review exact relative Calendar checks without inference
+
+- A standalone availability read with a relative day and a complete window
+  uses the authenticated intake clock before preparing the usual review.
+  Midnight, timezone, permission and provider verification still use the
+  Calendar compiler. Ambiguous windows and historical answers keep their
+  existing review fences. See docs/calendar-intent-contract.md.
+- Authenticated text and recognized synthetic speech passed the exact
+  review, signed approval and one-read checks. The prior wheel needed the
+  model. A separate real Qwen replay gave both reviews within 58 ms and
+  still took 17–55 seconds on the open-ended answers.
+- The final wheel passed 543 related tests and all 16 exact-window trials.
+  Median review time was 173 ms from the signed callback and 98 ms after
+  the synthetic speech clip ended.
+- Owner state and the original uncertain SMS stayed unchanged. The runtime
+  remains disabled and spending was $0. The next voice timing gate still
+  needs actual playback and realistic warm model measurements.
+
 ## Active increment — replay a spoken side question during Calendar work
 
 - Two synthetic questions went through real Vosk recognition, with one

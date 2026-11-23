@@ -136,10 +136,23 @@ _PRIMARY_CHECK = re.compile(
     r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?check (?:my |the )?primary calendar\b"
 )
 _POLITE_REQUEST = r"(?:(?:can|could|would) you\s+)?(?:please\s+)?"
+_AVAILABILITY_REQUEST = (
+    rf"(?:{_POLITE_REQUEST}check\s+(?:(?:my |the )?(?:primary )?calendar|"
+    r"(?:when|if|whether)\s+i(?:\s+am|['’]m)\s+free)|(?:when\s+)?am\s+i\s+free)\s+(?:on\s+)?"
+)
 _RELATIVE_DAY = rf"(?:today|tomorrow|yesterday|this (?:{_WEEKDAYS})|(?:{_WEEKDAYS}) (?:this|next) week)"
 _DIRECT_RANGE = rf"(?:from|between)\s+{_ANSWER_CLOCK}\s+(?:to|until|through|and|[-–—])\s+{_ANSWER_CLOCK}"
 _DIRECT_ZONE = rf"(?:\s+(?:in\s+)?(?P<zone>{_EXPLICIT_ZONE.pattern}))?"
+_RANGE_OPEN = r"(?:(?P<between>between)|from)\s+"
+_RANGE_JOIN = r"\s+(?(between)and|(?:to|until|through|[-–—]))\s+"
 _DIRECT_AVAILABILITY = re.compile(
+    rf"{_AVAILABILITY_REQUEST}(?P<reference>{_RELATIVE_DAY})"
+    rf"(?:\s+{_RANGE_OPEN}(?P<start>{_OWNER_CLOCK}){_RANGE_JOIN}(?P<end>{_OWNER_CLOCK}))?"
+    rf"{_DIRECT_ZONE}[.!?]?",
+    re.IGNORECASE,
+)
+# Retain proof for previously delivered date questions with the older wording.
+_LEGACY_RELATIVE_AVAILABILITY = re.compile(
     rf"{_POLITE_REQUEST}check (?:my |the )?(?:primary )?calendar\s+(?:on\s+)?{_RELATIVE_DAY}"
     rf"(?:\s+{_DIRECT_RANGE})?{_DIRECT_ZONE}[.!?]?",
     re.IGNORECASE,
@@ -184,6 +197,11 @@ _PERIOD_POINT = (
     r"(?P<unit>minutes?|hours?)"
 )
 _PERIOD_CHECK = re.compile(
+    rf"{_AVAILABILITY_REQUEST}{_PERIOD_DAY}\s+{_RANGE_OPEN}(?P<start>{_BARE_CLOCK})"
+    rf"{_RANGE_JOIN}(?P<end>{_BARE_CLOCK}){_DIRECT_ZONE}[.!?]?",
+    re.IGNORECASE,
+)
+_LEGACY_PERIOD_CHECK = re.compile(
     rf"{_POLITE_REQUEST}check (?:my |the )?(?:primary )?calendar\s+(?:on\s+)?{_PERIOD_DAY}"
     rf"\s+{_PERIOD_RANGE}{_DIRECT_ZONE}[.!?]?",
     re.IGNORECASE,
@@ -1030,7 +1048,7 @@ def _owner_source(store, account_id, event_id):
 
 
 def _direct_relative_request(text):
-    match = _DIRECT_AVAILABILITY.fullmatch(text)
+    match = _DIRECT_AVAILABILITY.fullmatch(text) or _LEGACY_RELATIVE_AVAILABILITY.fullmatch(text)
     if match is not None:
         return "calendar.availability", match
     match = _DIRECT_BOOKING.fullmatch(text)
@@ -1096,7 +1114,12 @@ def _date_followup(db, account_id, event_id, owner_timezone):
     except (ValueError, OverflowError, ZoneInfoNotFoundError):
         raise ProviderError("calendar-absolute-date-invalid") from None
     try:
-        start, end = _repair_clocks(text.casefold())
+        if operation == "calendar.availability" and match.groupdict().get("start") is not None:
+            start, end = _owner_clock_range(match["start"], match["end"])
+            if start >= end:
+                raise ProviderError("calendar-inline-repair-time")
+        else:
+            start, end = _repair_clocks(text.casefold())
     except ProviderError:
         raise ProviderError("calendar-date-answer-needs-window") from None
     fields = {
@@ -1237,10 +1260,14 @@ def _save_clock_question(store, account, event_id, source, *, question=CLOCK_QUE
     return False
 
 
+def _period_check(text):
+    return _PERIOD_CHECK.fullmatch(text) or _LEGACY_PERIOD_CHECK.fullmatch(text)
+
+
 def _period_plan(source, owner_timezone, pm):
     """Derive a complete direct Calendar request from owner text and a period."""
     text = source["content"].strip()
-    match = _PERIOD_CHECK.fullmatch(text)
+    match = _period_check(text)
     operation = "calendar.availability"
     if match is None:
         match = _PERIOD_BOOK.fullmatch(text)
@@ -1300,7 +1327,7 @@ def _period_plan(source, owner_timezone, pm):
 
 
 def _open_period_question(pilot, account, event_id, text):
-    if not (_PERIOD_CHECK.fullmatch(text) or _PERIOD_BOOK.fullmatch(text)):
+    if not (_period_check(text) or _PERIOD_BOOK.fullmatch(text)):
         return None
     source = _owner_source(pilot.store, account["id"], event_id)
     if (
@@ -1892,10 +1919,14 @@ def _absolute_window_plan(match, operation):
         day = _absolute_date(match)
     except ValueError:
         raise ProviderError("calendar-absolute-date-invalid") from None
+    return _window_plan(match, operation, {"kind": "date", "value": day.isoformat()})
+
+
+def _window_plan(match, operation, reference):
     start, end = _owner_clock_range(match["start"], match["end"])
     fields = {
         "operation": operation,
-        "day": {"kind": "date", "value": day.isoformat()},
+        "day": reference,
         "start_time": start,
         "end_time": end,
     }
@@ -1908,10 +1939,11 @@ def _absolute_window_plan(match, operation):
     return {"name": NAME, "arguments": fields}
 
 
-def absolute_availability_action(pilot, account, event_id, text):
-    """Use a complete absolute primary-calendar read from the current owner turn."""
-    match = _ABSOLUTE_AVAILABILITY.fullmatch(text)
-    if match is None or not _supports_window(
+def direct_availability_action(pilot, account, event_id, text):
+    """Compile a standalone primary-calendar read from the current owner turn."""
+    absolute = _ABSOLUTE_AVAILABILITY.fullmatch(text)
+    relative = _DIRECT_AVAILABILITY.fullmatch(text) if absolute is None else None
+    if (absolute is None and (relative is None or relative["start"] is None)) or not _supports_window(
         "calendar.availability", pilot.model_capabilities(account["id"])
     ):
         return None
@@ -1920,7 +1952,13 @@ def absolute_availability_action(pilot, account, event_id, text):
         return None
     if not 0 <= pilot.store.clock() - source["created"] < 86400:
         raise ProviderError("calendar-plan-needs-fresh-review")
-    return _absolute_window_plan(match, "calendar.availability")
+    if absolute is not None:
+        return _absolute_window_plan(absolute, "calendar.availability")
+    assert relative is not None
+    reference = _source_reference(relative["reference"], {})
+    if reference is not None:
+        return _window_plan(relative, "calendar.availability", reference)
+    return None
 
 
 def _absolute_request(text):

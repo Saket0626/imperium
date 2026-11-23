@@ -463,6 +463,98 @@ class CalendarPlanTests(unittest.TestCase):
         self.assertEqual(self.model.calls, [])
         self.assertEqual(self.http.calls, [])
 
+    def test_relative_availability_uses_authenticated_intake_and_freezes_the_exact_review(self):
+        self.model.ready = lambda: False
+        self.pilot.daily_model_calls = 0
+        task = self.propose("Check when I'm free tomorrow from 8 AM to noon.", delay=120)
+        self.assertIsNotNone(task)
+        exact = {
+            "calendar_ids": ["primary"],
+            "time_min": "2027-01-01T08:00:00-06:00",
+            "time_max": "2027-01-01T12:00:00-06:00",
+        }
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["arguments"], exact)
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.http.calls, [])
+        self.pilot._action(self.running(task))
+        self.assertEqual(self.store.task(task["id"])["state"], "verified")
+        self.assertEqual(len(self.http.calls), 1)
+        self.assertEqual(self.http.calls[0][2]["json"]["timeMin"], exact["time_min"])
+        self.assertEqual(self.http.calls[0][2]["json"]["timeMax"], exact["time_max"])
+        self.assertFalse(self.store.approve("owner", task["id"]))
+
+    def test_voice_relative_availability_uses_an_explicit_zone_and_spoken_clocks(self):
+        self.model.ready = lambda: False
+        self.pilot.daily_model_calls = 0
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "When am I free tomorrow between two p m and three thirty p m in America/New_York?"
+        reply = session.generate(text, *session.begin(text))
+        self.assertEqual(reply["timing"].get("planning_path"), "calendar-relative-availability")
+        self.assertEqual(reply["timing"]["model_ms"], 0)
+        task = self.store.task(reply["action_id"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertTrue(task["args"]["approval_required"])
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2027-01-02T14:00:00-05:00")
+        self.assertEqual(task["args"]["arguments"]["time_max"], "2027-01-02T15:30:00-05:00")
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.http.calls, [])
+
+    def test_relative_availability_period_answer_requires_the_presented_question(self):
+        self.model.ready = lambda: False
+        self.pilot.daily_model_calls = 0
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "Am I free tomorrow from 9 to 10?"
+        unplayed = session.generate(text, *session.begin(text))
+        self.assertIsNone(unplayed["action_id"])
+        premature = session.generate("PM", *session.begin("PM"))
+        self.assertIsNone(premature["action_id"])
+        question = session.generate(text, *session.begin(text))
+        self.assertIn("Did you mean AM or PM", question["text"])
+        self.assertIsNone(question["action_id"])
+        self.assertTrue(session.acknowledge(question["generation"], len(question["text"]), complete=True))
+        answer = session.generate("PM", *session.begin("PM"))
+        task = self.store.task(answer["action_id"])
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2027-01-01T21:00:00-06:00")
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.http.calls, [])
+
+    def test_existing_calendar_period_question_accepts_a_legacy_range(self):
+        self.model.ready = lambda: False
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "Check my calendar tomorrow between 9 to 10."
+        question = session.generate(text, *session.begin(text))
+        self.assertEqual(question["timing"].get("planning_path"), "calendar-clock-question")
+        self.assertTrue(session.acknowledge(question["generation"], len(question["text"]), complete=True))
+        answer = session.generate("AM", *session.begin("AM"))
+        self.assertEqual(answer["timing"].get("planning_path"), "calendar-clock-answer")
+        task = self.store.task(answer["action_id"])
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2027-01-01T09:00:00-06:00")
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.http.calls, [])
+
+    def test_reported_and_compound_availability_do_not_use_the_direct_read(self):
+        self.model.action = None
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        for text in (
+            'The example says "Check when I am free tomorrow from 8 AM to noon."',
+            "Check when I am free tomorrow from 8 AM to noon and tell Joe.",
+            "Check when I am free tomorrow from 8 AM to noon on the team calendar.",
+            "Am I free tomorrow from 8 AM and 10 AM?",
+        ):
+            with self.subTest(text=text):
+                reply = session.generate(text, *session.begin(text))
+                self.assertNotIn("planning_path", reply["timing"])
+                self.assertIsNone(reply["action_id"])
+                self.assertEqual(self.model.calls[-1]["history"][-1]["content"], text)
+        self.assertEqual(len(self.model.calls), 4)
+        self.assertEqual(self.http.calls, [])
+
     def test_absolute_check_asks_when_weekday_conflicts_with_the_date(self):
         self.assertIsNone(self.propose("Check my calendar Thursday January 1, 2027 from 9 AM to 10 AM."))
         result = self.store.task(identity("owner", "conversation", "request"))["result"]

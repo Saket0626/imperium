@@ -572,11 +572,11 @@ class Pilot:
             )
         from .calendar_plan import (
             ClockAnswerBeforeDelivery,
-            absolute_availability_action,
             acknowledge_unlinked_create,
             arrival_date_question,
             clarification,
             digest,
+            direct_availability_action,
             for_turn,
             open_clock_question,
             question_answer_action,
@@ -596,7 +596,7 @@ class Pilot:
             action = question_answer_action(self, account, event_id, text) if not revision else None
             bound_question_answer = action is not None
             if action is None and not revision:
-                action = absolute_availability_action(self, account, event_id, text)
+                action = direct_availability_action(self, account, event_id, text)
         except ProviderError as error:
             if not messages_current():
                 raise ProviderError("text-authority-changed") from None

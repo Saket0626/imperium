@@ -841,7 +841,7 @@ class RbmTests(unittest.TestCase):
         self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()
         self.pilot.reasoner.ready = lambda: False
         self.store.grant("owner", "calendar.availability", {}, self.now + 3600)
-        request = "Check my primary calendar tomorrow from 9 AM to 10 AM."
+        request = "Check when I am free tomorrow from 9 AM to noon."
         self.assertEqual(
             self.incoming("calendar-check-date", request, sendTime=utc(self.now - 24)), "accepted"
         )
@@ -858,6 +858,7 @@ class RbmTests(unittest.TestCase):
         task = self.store.task(action)
         self.assertEqual(task["state"], "proposed")
         self.assertEqual(task["args"]["arguments"]["time_min"], "2026-11-20T09:00:00-06:00")
+        self.assertEqual(task["args"]["arguments"]["time_max"], "2026-11-20T12:00:00-06:00")
         self.assertEqual(self.model_inputs, [])
         self.assertEqual(self.http.calls, [])
         self.assertEqual(self.delivery(review), "reconciled")
@@ -876,7 +877,7 @@ class RbmTests(unittest.TestCase):
     def test_voice_date_answer_resolves_a_delivered_rcs_question_without_a_model(self):
         self.now = datetime.fromisoformat("2026-11-19T06:00:12+00:00").timestamp()
         self.pilot.reasoner.ready = lambda: False
-        request = "Check my primary calendar tomorrow from 9 AM to 10 AM."
+        request = "Check my primary calendar tomorrow between 9 AM to 10 AM."
         self.assertEqual(self.incoming("voice-date-source", request, sendTime=utc(self.now - 24)), "accepted")
         self.drain()
         self.assertEqual(self.delivery(self.requests[-1][0]), "reconciled")
@@ -1096,13 +1097,29 @@ class RbmTests(unittest.TestCase):
                 self.assertIn("Which exact calendar date should I use?", self.requests[-1][1])
                 self.assertEqual(self.model_inputs, [])
 
+        # The same delayed receipt can name one exact window in the stated zone.
+        self.assertEqual(
+            self.incoming(
+                "same-local-date",
+                "Check my calendar tomorrow from 9 AM to 10 AM America/Los_Angeles.",
+                **delayed,
+            ),
+            "accepted",
+        )
+        self.drain()
+        action = self.store.task(self.requests[-1][0])["sms_review_action"]
+        task = self.store.task(action)
+        self.assertEqual(task["state"], "proposed")
+        self.assertEqual(task["args"]["arguments"]["time_min"], "2026-11-19T09:00:00-08:00")
+        self.assertEqual(task["args"]["arguments"]["time_max"], "2026-11-19T10:00:00-08:00")
+        self.assertEqual(self.model_inputs, [])
+
         self.pilot.reasoner.ready = lambda: True
         for index, message in enumerate(
             (
                 'What does "check my calendar tomorrow" mean?',
                 "Schedule a reminder tomorrow from 9 AM to 10 AM.",
                 "Check my calendar tomorrow, then tell Riley what you found.",
-                "Check my calendar tomorrow from 9 AM to 10 AM America/Los_Angeles.",
                 "Check my calendar this Friday.",
                 "Check my calendar tomorrow Central time.",
                 "Schedule tomorrow's email tomorrow from 9 AM to 10 AM.",
