@@ -26,7 +26,7 @@ p { color: #b4c2c3; line-height: 1.55; }
 
 .controls { display: flex; flex-wrap: wrap; gap: .65rem; }
 
-button {
+button, select {
   border: 1px solid #385257;
   border-radius: .65rem;
   padding: .75rem 1rem;
@@ -40,5 +40,7 @@ button {
 #start { background: #a8e5d1; color: #10221c; }
 button:focus-visible { outline: 2px solid #d6fff1; outline-offset: 3px; }
 button:disabled { opacity: .43; cursor: default; }
+.pace { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin-top: 1rem; color: #b4c2c3; }
+select { padding: .45rem .7rem; }
 #thread { max-height: 42vh; overflow-y: auto; margin-top: 1.5rem; }
 #thread p { padding: .95rem 0; border-top: 1px solid #2d4144; margin: 0; color: #eef7f4; }

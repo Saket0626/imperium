@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Voice lab reply timing
+
+- The local voice lab offers **More time to speak** and **Quick replies**.
+  With the same synthetic question and 1.08-second pause, the new
+  default submitted once and answered Paris. Quick timing submitted
+  twice. Browser interruption cleared scheduled audio with no late
+  scheduling in the next 750 ms.
+- Smart Turn v3.2 and Vosk ran locally as an optional timing experiment.
+  The transcript gate caught one overconfident audio prediction. The
+  combined check took up to 4.8 seconds for the standalone short
+  clips, so the standard lab uses the tested silence settings.
+  Listening quality, room acoustics and live calls remain open. $0.
+  [Timing evidence and commands](docs/native-voice-lab.md#give-mid-sentence-pauses-more-room).
+
 ## Audio-native browser lab
 
 - LFM3-Audio-2B ran on this Windows PC using the existing signed

@@ -20,12 +20,17 @@ let voiced = 0;
 let quiet = 0;
 let frames = 0;
 let deferred = null;
+let smartTurn = false;
+let endCheck = null;
+let lastCheckAt = 0;
+let checkSequence = 0;
+let flushing = false;
 const historyFrames = [];
 const playing = new Set();
 
 function controls() {
   byId("start").disabled = Boolean(socket);
-  byId("finish").disabled = !utterance;
+  byId("finish").disabled = !utterance || flushing;
   byId("interrupt").disabled = !((busy && !discard) || playing.size);
   byId("end").disabled = !socket;
 }
@@ -57,7 +62,9 @@ function release() {
   }
   microphone = capture = context = socket = deferred = null;
   busy = discard = utterance = false;
-  voiced = quiet = frames = 0;
+  smartTurn = flushing = false;
+  voiced = quiet = frames = lastCheckAt = 0;
+  endCheck = null;
   historyFrames.length = 0;
   reply = null;
   byId("thread").replaceChildren();
@@ -74,10 +81,20 @@ function submit() {
 function finish() {
   if (!utterance) return;
   utterance = false;
+  flushing = false;
   historyFrames.length = 0;
-  voiced = quiet = frames = 0;
+  voiced = quiet = frames = lastCheckAt = 0;
+  endCheck = null;
   if (deferred) deferred.finished = true;
   else submit();
+  controls();
+}
+
+function finishManually() {
+  if (!capture || !utterance || flushing) return;
+  flushing = true;
+  endCheck = null;
+  capture.port.postMessage({type: "finish", capture: null});
   controls();
 }
 
@@ -111,8 +128,24 @@ function onPcm(pcm) {
   }
 
   sendInput(pcm);
-  quiet = speech ? 0 : quiet + 1;
-  if (quiet >= 8 || frames >= 200) finish();
+  if (speech) {
+    quiet = lastCheckAt = 0;
+    endCheck = null;
+  } else {
+    quiet += 1;
+  }
+  const quicker = byId("pace").value === "quick";
+  if (frames >= 200 || quiet >= (quicker ? 8 : 14) || (!quicker && endCheck?.complete)) {
+    finish();
+    return;
+  }
+  const checkWait = endCheck && !endCheck.resolved ? 7 : 3;
+  if (smartTurn && !quicker && !deferred && quiet >= 4 && quiet - lastCheckAt >= checkWait) {
+    const id = String(++checkSequence);
+    endCheck = {id, complete: false, resolved: false};
+    lastCheckAt = quiet;
+    socket.send(`end-check:${id}`);
+  }
 }
 
 function play(pcm) {
@@ -170,7 +203,15 @@ async function openMic(current) {
   const silence = context.createGain();
   silence.gain.value = 0;
   input.connect(capture).connect(silence).connect(context.destination);
-  capture.port.onmessage = ({data}) => { if (data.pcm && epoch === current) onPcm(data.pcm); };
+  capture.port.onmessage = ({data}) => {
+    if (epoch !== current) return;
+    if (flushing) {
+      if (data.pcm) sendInput(data.pcm);
+      else if (data.type === "finished") finish();
+    } else if (data.pcm) {
+      onPcm(data.pcm);
+    }
+  };
   status("Listening…");
 }
 
@@ -194,6 +235,7 @@ function start() {
     const event = JSON.parse(data);
     if (event.type === "ready") {
       rate = event.rate;
+      smartTurn = event.smart_turn === true;
       openMic(current).catch(() => {
         if (epoch !== current) return;
         release();
@@ -205,6 +247,9 @@ function start() {
     } else if (event.type === "text" && reply && !discard) {
       reply.textContent += event.delta;
       byId("thread").scrollTop = byId("thread").scrollHeight;
+    } else if (event.type === "end-check" && endCheck?.id === event.check) {
+      endCheck.complete = event.complete === true;
+      endCheck.resolved = true;
     } else if (event.type === "reply-end") {
       responseEnded();
     } else if (event.type === "error" || event.type === "busy") {
@@ -222,8 +267,12 @@ function start() {
 }
 
 byId("start").onclick = start;
-byId("finish").onclick = finish;
+byId("finish").onclick = finishManually;
 byId("interrupt").onclick = interrupt;
+byId("pace").onchange = () => {
+  endCheck = null;
+  lastCheckAt = 0;
+};
 byId("end").onclick = () => {
   release();
   status("Microphone off");

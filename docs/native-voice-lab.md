@@ -3,7 +3,7 @@
 The lab runs **LFM3-Audio-2B** on this Windows laptop. Chrome streams
 16 kHz microphone audio to the model, which generates 24 kHz speech
 and reply text. The same session carries earlier turns. Automatic
-turns use local audio level and silence. An intentional interruption
+turns follow the selected reply timing. An intentional interruption
 clears scheduled audio and can cancel the response in the model.
 The web session is local, ephemeral and isolated from VANCE accounts,
 stored memory and tools. [Liquid model](https://huggingface.co/LiquidAI/LFM3-Audio-2B)
@@ -38,6 +38,76 @@ requests model cancellation when a reply is in progress. **End
 session** releases the microphone and clears the visible conversation.
 Keep the terminal running while using the page. Each launch prints
 a new private link.
+
+## Give mid-sentence pauses more room
+
+**More time to speak** waits for about 1.4 seconds of measured
+silence. **Quick replies** uses the earlier 0.8-second window.
+Change this in **Reply timing** while using the lab. **Finish turn**
+flushes the partially filled microphone frame before submitting.
+**Interrupt** clears playback immediately in both modes.
+
+The updated system instructions explicitly request interleaved
+text and audio from LFM3, a plain answer to a direct question, and
+room for the conversation to end. The speech model remains responsible
+for generating the answer and its delivery.
+
+In paired Chrome fake-microphone trials, a synthetic question
+with 1.08 seconds of inserted silence after “of” produced two turn submissions
+with **Quick replies** and one with **More time to speak**. The
+patient run answered Paris in a single reply. It still appended
+a generic follow-up. A separate browser interruption stopped two
+scheduled sources and scheduled zero more over the following 750 ms.
+A manual **Finish turn** sent a 938-byte partial frame and still
+produced one correct answer. These are synthetic microphone and
+browser playback events. The fixtures and screenshots are in
+`.vance/smart-turn`. All 80 existing voice synthesis, interruption,
+render grading and endpoint tests passed.
+
+### Optional learned timing
+
+The lab can run Pipecat Smart Turn v3.2 on the CPU beside
+LFM3. During a pause it estimates whether a captured turn sounds
+complete. A local Vosk check also has to agree before VANCE can reply
+early. This catches an unfinished phrase that the audio model scores
+too confidently. The timing models see up to eight seconds of the
+current utterance in memory. They return a suggestion and have no
+access to conversation, connected apps or action authority.
+[Smart Turn source](https://github.com/pipecat-ai/smart-turn)
+· [Published checkpoint](https://huggingface.co/pipecat-ai/smart-turn-v3/blob/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx).
+
+With the model enabled and **More time to speak** selected, the
+first check follows four quiet 100 ms frames. The browser accepts
+a matching positive result on the next quiet frame and retires
+pending checks when speech resumes. The 1.4-second fallback gives
+an upper limit to its wait. Only one bounded check can run per
+session at a time.
+
+The audio model scored “What is the capital of” between 0.96 and
+0.99 complete in standalone synthetic tests. The Vosk phrase
+check rejected that prefix while accepting the full question.
+The combined check took 2.2–4.8 seconds for those short clips on
+the active laptop in later trials. Several Chrome checks arrived
+after the turn had ended. The standard lab launch uses the tested
+silence settings. Learned timing remains an optional experiment
+and uses an English recognition asset. Independent listening,
+acoustic echo and other languages remain open.
+
+For a fresh setup, install the three optional versions into the
+ignored lab directory and download the published model to
+`.vance/smart-turn/smart-turn-v3.2-cpu.onnx`. Its verified
+SHA-256 is `2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f`.
+The launch uses the existing Vosk asset and voice lab Python.
+
+```powershell
+.venv/Scripts/python.exe -m pip install --only-binary=:all: --target .vance/smart-turn/dependencies onnxruntime==1.32.0 transformers==5.24.0 numpy==2.4.6
+$env:PYTHONPATH = 'prototype;.vance/smart-turn/dependencies'
+& $python -u ops/vance_native_voice_lab.py --server $server `
+  --model "$assets/LFM3-Audio-2B-Q4_K_M.gguf" `
+  --projector "$assets/mmproj-LFM3-Audio-2B-Q4_K_M.gguf" `
+  --turn-model .vance/smart-turn/smart-turn-v3.2-cpu.onnx `
+  --turn-asr .vance/assets/vosk-model-small-en-us-0.15
+```
 
 ## Verified November 23, 2026
 

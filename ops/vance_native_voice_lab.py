@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from functools import partial
@@ -17,6 +18,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 from websockets.sync.server import serve
 
+from native_voice_turn import SmartTurn, WINDOW_SAMPLES
 from probe_native_voice import local_model, open_session, send
 
 
@@ -48,8 +50,19 @@ def static(origin, connection, request):
     return response
 
 
-def relay_input(client, model, rate):
+def check_endpoint(client, detector, check, pcm):
+    try:
+        complete = detector.complete(pcm)
+    except Exception:
+        complete = False
+    with suppress(ConnectionClosed):
+        send(client, "end-check", check=check, complete=complete)
+
+
+def relay_input(client, model, rate, detector, pool):
     pending_samples = 0
+    recent = deque(maxlen=80)
+    assessment = None
     try:
         for message in client:
             if isinstance(message, bytes):
@@ -58,12 +71,22 @@ def relay_input(client, model, rate):
                 pending_samples += len(message) // 2
                 if pending_samples > 21 * rate:
                     break
+                if detector is not None:
+                    recent.append(message)
                 send(model, "input_audio_buffer.append", audio=base64.b64encode(message).decode("ascii"))
             elif message == "finish" and pending_samples:
                 send(model, "response.create")
                 pending_samples = 0
+                recent.clear()
             elif message == "interrupt":
                 send(model, "response.cancel")
+            elif detector is not None and message.startswith("end-check:"):
+                check = message.removeprefix("end-check:")
+                if not (1 <= len(check) <= 8 and check.isascii() and check.isdecimal()):
+                    break
+                if recent and (assessment is None or assessment.done()):
+                    pcm = b"".join(recent)[-2 * WINDOW_SAMPLES :]
+                    assessment = pool.submit(check_endpoint, client, detector, check, pcm)
             else:
                 break
     finally:
@@ -94,7 +117,7 @@ def relay_output(client, model):
                 client.send(pcm)
 
 
-def session(port, key, token, slot, client):
+def session(port, key, token, slot, detector, client):
     try:
         presented = client.recv(timeout=4)
     except (TimeoutError, ConnectionClosed):
@@ -115,13 +138,13 @@ def session(port, key, token, slot, client):
                 max_size=262144,
                 proxy=None,
             ) as model,
-            ThreadPoolExecutor(1) as pool,
+            ThreadPoolExecutor(1 if detector is None else 2) as pool,
         ):
             input_rate, output_rate = open_session(model)
             if input_rate != 16000:
                 raise ValueError("lab-capture-requires-16-khz")
-            send(client, "ready", rate=output_rate)
-            forward = pool.submit(relay_input, client, model, input_rate)
+            send(client, "ready", rate=output_rate, smart_turn=detector is not None)
+            forward = pool.submit(relay_input, client, model, input_rate, detector, pool)
             try:
                 relay_output(client, model)
             finally:
@@ -140,7 +163,14 @@ def main():
     parser.add_argument("--server", type=Path, required=True)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--projector", type=Path, required=True)
+    parser.add_argument("--turn-model", type=Path, help="Local Pipecat Smart Turn v3.2 CPU ONNX checkpoint")
+    parser.add_argument(
+        "--turn-asr", type=Path, help="Local Vosk English model for the unfinished phrase check"
+    )
     args = parser.parse_args()
+    if (args.turn_model is None) != (args.turn_asr is None):
+        parser.error("--turn-model and --turn-asr are used together")
+    detector = SmartTurn(args.turn_model, args.turn_asr) if args.turn_model is not None else None
     token = secrets.token_urlsafe(24)
     with TemporaryDirectory(prefix="vance-voice-lab-") as temporary:
         with (
@@ -154,7 +184,7 @@ def main():
             listener.listen()
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
             with serve(
-                partial(session, port, key, token, Lock()),
+                partial(session, port, key, token, Lock(), detector),
                 sock=listener,
                 origins=[origin],
                 process_request=partial(static, origin),
