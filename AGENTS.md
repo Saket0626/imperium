@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest local call device evidence in docs/speech-pipeline-timing.md.
+  Use the tracked CPU/Vulkan replay to grade complete received words and
+  the exact Calendar receipt. Owner disabled, $0.
+
 - Latest device comparison in docs/local-model-device.md. Use the tracked
   signed post-approval benchmark with separate validated synthetic seeds.
   Vulkan improved warm reply time and took longer to validate after launch.

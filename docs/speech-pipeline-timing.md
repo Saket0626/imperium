@@ -1,5 +1,69 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Measure complete opening words in a matched local call
+
+`ops/benchmark_phone_devices.py` gives the same signed Calendar call and
+the same synthetic 8 kHz μ-law input to CPU and Intel Vulkan in CPU,
+Vulkan, Vulkan, CPU order. Each launch restores its device's validated
+startup snapshot and primes the voice catalog. The replay uses Vosk and
+Windows SAPI with production trailing-padding trim. It interrupts the
+Thursday review, applies the Friday correction, waits for exact approval,
+asks a clock question during a held verification read, and receives the
+matching fixture text. The driver checks one verified Calendar write and
+two clear submissions per call.
+
+The grade uses a separate decoder on the audio packets received by the
+local client. An exact opening phrase must match before the driver reports
+the arrival time of the packet containing the end of the first word. The
+caller signal end is estimated from the input waveform. The progress cue
+uses the fixture verification start. The interrupted original review keeps
+its own opening result. A clear can arrive before the opening is complete.
+These measurements cover digital receive timing. A physical listener and
+the live carrier still need direct verification.
+
+| Received complete first word | CPU median / p95 | Vulkan median / p95 | Samples per device |
+| --- | ---: | ---: | ---: |
+| Corrected Calendar review | 1,210 / 1,233 ms | 1,210 / 1,218 ms | 2 |
+| Progress after verification started | 2,547 / 2,578 ms | 2,625 / 2,703 ms | 2 |
+| Clock question during verification | 1,085 / 1,100 ms | 1,132 / 1,132 ms | 2 |
+| Saved verified status | 9,855 / 10,082 ms | 8,870 / 8,878 ms | 2 |
+
+All four calls booked the exact Friday event from 3 to 4 p.m. Central and
+issued the same matching fixture text. Both hardware paths used two model
+calls per replay. The interrupted original reviews produced first packets
+at 14.67–16.46 s on CPU and 12.80–12.99 s on Vulkan. Their short received
+prefixes did not pass the complete opening grade. Draft model time took
+13.85–15.56 s on CPU and 11.99–12.13 s on Vulkan. Saved-status model time
+took 8.34–8.67 s and 7.49–7.52 s, respectively. Endpoint waits ranged
+from 700 to 736 ms. Synthesis took 11–91 ms and the first local transport
+submission took 0.23–1.18 ms. Reading the saved receipt took 1.39–1.94 ms.
+The fixture deliberately held verification for 8.13–8.33 s.
+
+Estimated caller onset to clear submission was 826 / 833 ms on CPU and
+820 / 828 ms on Vulkan, median / p95 with four observations per device.
+Clear submission followed recognition by 0–16 ms. The clock word and
+the interruption samples still exceed the initial lab targets. The next
+timing check is whether an earlier reversible playback pause can preserve
+speech through echo and ordinary acknowledgments.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/post-review-model-context/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u ops/benchmark_phone_devices.py .vance/NEW-phone-device-words --cpu-seed .vance/current-owner-recipe-cache --vulkan-seed .vance/post-approval-vulkan-seed --vosk .vance/assets/vosk-model-small-en-us-0.15
+& $python -m unittest -q test_pilot_windows_phone_synth test_pilot_recognition_worker test_pilot_voice_endpoint test_pilot_voice_evaluation test_pilot_phone_echo test_pilot_voice_interruption test_pilot_voice_service
+& $python -m unittest -q -k streamed_calendar -k streamed_correction -k streamed_listen -k streamed_status test_pilot_bandwidth_voice.BandwidthVoiceTests
+```
+
+Use the validated seeds from the [matched text comparison](local-model-device.md#compare-the-same-conversation-after-an-approved-email).
+The raw stage report and four closed-listener records are under
+`.vance/phone-devices-first-words`. The p95 uses nearest rank and equals the
+sample maximum in this replay. All 184 related packaged tests passed,
+including 17 signed voice cases. The driver passed lint, typing, format,
+compilation and dependency checks. Protected owner files and the journal
+matched their hashes. Owner runtime disabled, $0.
+
 ## Release phone speech when decoding catches up
 
 The streamed phone host now rechecks the endpoint when recognition reaches

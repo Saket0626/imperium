@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — grade the first complete word in a local call
+
+- The tracked CPU/Vulkan replay uses matched signed 8 kHz input,
+  Vosk and Windows speech. All four calls corrected Thursday to Friday,
+  booked one exact 3–4 p.m. Central event and issued a matching text.
+- The median clock word took 1.085 s on CPU and 1.132 s on Vulkan. The
+  verified status word fell from 9.855 to 8.870 s. Clears took about
+  0.82 s from caller onset and 0–16 ms after recognition was ready.
+- All 184 related packaged tests passed and four model listeners closed.
+  Owner runtime disabled, $0. Physical audio and live handset acceptance
+  remain open.
+  See [local call evidence](docs/speech-pipeline-timing.md#measure-complete-opening-words-in-a-matched-local-call).
+
 ## Active increment — compare pinned devices after an approved email
 
 - The tracked benchmark ran two CPU and two Intel Vulkan launches with
