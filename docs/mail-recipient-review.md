@@ -1,5 +1,55 @@
 # Recipient evidence for standing mail grants
 
+## Carry an open email recipient question from a call to text
+
+An authenticated caller can say “text me instead” after VANCE asks which
+recipient they meant. VANCE texts that question through the configured
+owner route. It keeps the original email request, contact revisions and
+question deadline. If Bandwidth SMS would alter a name or split the list
+across messages, the text asks for the exact address. A reply naming one
+of the omitted options triggers an address read-back.
+
+An answer needs the same authenticated text route and a recorded delivery
+no later than the answer's provider timestamp and intake. A delayed callback
+cannot turn an earlier answer into a choice. A fresh answer can resume the
+same question after the wait notice. Changed contacts, superseded context
+and expired questions no longer qualify. If delivery comes after expiry
+while the call is waiting, VANCE asks for the email request again and keeps
+the call open. Untimed SMS cannot carry a recipient answer for this handoff.
+
+The selection reopens the draft for separate exact review. An explicit
+subject and body survive the move between channels. Signed Bandwidth Gather
+and RCS tests verified one Gmail fixture send after approval. Signed
+streaming voice and SMS tests did the same without a playback receipt.
+Both inspected the exact recipient, subject and body in fixture Sent.
+The previous `44e4024` wheel sent a generic handoff and dropped the pending
+recipient question in both a direct test and a delayed-answer test.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/mail-recipient-carrier-handoff
+$wheel = (Get-Item .vance/wheels/mail-recipient-carrier-handoff/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k handoff test_pilot_bandwidth_voice
+& $python -m unittest -q -k mail_recipient_handoff test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_rbm test_pilot_draft_review test_pilot_messages test_pilot_bandwidth_integration test_pilot_voice_service test_pilot_local_voice test_pilot_context_handoff test_pilot_google_review test_pilot_privacy test_pilot_profiles test_pilot_profile_threads test_pilot_voice
+```
+
+All 500 distinct packaged tests passed, including 40 carrier handoff cases.
+The nine focused cases passed in each of three repeat runs. All 160 packaged
+runtime files match the source. Lint, formatting, compilation, dependency
+checks and typing for six changed modules passed.
+Both the previous and current `engine.py` report the same mypy error at
+the existing `isinstance` call on line 85.
+
+The isolated runs used simulated carrier and Google responses. No handset
+delivery, physical speech playback or live Google write was tested. The
+owner task stayed disabled and spending was $0. Bandwidth still needs to
+diagnose free outbound SMS authorization using the saved 403 correlation.
+After transport is available, repeat the handoff on an approved live call
+and match the incoming and outgoing evidence with what the owner received.
+
 ## Ground generated subjects in the email request
 
 `vance-mail-subject-v1` adds a host instruction when the current turn is a

@@ -20,13 +20,14 @@ from .policy import (
 )
 from .profiles import render_event
 from .provider_time import parse_provider_time
-from .store import bandwidth_sms_parts, encode, identity, utc
+from .store import Store, bandwidth_sms_parts, encode, identity, utc
 
 
 CONFIRMATION_NEEDED = "mail-contact-needs-confirmation"
 CONFIRMATION_REPLY = "I couldn't confirm the recipient against your saved contact. Please check the address and repeat the request."
 ANSWER_UNAVAILABLE = "mail-recipient-answer-unavailable"
 ANSWER_REPLY = "I couldn't match that answer to the current recipient question. Please repeat the email request with the full name or exact address."
+HANDOFF_WAIT_REPLY = "The recipient question was still on its way. Please reply after it arrives."
 _QUESTION_SECONDS = 900
 _VOICE_QUESTION = "voice-mail-recipient-question"
 _ANSWER_INTRO = re.compile(r"^(?:please\s+use|use|i\s+mean|i\s+meant)\s+", re.IGNORECASE)
@@ -42,12 +43,16 @@ class RecipientAmbiguity(ProviderError):
     def presentation(self):
         return {"mail_recipient_question": {"name": self.name, "choices": self.revisions}}
 
-    def question(self, preferences, *, channel="sms"):
+    def question(self, preferences, *, channel="sms", handoff=False):
         if self.choices:
-            return render_event(
+            reply = render_event(
                 "mail_recipient_choices", " or ".join(self.choices) + "?", preferences, channel
             )
-        return render_event("mail_recipient_address", self.name + "?", preferences, channel)
+        else:
+            reply = render_event("mail_recipient_address", self.name + "?", preferences, channel)
+        if handoff:
+            reply += ' Say "text me instead" to answer by text, or repeat the email request with the full name or address.'
+        return reply
 
 
 def _alias(alias):
@@ -191,12 +196,15 @@ class RecipientAnswer:
     address: str
     contact: dict[str, str]
     question_binding: str | None
+    handoff_sources: tuple[str, ...] = ()
 
     def digest(self, *, spoken=False):
         fields = asdict(self)
         if not spoken:
             # Existing text reservations already bind their route in the conversation task.
             fields.pop("question_binding")
+        if not self.handoff_sources:
+            fields.pop("handoff_sources")
         return hashlib.sha256(encode(fields).encode()).hexdigest()
 
     def literals(self):
@@ -236,9 +244,13 @@ class RecipientReadback:
     choices: dict[str, str]
     aliases: tuple[str, ...]
     question_binding: str | None
+    handoff_sources: tuple[str, ...] = ()
 
     def digest(self, *, spoken=False):
-        return hashlib.sha256(encode({"readback": asdict(self), "spoken": spoken}).encode()).hexdigest()
+        fields = asdict(self)
+        if not self.handoff_sources:
+            fields.pop("handoff_sources")
+        return hashlib.sha256(encode({"readback": fields, "spoken": spoken}).encode()).hexdigest()
 
     def presentation(self):
         return {
@@ -248,12 +260,15 @@ class RecipientReadback:
                 "original_event": self.original_event,
                 "original_digest": self.original_digest,
                 "original_binding": self.question_binding,
+                **({"handoff_sources": self.handoff_sources} if self.handoff_sources else {}),
             }
         }
 
-    def question(self, preferences, *, channel="sms"):
+    def question(self, preferences, *, channel="sms", handoff=False):
         again = render_event("mail_recipient_repeat", preferences=preferences, channel=channel)
-        return again + RecipientAmbiguity(self.name, self.aliases).question(preferences, channel=channel)
+        return again + RecipientAmbiguity(self.name, self.aliases).question(
+            preferences, channel=channel, handoff=handoff
+        )
 
 
 def _needs_readback(key, cue, options):
@@ -265,7 +280,7 @@ def _needs_readback(key, cue, options):
     return any(SequenceMatcher(None, key, alias).ratio() >= 0.74 for alias in options["choices"])
 
 
-def _readback(db, account_id, original, options, question_binding, now):
+def _readback(db, account_id, original, options, question_binding, now, *, handoff_sources=()):
     choices = options["choices"]
     aliases = []
     for alias, revision in choices.items():
@@ -284,6 +299,7 @@ def _readback(db, account_id, original, options, question_binding, now):
         choices,
         tuple(aliases),
         question_binding,
+        handoff_sources,
     )
 
 
@@ -304,6 +320,130 @@ def mark_voice_question_played(db, account_id, event_id, now):
         "UPDATE activity SET detail=json_set(detail,'$.played_at',?) WHERE account_id=? AND task_id=? AND event=?",
         (now, account_id, event_id, _VOICE_QUESTION),
     )
+
+
+def _voice_question(db, account_id, event_id):
+    row = db.execute(
+        "SELECT detail FROM activity WHERE account_id=? AND task_id=? AND event=? ORDER BY id DESC LIMIT 1",
+        (account_id, event_id, _VOICE_QUESTION),
+    ).fetchone()
+    return json.loads(row["detail"]) if row else None
+
+
+def mail_handoff_event(db, account_id, event_id):
+    from .calendar_plan import _prior_owner_turn, source_turn
+
+    source = source_turn(db, account_id, event_id)
+    previous = _prior_owner_turn(db, account_id, source) if source else None
+    if previous is None:
+        return None
+    prior = Store.mail_handoff_task(db, account_id, previous["event_id"])
+    if prior is not None:
+        return json.loads(prior["mail_handoff"])["event_id"]
+    return previous["event_id"] if _voice_question(db, account_id, previous["event_id"]) else None
+
+
+def _mail_handoff_source(db, account_id, event_id, now):
+    from .calendar_plan import source_turn
+    from .presence import current_db
+
+    asked = _voice_question(db, account_id, event_id)
+    question = source_turn(db, account_id, event_id)
+    epoch = db.execute(
+        "SELECT a.epoch FROM accounts a LEFT JOIN google_connection_changes g ON g.account_id=a.id "
+        "WHERE a.id=? AND a.enabled=1 AND g.account_id IS NULL",
+        (account_id,),
+    ).fetchone()
+    if (
+        asked is None
+        or question is None
+        or epoch is None
+        or asked["epoch"] != epoch[0]
+        or not current_db(db, account_id, event_id)
+    ):
+        return None
+    options = asked["options"]
+    if any(not current_db(db, account_id, event) for event in options.get("handoff_sources", ())):
+        return None
+    original = question
+    if original_event := options.get("original_event"):
+        original = source_turn(db, account_id, original_event)
+        if (
+            original is None
+            or original["id"] >= question["id"]
+            or hashlib.sha256(original["content"].encode()).hexdigest() != options.get("original_digest")
+            or not current_db(db, account_id, original_event)
+        ):
+            return None
+    deadline = original["created"] + _QUESTION_SECONDS
+    if not original["created"] <= question["created"] <= now < deadline:
+        return None
+    try:
+        original_question = _readback(db, account_id, original, options, options.get("original_binding"), now)
+    except ProviderError:
+        return None
+    return original, options, original_question, deadline
+
+
+def mail_handoff_draft(db, account_id, event_id, preferences, now, binding):
+    source = _mail_handoff_source(db, account_id, event_id, now)
+    if source is None:
+        return None
+    _, options, question, deadline = source
+    if question.question_binding is not None and question.question_binding != binding:
+        return None
+    reply = RecipientAmbiguity(question.name, question.aliases).question(preferences)
+    use_aliases = bool(question.aliases)
+    if binding is None and bandwidth_sms_parts(reply) != [reply]:
+        reply = render_event("mail_recipient_handoff_address", preferences=preferences)
+        use_aliases = False
+    proof = {
+        "event_id": event_id,
+        "source_digest": question.original_digest,
+        "options_digest": hashlib.sha256(encode(options).encode()).hexdigest(),
+        "reply_digest": hashlib.sha256(reply.encode()).hexdigest(),
+        "use_aliases": use_aliases,
+    }
+    return proof, reply, deadline
+
+
+def mail_handoff_current(db, account_id, proof, reply, now):
+    source = _mail_handoff_source(db, account_id, proof["event_id"], now)
+    return bool(
+        source
+        and type(reply) is str
+        and proof["source_digest"] == source[2].original_digest
+        and proof["options_digest"] == hashlib.sha256(encode(source[1]).encode()).hexdigest()
+        and proof["reply_digest"] == hashlib.sha256(reply.encode()).hexdigest()
+    )
+
+
+class MailHandoffBeforeDelivery(ProviderError):
+    def __init__(self, event, task_id, expires):
+        super().__init__("mail-recipient-handoff-awaiting-delivery")
+        self.proof = {"event": event, "task_id": task_id, "expires": expires}
+
+
+def _preceding_mail_handoff(db, account_id, previous):
+    event = previous["event_id"]
+    handoff = Store.mail_handoff_task(db, account_id, event)
+    if handoff is not None:
+        return event, handoff
+    prior = db.execute(
+        "SELECT json_extract(t.result,'$.presentation.mail_recipient_retry') AS proof FROM tasks t "
+        "JOIN accounts a ON a.id=t.account_id AND a.epoch=t.epoch WHERE t.account_id=? AND t.id=? "
+        "AND t.kind='conversation' AND t.state='verified' "
+        "AND json_type(t.result,'$.presentation.mail_recipient_retry')='object'",
+        (account_id, identity(account_id, "conversation", event)),
+    ).fetchone()
+    if prior:
+        from .presence import current_db
+
+        proof = json.loads(prior["proof"])
+        handoff = Store.mail_handoff_task(db, account_id, proof["event"])
+        if handoff and handoff["id"] == proof["task_id"] and current_db(db, account_id, event):
+            return proof["event"], handoff
+    return None, None
 
 
 def _voice_question_played(db, account_id, question_event, answer_event, proof, answer_at, *, spoken):
@@ -370,6 +510,8 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
     previous = _prior_owner_turn(db, account_id, source) if source else None
     if previous is None:
         return None
+    prior_at = previous["created"]
+    handoff_event, handoff = _preceding_mail_handoff(db, account_id, previous)
     question = identity(account_id, "conversation", previous["event_id"])
     row = db.execute(
         "SELECT result,epoch,json_extract(args,'$.messages_binding') AS binding FROM tasks "
@@ -378,14 +520,16 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
         (account_id, question),
     ).fetchone()
     voice = None
-    if row is None:
-        asked = db.execute(
-            "SELECT detail FROM activity WHERE account_id=? AND task_id=? AND event=? ORDER BY id DESC LIMIT 1",
-            (account_id, previous["event_id"], _VOICE_QUESTION),
-        ).fetchone()
+    if handoff is not None:
+        proof = json.loads(handoff["mail_handoff"])
+        asked = _voice_question(db, account_id, proof["event_id"])
         if asked is None:
+            raise ProviderError(ANSWER_UNAVAILABLE)
+        options, epoch, question_binding = asked["options"], asked["epoch"], handoff["binding"]
+    elif row is None:
+        voice = _voice_question(db, account_id, previous["event_id"])
+        if voice is None:
             return None
-        voice = json.loads(asked["detail"])
         options, epoch, question_binding = voice["options"], voice["epoch"], None
     else:
         result = json.loads(row["result"])
@@ -398,6 +542,14 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
     repeat = address is None and choice is None and _needs_readback(key, cue, options)
     if address is None and choice is None and not repeat:
         return None
+    if handoff is not None:
+        if not handoff["current"] or not mail_handoff_current(db, account_id, proof, handoff["body"], now):
+            raise ProviderError(ANSWER_UNAVAILABLE)
+        previous = source_turn(db, account_id, proof["event_id"])
+        if previous is None:
+            raise ProviderError(ANSWER_UNAVAILABLE)
+        if not proof["use_aliases"]:
+            repeat, choice, options = address is None, None, {**options, "choices": {}}
     original = previous
     original_binding = question_binding
     if original_event := options.get("original_event"):
@@ -409,9 +561,10 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
             or not current_db(db, account_id, original_event)
         ):
             raise ProviderError(ANSWER_UNAVAILABLE)
-        original_binding = options.get("original_binding")
+        original_binding = question_binding if handoff is not None else options.get("original_binding")
     if (
         epoch != account["epoch"]
+        or not prior_at <= source["created"]
         or not previous["created"] <= source["created"] <= now < original["created"] + _QUESTION_SECONDS
         or not current_db(db, account_id, previous["event_id"])
         or not current_db(db, account_id, event_id)
@@ -420,7 +573,25 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
         raise ProviderError(ANSWER_UNAVAILABLE)
     provider_time = source["provider_time"]
     answer_at = source["created"] if provider_time is None else min(source["created"], provider_time)
-    if voice is not None:
+    handoff_sources = tuple(options.get("handoff_sources", ()))
+    if any(not current_db(db, account_id, event) for event in handoff_sources):
+        raise ProviderError(ANSWER_UNAVAILABLE)
+    if handoff is not None:
+        if (
+            spoken
+            or binding != question_binding
+            or not current_db(db, account_id, handoff_event)
+            or not current_db(db, account_id, handoff["id"])
+        ):
+            raise ProviderError(ANSWER_UNAVAILABLE)
+        retrieved = parse_provider_time(handoff["retrieved"])
+        observed = handoff["state"] == "delivered" and retrieved is not None and retrieved <= answer_at
+        if not observed and handoff["state"] in {"waiting", "running", "submitted", "uncertain", "delivered"}:
+            raise MailHandoffBeforeDelivery(
+                handoff_event, handoff["id"], original["created"] + _QUESTION_SECONDS
+            )
+        handoff_sources += (previous["event_id"], handoff_event, handoff["id"])
+    elif voice is not None:
         observed = _voice_question_played(
             db, account_id, previous["event_id"], event_id, voice, answer_at, spoken=spoken
         )
@@ -438,7 +609,9 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
     if not observed:
         raise ProviderError(ANSWER_UNAVAILABLE)
     if repeat:
-        return _readback(db, account_id, original, options, original_binding, now)
+        return _readback(
+            db, account_id, original, options, original_binding, now, handoff_sources=handoff_sources
+        )
     contact = {}
     if choice is not None:
         saved = db.execute(
@@ -452,13 +625,21 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
     if address is None or retarget_named_mail(original["content"], address) is None:
         raise ProviderError(ANSWER_UNAVAILABLE)
     return RecipientAnswer(
-        original["event_id"], event_id, original["content"], address, contact, original_binding
+        original["event_id"],
+        event_id,
+        original["content"],
+        address,
+        contact,
+        original_binding,
+        handoff_sources,
     )
 
 
 def capture_answer(db, account, event_id, text, binding, now, *, spoken=False):
     try:
         value = _answer(db, account, event_id, text, binding, now, spoken=spoken)
+    except MailHandoffBeforeDelivery as error:
+        return {"mail_recipient_answer": ANSWER_UNAVAILABLE, "mail_recipient_retry": error.proof}
     except ProviderError:
         return {"mail_recipient_answer": ANSWER_UNAVAILABLE}
     return {"mail_recipient_answer": value.digest(spoken=spoken)} if value else {}
@@ -500,6 +681,7 @@ def bind_answer(db, account_id, task_args, name, arguments, now, *, spoken=False
         raise ProviderError(ANSWER_UNAVAILABLE)
     return {
         "mail_answer_source": [answer.question_event, answer.answer_event],
+        **({"mail_handoff_sources": answer.handoff_sources} if answer.handoff_sources else {}),
         **({"mail_contact": answer.contact} if answer.contact else {}),
     }
 
@@ -548,10 +730,14 @@ def bind(db, account_id, event_id, operation, arguments, contact, now, *, revisi
 
 
 def current(db, account_id, args, now):
+    from .presence import current_db
+
     if (events := args.get("mail_answer_source")) and db.execute(
         "SELECT COUNT(*) FROM messages WHERE account_id=? AND event_id IN (?,?) AND role='user'",
         (account_id, *events),
     ).fetchone()[0] != 2:
+        return False
+    if any(not current_db(db, account_id, event) for event in args.get("mail_handoff_sources", ())):
         return False
     if "mail_contact" not in args:
         return True

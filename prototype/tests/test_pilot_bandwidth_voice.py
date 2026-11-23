@@ -28,6 +28,7 @@ from xml.etree import ElementTree as ET
 
 from cryptography.fernet import Fernet
 
+from imperium.pilot import contacts
 from imperium.pilot.bandwidth import BandwidthAdapter
 from imperium.pilot.bandwidth_media import BandwidthMediaError, BandwidthMediaOffer
 from imperium.pilot.bandwidth_speech_host import (
@@ -4005,7 +4006,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(status, "200 OK")
         return ET.fromstring(reply).find("Gather")
 
-    def stream_calendar_question_to_text(self, request):
+    def stream_question_to_text(self, request):
         decoder = SpeechFixture({b"\xa0": request, b"\x92": "Text me instead."})
         spoken = []
 
@@ -4045,7 +4046,7 @@ class BandwidthVoiceTests(unittest.TestCase):
 
     def test_stream_calendar_guest_handoff_preserves_the_draft_and_requires_approval(self):
         http, request = self.calendar_guest_voice_request()
-        self.stream_calendar_question_to_text(request)
+        self.stream_question_to_text(request)
         self.drain()
         [handoff] = self.payloads
         self.assertEqual(
@@ -4087,6 +4088,213 @@ class BandwidthVoiceTests(unittest.TestCase):
             [attendee["email"] for attendee in event["attendees"]], ["joe@example.test", "lee@example.test"]
         )
         self.assertEqual(http.create_count, 1)
+
+    def gather_mail_recipient_handoff(self):
+        http = self.calendar_fixture()
+        self.pilot.daily_model_calls = 0
+        contacts.save(self.store, "owner", "Alex Chen", "alex.chen@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "alex.rivera@example.test")
+        texts = self.rcs_review_route()
+        self.gather_calendar_handoff(
+            'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        )
+        return http, texts
+
+    def test_gather_mail_recipient_handoff_delivers_the_pending_question_and_exact_review(self):
+        http, texts = self.gather_mail_recipient_handoff()
+        self.drain()
+        [question] = texts
+        self.assertIn("Alex Chen", question["text"])
+        self.assertIn("Alex Rivera", question["text"])
+        self.now += 1
+        self.rcs_review_delivery(texts, 0)
+        self.now += 1
+        self.rcs_text("recipient", "Please use Alex Rivera")
+        self.drain()
+        [action] = self.actions()
+        saved = self.store.task(action["id"])
+        self.assertEqual(saved["state"], "proposed")
+        self.assertEqual(
+            saved["args"]["arguments"],
+            {
+                "to": "alex.rivera@example.test",
+                "subject": "Arrival",
+                "body": "Ten minutes late.",
+            },
+        )
+        self.assertEqual(http.calls, [])
+        self.assertEqual(self.model.contexts, [])
+        self.rcs_review_delivery(texts, 1)
+        self.now += 1
+        self.rcs_approve("approval", action["id"])
+        self.drain()
+        self.assertEqual(http.send_count, 1)
+        self.assertEqual(self.store.task(action["id"])["state"], "verified")
+        sent = http.parsed("sent1")
+        self.assertEqual(str(sent["To"]), "alex.rivera@example.test")
+        self.assertEqual(str(sent["Subject"]), "Arrival")
+        self.assertEqual(sent.get_content().rstrip("\r\n"), "Ten minutes late.")
+
+    def test_gather_mail_recipient_handoff_cannot_bind_an_early_or_wrong_route_answer(self):
+        http, texts = self.gather_mail_recipient_handoff()
+        self.drain()
+        self.now += 1
+        self.rcs_text("early-recipient", "Alex Rivera")
+        self.now += 1
+        self.rcs_review_delivery(texts, 0)
+        self.drain()
+        self.assertEqual(self.actions(), [])
+        self.assertIn("after it arrives", texts[-1]["text"])
+        self.now += 1
+        self.sms("Alex Rivera", "wrong-route-answer")
+        self.drain()
+        saved = self.store.task(identity("owner", "conversation", "wrong-route-answer"))["result"]
+        self.assertIn("repeat the email request", saved["reply"])
+        self.assertEqual(self.actions(), [])
+        self.assertEqual((http.calls, self.model.contexts), ([], []))
+
+    def test_gather_mail_recipient_handoff_requires_a_fresh_answer_after_delivery(self):
+        http, texts = self.gather_mail_recipient_handoff()
+        self.drain()
+        early = self.now
+        self.now += 1
+        self.rcs_review_delivery(texts, 0)
+        self.now += 1
+        self.rcs_text("carrier-held-recipient", "Alex Chen", sent_at=early)
+        self.drain()
+        self.assertEqual(self.actions(), [])
+        self.assertIn("after it arrives", texts[-1]["text"])
+        self.now += 1
+        self.rcs_text("fresh-recipient", "Alex Rivera, please")
+        self.drain()
+        [action] = self.actions()
+        saved = self.store.task(action["id"])
+        self.assertEqual(saved["state"], "proposed")
+        self.assertEqual(saved["args"]["arguments"]["to"], "alex.rivera@example.test")
+        self.assertEqual((http.calls, self.model.contexts), ([], []))
+
+    def test_gather_mail_recipient_handoff_skips_a_contact_changed_before_send(self):
+        http, texts = self.gather_mail_recipient_handoff()
+        contacts.save(self.store, "owner", "Alex Rivera", "changed@example.test")
+        self.drain()
+        self.assertEqual((texts, self.actions(), http.calls, self.model.contexts), ([], [], [], []))
+
+    def test_gather_mail_recipient_handoff_checks_contact_changes_after_delivery(self):
+        http, texts = self.gather_mail_recipient_handoff()
+        self.drain()
+        self.now += 1
+        self.rcs_review_delivery(texts, 0)
+        self.assertTrue(contacts.remove(self.store, "owner", "Alex Chen"))
+        self.now += 1
+        self.rcs_text("answer-with-stale-contact", "Alex Rivera")
+        self.drain()
+        self.assertIn("repeat the email request", texts[-1]["text"])
+        self.assertEqual((self.actions(), http.calls, self.model.contexts), ([], [], []))
+
+    def test_gather_mail_recipient_handoff_late_delivery_keeps_the_call_open(self):
+        http = self.calendar_fixture()
+        self.pilot.daily_model_calls = 0
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        self.runtime.max_call_seconds = self.runtime.adapter.max_call_seconds = 1200
+        contacts.save(self.store, "owner", "Alex Chen", "alex.chen@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "alex.rivera@example.test")
+        watch = self.gather_calendar_handoff(
+            'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."',
+            delay_after_question=898,
+        )
+        self.assertTrue(watch.attrib["gatherUrl"].endswith("handoff=1"))
+        self.assertTrue(self.pilot.run_once())
+        [handoff] = self.payloads
+        self.now += 2
+        self.deliver(0)
+        self.assertEqual(self.store.task(handoff["tag"])["state"], "delivered")
+        status, reply = self.follow(watch, text="Speech timeout elapsed before transcription", digits="")
+        self.assertEqual(status, "200 OK")
+        resumed = ET.fromstring(reply).find("Gather")
+        self.assertIsNotNone(resumed, reply)
+        self.assertIn("repeat the email request", resumed.findtext("SpeakSentence"))
+        self.assertNotIn("handoff=1", resumed.attrib["gatherUrl"])
+        self.assertEqual((self.actions(), http.calls, self.model.contexts), ([], [], []))
+
+    def test_gather_mail_recipient_handoff_allows_an_unrelated_question_after_expiry(self):
+        http, texts = self.gather_mail_recipient_handoff()
+        self.drain()
+        self.now += 1
+        self.rcs_review_delivery(texts, 0)
+        self.now += 900
+        self.pilot.daily_model_calls = 1
+        self.model.plan = {"reply": "A kestrel is a small falcon.", "action": None}
+        self.rcs_text("ordinary-question", "What is a kestrel?")
+        self.drain()
+        self.assertIn("small falcon", texts[-1]["text"])
+        self.assertEqual((self.actions(), http.calls, len(self.model.contexts)), ([], [], 1))
+
+    def test_gather_mail_recipient_handoff_asks_for_an_address_when_sms_changes_a_name(self):
+        http = self.calendar_fixture()
+        self.pilot.daily_model_calls = 0
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        contacts.save(self.store, "owner", "Alex Muñoz", "alex.munoz@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "alex.rivera@example.test")
+        self.gather_calendar_handoff(
+            'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        )
+        self.drain()
+        [handoff] = self.payloads
+        self.assertIn("exact email address", handoff["text"])
+        self.now += 1
+        self.deliver(0)
+        self.now += 1
+        self.sms("Alex Rivera", "hidden-alias-answer")
+        self.drain()
+        self.assertEqual(self.actions(), [])
+        self.assertIn("email address", self.payloads[-1]["text"])
+        self.now += 1
+        self.deliver(1)
+        self.now += 1
+        self.sms("alex.rivera@example.test", "explicit-address-after-handoff")
+        self.drain()
+        [action] = self.actions()
+        saved = self.store.task(action["id"])
+        self.assertEqual(saved["state"], "proposed")
+        self.assertEqual(saved["args"]["arguments"]["to"], "alex.rivera@example.test")
+        self.assertIn(handoff["tag"], saved["args"]["mail_handoff_sources"])
+        self.assertEqual((http.calls, self.model.contexts), ([], []))
+
+    def test_stream_mail_recipient_handoff_uses_sms_delivery_without_assuming_playback(self):
+        http = self.calendar_fixture()
+        self.pilot.daily_model_calls = 0
+        self.pilot.sms_adapter.handoff_available = lambda _: True
+        contacts.save(self.store, "owner", "Alex Chen", "alex.chen@example.test")
+        contacts.save(self.store, "owner", "Alex Rivera", "alex.rivera@example.test")
+        self.stream_question_to_text(
+            'Draft an email to Alex with subject "Arrival" and body "Ten minutes late."'
+        )
+        self.drain()
+        [handoff] = self.payloads
+        self.assertIn("Alex Chen", handoff["text"])
+        self.assertIn("Alex Rivera", handoff["text"])
+        self.now += 1
+        self.deliver(0)
+        self.now += 1
+        self.sms("Use Alex Chen", "recipient-after-stream-handoff")
+        self.sms("Use Alex Chen", "recipient-after-stream-handoff")
+        self.drain()
+        [action] = self.actions()
+        saved = self.store.task(action["id"])
+        self.assertEqual(saved["state"], "proposed")
+        self.assertEqual(saved["args"]["arguments"]["to"], "alex.chen@example.test")
+        self.assertEqual((http.calls, self.model.contexts), ([], []))
+        self.now += 1
+        self.deliver(1)
+        self.now += 1
+        self.sms("APPROVE " + action["id"], "mail-approval-after-stream")
+        self.drain()
+        self.assertEqual(self.store.task(action["id"])["state"], "verified")
+        self.assertEqual(http.send_count, 1)
+        sent = http.parsed("sent1")
+        self.assertEqual(str(sent["To"]), "alex.chen@example.test")
+        self.assertEqual(str(sent["Subject"]), "Arrival")
+        self.assertEqual(sent.get_content().rstrip("\r\n"), "Ten minutes late.")
 
     def test_gather_calendar_guest_handoff_asks_again_after_an_early_answer(self):
         http, request = self.calendar_guest_voice_request()
@@ -4301,7 +4509,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         http = self.calendar_fixture()
         self.pilot.reasoner = None
         self.pilot.sms_adapter.handoff_available = lambda _: True
-        self.stream_calendar_question_to_text("Schedule Rehearsal tomorrow at three for one hour.")
+        self.stream_question_to_text("Schedule Rehearsal tomorrow at three for one hour.")
         self.drain()
         [handoff] = self.payloads
         self.assertEqual(handoff["text"], "Did you mean AM or PM for that Calendar request?")

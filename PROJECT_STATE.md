@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — transfer a phone recipient question to text
+
+- “Text me instead” moves the pending recipient question into the
+  configured authenticated text thread. A reply can resume only after
+  matching delivery and within the original question deadline.
+- Signed Gather to RCS and signed streaming voice to Bandwidth SMS each
+  reached one exact approved Gmail fixture send. Early and wrong-route
+  replies made no proposal. Contact changes withheld stale questions or
+  rejected the selection. A late delivery after expiry kept the call open.
+- All 500 targeted packaged tests passed. Nine focused tests passed three
+  repeat runs. The protected owner database and configuration hashes matched.
+- The owner task is disabled and spending was $0. Live Bandwidth outbound
+  authorization and a real call with matching handset follow-up remain open.
+  See [carrier recipient handoff](docs/mail-recipient-review.md#carry-an-open-email-recipient-question-from-a-call-to-text).
+
 ## Active increment — ground generated email subjects
 
 - Versioned guidance asks Qwen for a subject drawn from the actual draft.

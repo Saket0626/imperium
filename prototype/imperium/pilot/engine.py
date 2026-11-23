@@ -624,6 +624,13 @@ class Pilot:
         if "mail_recipient_answer" in task["args"]:
             if "gmail.send" not in self.model_capabilities(account_id):
                 return self._reply(task, contacts.ANSWER_REPLY)
+            if retry := task["args"].get("mail_recipient_retry"):
+                return self._reply(
+                    task,
+                    contacts.HANDOFF_WAIT_REPLY,
+                    presentation={"mail_recipient_retry": retry},
+                    reply_expires=retry["expires"],
+                )
             try:
                 with self.store.db() as db:
                     recipient = contacts.read_answer(db, account, task["args"], self.store.clock())

@@ -340,6 +340,11 @@ _EVENTS = {
         "robotic": "Which recipient, ",
         "friend": "Who should I email, ",
     },
+    "mail_recipient_handoff_address": {
+        "butler": "Please provide the exact email address for the draft we discussed.",
+        "robotic": "Reply with the exact email address for that draft.",
+        "friend": "What's the exact email address for the draft we discussed?",
+    },
     "mail_recipient_repeat": {
         "butler": "I could not confirm the recipient. ",
         "robotic": "Recipient unclear. ",
@@ -542,6 +547,11 @@ _EVENTS = {
         "butler": "The text was delivered. A fresh Calendar request is needed. We can continue on this call.",
         "robotic": "Text delivered. A fresh Calendar request is needed. We can continue here.",
         "friend": "The text was delivered. We'll need a fresh Calendar request. We can keep talking here.",
+    },
+    "text_handoff_recipient_unavailable": {
+        "butler": "The text was delivered. Please repeat the email request on this call or by text.",
+        "robotic": "Text delivered. Repeat the email request here or by text.",
+        "friend": "The text was delivered. Can you repeat the email request here or in the text thread?",
     },
     "text_handoff_unavailable": {
         "butler": "That text thread is unavailable at the moment. We can continue on this call.",

@@ -30,8 +30,8 @@ from .recognition import RecognitionError, RecognitionWorker
 from .revisions import spoken_correction
 from .sqlite_reads import scoped_readers
 from .store import (
-    VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION,
     VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE,
+    VOICE_HANDOFF_STALE_QUESTION_REPLIES,
     VOICE_HANDOFF_TTL,
 )
 from .voice_endpoint import EndpointPolicy
@@ -72,8 +72,8 @@ _HANDOFF_NOTICES = {
     "uncertain": "text_handoff_uncertain",
     "unavailable": "text_handoff_unavailable",
     "delivered-after-wait": "text_handoff_arrived",
-    VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION: "text_handoff_question_unavailable",
     VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE: "text_handoff_route_unavailable",
+    **VOICE_HANDOFF_STALE_QUESTION_REPLIES,
 }
 _CALLER_FIRST_AUDIO_GRACE = 1.2
 _BACKCHANNEL_CONTINUATION_GRACE = 1.85

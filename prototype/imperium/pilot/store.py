@@ -38,6 +38,11 @@ GOOGLE_RECHECK_LEASE = 60
 VOICE_HANDOFF_KEY = "voice-handoff:"
 VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE = "delivered-route-unavailable"
 VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION = "delivered-question-unavailable"
+VOICE_HANDOFF_DELIVERED_WITHOUT_RECIPIENT = "delivered-recipient-unavailable"
+VOICE_HANDOFF_STALE_QUESTION_REPLIES = {
+    VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION: "text_handoff_question_unavailable",
+    VOICE_HANDOFF_DELIVERED_WITHOUT_RECIPIENT: "text_handoff_recipient_unavailable",
+}
 APPROVAL_SECONDS = 600
 ACTION_EXPIRED_BEFORE_DISPATCH = "action-expired-before-dispatch"
 REVIEW_CONTACT_STALE = "review-contact-stale"
@@ -74,6 +79,18 @@ def review_delivery_parts(db, account_id, task_id):
         "WHERE account_id=? AND sms_review_action=?",
         (account_id, task_id),
     ).fetchall()
+
+
+def _handoff_question_current(db, account_id, args, now):
+    if proof := args.get("mail_handoff"):
+        from .contacts import mail_handoff_current
+
+        return mail_handoff_current(db, account_id, proof, args.get("body"), now)
+    if proof := args.get("calendar_handoff", args.get("calendar_guest_handoff")):
+        from .calendar_plan import calendar_handoff_current
+
+        return calendar_handoff_current(db, account_id, proof, now)
+    return True
 
 
 def pending_bandwidth_receipt_ids(db, account_id, operation, attempt):
@@ -1568,6 +1585,7 @@ class Store:
             calendar_handoff_deadline,
             calendar_handoff_draft,
         )
+        from .contacts import mail_handoff_draft, mail_handoff_event
         from .policy import contact_decision
         from .presence import alias, current_db
         from .profiles import render_event
@@ -1577,7 +1595,7 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             account = db.execute(
-                "SELECT preferences FROM accounts WHERE id=? AND enabled=1 AND provisioned=1",
+                "SELECT preferences,sms_provider FROM accounts WHERE id=? AND enabled=1 AND provisioned=1",
                 (account_id,),
             ).fetchone()
             turn = db.execute(
@@ -1605,6 +1623,17 @@ class Store:
                 )
             ):
                 question = None
+            mail = None
+            if (
+                question is None
+                and (event := mail_handoff_event(db, account_id, event_id))
+                and any(self._earlier_voice_handoff_events(db, account_id, event_id, question_event=event))
+            ):
+                if binding is None and account["sms_provider"] != "bandwidth":
+                    return None  # This SMS route supplies no authenticated inbound creation time.
+                mail = mail_handoff_draft(db, account_id, event, preferences, now, binding)
+                if mail is None:
+                    return None
             for earlier in self._earlier_voice_handoff_events(db, account_id, event_id):
                 original_id = identity(account_id, "sms", VOICE_HANDOFF_KEY + earlier[0])
                 original = self._voice_handoff_row(db, account_id, original_id)
@@ -1617,7 +1646,9 @@ class Store:
                 if (pending or state in {"submitted", "uncertain", "delivered"}) and (
                     original["current"] and current_db(db, account_id, original_id)
                 ):
-                    if json.loads(original["calendar_handoff"] or "null") != question:
+                    if json.loads(original["calendar_handoff"] or "null") != question or json.loads(
+                        original["mail_handoff"] or "null"
+                    ) != (mail[0] if mail else None):
                         if state != "delivered":
                             return None
                         break
@@ -1635,7 +1666,11 @@ class Store:
             )
             args = {"body": render_event(event, preferences=preferences), "voice_handoff": True}
             expires = now + VOICE_HANDOFF_TTL
-            if question:
+            if mail:
+                proof, body, deadline = mail
+                expires = min(expires, deadline)
+                args.update(body=body, mail_handoff=proof)
+            elif question:
                 deadline = calendar_handoff_deadline(db, account_id, question)
                 if deadline is None or deadline <= now:
                     return None
@@ -1678,6 +1713,7 @@ class Store:
             "json_extract(t.args,'$.messages_binding') AS binding,"
             "COALESCE(json_extract(t.args,'$.calendar_handoff'),"
             "json_extract(t.args,'$.calendar_guest_handoff')) AS calendar_handoff,"
+            "json_extract(t.args,'$.mail_handoff') AS mail_handoff,json_extract(t.args,'$.body') AS body,"
             "CASE WHEN json_extract(t.result,'$.delivery')='delivered' "
             "THEN json_extract(t.result,'$.retrieved_at') END AS retrieved "
             "FROM tasks t JOIN accounts a ON a.id=t.account_id WHERE t.id=? AND t.account_id=? "
@@ -1705,8 +1741,15 @@ class Store:
             return row
         return None
 
+    @staticmethod
+    def mail_handoff_task(db, account_id, event_id):
+        if event_id.startswith(("local-voice:", "voice:")):
+            row, _ = Store._voice_handoff_for_event(db, account_id, event_id)
+            if row and row["mail_handoff"]:
+                return row
+        return None
+
     def _voice_handoff_state(self, db, account_id, event_id, messages_current):
-        from .calendar_plan import calendar_handoff_current
         from .policy import contact_decision
         from .presence import current_db
 
@@ -1721,8 +1764,16 @@ class Store:
             return "unavailable"
         state, binding = row["state"], row["binding"]
         now = self.clock()
-        question = json.loads(row["calendar_handoff"] or "null")
-        question_unavailable = question and not calendar_handoff_current(db, account_id, question, now)
+        question_unavailable = not _handoff_question_current(
+            db,
+            account_id,
+            {
+                "calendar_handoff": json.loads(row["calendar_handoff"] or "null"),
+                "mail_handoff": json.loads(row["mail_handoff"] or "null"),
+                "body": row["body"],
+            },
+            now,
+        )
         if (state == "submitted" or (state == "running" and row["stage"] == "issuing")) and row[
             "expires"
         ] <= now:
@@ -1735,7 +1786,11 @@ class Store:
             ):
                 return "unavailable"
         if state == "delivered" and question_unavailable:
-            return VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION
+            return (
+                VOICE_HANDOFF_DELIVERED_WITHOUT_RECIPIENT
+                if row["mail_handoff"]
+                else VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION
+            )
         if (
             state == "delivered"
             and binding is not None
@@ -2465,11 +2520,8 @@ class Store:
                 return False
             if task["kind"] == "sms":
                 arguments = json.loads(row["args"])
-                if handoff := arguments.get("calendar_handoff", arguments.get("calendar_guest_handoff")):
-                    from .calendar_plan import calendar_handoff_current
-
-                    if not calendar_handoff_current(db, task["account_id"], handoff, self.clock()):
-                        return False
+                if not _handoff_question_current(db, task["account_id"], arguments, self.clock()):
+                    return False
                 return self._repair_review_current(db, task["account_id"], row)
             if task["kind"] != "action":
                 return True
@@ -2699,8 +2751,7 @@ class Store:
                 "t.sms_previous,t.stage,t.sms_review_action,t.expires,t.epoch,"
                 "json_extract(t.args,'$.mail_repair_review') AS mail_repair_review,"
                 "json_extract(t.args,'$.calendar_repair_review') AS calendar_repair_review,"
-                "COALESCE(json_extract(t.args,'$.calendar_handoff'),"
-                "json_extract(t.args,'$.calendar_guest_handoff')) AS calendar_handoff "
+                "t.args AS live_args "
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.id=? AND t.lease=? AND t.state='running' AND t.lease_until>? "
                 "AND a.enabled=1 AND a.epoch=t.epoch",
@@ -2716,13 +2767,10 @@ class Store:
             handoff = task["args"].get("voice_handoff")
             if handoff and not row["provisioned"]:
                 return {"allowed": False, "reason": "contact-revoked", "next_at": None}
-            if row["calendar_handoff"]:
-                from .calendar_plan import calendar_handoff_current
-
-                if not calendar_handoff_current(
-                    db, task["account_id"], json.loads(row["calendar_handoff"]), self.clock()
-                ):
-                    return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
+            if not _handoff_question_current(
+                db, task["account_id"], json.loads(row["live_args"]), self.clock()
+            ):
+                return {"allowed": False, "reason": "work-notice-stale", "next_at": None}
             from .privacy import blocked
 
             if blocked(db, task["account_id"], task["id"]):

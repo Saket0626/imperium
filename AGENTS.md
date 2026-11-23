@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest carrier recipient handoff evidence in docs/mail-recipient-review.md.
+  Carry the open question into the configured authenticated text thread.
+  Bind timed replies only after matching delivery and preserve exact approval.
+  Owner disabled, $0.
+
 - Latest generated mail subject evidence in docs/mail-recipient-review.md.
   Guide Qwen on recognized new email requests while preserving caller-supplied
   subjects, exact approval and the genuine reply contract. Owner disabled, $0.

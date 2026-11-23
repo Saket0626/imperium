@@ -14,8 +14,8 @@ from .profiles import (
     render_event,
 )
 from .store import (
-    VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION,
     VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE,
+    VOICE_HANDOFF_STALE_QUESTION_REPLIES,
     encode,
     utc,
 )
@@ -208,9 +208,9 @@ def respond(
             return "The text was delivered. We can continue there.", None
         if state == "uncertain":
             return render_event("text_handoff_uncertain", preferences=preferences, channel="voice"), None
-        if state == VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION:
+        if state in VOICE_HANDOFF_STALE_QUESTION_REPLIES:
             return render_event(
-                "text_handoff_question_unavailable", preferences=preferences, channel="voice"
+                VOICE_HANDOFF_STALE_QUESTION_REPLIES[state], preferences=preferences, channel="voice"
             ), None
         if state == VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE:
             return render_event(
@@ -415,6 +415,9 @@ def respond(
         return clarification(error), None
     mail_contact = None
     recipient = None
+    recipient_handoff = bool(carrier_provider) and (
+        account["sms_provider"] == "bandwidth" or account_id in pilot.messages
+    )
     captured_answer = intake.get("mail_recipient_answer")
     context_reduced = False
     if captured_answer is not None:
@@ -438,7 +441,7 @@ def respond(
                 raise ProviderError("voice-turn-interrupted")
             if timings is not None:
                 timings.update(recipient.presentation())
-            return recipient.question(preferences, channel="voice"), None
+            return recipient.question(preferences, channel="voice", handoff=recipient_handoff), None
         action = recipient.exact_action()
     if action is None:
         from .model_readiness import available, WAIT_REPLY
@@ -455,7 +458,7 @@ def respond(
                     raise ProviderError("voice-turn-interrupted")
                 if timings is not None:
                     timings.update(question.presentation())
-                return question.question(preferences, channel="voice"), None
+                return question.question(preferences, channel="voice", handoff=recipient_handoff), None
         if pilot.reasoner is None:
             return (
                 "Open conversation needs the local model. Company on habitat offers local routines and drafts.",
@@ -655,7 +658,7 @@ def respond(
             raise ProviderError("voice-turn-interrupted") from None
         if timings is not None:
             timings.update(question.presentation())
-        return question.question(preferences, channel="voice"), None
+        return question.question(preferences, channel="voice", handoff=recipient_handoff), None
     except ProviderError as error:
         if error.code == contacts.ANSWER_UNAVAILABLE:
             return contacts.ANSWER_REPLY, None
