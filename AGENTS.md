@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest recheck wait evidence in docs/current-work-status.md. Streaming
+  presents progress from a durable read-only job. Keep the current voice
+  scope and exact receipt at playback. Owner disabled, $0.
+
 - Latest spoken Google recheck evidence in docs/current-work-status.md.
   Authenticated voice recovers the exact saved effect through the same
   read-only provider path. An existing text notice can use the updated

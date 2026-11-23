@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import re
+import time
 
 from .contacts import current as contact_current
 from .google import CAPABILITIES as GOOGLE_CAPABILITIES
@@ -14,6 +15,7 @@ from .provider_time import parse_provider_time
 from .receipts import render_receipt
 from .store import (
     ACTION_EXPIRED_BEFORE_DISPATCH,
+    GOOGLE_RECHECK_TTL,
     REVIEW_CONTACT_STALE,
     _action_digest,
     encode,
@@ -840,7 +842,113 @@ def recheck_spoken(pilot, account, event_id, intake, current):
     return result
 
 
-def _recheck(pilot, account, event_id, explicit, intake, live, *, channel, finish=None):
+def queue_spoken_recheck(pilot, account, event_id, intake, current):
+    """Return a queued read or a saved answer under the current voice scope."""
+    from .revisions import latest_target
+
+    store, tokens = pilot.store, pilot.local_token_store
+    account_id, target = account["id"], intake.get("recheck_target")
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not current():
+            raise ProviderError("voice-turn-interrupted")
+        source = _owner_turn(db, account, event_id, include_company=True)
+        if not is_recheck_followup(source["content"]):
+            raise ProviderError("work-status-source-changed")
+        task = _visible_task(db, account, target) if source["company_context"] is None else None
+        if (
+            _recheckable(task)
+            and account.get("sms_provider") != "local"
+            and latest_target(db, account_id, target) == target
+            and tokens is not None
+            and pilot.connector is not None
+            and store.google_connection_change(account_id, _db=db) is None
+            and (subject := tokens.status(account_id).get("subject"))
+        ):
+            from .presence import current_db
+
+            subject_digest = sha256(subject.encode()).hexdigest()
+            now = store.clock()
+            rows = db.execute(
+                "SELECT t.id,m.event_id FROM tasks t JOIN messages m ON m.account_id=t.account_id "
+                "AND m.event_id=json_extract(t.args,'$.event_id') AND m.role='user' "
+                "WHERE t.account_id=? AND t.epoch=? AND t.parent=? AND t.kind='google_recheck' "
+                "AND t.state IN ('waiting','running') AND t.expires>? "
+                "AND json_extract(t.args,'$.subject_digest')=?",
+                (account_id, account["epoch"], target, now, subject_digest),
+            ).fetchall()
+            job = next((row["id"] for row in rows if current_db(db, account_id, row["event_id"])), None)
+            if job is None:
+                job = store._enqueue(
+                    db,
+                    account_id,
+                    "google_recheck",
+                    {"event_id": event_id, "recheck_target": target, "subject_digest": subject_digest},
+                    event_id,
+                    parent=target,
+                    expires=now + GOOGLE_RECHECK_TTL,
+                )
+            if not current():
+                raise ProviderError("voice-turn-interrupted")
+            if db.execute(
+                "SELECT 1 FROM tasks WHERE id=? AND state IN ('waiting','running') "
+                "AND expires>? AND json_extract(args,'$.subject_digest')=?",
+                (job, now, subject_digest),
+            ).fetchone():
+                reply = render_event(
+                    "google_recheck_queued", preferences=account["preferences"], channel="voice"
+                )
+                return reply, None, {"job": job, "target": target}
+        reply, status = _recheck_reply(store, db, account, source, event_id, target, intake, "voice")
+        return reply, status, None
+
+
+def run_spoken_recheck(pilot, job):
+    store = pilot.store
+    account_id = job["account_id"]
+    pilot.sync_google_disconnect(account_id)
+    args = job["args"]
+    started = time.perf_counter()
+
+    def live(db):
+        return job["expires"] > store.clock() and store.current(job, _db=db)
+
+    def finish(db, _reply, status):
+        verified = status.get("state") == "verified" and status.get("receipt_retrieved_at") is not None
+        timing = {"finished_at": utc(store.clock()), "check_ms": (time.perf_counter() - started) * 1000}
+        if not store.finish(job, "verified" if verified else "uncertain", result=timing, _db=db):
+            raise ProviderError("work-status-context-changed")
+
+    if (
+        _recheck(
+            pilot,
+            store.account(account_id),
+            args["event_id"],
+            None,
+            args,
+            live,
+            channel="voice",
+            finish=finish,
+            subject_digest=args["subject_digest"],
+        )
+        is None
+    ):
+        store.finish(job, "cancelled", error="work-status-context-changed")
+
+
+def _recheck_reply(store, db, account, source, event_id, target, intake, channel):
+    if source["company_context"] is not None or account.get("sms_provider") == "local":
+        return UNAVAILABLE, {"version": VERSION, "resolution": "unavailable", "as_of": utc(store.clock())}
+    if target is not None:
+        return refresh(store, db, account, event_id, target, channel=channel)
+    return "Which Google action should I recheck? Text RECHECK and the task ID.", {
+        "version": VERSION,
+        "resolution": intake.get("recheck_followup", "unavailable"),
+        "as_of": utc(store.clock()),
+    }
+
+
+def _recheck(pilot, account, event_id, explicit, intake, live, *, channel, finish=None, subject_digest=None):
     from .google import GoogleConnector
     from .revisions import latest_target, receipt_matches
 
@@ -873,6 +981,10 @@ def _recheck(pilot, account, event_id, explicit, intake, live, *, channel, finis
     subject = None
     if _recheckable(original) and tokens is not None and pilot.connector is not None:
         subject = tokens.status(account_id).get("subject")
+        if subject_digest is not None and (
+            not subject or sha256(subject.encode()).hexdigest() != subject_digest
+        ):
+            subject = None
 
     def can_read(db, source):
         if source is None or source["company_context"] is not None or local_profile:
@@ -938,20 +1050,7 @@ def _recheck(pilot, account, event_id, explicit, intake, live, *, channel, finis
                 )
                 if channel == "sms":
                     store.retire_unsubmitted_action_notice(db, account_id, target)
-        if source["company_context"] is not None or local_profile:
-            reply, status = (
-                UNAVAILABLE,
-                {"version": VERSION, "resolution": "unavailable", "as_of": utc(store.clock())},
-            )
-        elif target is not None:
-            reply, status = refresh(store, db, account, event_id, target, channel=channel)
-        else:
-            reply = "Which Google action should I recheck? Text RECHECK and the task ID."
-            status = {
-                "version": VERSION,
-                "resolution": intake.get("recheck_followup", "unavailable"),
-                "as_of": utc(store.clock()),
-            }
+        reply, status = _recheck_reply(store, db, account, source, event_id, target, intake, channel)
         if finish is not None:
             finish(db, reply, status)
         return reply, status
@@ -1016,7 +1115,7 @@ def resolve_briefing(store, account, arguments, event_id):
 
 
 @dataclass(frozen=True)
-class ForegroundCalendarResult:
+class ForegroundWorkResult:
     message: str
     retrieved_at: str
     receipt: str
@@ -1050,13 +1149,57 @@ def _foreground_calendar_result(db, task, account, current, now):
     if message is None:
         return None
     fingerprint = sha256(json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    return ForegroundCalendarResult(message, utc(retrieved_at), fingerprint)
+    return ForegroundWorkResult(message, utc(retrieved_at), fingerprint)
 
 
-def foreground_progress(store, db, account, event_id, task_id, *, earlier=False, include_result=False):
+def _recheck_progress(store, db, account, current, task, job_id, *, include_result):
+    from .revisions import latest_target
+
+    account_id, now = account["id"], store.clock()
+    row = db.execute(
+        "SELECT args,state,lease,lease_until,expires,result FROM tasks WHERE id=? AND account_id=? "
+        "AND epoch=? AND parent=? AND kind='google_recheck'",
+        (job_id, account_id, account["epoch"], task["id"]),
+    ).fetchone()
+    if (
+        row is None
+        or task["held_for_revision"]
+        or latest_target(db, account_id, task["id"]) != task["id"]
+        or store.google_connection_change(account_id, _db=db) is not None
+    ):
+        return False, None
+    origin = _owner_turn(db, account, json.loads(row["args"])["event_id"])
+    if not is_recheck_followup(origin["content"]):
+        return False, None
+    state = row["state"]
+    if state == "running" and row["lease"] and now < min(row["lease_until"], row["expires"]):
+        reply = render_event("google_recheck_running", preferences=account["preferences"], channel="voice")
+        return True, (row["lease"], reply, utc(now))
+    if state in {"waiting", "running"}:
+        return True, None
+    if not include_result or state not in {"verified", "uncertain", "failed"}:
+        return False, None
+    reply, status = _render_bound(db, task, account, current, now, "voice")
+    result = json.loads(row["result"] or "null") or {}
+    reported_at = status.get("receipt_retrieved_at") or result.get("finished_at") or utc(row["expires"])
+    proof = sha256(
+        encode(
+            [state, task["result"], {key: value for key, value in status.items() if key != "as_of"}]
+        ).encode()
+    ).hexdigest()
+    return True, ForegroundWorkResult(reply, reported_at, proof)
+
+
+def foreground_progress(
+    store, db, account, event_id, task_id, *, earlier=False, include_result=False, recheck_id=None
+):
     """Observe one exact normal-context action without changing its lifecycle."""
     current = _owner_turn(db, account, event_id)
     task = _visible_task(db, account, task_id)
+    if recheck_id is not None:
+        if task is None:
+            return False, None
+        return _recheck_progress(store, db, account, current, task, recheck_id, include_result=include_result)
     now = store.clock()
     if include_result and task is not None and task["state"] == "verified":
         result = _foreground_calendar_result(db, task, account, current, now)

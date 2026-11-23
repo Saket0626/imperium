@@ -46,7 +46,7 @@ from .voice_interruption import (
     words,
 )
 from .voice_analysis import CaptureAnalysis, FIXTURES
-from .work_status import ForegroundCalendarResult
+from .work_status import ForegroundWorkResult
 
 
 _FRAME_SAMPLES = 1600
@@ -312,7 +312,7 @@ class _HandoffNotice:
     state: str
 
 
-_WorkNotice = tuple[_WorkProgress, str | ForegroundCalendarResult, str]
+_WorkNotice = tuple[_WorkProgress, str | ForegroundWorkResult, str]
 
 
 @dataclass
@@ -899,7 +899,13 @@ class _Call:
         self, text, generation, event, token, carrier_generation, adapt, candidate, retry_event, clock_answer
     ):
         reply = self.session.generate(
-            text, generation, event, token, defer_status_playback=True, analysis_delivery=adapt
+            text,
+            generation,
+            event,
+            token,
+            defer_status_playback=True,
+            analysis_delivery=adapt,
+            background_recheck=True,
         )
         if reply["type"] == "playback-pending":
             reply = self.session.prepare_playback(generation, None, include_binding=True)
@@ -965,7 +971,13 @@ class _Call:
                 metrics["status_render_attempts"] = 1
         if adapt is not None:
             metrics["analysis_speed_factor"] = speed_factor
-        action = _WorkProgress(generation, None, event, reply["action_id"]) if reply["action_id"] else None
+        recheck = reply["timing"].get("work_recheck", {})
+        watch_target = recheck.get("target", reply["action_id"])
+        action = (
+            _WorkProgress(generation, None, event, watch_target, recheck_id=recheck.get("job"))
+            if watch_target
+            else None
+        )
         return _SpokenReply(
             generation,
             carrier_generation,
@@ -1056,7 +1068,7 @@ class _Call:
         if observed is None:
             return None
         _, live = observed
-        if isinstance(proof, ForegroundCalendarResult):
+        if isinstance(proof, ForegroundWorkResult):
             return live == proof
         return isinstance(live, tuple) and live[:2] == (proof, message)
 
@@ -1081,7 +1093,7 @@ class _Call:
             reference,
             audio,
             {
-                "kind": "work-result" if isinstance(proof, ForegroundCalendarResult) else "work-progress",
+                "kind": "work-result" if isinstance(proof, ForegroundWorkResult) else "work-progress",
                 "synthesis_ms": synthesis_ms,
             },
             progress=progress,
@@ -1119,7 +1131,7 @@ class _Call:
         if live is None:
             work.lease = None
             return
-        result = isinstance(live, ForegroundCalendarResult)
+        result = isinstance(live, ForegroundWorkResult)
         if result:
             proof, message, observed_at = live, live.message, now
         else:
@@ -1295,7 +1307,7 @@ class _Call:
         if self.progress is not None:
             submitted = self.metrics["submitted_chunks"]
             work, proof, _ = self.progress
-            work_result = isinstance(proof, ForegroundCalendarResult)
+            work_result = isinstance(proof, ForegroundWorkResult)
             ready = submitted or (self.capture is None and self.pending is None)
             current = self._work_current(self.progress) if ready else False
             if current is None and now - self.play_at < _PLAYBACK_READ_GRACE:
@@ -1369,7 +1381,7 @@ class _Call:
         send_started = time.perf_counter()
         if not self.stream.play(self.carrier_generation, chunk):
             return
-        if self.progress is not None and isinstance(self.progress[1], ForegroundCalendarResult):
+        if self.progress is not None and isinstance(self.progress[1], ForegroundWorkResult):
             self.progress[0].result_checked = True
         if isinstance(self.status, _HandoffNotice):
             # Sending this notice commits to continuing on the call.

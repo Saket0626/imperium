@@ -33,6 +33,8 @@ STYLE_PREVIEW_REFERENCE = (
     "Earlier illustrative style preview. Use current calendar evidence and confirm the contact for real work."
 )
 VOICE_HANDOFF_TTL = 120
+GOOGLE_RECHECK_TTL = 90
+GOOGLE_RECHECK_LEASE = 60
 VOICE_HANDOFF_KEY = "voice-handoff:"
 VOICE_HANDOFF_DELIVERED_WITHOUT_ROUTE = "delivered-route-unavailable"
 VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION = "delivered-question-unavailable"
@@ -2292,14 +2294,14 @@ class Store:
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.state='waiting' AND t.due<=:now AND a.enabled=1 AND a.sms_provider!='local' "
                 + lead_schedule
-                + "AND (:allow_actions OR t.kind!='action') "
+                + "AND (:allow_actions OR t.kind NOT IN ('action','google_recheck')) "
                 "AND (t.kind IN ('conversation','sms') OR t.account_id NOT IN (SELECT value FROM json_each(:active))) "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.id) "
                 "AND NOT EXISTS(SELECT 1 FROM revision_holds h WHERE h.target_id=t.sms_review_action) "
                 "AND NOT EXISTS(SELECT 1 FROM home_drafts d LEFT JOIN company_state s ON s.account_id=d.account_id "
                 "WHERE d.account_id=t.account_id AND d.review_id=t.id AND s.link IS NOT 'online') "
                 "AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.account_id=t.account_id AND r.state='running' "
-                "AND NOT (:parallel AND r.kind='action' AND t.kind IN ('conversation','sms'))) "
+                "AND NOT (:parallel AND r.kind IN ('action','google_recheck') AND t.kind IN ('conversation','sms'))) "
                 "AND (t.sms_previous IS NULL OR EXISTS(SELECT 1 FROM tasks p WHERE p.id=t.sms_previous "
                 "AND p.account_id=t.account_id AND p.state IN ('submitted','delivered'))) "
                 "ORDER BY t.due,t.created,t.rowid LIMIT 1",
@@ -2323,6 +2325,9 @@ class Store:
                 ).fetchone()
                 if notice:
                     task_id = notice["id"]
+            if row["kind"] == "google_recheck":
+                # A read-only job can recover its lease within the request window.
+                lease_seconds = min(lease_seconds, GOOGLE_RECHECK_LEASE)
             db.execute(
                 "UPDATE tasks SET state='running',attempts=attempts+1,lease=?,lease_until=? WHERE id=?",
                 (secrets.token_hex(16), now + lease_seconds, task_id),

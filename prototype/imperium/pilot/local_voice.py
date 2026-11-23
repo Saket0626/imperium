@@ -44,7 +44,7 @@ from .voice_capture import CAPTURE_ID, PROTOCOL, CaptureError, CaptureStream
 from .voice_interruption import InterruptionGate, VERSION as INTERRUPTION_VERSION
 from .voice_activity import SpeechActivity, SileroActivity, VERSION as ACTIVITY_VERSION
 from .voice_endpoint import EndpointPolicy, VERSION as ENDPOINT_VERSION
-from .work_status import ForegroundCalendarResult, capture_spoken_status
+from .work_status import ForegroundWorkResult, capture_spoken_status
 
 
 SCHEMA = """
@@ -98,6 +98,7 @@ class _WorkProgress:
     request: str | None
     event_id: str
     action_id: str
+    recheck_id: str | None = None
     next_poll: float = 0.0
     lease: str | None = None
     observed_at: float = 0.0
@@ -106,7 +107,7 @@ class _WorkProgress:
     speech_checked: bool = False
     browser_delivery: tuple[int, str | None] | None = None
     company_scope: int | None = None
-    result_offer: ForegroundCalendarResult | None = None
+    result_offer: ForegroundWorkResult | None = None
     result_checked: bool = False
 
 
@@ -392,7 +393,15 @@ class LocalVoiceSession:
             return generation, self.event_id, self.token
 
     def generate(
-        self, text, generation, event_id, token, *, defer_status_playback=False, analysis_delivery=None
+        self,
+        text,
+        generation,
+        event_id,
+        token,
+        *,
+        defer_status_playback=False,
+        analysis_delivery=None,
+        background_recheck=False,
     ):
         if event_id is None:
             if not self.current(generation):
@@ -432,6 +441,7 @@ class LocalVoiceSession:
                     pronunciation_playback=True,
                     carrier_provider="bandwidth" if self._carrier_live is not None else None,
                     status_intake=intake[1] if intake and intake[0] == event_id else None,
+                    background_recheck=background_recheck,
                 )
             with self.lock:
                 if not self.current(generation):
@@ -443,7 +453,7 @@ class LocalVoiceSession:
                             raise ProviderError("voice-turn-interrupted")
                         db.execute(
                             "UPDATE local_voice_turns SET state='ready',reply=NULL,action_id=? WHERE event_id=?",
-                            (action_id, event_id),
+                            (timings.get("work_recheck", {}).get("target", action_id), event_id),
                         )
                 except sqlite3.OperationalError as error:
                     if not _sqlite_busy(error):
@@ -618,6 +628,7 @@ class LocalVoiceSession:
                     work.action_id,
                     earlier=earlier,
                     include_result=include_result,
+                    recheck_id=work.recheck_id,
                 )
             except ProviderError:
                 return False, None
@@ -1079,7 +1090,7 @@ class BrowserVoiceLab:
                 if observed is None and work.result_offer is not None:
                     return  # Retain the visible snapshot until a journal read succeeds.
                 watching, progress = observed or (True, None)
-                if work.result_offer is not None or isinstance(progress, ForegroundCalendarResult):
+                if work.result_offer is not None or isinstance(progress, ForegroundWorkResult):
                     if work.result_offer == progress:
                         return
                     if work.result_offer is not None:
@@ -1182,11 +1193,18 @@ class BrowserVoiceLab:
                     timing, company = reply["timing"], reply["company"]
                     scope = company["scope"]
                     status = timing.get("work_status", {})
+                    recheck = timing.get("work_recheck", {})
+                    watch_target = recheck.get("target", reply["action_id"])
                     if timing.get("suppress_work_progress") or company["active"] or company.get("muted"):
                         foreground_work = None
-                    elif reply["action_id"]:
+                    elif watch_target:
                         foreground_work = _WorkProgress(
-                            generation, request_id, session.event_id, reply["action_id"], company_scope=scope
+                            generation,
+                            request_id,
+                            session.event_id,
+                            watch_target,
+                            recheck_id=recheck.get("job"),
+                            company_scope=scope,
                         )
                     elif foreground_work is not None and scope != foreground_work.company_scope:
                         foreground_work = None
@@ -1520,6 +1538,7 @@ class BrowserVoiceLab:
                                 token,
                                 defer_status_playback=True,
                                 analysis_delivery=adapt,
+                                background_recheck=work_results,
                             )
                             if reply["type"] == "playback-pending" and not status_playback:
                                 reply = session.prepare_playback(generation, request_id)

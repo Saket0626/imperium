@@ -1219,7 +1219,7 @@ class Pilot:
                     if future.done():
                         future.result()
                         del pending[future]
-                    elif not stop.is_set():
+                    elif action["kind"] == "action" and not stop.is_set():
                         status = self.store.claim_status_for(action)
                         if status is not None:
                             self._run_task(status, status_only=True)
@@ -1231,7 +1231,7 @@ class Pilot:
                 )
                 if task is None:
                     stop.wait(0.25 if pending else 1)
-                elif task["kind"] == "action":
+                elif task["kind"] in {"action", "google_recheck"}:
                     pending[actions.submit(self._run_task, task)] = task
                 else:
                     self._run_task(task)
@@ -1282,6 +1282,10 @@ class Pilot:
                 self._action(task)
             elif task["kind"] == "revision_reconcile":
                 revisions.reconcile(self, task)
+            elif task["kind"] == "google_recheck":
+                from .work_status import run_spoken_recheck
+
+                run_spoken_recheck(self, task)
             elif task["kind"] == "sms":
                 self._sms(task)
             elif task["kind"] == "sms_audit":
@@ -1331,7 +1335,7 @@ class Pilot:
                     task["account_id"], [task["id"]]
                 ):
                     dispatch = "not-submitted"
-            if retry or task["kind"] in ("sms", "sms_audit"):
+            if retry or task["kind"] in ("sms", "sms_audit", "google_recheck"):
                 message = None
             elif task["kind"] == "action" and (
                 failure.code == ACTION_EXPIRED_BEFORE_DISPATCH
@@ -1418,6 +1422,6 @@ class Pilot:
                 "uncertain" if uncertain else "failed",
                 error="internal-error",
                 reply=None
-                if task["kind"] in ("sms", "sms_audit")
+                if task["kind"] in ("sms", "sms_audit", "google_recheck")
                 else f"I couldn't verify that request. Task {task['id']} needs review.",
             )

@@ -141,6 +141,7 @@ def respond(
     pronunciation_playback=False,
     carrier_provider=None,
     status_intake=None,
+    background_recheck=False,
 ):
     """Return verified presentation or an exact saved proposal, not model claims.
 
@@ -160,17 +161,26 @@ def respond(
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
         if normalized in _QUIET_CONTROLS or is_ending(text):
             timings["suppress_work_progress"] = True
-    from .work_status import is_recheck_followup, recheck_spoken
+    from .work_status import is_recheck_followup, queue_spoken_recheck, recheck_spoken
 
     if is_recheck_followup(text):
         began = time.perf_counter()
-        reply, evidence = recheck_spoken(pilot, account, event_id, status_intake or {}, current)
-        if timings is not None:
-            timings.update(
-                work_status=evidence,
-                tool_ms=(time.perf_counter() - began) * 1000,
-                tool_state="google-outcome-recheck",
+        if background_recheck:
+            reply, evidence, work = queue_spoken_recheck(
+                pilot, account, event_id, status_intake or {}, current
             )
+        else:
+            reply, evidence = recheck_spoken(pilot, account, event_id, status_intake or {}, current)
+            work = None
+        if timings is not None:
+            if work is not None:
+                timings.update(work_recheck=work, tool_state="google-outcome-queued")
+            else:
+                timings.update(
+                    work_status=evidence,
+                    tool_ms=None if background_recheck else (time.perf_counter() - began) * 1000,
+                    tool_state="saved-status-read" if background_recheck else "google-outcome-recheck",
+                )
         return reply, None
     from .presence import respond as company_respond
 

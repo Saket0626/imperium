@@ -2086,28 +2086,73 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
         self.assertEqual(self.payloads, [])
 
-    def test_spoken_owner_recheck_reconciles_through_signed_stream(self):
+    def test_spoken_owner_recheck_keeps_a_signed_stream_responsive(self):
         http, texts, action, _ = self.uncertain_calendar_from_rcs()
         calls, model_calls = len(http.calls), len(self.model.contexts)
         text_count = len(texts)
         speech = []
+        reading, release = threading.Event(), threading.Event()
+
+        def hold_read():
+            reading.set()
+            if not release.wait(12):
+                raise TimeoutError("Fixture Google read was not released")
+
+        http.before = hold_read
 
         def synthesize(reply, token):
             token.check()
             speech.append(reply["text"])
-            return b"\x92" * 960
+            return bytes([0x90 + len(speech)]) * 960
 
-        with self.stream_speech(
-            lambda: SpeechFixture({b"\xa0": "Check Google again."}), synthesize, simulated_source=True
-        ) as (host, client):
+        with (
+            self.stream_speech(
+                lambda: SpeechFixture({b"\xa0": "Check Google again.", b"\xa1": "What time is it?"}),
+                synthesize,
+                simulated_source=True,
+            ) as (host, client),
+            ThreadPoolExecutor(1) as pool,
+        ):
+
+            def wait_for_speech(phrase):
+                deadline = time.monotonic() + 4
+                while time.monotonic() < deadline:
+                    try:
+                        message = json.loads(client.recv(timeout=deadline - time.monotonic()))
+                    except TimeoutError:
+                        break
+                    if message["eventType"] == "playAudio":
+                        marker = base64.b64decode(message["media"]["payload"], validate=True)[0] - 0x91
+                        if phrase in speech[marker]:
+                            return
+                self.fail(f"No playback containing {phrase!r}. Synthesized {speech!r}")
+
             with paced_carrier(client) as (speak, stop):
                 speak(b"\xa0" * 160 * 14)
-                self.assertEqual(json.loads(client.recv(timeout=4))["eventType"], "playAudio")
+                wait_for_speech("Google")
+                self.assertEqual(len(http.calls), calls)
+                with self.store.read_db() as db:
+                    [job] = db.execute(
+                        "SELECT kind,state,parent FROM tasks WHERE kind='google_recheck'"
+                    ).fetchall()
+                self.assertEqual(tuple(job), ("google_recheck", "waiting", action))
+                check = pool.submit(self.pilot.run_once)
+                try:
+                    self.assertTrue(reading.wait(3))
+                    time.sleep(0.25)
+                    speak(b"\xa1" * 160 * 14)
+                    wait_for_speech("Central")
+                    wait_for_speech("still")
+                    self.assertFalse(check.done())
+                    self.assertEqual(self.store.task(action)["state"], "uncertain")
+                finally:
+                    release.set()
+                self.assertTrue(check.result(timeout=3))
+                wait_for_speech("Google Calendar last confirmed")
                 stop()
             client.send(json.dumps(stream_event("stop")))
             self.assertTrue(host.done.wait(3))
-        self.assertEqual(len(speech), 1)
-        self.assertIn("Google Calendar last confirmed", speech[0])
+        self.assertEqual(sum("Google Calendar last confirmed" in reply for reply in speech), 1)
         self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET"])
         self.assertEqual(len(self.model.contexts), model_calls)
         self.assertEqual(self.store.task(action)["state"], "verified")
@@ -2132,6 +2177,186 @@ class BandwidthVoiceTests(unittest.TestCase):
         reply = session.generate(request, *session.begin(request))
         self.assertEqual(reply["timing"]["work_status"]["state"], "verified")
         self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET", "GET"])
+        self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
+
+    def test_background_spoken_recheck_recovers_one_job_after_reopen(self):
+        http, _, action, _ = self.uncertain_calendar_from_rcs()
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        calls = len(http.calls)
+        bindings = []
+        for text in ("Check Google again.", "Please recheck Google."):
+            queued = session.generate(text, *session.begin(text), background_recheck=True)
+            self.assertIsNone(queued["action_id"])
+            bindings.append(queued["timing"]["work_recheck"])
+        self.assertEqual(bindings[0], bindings[1])
+        self.assertEqual(bindings[0]["target"], action)
+        self.assertEqual(len(http.calls), calls)
+        abandoned = self.store.claim()
+        self.assertEqual(abandoned["id"], bindings[0]["job"])
+        self.assertLess(abandoned["lease_until"], abandoned["expires"])
+        self.pilot.store = self.store = Store(self.store.path, clock=lambda: self.now)
+        self.now = abandoned["lease_until"] + 1
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(bindings[0]["job"])["state"], "verified")
+        self.assertEqual(self.store.task(bindings[0]["job"])["attempts"], 2)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET"])
+        self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
+
+    def test_background_spoken_recheck_rejects_revoked_access(self):
+        http, _, action, _ = self.uncertain_calendar_from_rcs()
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "Check Google again."
+        queued = session.generate(text, *session.begin(text), background_recheck=True)
+        job = queued["timing"]["work_recheck"]["job"]
+        calls = len(http.calls)
+        self.pilot.local_token_store.revoke("owner")
+        self.pilot.run_once()
+        self.assertEqual(self.store.task(job)["state"], "cancelled")
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(len(http.calls), calls)
+        self.assertIsNone(self.store.task(action)["result"])
+
+    def test_background_spoken_recheck_survives_stopping_the_reply(self):
+        http, _, action, notice = self.uncertain_calendar_from_rcs()
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "Check Google again."
+        turn = session.begin(text)
+        queued = session.generate(text, *turn, background_recheck=True)
+        job = queued["timing"]["work_recheck"]["job"]
+        http.before = session.interrupt
+        calls = len(http.calls)
+        self.assertTrue(self.pilot.run_once())
+        self.assertFalse(session.current(turn[0]))
+        self.assertIsNone(session.reply)
+        self.assertEqual(self.store.task(job)["state"], "verified")
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(self.store.task(notice)["state"], "waiting")
+        self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET"])
+        self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
+
+    def test_background_spoken_recheck_reports_missing_provider_evidence(self):
+        from imperium.pilot.local_voice import _WorkProgress
+
+        http, _, action, _ = self.uncertain_calendar_from_rcs()
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "Check Google again."
+        turn = session.begin(text)
+        queued = session.generate(text, *turn, background_recheck=True)
+        job = queued["timing"]["work_recheck"]["job"]
+        calls = len(http.calls)
+        http.events.clear()
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(job)["state"], "uncertain")
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        watch = _WorkProgress(turn[0], None, turn[1], action, recheck_id=job)
+        watching, result = session.work_progress(watch, include_result=True)
+        self.assertTrue(watching)
+        self.assertIn("may have reached Google", result.message)
+        self.assertNotIn("last confirmed", result.message)
+        self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET"])
+        self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 0))
+
+    def test_background_spoken_recheck_fences_old_voice_scope(self):
+        http, _, action, _ = self.uncertain_calendar_from_rcs()
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        text = "Check Google again."
+        queued = session.generate(text, *session.begin(text), background_recheck=True)
+        job = queued["timing"]["work_recheck"]["job"]
+        calls = len(http.calls)
+        self.sms("Company on habitat", "retire-recheck-context")
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(job)["state"], "cancelled")
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(len(http.calls), calls)
+
+    def test_background_spoken_recheck_keeps_browser_and_text_responsive(self):
+        from websockets.sync.client import connect
+        from websockets.sync.server import serve
+        from imperium.pilot.local_voice import BrowserVoiceLab, WORK_PROGRESS_PROTOCOL, WORK_RESULT_PROTOCOL
+
+        http, _, action, _ = self.uncertain_calendar_from_rcs()
+        calls = len(http.calls)
+        reading, release, stop_worker = threading.Event(), threading.Event(), threading.Event()
+
+        def hold_read():
+            reading.set()
+            if not release.wait(12):
+                raise TimeoutError("Fixture Google read was not released")
+
+        http.before = hold_read
+        lab = BrowserVoiceLab(self.pilot, "owner", port=0)
+        with (
+            patch("imperium.pilot.local_voice.WORK_PROGRESS_SECONDS", 0),
+            serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server,
+            ThreadPoolExecutor(1) as pool,
+        ):
+            lab.port = server.socket.getsockname()[1]
+            lab.origin = f"http://127.0.0.1:{lab.port}"
+            serving = threading.Thread(target=server.serve_forever)
+            serving.start()
+            worker = None
+            try:
+                with connect(f"ws://127.0.0.1:{lab.port}/session", origin=lab.origin, proxy=None) as wire:
+
+                    def send(**frame):
+                        wire.send(json.dumps(frame))
+
+                    def receive(expected):
+                        frame = json.loads(wire.recv(timeout=4))
+                        self.assertEqual(frame["type"], expected, frame)
+                        return frame
+
+                    def turn(text, request):
+                        send(type="text", text=text, request=request)
+                        receive("turn")
+                        return receive("reply")
+
+                    send(
+                        token=lab.token,
+                        work_progress_protocol=WORK_PROGRESS_PROTOCOL,
+                        work_result_protocol=WORK_RESULT_PROTOCOL,
+                    )
+                    receive("ready")
+                    first = turn("Check Google again.", "1" * 24)
+                    self.assertEqual(first["work_action_id"], action)
+                    self.assertIsNone(first["action_id"])
+                    self.assertEqual(len(http.calls), calls)
+                    worker = pool.submit(self.pilot.run_worker, stop_worker)
+                    self.assertTrue(reading.wait(3))
+                    self.assertEqual(receive("work-progress")["action_id"], action)
+                    self.sms("What time is it?", "text-during-voice-recheck")
+                    side = turn("What time is it?", "2" * 24)
+                    self.assertIn("Central", side["text"])
+                    self.assertEqual(side["work_action_id"], action)
+                    deadline = time.monotonic() + 3
+                    while not self.payloads and time.monotonic() < deadline:
+                        time.sleep(0.025)
+                    self.assertEqual(len(self.payloads), 1)
+                    self.assertIn("Central", self.payloads[0]["text"])
+                    self.assertEqual(self.store.task(action)["state"], "uncertain")
+                    release.set()
+                    result = receive("work-result")
+                    self.assertEqual((result["request"], result["action_id"]), (side["request"], action))
+                    self.assertIn("Google Calendar last confirmed", result["message"])
+                    binding = {key: result[key] for key in ("generation", "request", "action_id")}
+                    send(type="prepare-work-result", **(binding | {"generation": first["generation"]}))
+                    send(type="prepare-work-result", **binding)
+                    self.assertEqual(receive("work-result-playback")["message"], result["message"])
+            finally:
+                release.set()
+                stop_worker.set()
+                if worker is not None:
+                    worker.result(timeout=4)
+                server.shutdown()
+                serving.join(3)
+                self.assertTrue(lab.idle.wait(3))
+        self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET"])
         self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
 
     def test_spoken_owner_recheck_clarifies_multiple_targets(self):

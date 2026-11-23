@@ -239,6 +239,16 @@ _EVENTS = {
         "robotic": "Authorized work queued. ",
         "friend": "I've queued this authorized work. ",
     },
+    "google_recheck_queued": {
+        "butler": "I’ll check what Google recorded.",
+        "robotic": "Google check queued.",
+        "friend": "I’ll check Google and let you know.",
+    },
+    "google_recheck_running": {
+        "butler": "I’m still waiting for Google to confirm the result.",
+        "robotic": "Google check still running.",
+        "friend": "I’m still checking what Google recorded.",
+    },
     "approved": {
         "butler": "I have recorded your approval for that proposal.",
         "robotic": "Approval recorded for that proposal.",

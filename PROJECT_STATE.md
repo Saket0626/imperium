@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — keep talking during a Google recheck
+
+- A streaming voice recheck runs from a durable, read-only job. Voice can
+  answer another question and present one verified result from the same
+  action after the worker finishes.
+- The signed phone, browser and SMS fixtures kept conversation responsive
+  during a held GET. Worker lease recovery, repeat requests, superseded
+  scope, revocation and missing evidence have targeted checks.
+- The final wheel passed 791 targeted tests. Two matched local audio
+  replays each answered a side question during a seven-second fixture wait.
+- Live carrier calls and the handset round trip remain open. Owner
+  runtime disabled, $0. See [recheck wait evidence](docs/current-work-status.md#keep-talking-during-a-google-recheck).
+
 ## Active increment — recheck text-started Google work by voice
 
 - An authenticated spoken recheck binds the original Gmail or Calendar

@@ -1,5 +1,76 @@
 # Current work status across text and voice
 
+## Keep talking during a Google recheck
+
+On a streaming phone session or a browser session with connector and
+work-result support, “Check Google again” saves a read-only job for the
+exact action. VANCE acknowledges the saved queue entry and can answer
+another question while the worker reads Google. A progress message
+requires the active worker lease. The spoken or displayed outcome uses
+the original operation's receipt and the current session scope. Gather
+keeps its turn-taking path, and the standalone browser lab still runs
+without provider credentials.
+
+Repeated spoken requests reuse the pending job. A replacement worker
+recovered an abandoned lease and read the event once within the request
+window. Unknown Google results stayed uncertain. A revoked connection
+or a change to the Company context prevented a queued check from reading.
+The stop-playback fixture withheld speech while the read-only job still
+verified the original booking. The pending text notice kept its existing
+delivery path and can read the verified outcome at dispatch.
+
+The signed phone fixture checked that the acknowledgment preceded the
+provider read. While the GET was held, VANCE answered a clock question
+and gave one progress update. The call then spoke the verified booking.
+The WebSocket browser fixture answered a separate browser question and a
+signed SMS while the managed worker held the same read. It granted the
+result only to the current playback generation. Each scenario made one
+fixture GET and retained one original calendar event.
+
+The prior wheel produced no audio during the held-read observation. In
+the paired synthetic phone replays, both wheels received identical check
+audio from two installed voices. The prior wheel waited for the test to
+release Google before speaking. The final wheel played its acknowledgment,
+answered the clock question and gave a progress update while the fixture
+held each read for about seven seconds. It then delivered the complete
+verified response over the signed local socket.
+
+| Local signed socket measure | Median | p95 | n |
+| --- | ---: | ---: | ---: |
+| Prior speech-end estimate to first submitted packet | 2,910 ms | 2,911 ms | 2 |
+| Final speech-end estimate to first acknowledgment packet | 840 ms | 848 ms | 2 |
+| Final side question speech-end estimate to first reply packet | 820 ms | 830 ms | 2 |
+| Final worker check, including the deliberate fixture wait | 7,040 ms | 7,064 ms | 2 |
+
+The nearest-rank p95 is the larger observation in each row. These
+digital timings do not measure the first intelligible audio on a handset.
+Live Google delay and a full call heard by the owner remain open.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/spoken-google-recheck/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -q -k keeps_a_signed_stream_responsive test_pilot_bandwidth_voice
+
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/voice-recheck-worker-final
+$wheel = (Get-Item .vance/wheels/voice-recheck-worker-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k owner_recheck -k background_spoken_recheck test_pilot_bandwidth_integration test_pilot_bandwidth_voice
+& $python -m unittest -q -k owner_recheck -k background_spoken_recheck -k streamed_status -k streamed_progress -k streamed_calendar_result -k cross_channel -k mounted_keypad -k lineage -k streamed_listen -k streamed_correction -k streamed_handoff test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_local_voice test_pilot_voice_service test_pilot_voice_intake_time test_pilot_voice_worker_storage test_pilot_voice_interruption test_pilot_voice_contention test_pilot_profiles
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_revisions test_pilot_receipts test_pilot_reply_evidence test_pilot_privacy test_pilot_presence test_pilot_status_benchmark test_pilot_bandwidth_integration test_pilot_service test_pilot_rbm_runtime test_pilot_messages test_pilot_mac_messages test_pilot_context_handoff test_pilot_sms_parts
+```
+
+The final wheel passed 791 distinct targeted tests. Eighteen focused
+tests passed three runs. All 160 packaged runtime files matched source.
+Ruff, formatting, compilation, dependencies and typing for six runtime
+modules passed. The same existing engine type diagnostic appeared on
+both revisions. The private measurements, fixture runner and baseline
+failure are indexed in `.vance/voice-recheck-worker-evidence.json`.
+The protected owner journal matched its digest. Owner runtime disabled,
+no live provider requests and $0.
+
 ## Recheck a text-started Google action by voice
 
 Say “Check Google again” when the conversation identifies one prior
@@ -36,8 +107,8 @@ local socket. Estimated speech-end to first packet submission was 871 ms
 median and 910 ms p95 (n=4). The local check path took 42 ms median and
 47 ms p95, including journal reads. These are synthetic-audio loopback
 results. Live provider latency, first intelligible audio and handset
-playback still need separate evidence. The check currently waits for its
-bounded Google read before speaking. The existing text notice remains
+playback still need separate evidence. This earlier build waited for its
+bounded Google read before speaking. The existing text notice remained
 available on its original schedule.
 
 ```powershell
