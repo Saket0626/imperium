@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — restore a verified home send after worker loss
+
+- Startup can recover an exact saved Gmail verification for a home
+  message. The old approval clears and the link stays unconfirmed.
+  A saved acceptance ID alone stays uncertain.
+- Actual child exit and torn-WAL fixtures verified one original send and
+  no restart or reconnect requests. `HOME STATUS` reports the saved
+  Sent-folder evidence and keeps recipient delivery unconfirmed. All 581
+  packaged checks passed. Owner runtime disabled, $0. Physical outage
+  and live carrier gates remain open.
+  [Receipt recovery](docs/company-offline-analogs.md#restore-a-verified-home-send-after-worker-loss).
+
 ## Active increment — recover a home send that stopped before dispatch
 
 - The worker can settle a previously interrupted home send when the

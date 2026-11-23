@@ -1,5 +1,57 @@
 # Company and offline analog increment
 
+## Restore a verified home send after worker loss
+
+If the worker stops after Gmail verification has been durably saved, the
+next worker can restore the original receipt from the encrypted journal.
+The operation ID must belong to the same draft, exact payload, account
+epoch and connected Google identity. The receipt keeps its original
+observation time. Recovery issues no provider request, approval or
+notification. The simulated link still needs explicit confirmation.
+`HOME STATUS` can report the Sent-folder evidence while recipient delivery
+remains unconfirmed.
+
+Matched child processes exited with code 23 after a fixture Gmail request.
+The previous package left a saved verified receipt uncertain. The updated
+package restored it. A child that exited just after the accepted message
+ID was saved remained uncertain, because it had skipped the verification
+read. All three arms made exactly one fixture send before exit and zero
+provider requests after restart and a simulated three-day reconnect.
+
+The detached torn-WAL tests exercise the same boundary against an actual
+loopback HTTP mailbox. A different connected Google subject prevents
+restoration. With the original identity, the verified receipt restored
+once and kept the recipient, subject, body, and original timestamp. The
+accepted-only case waited for an explicit read-only verification of the
+saved Gmail message ID. It made one GET and no repeat send.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/home-no-send-recovery/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q -k restores_saved_verification test_pilot_presence
+& $python -u .vance/probe-home-verified-recovery.py baseline verified .vance/NEW-home-verified-baseline.json
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-verified-recovery
+$wheel = (Get-Item .vance/wheels/home-verified-recovery/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u .vance/probe-home-verified-recovery.py candidate verified .vance/NEW-home-verified-candidate.json
+& $python -u .vance/probe-home-verified-recovery.py candidate submitted .vance/NEW-home-accepted-only.json
+& $python -m unittest -q -k restores_saved_verification -k only_acceptance_survives -k home_send_recovers -k restart_recovers_ -k abrupt_worker_restart test_pilot_presence
+& $python -m unittest -q test_pilot_presence test_pilot_company_controls test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_context_handoff test_pilot_privacy
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_bandwidth_integration test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages
+& $python -m unittest -q -k home -k priority_mute test_pilot_bandwidth_voice
+```
+
+The process and storage faults were simulated with fixture provider state.
+Physical outage, live carrier and participant evidence remain open. Owner
+runtime disabled, $0.
+
+The package passed 578 related checks and three signed phone checks.
+Eight focused checks passed three times. All 160 runtime files matched
+source. Lint, formatting, targeted typing, compilation and dependency
+checks passed.
+
 ## Recover proof that a home message stopped before dispatch
 
 On worker start, VANCE can recover a terminal no-submit record from the

@@ -220,6 +220,40 @@ def _fence_home_reviews(store, db, account_id):
             )
 
 
+def _restore_verified_home_send(db, account_id, draft, token_store, now):
+    from .privacy import blocked
+    from .provider_time import parse_provider_time
+    from .revisions import receipt_matches
+
+    task_id = draft["review_id"]
+    if not draft["enabled"] or blocked(db, account_id, task_id):
+        return
+    try:
+        args = json.loads(draft["task_args"])
+        payload = _payload(draft["payload"])
+    except (TypeError, ValueError):
+        return
+    if not isinstance(args, dict) or args.get("name") != "gmail.send" or args.get("arguments") != payload:
+        return
+    receipt = token_store.read_verified_write(account_id, task_id, "gmail.send", payload)
+    if receipt is None or receipt.get("verified") is not True or not receipt_matches({"args": args}, receipt):
+        return
+    retrieved = parse_provider_time(receipt.get("retrieved_at"))
+    if retrieved is None or not draft["task_created"] <= retrieved <= now + 1:
+        return
+    changed = db.execute(
+        "UPDATE tasks SET state='verified',result=?,error=NULL WHERE id=? AND account_id=? "
+        "AND state='uncertain' AND stage='issuing' AND error='worker-interrupted'",
+        (encode(receipt), task_id, account_id),
+    ).rowcount
+    if not changed:
+        return
+    db.execute(
+        "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'verified',?,?)",
+        (account_id, task_id, encode({"source": "home-worker-recovery"}), now),
+    )
+
+
 def recover_home_link(store, *, local_account: str | None = None, token_store=None):
     """Revalidate saved links for the worker or one newly owned local profile."""
     values: tuple[str, ...]
@@ -272,14 +306,19 @@ def recover_home_link(store, *, local_account: str | None = None, token_store=No
                     [(account_id, action_id, encode({"http_status": 429}), now) for action_id in rejected],
                 )
                 unsent = token_store.unsent_operation_ids(account_id, ids)
-                if unsent:
-                    drafts = db.execute(
-                        "SELECT d.* FROM home_drafts d JOIN accounts a ON a.id=d.account_id AND a.epoch=d.epoch "
-                        "WHERE d.account_id=? AND d.review_id IN (SELECT value FROM json_each(?))",
-                        (account_id, encode(sorted(unsent))),
-                    ).fetchall()
-                    for draft in drafts:
+                connection_changing = store.google_connection_change(account_id, _db=db) is not None
+                drafts = db.execute(
+                    "SELECT d.*,t.args AS task_args,t.created AS task_created,a.enabled FROM home_drafts d "
+                    "JOIN accounts a ON a.id=d.account_id AND a.epoch=d.epoch "
+                    "JOIN tasks t ON t.id=d.review_id AND t.account_id=d.account_id AND t.epoch=d.epoch "
+                    "WHERE d.account_id=? AND d.review_id IN (SELECT value FROM json_each(?))",
+                    (account_id, encode(sorted(set(ids) - rejected))),
+                ).fetchall()
+                for draft in drafts:
+                    if draft["review_id"] in unsent:
                         _retire_unsent_home_review(store, db, account_id, draft, token_store=token_store)
+                    elif not connection_changing:
+                        _restore_verified_home_send(db, account_id, draft, token_store, now)
         links = db.execute(
             "SELECT s.account_id,s.generation,s.enabled FROM company_state s "
             f"WHERE s.link='online' AND s.account_id IN ({accounts})",

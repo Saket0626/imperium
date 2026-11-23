@@ -498,6 +498,32 @@ class EncryptedTokenStore:
         except sqlite3.OperationalError:
             return False
 
+    def read_verified_write(self, account_id, operation_id, operation, args):
+        """Read an existing verified receipt for the exact currently connected identity."""
+        _account_id(account_id)
+        capability = CAPABILITIES.get(operation)
+        if capability is None or not capability["mutation"]:
+            return None
+        try:
+            with read_connection(self.path, timeout=0) as db:
+                row = db.execute(
+                    "SELECT o.digest,o.payload,c.payload FROM operations o JOIN connections c ON c.account=o.account "
+                    "WHERE o.account=? AND o.operation_id=? AND o.state='verified' AND o.payload IS NOT NULL "
+                    "AND c.revoked=0 AND NOT EXISTS (SELECT 1 FROM operation_erasures e "
+                    "WHERE e.account=o.account AND e.operation_id=o.operation_id)",
+                    (account_id, operation_id),
+                ).fetchone()
+            if row is None:
+                return None
+            connection = self._decode(row[2])
+            digest = _digest({"operation": operation, "args": args, "subject": connection["subject"]})
+            if row[0] != digest or not set(capability["scopes"]).issubset(connection["scopes"]):
+                return None
+            receipt = self._decode(row[1])
+            return receipt if isinstance(receipt, dict) else None
+        except (KeyError, TypeError, ValueError, ProviderError, sqlite3.Error):
+            return None
+
     def finish(self, account_id, operation_id, digest, state, payload=None, *, expected_revision=None):
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")

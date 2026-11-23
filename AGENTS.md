@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest verified home-send recovery in docs/company-offline-analogs.md.
+  Restore only the exact terminal verified receipt for the current epoch
+  and Google identity. Preserve its original observation time. An accepted
+  message ID stays uncertain and reconnect must never replay a write.
+
 - Latest home-draft recovery evidence in docs/company-offline-analogs.md.
   Recover a terminal no-submit record only for the exact draft, current
   epoch and connected Google identity. Reconnect still requires a fresh

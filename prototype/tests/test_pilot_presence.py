@@ -1139,9 +1139,16 @@ os._exit(23)
     def test_home_send_recovers_over_loopback_after_a_torn_receipt_commit(self):
         self.recover_home_send_over_loopback(torn_receipt=True)
 
-    def recover_home_send_over_loopback(self, *, torn_receipt):
+    def test_home_send_restores_saved_verification_on_restart(self):
+        self.recover_home_send_over_loopback(torn_receipt=True, automatic=True)
+
+    def test_home_send_preserves_uncertainty_when_only_acceptance_survives_restart(self):
+        self.recover_home_send_over_loopback(torn_receipt=True, accepted_only=True)
+
+    def recover_home_send_over_loopback(self, *, torn_receipt, automatic=False, accepted_only=False):
         mailbox = GoogleHTTP()
         mailbox.rewrite_message_id = True
+        mailbox.fail_verify = accepted_only
         if not torn_receipt:
             mailbox.fail_send = "after"
         upstream = google.GMAIL_URL
@@ -1213,7 +1220,9 @@ os._exit(23)
 
                 def finish_send():
                     self.assertTrue(self.pilot.run_once())
-                    self.assertEqual(self.store.task(original)["state"], "verified")
+                    self.assertEqual(
+                        self.store.task(original)["state"], "uncertain" if accepted_only else "verified"
+                    )
 
                 self.reopen_with_torn_commit(finish_send)
                 issuing = self.store.task(original)
@@ -1221,7 +1230,52 @@ os._exit(23)
                     (issuing["stage"], issuing["state"], issuing["result"]), ("issuing", "running", None)
                 )
                 self.now += 30
+                if not automatic and not accepted_only:
+                    # Without the encrypted journal, recovery waits for a later explicit check.
+                    self.pilot.local_token_store = None
+                reads_before_restart = list(mailbox.calls)
+                if automatic:
+                    connection = tokens.load("owner")
+                    tokens.save("owner", connection | {"subject": "different-fixture-owner"})
+                    self.restart_worker()
+                    self.assertEqual(self.store.task(original)["state"], "uncertain")
+                    self.assertEqual(mailbox.calls, reads_before_restart)
+                    tokens.save("owner", connection)
                 self.restart_worker()
+                self.assertEqual(mailbox.calls, reads_before_restart)
+                if automatic:
+                    saved = self.store.task(original)
+                    self.assertEqual(saved["state"], "verified")
+                    self.assertIsNone(saved["approved_until"])
+                    self.assertEqual(presence._state(self.store, "owner")["link"], "unknown")
+                    self.assertFalse(self.store.approve("owner", original))
+                    self.assertEqual(saved["result"]["external_id"], "sent1")
+                    self.assertEqual(saved["result"]["data"]["recipient_delivery"], "unknown")
+                    self.assertEqual(mailbox.send_count, 1)
+                    message = mailbox.parsed("sent1")
+                    self.assertEqual((message["To"], message["Subject"]), (PAYLOAD["to"], PAYLOAD["subject"]))
+                    self.assertEqual(message.get_content().replace("\r\n", "\n"), PAYLOAD["body"] + "\n")
+                    status = self.sms("HOME STATUS " + draft["id"])["result"]
+                    self.assertIn("Gmail's Sent folder", status["reply"])
+                    self.assertIn("recipient delivery is unconfirmed", status["reply"].lower())
+                    self.assertEqual(
+                        status["presentation"]["work_status"]["receipt_retrieved_at"],
+                        saved["result"]["retrieved_at"],
+                    )
+                    self.now += 3 * 86400
+                    self.restart_worker()
+                    self.sms("Company online")
+                    self.assertIn(original, self.sms("HOME REVIEW " + draft["id"])["result"]["reply"])
+                    self.assertEqual(mailbox.calls, reads_before_restart)
+                    self.assertEqual(len(self.actions()), 1)
+                    with self.store.read_db() as db:
+                        [entry] = db.execute(
+                            "SELECT detail FROM activity WHERE account_id='owner' AND task_id=? AND event='verified'",
+                            (original,),
+                        ).fetchall()
+                    self.assertEqual(json.loads(entry["detail"]), {"source": "home-worker-recovery"})
+                    return
+                self.pilot.local_token_store = tokens
             else:
                 self.assertTrue(self.pilot.run_once())
             task = self.store.task(original)
@@ -1234,7 +1288,11 @@ os._exit(23)
             self.assertEqual(message.get_content().replace("\r\n", "\n"), PAYLOAD["body"] + "\n")
             digest = str(message["X-Vance-Operation"]).strip()
             saved_receipt = tokens.operation("owner", original, digest)["payload"]
-            if torn_receipt:
+            if accepted_only:
+                self.assertEqual(saved_receipt["kind"], "gmail-submission")
+                self.assertEqual(saved_receipt["message_id"], "sent1")
+                self.assertNotIn("verified", saved_receipt)
+            elif torn_receipt:
                 self.assertEqual(saved_receipt["external_id"], "sent1")
                 self.assertTrue(saved_receipt["verified"])
             else:
@@ -1283,7 +1341,12 @@ os._exit(23)
             receipt = json.loads(output.getvalue())
             self.assertEqual(receipt["external_id"], "sent1")
             self.assertEqual(receipt["data"]["recipient_delivery"], "unknown")
-            if torn_receipt:
+            if accepted_only:
+                self.assertEqual(
+                    [(method, url) for method, url, _ in mailbox.calls[before:]],
+                    [("GET", upstream + "/messages/sent1")],
+                )
+            elif torn_receipt:
                 self.assertEqual(mailbox.calls[before:], [])
                 self.assertEqual(receipt, saved_receipt)
             else:
