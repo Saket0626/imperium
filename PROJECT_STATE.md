@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — distinguish OAuth client and grant failures
+
+- A confirmed `invalid_grant` can disconnect only the Google credential
+  revision that received it. Client setup and other HTTP errors preserve
+  the grant and context. The signed RCS fixture reported the setup failure
+  with zero Gmail sends and no second model call. The 940 related candidate
+  tests and 210 final Google, privacy and RCS checks passed.
+- Two live read-only rechecks refreshed the existing grant in copies and
+  matched both original approved Gmail messages. The original owner
+  database and configuration matched their hashes. Owner runtime disabled,
+  $0. Saved Bandwidth HTTP 403 still gates the live handset round trip.
+  [Token error evidence](docs/google-provider.md#distinguish-invalid-grants-from-oauth-client-failures)
+  · [Live recheck](docs/google-live-evidence.md#november-23-read-only-refresh-recheck).
+
 ## Active increment — recover a recorded SMS throttling refusal
 
 - The outbox can resume after worker loss when the exact authorized

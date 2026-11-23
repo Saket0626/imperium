@@ -16,10 +16,12 @@ import requests
 from imperium.pilot import contacts
 from imperium.pilot.rbm import RbmChannel, RbmTesterGrant, RbmWebhook
 from imperium.pilot.company_controls import settings
+from imperium.pilot.google import TOKEN_URL
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.privacy import erase_company
 from imperium.pilot.store import Store, identity, utc
 from imperium.pilot.voice_conversation import respond as voice_respond
+from test_pilot_google import Response
 import test_pilot_messages as fixtures
 
 AGENT = "vance-test@rbm.goog"
@@ -611,6 +613,38 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(str(sent["To"]), target)
         self.assertEqual(str(sent["Subject"]), "Arrival")
         self.assertEqual(sent.get_content().strip(), "Ten minutes late.")
+
+    def test_google_oauth_client_rejection_reports_setup_failure_after_rcs_approval(self):
+        self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
+        self.assertEqual(
+            self.incoming("draft", "Draft an email to sam@example.test about Thursday."), "accepted"
+        )
+        self.drain()
+        review, _ = self.requests[-1]
+        action = self.store.task(review)["sms_review_action"]
+        self.assertEqual(self.delivery(review), "reconciled")
+
+        record = self.tokens.load("owner")
+        revision = self.tokens.save(
+            "owner", record | {"expires_at": self.now - 1, "client_id": "fixture-client"}
+        )
+        self.http.override = lambda *args: Response(
+            {"error": "invalid_client", "error_description": "private diagnostic"}, status=401
+        )
+        self.now += 1
+        self.assertEqual(self.incoming("approval", f"APPROVE {action}"), "accepted")
+        self.drain()
+        saved = self.store.task(action)
+        self.assertEqual(
+            (saved["state"], saved["stage"], saved["error"]),
+            ("failed", "ready", "google-oauth-client-rejected"),
+        )
+        self.assertIn("Google rejected VANCE's connection setup", self.requests[-1][1])
+        self.assertNotIn("private diagnostic", self.requests[-1][1])
+        self.assertEqual(self.tokens.revision("owner"), revision)
+        self.assertEqual([url for _, url, _ in self.http.calls], [TOKEN_URL])
+        self.assertEqual(self.http.messages, {})
+        self.assertEqual(len(self.model_inputs), 1)
 
     def test_unconfirmed_named_mail_ignores_an_address_in_memory_and_message_text(self):
         guess = "sam@example.test"

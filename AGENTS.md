@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest OAuth refresh evidence in docs/google-provider.md. A confirmed
+  invalid grant can retire its own connection revision. Client setup and
+  generic HTTP errors preserve the grant and working context. Never show
+  raw provider errors. Owner disabled, $0.
+
 - Latest Bandwidth worker-loss evidence in docs/bandwidth-provider.md.
   Recover only one recorded 429 for the authorized attempt. Keep conflicting
   or insufficient evidence uncertain and require normal review delivery and

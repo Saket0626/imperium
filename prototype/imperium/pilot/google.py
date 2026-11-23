@@ -46,6 +46,7 @@ USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 GMAIL_URL = "https://gmail.googleapis.com/gmail/v1/users/me"
 CALENDAR_URL = "https://www.googleapis.com/calendar/v3"
 MAX_RESPONSE = 262144
+_MAX_REFRESH_ERROR = 8192
 TIMEOUT = (5, 15)
 _ACCOUNT = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,1024}\Z")
@@ -529,11 +530,56 @@ class EncryptedTokenStore:
                 raise ProviderError("missing-operation-receipt")
 
 
-def _read_json(response, *, mutation=False):
-    """Read bounded JSON without reflecting provider error text or redirects."""
+def _unique_json_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate-json-field")
+    return result
+
+
+def _reject_json_constant(_):
+    raise ValueError("invalid-json-constant")
+
+
+def _read_json_body(response, *, mutation=False, refresh_error=False):
+    if response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise ProviderError("invalid-google-response", uncertain=mutation)
+    limit = _MAX_REFRESH_ERROR if refresh_error else MAX_RESPONSE
+    try:
+        size = 0
+        chunks = []
+        started = time.monotonic()
+        for chunk in response.iter_content(min(16384, limit)):
+            size += len(chunk)
+            if size > limit or time.monotonic() - started > 30:
+                raise ProviderError("google-response-limit", uncertain=mutation)
+            chunks.append(chunk)
+        data = json.loads(
+            b"".join(chunks),
+            object_pairs_hook=_unique_json_object if refresh_error else None,
+            parse_constant=_reject_json_constant if refresh_error else None,
+        )
+        if type(data) is not dict:
+            raise ValueError()
+        return data
+    except (ValueError, UnicodeError, RecursionError):
+        raise ProviderError("invalid-google-response", uncertain=mutation) from None
+
+
+def _read_json(response, *, mutation=False, oauth_refresh=False):
+    """Read bounded JSON and expose only fixed provider error categories."""
     try:
         if not 200 <= response.status_code < 300:
             status = response.status_code
+            if oauth_refresh and status in {400, 401, 403}:
+                try:
+                    error = _read_json_body(response, refresh_error=True).get("error")
+                except ProviderError:
+                    error = None
+                if status == 400 and error == "invalid_grant":
+                    raise ProviderError("google-reconnect-required")
+                if error in ("invalid_client", "deleted_client", "unauthorized_client"):
+                    raise ProviderError("google-oauth-client-rejected")
             if status == 401:
                 raise ProviderError("google-unauthorized")
             if status == 403:
@@ -551,30 +597,15 @@ def _read_json(response, *, mutation=False):
                 retryable=status >= 500 and not mutation,
                 uncertain=mutation and status >= 500,
             )
-        if response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
-            raise ProviderError("invalid-google-response", uncertain=mutation)
-        size = 0
-        chunks = []
-        started = time.monotonic()
-        for chunk in response.iter_content(16384):
-            size += len(chunk)
-            if size > MAX_RESPONSE or time.monotonic() - started > 30:
-                raise ProviderError("google-response-limit", uncertain=mutation)
-            chunks.append(chunk)
-        data = json.loads(b"".join(chunks))
-        if type(data) is not dict:
-            raise ValueError()
-        return data
-    except (ValueError, UnicodeError):
-        raise ProviderError("invalid-google-response", uncertain=mutation) from None
+        return _read_json_body(response, mutation=mutation)
     finally:
         response.close()
 
 
-def _request(session, method, url, *, mutation=False, **kwargs):
+def _request(session, method, url, *, mutation=False, oauth_refresh=False, **kwargs):
     try:
         response = session.request(method, url, timeout=TIMEOUT, allow_redirects=False, stream=True, **kwargs)
-        return _read_json(response, mutation=mutation)
+        return _read_json(response, mutation=mutation, oauth_refresh=oauth_refresh)
     except requests.RequestException:
         raise ProviderError("google-network-error", retryable=not mutation, uncertain=mutation) from None
 
@@ -806,6 +837,9 @@ class GoogleConnector:
             return record
         if not record.get("refresh_token"):
             raise ProviderError("google-reconnect-required")
+        client_id = record.get("client_id")
+        if not isinstance(client_id, str) or not client_id:
+            raise ProviderError("google-oauth-client-not-configured")
         _require_authorized(authorized)
         self._require_connection_ready()
         try:
@@ -813,20 +847,19 @@ class GoogleConnector:
                 self.session,
                 "POST",
                 TOKEN_URL,
+                oauth_refresh=True,
                 data={
-                    "client_id": record["client_id"],
+                    "client_id": client_id,
                     "client_secret": record.get("client_secret", ""),
                     "refresh_token": record["refresh_token"],
                     "grant_type": "refresh_token",
                 },
             )
         except ProviderError as error:
-            if (
-                error.code in {"google-unauthorized", "google-forbidden", "google-http-error"}
-                and not error.retryable
+            if error.code == "google-reconnect-required" and not self.tokens.revoke(
+                self.account_id, expected_revision=record["_revision"]
             ):
-                self.tokens.revoke(self.account_id, expected_revision=record["_revision"])
-                raise ProviderError("google-reconnect-required") from None
+                raise ProviderError("connection-changed") from None
             raise
         if not isinstance(result.get("access_token"), str) or not result["access_token"]:
             raise ProviderError("invalid-google-token")

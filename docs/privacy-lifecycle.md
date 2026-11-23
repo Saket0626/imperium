@@ -562,9 +562,10 @@ and reconnection; reusing the old operation ID is refused before a business requ
 ## Google disconnect is a separate operation
 
 The existing `google-revoke` command revokes the local grant before its existing
-best-effort provider revocation request. Local token revocation, including an
-actual connector401/refresh failure, now notifies the account Store. A persistent
-connection-revision marker makes this cleanup idempotent. On subsequent SMS/voice
+best-effort provider revocation request. Local token revocation, including a
+resource 401 or a confirmed `invalid_grant` on token refresh, notifies the
+account Store. A persistent connection-revision marker makes this cleanup
+idempotent. On subsequent SMS/voice
 turns a local status check repairs a missed notification without a provider call.
 
 Disconnect increments the existing account permission epoch, removes Google

@@ -3,6 +3,64 @@
 This guide describes the connector contract and fixture tests. Separate
 owner-authorized Gmail and Calendar checks are in [live Google evidence](google-live-evidence.md).
 
+## Distinguish invalid grants from OAuth client failures
+
+The token refresh path uses Google's `invalid_grant` response to determine
+that the saved grant needs reconnection. For that decision it reads a bounded
+JSON error from the token endpoint. A confirmed `invalid_grant` tombstones
+only the connection revision that made the request. If a newer connection
+was published during the refresh, the old operation stops with
+`connection-changed`. The replacement grant stays usable. [Google Desktop OAuth errors](https://developers.google.com/identity/protocols/oauth2/native-app#authorization-errors)
+
+An OAuth client rejection fails the request before Gmail or Calendar is
+called. The account's existing authorization and working context remain
+available. Missing local client configuration has its own activity reason.
+Malformed, duplicate-field, non-JSON and oversized error bodies fall back
+to the HTTP error category. Throttled and transient refresh responses use
+the existing bounded backoff. A resource-server HTTP 401 still runs the
+existing cleanup. No raw error text reaches the conversation. [Google OAuth client errors](https://developers.google.com/identity/protocols/oauth2/web-server#authorization-errors)
+
+The previous wheel disconnected on a generic token-endpoint HTTP 400 and
+reported that a newer connection needed reconnecting when its older refresh
+returned an invalid grant. The fixture now preserves the valid revision
+through client and generic HTTP errors, then reads Gmail after a successful
+refresh. A confirmed invalid grant still retires the current connection
+and clears old working context. The signed RCS fixture approved an exact
+Gmail draft, received the connection setup failure, and recorded one model
+call, one token request and zero Gmail calls. The activity view kept the
+specific category. A read-only live probe exercised the successful path in
+a copy of the owner journal. [Live check](google-live-evidence.md#november-23-read-only-refresh-recheck)
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$old = (Get-Item .vance/wheels/bandwidth-throttled-recovery-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$old;$parser;prototype/tests;ops"
+& $python -m unittest -v -k stale_invalid_grant -k refresh_only_cleans -k oauth_client_rejection test_pilot_rbm test_pilot_google test_pilot_privacy
+
+$candidate = (Get-Item .vance/wheels/google-oauth-rejection-final/*.whl).FullName
+$env:PYTHONPATH = "$candidate;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_privacy test_pilot_draft_review test_pilot_receipts test_pilot_calendar_plan test_pilot_leads test_pilot_revisions test_pilot_presence test_pilot_reply_evidence test_pilot_context_handoff
+& $python -m unittest -q test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_bandwidth_integration test_pilot_profiles test_pilot_profile_threads test_pilot_service
+& $python -m unittest -q test_pilot_local_voice test_pilot_voice_service
+& $python -m unittest -q -k google_disconnect -k exact_review -k status test_pilot_bandwidth_voice.BandwidthVoiceTests
+& ./.vance/gmail-combined-readonly-oauth-final.ps1
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/google-oauth-rejection-verified
+$wheel = (Get-Item .vance/wheels/google-oauth-rejection-verified/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_privacy test_pilot_rbm
+& $python -m unittest -q -k oauth_client_rejection -k refresh_rejections -k stale_invalid_grant -k missing_local_client -k refresh_only_cleans -k unauthorized_revokes -k refresh_cannot_revive test_pilot_rbm test_pilot_google test_pilot_privacy
+```
+
+All 940 related candidate tests passed, including 15 signed phone cases.
+The final package differs only in the error for a missing local client ID.
+It passed all 210 related Google, privacy and RCS checks, with seven focused
+checks repeated three times. All 160 runtime files matched source. Ruff,
+formatting, compilation, dependencies and targeted Mypy checks passed.
+`engine.py` retains the prior `isinstance` typing diagnostic. Owner runtime
+disabled, $0. Saved Bandwidth HTTP 403 still gates the live handset round trip.
+
 ## Verify a Gmail subject that starts on a continuation line
 
 The mail serializer can start a long subject on the next line. The

@@ -370,6 +370,11 @@ _EVENTS = {
         "robotic": "Request failed. ",
         "friend": "I couldn't complete that request. ",
     },
+    "google_client_setup_failed": {
+        "butler": "Google rejected the connection setup. Please check the activity view for details.",
+        "robotic": "Google connection setup rejected. See the activity view.",
+        "friend": "Google rejected VANCE's connection setup. The activity view has the details.",
+    },
     "calendar_coverage_incomplete": {
         "butler": "I could not verify availability for the full time window.",
         "robotic": "Availability for the full time window is unverified.",

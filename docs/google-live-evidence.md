@@ -12,6 +12,26 @@ request after separate fixture approval and delivered two fixture SMS parts.
 The [coverage follow-up](batch-a-evidence.md#verify-the-time-window-in-a-calendar-availability-response)
 also compared Google's returned bounds with the reviewed time window.
 
+## November 23 read-only refresh recheck
+
+At 13:49 UTC, the `8845db3` wheel refreshed the saved grant in a private
+copy of the encrypted token journal. At 13:55 UTC, the OAuth rejection
+candidate wheel passed the same check. Each run observed one successful
+refresh and seven Gmail GETs. It recovered the two original approved
+test messages with their exact recipient, subject and saved thread.
+The unrelated-marker search returned an empty complete page. Both
+matches retained unconfirmed recipient delivery. Each cached recheck
+made zero provider calls.
+
+Both runs were limited to the existing test artifacts. They made zero
+Gmail writes. The source journal, setup evidence and configuration hashes
+matched. The final package adds a separate error for a missing local OAuth
+client ID, verified with fixtures. The live successes used the existing
+configured client. Reports are private in
+`.vance/gmail-combined-readonly-nov23-evidence.json` and
+`.vance/gmail-combined-readonly-oauth-final-evidence.json`. Owner runtime
+disabled, $0. The saved Bandwidth 403 continues to gate the handset round trip.
+
 ## Connection
 
 The owner finished the Desktop PKCE consent flow at **17:03:36 UTC**. A new local

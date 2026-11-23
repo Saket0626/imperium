@@ -1460,6 +1460,16 @@ class Pilot:
                     "calendar_coverage_incomplete",
                     preferences=self.store.account(task["account_id"])["preferences"],
                 )
+            elif (
+                task["kind"] == "action"
+                and live["stage"] == "ready"
+                and failure.code == "google-oauth-client-rejected"
+                and not failure.uncertain
+            ):
+                message = render_event(
+                    "google_client_setup_failed",
+                    preferences=self.store.account(task["account_id"])["preferences"],
+                )
             elif task["kind"] == "revision_reconcile" and task["args"].get("calendar_refresh"):
                 message = render_event(
                     "calendar_refresh_guests_changed"

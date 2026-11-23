@@ -1934,6 +1934,33 @@ class PrivacyTests(unittest.TestCase):
         self.assertNotIn(SECRET, self.active_dump())
         self.assertEqual(self.store.delivery("owner", sms_id, "synthetic-sms-id", "delivered"), "refused")
 
+    def test_oauth_refresh_only_cleans_up_for_a_confirmed_invalid_grant(self):
+        self.sms("A source said " + SECRET)
+        record = self.tokens.load("owner")
+        revision = self.tokens.save(
+            "owner", record | {"expires_at": self.now - 1, "client_id": "fixture-client"}
+        )
+        epoch = self.store.account("owner")["epoch"]
+        for code, error in (
+            ("invalid_request", "google-http-error"),
+            ("invalid_grant", "google-reconnect-required"),
+        ):
+            with self.subTest(code=code):
+                self.http.override = lambda *args: Response(
+                    {"error": code, "error_description": "private diagnostic"}, status=400
+                )
+                with self.assertRaisesRegex(ProviderError, "^" + error + "$"):
+                    self.connector.execute("gmail.send", MAIL, "refresh-rejection", lambda: True)
+                if code == "invalid_request":
+                    self.assertEqual(self.tokens.revision("owner"), revision)
+                    self.assertEqual(self.store.account("owner")["epoch"], epoch)
+                    self.assertIn(SECRET, json.dumps(self.store.history("owner")))
+        self.assertEqual(self.tokens.status("owner")["reason"], "google-revoked")
+        self.assertEqual(self.store.account("owner")["epoch"], epoch + 1)
+        self.assertEqual(self.store.history("owner"), [])
+        self.assertEqual([url for _, url, _ in self.http.calls], [TOKEN_URL, TOKEN_URL])
+        self.assertEqual(self.http.messages, {})
+
     def test_real_connector_401_revokes_and_purges_before_next_model_turn(self):
         self.sms("A source said " + SECRET)
         self.http.override = lambda method, url, kwargs: Response(status=401)

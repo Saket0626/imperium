@@ -254,6 +254,64 @@ class GoogleTests(unittest.TestCase):
         self.assertEqual(len(self.http.calls), 1)
         self.assertFalse(self.tokens.status("owner")["connected"])
 
+    def test_refresh_rejections_without_invalid_grant_preserve_the_connection(self):
+        self.record["expires_at"] = 900
+        revision = self.tokens.save("owner", self.record)
+        duplicate = Response(status=400)
+        duplicate.body = b'{"error":"invalid_client","error":"invalid_grant"}'
+        non_json = Response({"error": "invalid_grant"}, status=400)
+        non_json.headers["Content-Type"] = "text/html"
+        oversized = Response({"error": "invalid_grant", "error_description": "x" * 9000}, status=400)
+        for response, error, retryable in (
+            (Response({"error": "invalid_request"}, status=400), "google-http-error", False),
+            (Response({"error": "invalid_client"}, status=401), "google-oauth-client-rejected", False),
+            (Response({"error": "policy_error"}, status=403), "google-forbidden", False),
+            (Response({"error": "invalid_grant"}, status=429), "google-rate-limited", True),
+            (Response(status=503), "google-http-error", True),
+            (duplicate, "google-http-error", False),
+            (non_json, "google-http-error", False),
+            (oversized, "google-http-error", False),
+        ):
+            with self.subTest(status=response.status_code, error=error):
+                self.http.override = lambda *args: response
+                with self.assertRaisesRegex(ProviderError, error) as caught:
+                    self.execute("gmail.send", self.email_args())
+                self.assertEqual(caught.exception.retryable, retryable)
+                self.assertFalse(caught.exception.uncertain)
+                self.assertEqual(self.tokens.load("owner"), self.record | {"_revision": revision})
+                self.assertTrue(response.closed)
+        self.assertTrue(all(url == TOKEN_URL for _, url, _ in self.http.calls))
+        self.assertEqual(self.http.messages, {})
+        query = self.execute("gmail.search", {"query": "in:inbox"})
+        self.assertTrue(query.verified)
+        self.assertEqual(self.tokens.revision("owner"), revision + 1)
+
+    def test_stale_invalid_grant_cannot_disconnect_a_newer_connection(self):
+        self.record["expires_at"] = 900
+        revision = self.tokens.save("owner", self.record)
+        reconnected = self.record | {"access_token": "newer-token", "expires_at": 4000}
+
+        def replace_connection(method, url, kwargs):
+            self.assertEqual((method, url), ("POST", TOKEN_URL))
+            self.tokens.save("owner", reconnected, expected_revision=revision)
+            return Response({"error": "invalid_grant", "error_description": "private marker"}, status=400)
+
+        self.http.override = replace_connection
+        with self.assertRaisesRegex(ProviderError, "^connection-changed$"):
+            self.execute("gmail.send", self.email_args())
+        self.assertEqual(self.tokens.load("owner"), reconnected | {"_revision": revision + 1})
+        self.assertEqual(len(self.http.calls), 1)
+        self.assertEqual(self.http.messages, {})
+
+    def test_refresh_with_a_missing_local_client_id_keeps_the_grant(self):
+        self.record["expires_at"] = 900
+        self.record.pop("client_id")
+        revision = self.tokens.save("owner", self.record)
+        with self.assertRaisesRegex(ProviderError, "^google-oauth-client-not-configured$"):
+            self.execute("gmail.send", self.email_args())
+        self.assertEqual(self.tokens.load("owner"), self.record | {"_revision": revision})
+        self.assertEqual(self.http.calls, [])
+
     def test_missing_permission_scope_revocation_and_wrong_account_send_nothing(self):
         self.allowed = False
         with self.assertRaisesRegex(ProviderError, "permission-revoked"):
