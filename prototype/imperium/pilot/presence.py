@@ -908,9 +908,10 @@ def respond(
             "For local content erasure, send Company erase by authenticated SMS or use local account controls. Nothing was erased by voice.",
             None,
         )
-    from .work_status import HOME_STATUS, HOME_STATUS_TOOL, HOME_UNAVAILABLE, refresh
+    from .work_status import HOME_STATUS, HOME_STATUS_TOOL, HOME_UNAVAILABLE, home_recheck_id, refresh
 
     home_status = HOME_STATUS.fullmatch(text.strip())
+    home_recheck = home_recheck_id(text) is not None or text.strip().upper() == "HOME RECHECK"
     guide = _GUIDE_COMMAND.fullmatch(text.strip().casefold().rstrip(".!? "))
     binding = turn(store, account_id, event_id)
     if not binding:
@@ -919,7 +920,7 @@ def respond(
                 "Choose the company context first with Company on <name>, then Company erase. Nothing was erased.",
                 None,
             )
-        if home_status:
+        if home_status or home_recheck:
             return HOME_UNAVAILABLE, None
         if guide:
             return "Choose a Company context with Company on <name> to open the offline guide.", None
@@ -978,6 +979,13 @@ def respond(
         return read_home(home_status[1].lower())
     with store.db() as db:
         _assert_current(store, db, account, event_id, live)
+    if home_recheck and channel == "voice":
+        if local_profile:
+            return "This profile can read saved drafts here with HOME STATUS.", None
+        return (
+            "Text HOME RECHECK and the draft ID from this private context once the simulated link is online.",
+            None,
+        )
     context = binding["context"]
     normalized = text.strip().lower().rstrip(".! ")
     profile = effective_profile(account["preferences"], channel)

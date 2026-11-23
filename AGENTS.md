@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest home recheck evidence in docs/home-link-recovery.md. A timed
+  authenticated check after link confirmation can reconcile the exact
+  original Gmail send inside its private Company context. No replay.
+  Owner disabled, $0.
+
 - Latest phone endpoint evidence in docs/speech-pipeline-timing.md.
   Decoder catch-up can use already-received quiet samples before the
   next packet. Keep freshness, silence and context checks in place.

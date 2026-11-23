@@ -998,8 +998,10 @@ class Store:
                 payload.update(capture_answer(db, account, event_id, text, messages_binding, now))
             from .work_status import (
                 capture_followup,
+                capture_home_recheck,
                 capture_recheck,
                 explicit_task_id,
+                home_recheck_id,
                 is_followup,
                 is_recheck_followup,
                 recheck_task_id,
@@ -1028,6 +1030,8 @@ class Store:
                 )
             elif (recheck_id := recheck_task_id(text)) is not None:
                 payload["recheck_target"] = recheck_id
+            elif (draft_id := home_recheck_id(text)) is not None:
+                payload.update(capture_home_recheck(db, account, event_id, draft_id, provider_time))
             payload.update(self._text_contact_update(db, account, event_id, text, now, provider_time))
             cancel = re.fullmatch(r"(?i)cancel\s+([a-f0-9]{32})", text.strip())
             if cancel:

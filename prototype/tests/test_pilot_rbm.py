@@ -1704,6 +1704,65 @@ class RbmTests(unittest.TestCase):
             identity("owner", "conversation", self.channel._receipt_id(identity(identifier)))
         )
 
+    def test_private_home_recheck_uses_a_fresh_rcs_grant_and_link_confirmation(self):
+        from imperium.pilot import presence
+
+        def text(event, body):
+            self.now += 1
+            self.assertEqual(self.incoming(event, body), "accepted")
+            self.drain()
+
+        text("home-habitat", "Company on habitat")
+        text("home-online", "Company online")
+        text("home-queue", "HOME QUEUE " + json.dumps(fixtures.PAYLOAD))
+        [draft] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        draft_id = draft["id"]
+        text("home-review", "HOME REVIEW " + draft_id)
+        action = self.signed_conversation("home-review")["result"]["action"]
+        for operation, _ in self.requests:
+            if self.store.task(operation)["sms_review_action"] == action:
+                self.assertEqual(self.delivery(operation), "reconciled")
+        self.http.fail_send = "after"
+        text("home-approve", "APPROVE " + action)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(self.http.send_count, 1)
+        text("home-offline", "Company offline")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        presence.recover_home_link(self.store, token_store=self.pilot.local_token_store)
+        text("home-confirmed", "Company online")
+        confirmed_at = self.now
+        after_send = len(self.http.calls)
+        command = "HOME RECHECK " + draft_id
+
+        self.now += 1
+        self.assertEqual(
+            self.incoming("home-at-link-boundary", command, sendTime=utc(confirmed_at)), "accepted"
+        )
+        self.assertNotIn("recheck_target", self.signed_conversation("home-at-link-boundary")["args"])
+        self.drain()
+
+        self.now += 1
+        self.assertEqual(self.incoming("home-grant-revoked", command), "accepted")
+        self.assertEqual(self.signed_conversation("home-grant-revoked")["args"]["recheck_target"], action)
+        grant = self.grant
+        self.grant = None
+        self.drain()
+        self.assertEqual(len(self.http.calls), after_send)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+
+        self.grant = grant
+        text("home-recheck", command)
+        check = self.signed_conversation("home-recheck")
+        self.assertIn("Gmail's Sent folder", check["result"]["reply"])
+        self.assertEqual(check["result"]["presentation"]["work_status"]["task_id"], action)
+        self.assertEqual([method for method, _, _ in self.http.calls[after_send:]], ["GET", "GET"])
+        [reply] = [
+            operation for operation, _ in self.requests if self.store.task(operation)["parent"] == check["id"]
+        ]
+        self.assertEqual(self.delivery(reply), "reconciled")
+        self.assertEqual(self.http.send_count, 1)
+        self.assertEqual(self.model_inputs, [])
+
     def test_first_status_after_delivered_voice_handoff_uses_the_spoken_action(self):
         voice, action, other, handoff = self.voice_work_status_handoff()
         self.now += 1

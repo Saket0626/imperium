@@ -1,5 +1,64 @@
 # Messages home across link loss
 
+## Check an uncertain home send after reconnect
+
+After confirming the simulated link, text `HOME RECHECK <draft ID>` from
+the active private Company context. The command uses the exact saved
+Gmail operation and its original payload. Intake requires an authenticated
+message timestamp after link confirmation and pins the operation before
+the worker runs. The worker rechecks the context, link, route, draft and
+Google connection before using the existing read-only reconciliation.
+The command creates no new review or send. Voice can read the resulting
+receipt in the same private context with `HOME STATUS <draft ID>`.
+
+In the authenticated Bandwidth rehearsal Gmail retained one exact fixture
+message before the send response timed out. After a simulated three-day
+outage and journal restart, a loopback HTTP fixture received two GETs for
+the original message. The saved receipt confirmed the Sent-folder item,
+and the outbound result kept recipient delivery unconfirmed. The earlier
+wheel left the outcome uncertain after the same text. Both mailboxes
+retained one original message. A repeated check used the saved result.
+Offline, delayed and wrong-context texts made no Google request.
+Changing Company context during the first GET blocked the second read and
+retired the reply. In the signed RCS test, a check timestamped at link
+confirmation and a later check with a revoked tester grant both made
+zero Google requests. A fresh authenticated RCS request then verified
+the original send.
+
+The loopback fixture uses a separate HTTP listener for the read. The
+initial probe used the wrong shutdown method for that listener. The
+corrected replay closed it in both arms. The bundled crew guide is now
+`vance-crew-guide-v2` and includes the new recovery command.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/private-home-recheck
+$prior = (Get-Item .vance/wheels/phone-endpoint-fresh-catchup/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/private-home-recheck/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$focus = '-k','private_home_recheck','test_pilot_bandwidth_integration.BandwidthIntegrationTests','test_pilot_rbm.RbmTests'
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -q @focus
+& $python -u .vance/probe-private-home-recheck.py prior .vance/NEW-home-recheck-http-prior.json
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q @focus
+& $python -u .vance/probe-private-home-recheck.py current .vance/NEW-home-recheck-http-current.json
+& $python -m unittest -q test_pilot_presence test_pilot_company_controls test_pilot_privacy test_pilot_context_handoff test_pilot_revisions test_pilot_local_voice test_pilot_voice_worker_storage
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_google_review test_pilot_draft_review test_pilot_sms_parts
+& $python -m unittest -q test_pilot_google test_pilot_reply_evidence test_pilot_status_benchmark test_pilot_service test_pilot_adversarial
+& $python -m unittest -q -k company -k home -k recheck -k handoff test_pilot_bandwidth_voice.BandwidthVoiceTests
+```
+
+All 820 targeted packaged tests passed. Five focused checks passed three
+repeat runs. Ruff, formatting, compilation and dependency checks passed.
+Four runtime files passed targeted typing. The engine retained the same
+typing diagnostic at line 85 as the prior wheel. All 160 packaged runtime
+paths matched source. Owner runtime disabled, $0.
+
+Evidence uses temporary journals and provider fixtures. After a real outage,
+the staffed rehearsal still needs to confirm the link, submit the fresh
+check and compare the handset reply with the saved receipt.
+
 ## Keep home review approval in its private session
 
 A home review must still belong to the active Company session when the

@@ -62,7 +62,7 @@ local model running, natural questions can select a topic. `Company status`
 still checks the current simulated link. `HOME STATUS <id>` checks a saved
 draft, and the guide describes how to use these controls.
 
-The pilot bundles `vance-crew-guide-v1`. Its passages cover the rehearsal's
+The pilot bundles `vance-crew-guide-v2`. Its passages cover the rehearsal's
 own procedures and can be checked against section links in `company-inspect`.
 Each successful read records the topic, guide version and source in the text
 task's presentation or the local voice reply's timing metadata. The same
@@ -219,6 +219,7 @@ remains disabled; these commands have not been verified on the real handset.
 | `Resume company` | Resume company; browser speech/microphone require explicit human toggles after priority mute. |
 | `Company offline` / `Company online` | Set the **analog** link state, not an actual carrier/network check. No reconnect dispatch. Other assistant work is unchanged. |
 | `Company status` | Report scoped availability, pause/link state and bundled knowledge version. |
+| `HOME RECHECK <draft ID>` | In the original private Company context, text a fresh check after confirming the simulated link. VANCE can verify an uncertain Gmail send against its saved operation. |
 
 The browser's **Human channel · mute** button clears synthesis and stops the mic
 locally before waiting for the server. It also sends the pause command when

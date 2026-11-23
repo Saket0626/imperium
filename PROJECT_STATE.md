@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — recheck an uncertain home send from the private thread
+
+- After the simulated link is confirmed, `HOME RECHECK <draft ID>`
+  binds a fresh authenticated text to the original Gmail operation.
+  It reads the outcome without approving or sending anything.
+- The Bandwidth rehearsal recovered one exact Sent item after a
+  three-day simulated outage with two GETs and one original fixture
+  send. Leaving the context stopped a held read. The signed RCS test
+  blocked a revoked route, and local voice read the saved receipt.
+- All 820 targeted packaged tests passed. Owner runtime disabled, $0.
+  Real outage, crew and handset verification remain open.
+  See [home recheck evidence](docs/home-link-recovery.md#check-an-uncertain-home-send-after-reconnect).
+
 ## Active increment — finish a phone turn when decoding catches up
 
 - The phone host can finish from already-received quiet samples when

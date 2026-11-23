@@ -2316,6 +2316,128 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(str(received["Subject"]), payload["subject"])
         self.assertEqual(received.get_content().replace("\r\n", "\n").rstrip("\n"), payload["body"])
 
+    def home_recheck_fixture(self):
+        from imperium.pilot import presence
+
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.pilot.capabilities.update(CAPABILITIES)
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "expires_at": self.now + 5 * 86400,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        mailbox = GoogleHTTP()
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, self.pilot.local_token_store, session=mailbox, clock=lambda: self.now
+        )
+        self.pilot.local_token_store = tokens
+        payload = {"to": "home@example.test", "subject": "Morning outside", "body": "The frost is gone."}
+
+        def text(event_id, body, *, created=None):
+            self.now += 1
+            callback = self.event(body, event_id, created=created)
+            self.assertEqual(self.post([callback, callback]), "200 OK")
+            for _ in range(40):
+                first = len(self.payloads)
+                if not self.pilot.run_once():
+                    if created is not None:
+                        return None  # A stale signed event may be rejected before queuing.
+                    return self.store.task(identity("owner", "conversation", event_id))
+                self.now += 11
+                for item in self.payloads[first:]:
+                    notice = self.store.task(item["tag"])
+                    if notice["result"] and notice["result"].get("external_id"):
+                        receipt = self.terminal(notice["id"], notice["result"]["external_id"])
+                        self.assertEqual(self.post([receipt, receipt]), "200 OK")
+            self.fail("fixture worker did not quiesce")
+
+        text("recheck-habitat", "Company on habitat")
+        text("recheck-online", "Company online")
+        text("recheck-draft", "HOME QUEUE " + json.dumps(payload))
+        [draft] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        draft_id = draft["id"]
+        action = text("recheck-review", "HOME REVIEW " + draft_id)["result"]["action"]
+        mailbox.fail_send = "after"
+        text("recheck-approve", "APPROVE " + action)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(mailbox.send_count, 1)
+        text("recheck-loss", "Company offline")
+        self.now += 3 * 86400
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        presence.recover_home_link(self.store, token_store=tokens)
+        return mailbox, text, draft_id, action, payload
+
+    def test_private_home_recheck_verifies_exact_send_after_reconnect_without_replay(self):
+        from imperium.pilot.local_voice import LocalVoiceSession
+
+        mailbox, text, draft, action, payload = self.home_recheck_fixture()
+        start = len(mailbox.calls)
+        command = "HOME RECHECK " + draft
+        text("home-while-offline", command)
+        before_confirmation = self.now
+        text("home-confirm-link", "Company online")
+        text("home-delayed-recheck", command, created=before_confirmation)
+        text("home-switch-crew", "Company on drycrew")
+        wrong_context = text("home-wrong-context", command)["result"]
+        self.assertIn("isn't available", wrong_context["reply"])
+        self.assertNotIn(action, json.dumps(wrong_context))
+        text("home-return-crew", "Company on habitat")
+        self.assertEqual(len(mailbox.calls), start)
+        first = len(self.payloads)
+        verified = text("home-recheck-current", command)["result"]
+        self.assertEqual([method for method, _, _ in mailbox.calls[start:]], ["GET", "GET"])
+        self.assertIn("Gmail's Sent folder", verified["reply"])
+        self.assertIn("delivery is unconfirmed", verified["reply"])
+        self.assertEqual(verified["presentation"]["work_status"]["task_id"], action)
+        handset_text = " ".join(
+            re.sub(r"^\(\d+/\d+\)\s*", "", item["text"]) for item in self.payloads[first:]
+        )
+        self.assertIn("Gmail's Sent folder", handset_text)
+        self.assertNotIn("No new provider check", handset_text)
+        self.assertNotIn(payload["body"], handset_text)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        repeated = text("home-recheck-repeat", command)["result"]
+        self.assertEqual(repeated["presentation"]["work_status"]["state"], "verified")
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        spoken = "HOME STATUS " + draft
+        status = voice.generate(spoken, *voice.begin(spoken))
+        self.assertIn("Gmail's Sent folder", status["text"])
+        self.assertEqual(status["timing"]["work_status"]["task_id"], action)
+        text("home-exit-company", "Company off")
+        normal = text("home-recheck-outside", command)["result"]
+        self.assertIn("isn't available", normal["reply"])
+        self.assertNotIn(action, json.dumps(normal))
+        self.assertEqual(len(mailbox.calls), start + 2)
+        self.assertEqual(mailbox.send_count, 1)
+        sent = mailbox.parsed("sent1")
+        self.assertEqual(str(sent["To"]), payload["to"])
+        self.assertEqual(str(sent["Subject"]), payload["subject"])
+        self.assertEqual(sent.get_content().rstrip("\r\n"), payload["body"])
+
+    def test_private_home_recheck_stops_after_context_changes_during_gmail_read(self):
+        mailbox, text, draft, action, _ = self.home_recheck_fixture()
+        text("home-confirm-link", "Company online")
+        start = len(mailbox.calls)
+
+        def leave_habitat():
+            self.now += 1
+            self.assertEqual(self.post([self.event("Company on drycrew", "during-home-read")]), "200 OK")
+
+        mailbox.before = leave_habitat
+        result = text("home-read-start", "HOME RECHECK " + draft)
+        self.assertEqual([method for method, _, _ in mailbox.calls[start:]], ["GET"])
+        self.assertIsNone(result["result"])
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(mailbox.send_count, 1)
+
     def test_home_review_requires_fresh_delivery_after_leaving_its_private_context(self):
         from imperium.pilot import presence
 

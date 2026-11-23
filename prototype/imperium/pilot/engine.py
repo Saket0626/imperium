@@ -378,7 +378,20 @@ class Pilot:
                     reply_expires=restriction["until"] if restriction else None,
                 )
             return self._reply(task, "Contact preferences updated: " + encode(update))
-        from .work_status import is_recheck_followup, recheck, recheck_task_id, respond as work_status
+        from .work_status import (
+            home_recheck_id,
+            is_recheck_followup,
+            recheck,
+            recheck_task_id,
+            respond as work_status,
+        )
+
+        if draft_id := home_recheck_id(text):
+            return recheck(self, task, account, None, messages_current, home_draft=draft_id)
+        if text.upper() == "HOME RECHECK":
+            return self._reply(
+                task, "Text HOME RECHECK followed by the draft ID from your private Company session."
+            )
 
         target = recheck_task_id(text)
         if target is not None or is_recheck_followup(text):

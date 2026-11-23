@@ -11,7 +11,7 @@ from .contacts import current as contact_current
 from .google import CAPABILITIES as GOOGLE_CAPABILITIES
 from .profiles import effective_profile, render_event, validate_communication
 from .policy import schedule_status
-from .provider_time import parse_provider_time
+from .provider_time import fresh_provider_time, parse_provider_time
 from .receipts import render_receipt
 from .store import (
     ACTION_EXPIRED_BEFORE_DISPATCH,
@@ -42,6 +42,7 @@ _GOOGLE_WRITES = {name for name, capability in GOOGLE_CAPABILITIES.items() if ca
 _RECENT_WORK_SECONDS = 900
 _FOLLOWUP = re.compile(r"(?:any update(?: on that)?|is (?:it|that) done|did (?:it|that) go through)", re.I)
 HOME_STATUS = re.compile(r"home status\s+([a-f0-9]{32})", re.IGNORECASE)
+_HOME_RECHECK = re.compile(r"home recheck\s+([a-f0-9]{32})", re.IGNORECASE)
 _OWNER_ID = re.compile(r"(?<![A-Za-z0-9])[a-fA-F0-9]{32}(?![A-Za-z0-9])")
 _HOME_ADDRESS = re.compile(
     r"(?<![\w.!#$%&'*+/=?^_\x60{|}~@-])"
@@ -778,6 +779,8 @@ def _home_reference(text):
     command = HOME_STATUS.fullmatch(text.strip())
     if command:
         return command[1].lower(), None, None
+    if draft_id := home_recheck_id(text):
+        return draft_id, None, None
     subjects = {
         next(value for value in match.groups() if value is not None) for match in _HOME_SUBJECT.finditer(text)
     }
@@ -821,7 +824,7 @@ def _home_status(db, account, turn, draft_id, now, channel):
         return ambiguous
     target, address, subject = reference
     rows = db.execute(
-        "SELECT d.id,d.review_id FROM home_drafts d JOIN company_state s ON s.account_id=d.account_id "
+        "SELECT d.id,d.review_id,d.payload FROM home_drafts d JOIN company_state s ON s.account_id=d.account_id "
         "WHERE d.account_id=? AND d.epoch=? AND d.context=? AND s.context=d.context "
         "AND s.enabled=1 AND (?!='voice' OR s.muted=0) "
         "AND (d.id=? OR (? IS NULL AND d.created<=?)) "
@@ -852,23 +855,28 @@ def _home_status(db, account, turn, draft_id, now, channel):
             "The draft is saved locally and hasn't been submitted for review.",
             evidence | {"home_draft_id": draft_id, "state": "queued-local"},
         )
-    task = _visible_task(db, account, draft["review_id"], home_draft=draft_id)
-    payload = db.execute(
-        "SELECT payload FROM home_drafts WHERE id=? AND account_id=? AND epoch=? AND context=?",
-        (draft_id, account["id"], account["epoch"], turn["company_context"]),
-    ).fetchone()
-    try:
-        if task is None or payload is None or task["args"]["arguments"] != json.loads(payload["payload"]):
-            return unavailable
-    except (KeyError, TypeError, ValueError):
+    task = _home_review_task(db, account, draft)
+    if task is None:
         return unavailable
     if task["state"] == "proposed" and not home_review_context_current(db, account["id"], task["id"]):
         return (
             "The earlier review is no longer active. Use HOME REVIEW with the draft ID for a fresh review.",
             evidence | {"home_draft_id": draft_id, "task_id": task["id"], "state": "review-required"},
         )
-    reply, evidence = _render(db, task, account, now, channel)
+    reply, evidence = _render(
+        db, task, account, now, channel, rechecked=home_recheck_id(turn["content"]) is not None
+    )
     return reply, evidence | {"home_draft_id": draft_id}
+
+
+def _home_review_task(db, account, draft):
+    task = _visible_task(db, account, draft["review_id"], home_draft=draft["id"])
+    try:
+        if task is not None and task["args"]["arguments"] == json.loads(draft["payload"]):
+            return task
+    except (KeyError, TypeError, ValueError):
+        pass
+    return None
 
 
 def refresh(store, db, account, event_id, target_id, *, channel):
@@ -879,6 +887,8 @@ def refresh(store, db, account, event_id, target_id, *, channel):
         return _overview(db, account, current, now)
     if current["company_context"] is not None:
         return _home_status(db, account, current, target_id, now, channel)
+    if home_recheck_id(current["content"]) is not None:
+        return HOME_UNAVAILABLE, {"version": VERSION, "resolution": "unavailable", "as_of": utc(now)}
     task = _visible_task(db, account, target_id)
     if task is None:
         if target_id is not None:
@@ -895,6 +905,38 @@ def recheck_task_id(text):
     return match[1].lower() if match else None
 
 
+def home_recheck_id(text):
+    match = _HOME_RECHECK.fullmatch(text.strip().rstrip(".!?").rstrip())
+    return match[1].lower() if match else None
+
+
+def _home_recheck_draft(db, account, source, draft_id):
+    return db.execute(
+        "SELECT d.id,d.review_id,d.payload,COALESCE(s.link_changed_at,s.updated) AS link_since "
+        "FROM home_drafts d JOIN company_state s ON s.account_id=d.account_id AND s.context=d.context "
+        "WHERE d.id=? AND d.account_id=? AND d.epoch=? AND d.context=? "
+        "AND s.enabled=1 AND s.muted=0 AND s.link='online'",
+        (draft_id, account["id"], account["epoch"], source["company_context"]),
+    ).fetchone()
+
+
+def capture_home_recheck(db, account, event_id, draft_id, provider_time):
+    """Pin an issued home send to a fresh authenticated check after reconnect."""
+    try:
+        source = _owner_turn(db, account, event_id, include_company=True)
+    except ProviderError:
+        return {}
+    if not fresh_provider_time(provider_time, source["created"]):
+        return {}
+    sent_at = min(source["created"], provider_time)
+    draft = _home_recheck_draft(db, account, source, draft_id)
+    if draft is not None and sent_at > draft["link_since"]:
+        task = _home_review_task(db, account, draft)
+        if _recheckable(task) and task["created"] <= sent_at:
+            return {"recheck_target": task["id"]}
+    return {}
+
+
 def _recheckable(task):
     return (
         task is not None
@@ -906,7 +948,7 @@ def _recheckable(task):
     )
 
 
-def recheck(pilot, turn, account, target, route_current):
+def recheck(pilot, turn, account, target, route_current, *, home_draft=None):
     """Verify the saved effect and commit the text reply with its receipt."""
     store = pilot.store
     managed = turn.get("connector_lane") is True
@@ -956,7 +998,8 @@ def recheck(pilot, turn, account, target, route_current):
         live,
         channel="sms",
         finish=finish,
-        announce=announce if managed else None,
+        announce=announce if managed and home_draft is None else None,
+        home_draft=home_draft,
     )
 
 
@@ -1092,7 +1135,9 @@ def run_spoken_recheck(pilot, job):
         store.finish(job, "cancelled", error="work-status-context-changed")
 
 
-def _recheck_reply(store, db, account, source, event_id, target, intake, channel):
+def _recheck_reply(store, db, account, source, event_id, target, intake, channel, *, home_draft=None):
+    if home_draft is not None:
+        return refresh(store, db, account, event_id, home_draft, channel=channel)
     if source["company_context"] is not None or account.get("sms_provider") == "local":
         return UNAVAILABLE, {"version": VERSION, "resolution": "unavailable", "as_of": utc(store.clock())}
     if target is not None:
@@ -1116,6 +1161,7 @@ def _recheck(
     finish=None,
     subject_digest=None,
     announce=None,
+    home_draft=None,
 ):
     from .google import GoogleConnector
     from .revisions import latest_target, receipt_matches
@@ -1133,18 +1179,29 @@ def _recheck(
         except ProviderError:
             return None
         content = source["content"]
-        matches = is_recheck_followup(content) if explicit is None else recheck_task_id(content) == explicit
+        if home_draft is not None:
+            matches = home_recheck_id(content) == home_draft
+        else:
+            matches = (
+                is_recheck_followup(content) if explicit is None else recheck_task_id(content) == explicit
+            )
         return source if matches else None
+
+    def selected_task(db, source):
+        if source is None or local_profile:
+            return None
+        if home_draft is not None:
+            draft = _home_recheck_draft(db, account, source, home_draft)
+            if draft is not None and draft["review_id"] == target:
+                return _home_review_task(db, account, draft)
+            return None
+        return _visible_task(db, account, target) if source["company_context"] is None else None
 
     with store.db() as db:
         source = authorized_turn(db)
         if source is None:
             return
-        original = (
-            _visible_task(db, account, target)
-            if source["company_context"] is None and not local_profile
-            else None
-        )
+        original = selected_task(db, source)
 
     subject = None
     if _recheckable(original) and tokens is not None and pilot.connector is not None:
@@ -1155,17 +1212,15 @@ def _recheck(
             subject = None
 
     def can_read(db, source):
-        if source is None or source["company_context"] is not None or local_profile:
-            return False
         if (
             tokens is None
             or subject is None
             or store.google_connection_change(account_id, _db=db) is not None
         ):
             return False
-        if _visible_task(db, account, target) != original:
+        if selected_task(db, source) != original:
             return False
-        if explicit is None and latest_target(db, account_id, target) != target:
+        if home_draft is None and explicit is None and latest_target(db, account_id, target) != target:
             return False
         return tokens.status(account_id).get("subject") == subject
 
@@ -1226,7 +1281,9 @@ def _recheck(
                 )
                 if channel == "sms":
                     store.retire_unsubmitted_action_notice(db, account_id, target)
-        reply, status = _recheck_reply(store, db, account, source, event_id, target, intake, channel)
+        reply, status = _recheck_reply(
+            store, db, account, source, event_id, target, intake, channel, home_draft=home_draft
+        )
         if finish is not None:
             finish(db, reply, status)
         return reply, status
