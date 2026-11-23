@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest device comparison in docs/local-model-device.md. Use the tracked
+  signed post-approval benchmark with separate validated synthetic seeds.
+  Vulkan improved warm reply time and took longer to validate after launch.
+  Owner disabled, $0.
+
 - Latest post-approval model evidence in docs/batch-a-evidence.md. Give the
   model prior draft fields without its transport commands. Keep exact
   reviews in the transcript and outcomes in the journal. Owner disabled, $0.

@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — compare pinned devices after an approved email
+
+- The tracked benchmark ran two CPU and two Intel Vulkan launches with
+  the same Qwen3-4B, tool catalog and signed RCS/Gmail fixtures. All eight
+  threads and 20 inferred turns passed with one exact send per thread.
+- The median post-approval factual reply fell from 21.97 to 14.12 s.
+  Restored launch to a validated response took 8.89–11.62 s on CPU and
+  15.14–15.22 s on Vulkan. All bench listeners closed.
+- All 97 related packaged tests passed. Owner runtime disabled, $0.
+  Measured first audio and live handset acceptance remain open.
+  See [device evidence](docs/local-model-device.md#compare-the-same-conversation-after-an-approved-email).
+
 ## Active increment — keep approval commands out of later model turns
 
 - Later conversation keeps the prior reviewed fields and omits the exact

@@ -5,6 +5,70 @@ UHD GPU. The first reply still took over 40 seconds on both Vulkan starts.
 This is local reasoning evidence for Batch B. The owner continues using the
 existing CPU configuration.
 
+## Compare the same conversation after an approved email
+
+The tracked `ops/benchmark_post_approval.py` uses one pinned Qwen3-4B
+build, one launcher version and the existing signed RCS and Gmail fixtures.
+It compares CPU and Intel Vulkan in CPU, Vulkan, Vulkan, CPU order. Each
+launch restores its own verified synthetic startup snapshot. The driver
+checks both recipes use the same model settings and capability catalog,
+and verifies the launcher, weights, Vulkan backend and seed hashes before
+launching. The snapshots contain only the synthetic startup request.
+
+Each process runs a Friend thread with an address supplied after a
+clarification and a Butler thread with a confirmed alias. The fixture
+requires delivery of the question and exact review before a fresh
+approval. It verifies one Gmail send with the reviewed recipient, subject
+and body, then asks an ordinary question and recalls the draft subject.
+The Butler thread also asks for the saved send result. The grader checks
+structured model decisions and the final mailbox and journal, including
+zero additional provider calls after the send. This run measures model
+and signed text reply latency using isolated fixtures.
+
+The GPU recipe used the existing CPU seed recipe's settings and the
+verified executable and Vulkan keys from the pinned opt-in configuration
+below. Its state directory was separate. These commands use the verified
+`a726555` wheel and the existing isolated cache environment.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/post-review-model-context/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u ops/benchmark_model_restart.py .vance/NEW-post-approval-vulkan-seed --runtime-config .vance/post-approval-vulkan-recipe.json --prepare-cache
+& $python -u ops/benchmark_post_approval.py .vance/NEW-post-approval-device-replay --cpu-seed .vance/current-owner-recipe-cache --vulkan-seed .vance/NEW-post-approval-vulkan-seed
+& $python -m unittest -q test_pilot_model_runtime test_pilot_model_supervision test_pilot_readiness test_pilot_reasoning
+& $python -m unittest -q -k ambiguous_mail_recipient_in_natural -k short_mail_recipient_answer test_pilot_rbm.RbmTests
+```
+
+| Signed text turn | CPU median / p95 | Vulkan median / p95 | Samples per device |
+| --- | ---: | ---: | ---: |
+| First ordinary question after approval | 21.97 / 26.24 s | 14.12 / 15.86 s | 4 |
+| Recall the draft subject | 10.14 / 10.93 s | 6.96 / 7.39 s | 4 |
+| Read the saved send result | 10.42 / 11.02 s | 7.00 / 7.13 s | 2 |
+
+All eight threads and 20 model turns passed. Each thread verified one
+exact Gmail fixture send, and one sampled Vulkan process loaded the
+pinned backend and reached 95.95% GPU engine utilization. The p95 is the
+nearest-rank sample maximum in each row. These timings describe the local
+machine during the replay.
+
+Restored launch to a validated model took 8.89–11.62 s on CPU and
+15.14–15.22 s on Vulkan. Preparing the Vulkan snapshot took 56.92 s
+from a cold launch to a validated response, with 47.39 s for the first
+inference. All six owned listeners closed, including the two seed-preparation
+processes. The first driver attempt failed validation before launch because
+the saved recipe omitted its per-process endpoint. The final driver uses
+a loopback placeholder for validation and binds a fresh port for each trial.
+A cross-device seed check rejected the CPU seed for the Vulkan lane.
+
+All 97 related packaged tests, script lint, formatting, typing, compilation
+and dependency checks passed. Reports are under `.vance/post-approval-vulkan-seed`
+and `.vance/post-approval-device-replay`. Protected owner files and the journal
+matched their hashes. Owner runtime disabled, $0. The next acceptance checks
+need measured intelligible audio and a real handset observation on the
+authorized owner route. [Live messaging evidence](bandwidth-provider.md).
+
 ## Matched trial
 
 Both devices ran the same five cases from the existing voice reply suite
