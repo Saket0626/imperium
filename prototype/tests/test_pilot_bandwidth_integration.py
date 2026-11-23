@@ -1964,11 +1964,12 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(self.store.approve("owner", action["id"]))
         self.assertFalse(pilot.run_once())
         with self.store.db() as db:
-            self.assertIsNone(
-                db.execute(
-                    "SELECT 1 FROM activity WHERE task_id=? AND event='provider-boundary'", (notice["id"],)
-                ).fetchone()
-            )
+            phases = db.execute(
+                "SELECT json_extract(detail,'$.phase') FROM activity "
+                "WHERE task_id=? AND event='provider-boundary'",
+                (notice["id"],),
+            ).fetchall()
+            self.assertEqual([row[0] for row in phases], ["request-reserved"])
 
     def test_correction_status_after_bandwidth_oauth_withholds_a_delivered_review_prompt(self):
         with self.store.db() as db:
@@ -4058,6 +4059,131 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(self.pilot.run_once())
         self.assertEqual(len(transport.calls), 2)
         self.assertEqual(self.read_sms_trace(operation), saved)
+
+    def prepare_bandwidth_review_for_first_attempt(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        action = self.store.propose_from_channel(
+            "owner",
+            "first-send-review",
+            "gmail.send",
+            {"to": "a@example.test", "subject": "Draft", "body": "Approved note."},
+            current=lambda: True,
+        )
+        with self.store.read_db() as db:
+            parts = db.execute(
+                "SELECT id FROM tasks WHERE sms_review_action=? ORDER BY rowid", (action,)
+            ).fetchall()
+        self.assertGreater(len(parts), 1)
+        for part in parts[:-1]:
+            self.assertTrue(self.pilot.run_once())
+            submitted = self.store.task(part["id"])
+            self.assertEqual(submitted["state"], "submitted")
+            event = self.terminal(part["id"], submitted["result"]["external_id"])
+            self.assertEqual(self.post([event]), "200 OK")
+        return action, parts[-1]["id"]
+
+    def test_bandwidth_first_attempt_callback_during_oauth_cannot_settle_a_later_ambiguous_send(self):
+        action, operation = self.prepare_bandwidth_review_for_first_attempt()
+        premature = self.terminal(operation, "pre-request")
+        handoff = self.terminal(operation, "pre-request", "message-sent")
+        callback_results = []
+
+        def during_oauth():
+            self.assertEqual(self.store.task(operation)["stage"], "issuing")
+            callback_results.extend((self.post([premature]), self.post([handoff])))
+
+        worker, session = self.configured_status_transport(during_oauth)
+        post = session.post
+
+        def ambiguous_response(url, **kwargs):
+            response = post(url, **kwargs)
+            if url == TOKEN_URL:
+                return response
+            response.close()
+            return Response(500, {})
+
+        session.post = ambiguous_response
+        self.assertTrue(worker.run_once())
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL, BUILD_URL.format(account="1234567")])
+        self.assertEqual(self.store.task(operation)["state"], "uncertain")
+        self.assertEqual(callback_results, ["403 Forbidden", "200 OK"])
+        trace = self.read_sms_trace(operation)
+        self.assertIsNone(trace["callback"])
+        self.assertNotIn("unconfirmed_transport_handoff", trace)
+
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        mailbox = GoogleHTTP()
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, tokens, session=mailbox, clock=lambda: self.now
+        )
+        self.now += 1
+        approval = "APPROVE " + action
+        early = self.event(approval, "approved-before-final-part")
+        self.assertEqual(self.post([early]), "200 OK")
+        actual = self.terminal(operation, "submitted-after-authorization")
+        self.now += 1
+        self.assertEqual(self.post([actual, actual]), "200 OK")
+        self.assertEqual(self.store.task(operation)["state"], "delivered")
+        self.assertEqual(self.store.task(operation)["result"]["external_id"], "submitted-after-authorization")
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertEqual(mailbox.calls, [])
+
+        self.now += 1
+        fresh = self.event(approval, "approved-after-final-part")
+        self.assertEqual(self.post([fresh, fresh]), "200 OK")
+        for _ in range(15):
+            if self.store.task(action)["state"] == "verified":
+                break
+            self.assertTrue(self.pilot.run_once())
+            self.now += 11
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(mailbox.send_count, 1)
+        message = mailbox.parsed("sent1")
+        self.assertEqual(str(message["To"]), "a@example.test")
+        self.assertEqual(str(message["Subject"]), "Draft")
+        self.assertEqual(message.get_content().rstrip("\r\n"), "Approved note.")
+        self.assertEqual(len(session.calls), 2)
+
+    def test_bandwidth_first_attempt_worker_loss_before_post_cannot_unlock_a_review(self):
+        action, operation = self.prepare_bandwidth_review_for_first_attempt()
+
+        def interrupted_oauth():
+            self.assertEqual(self.store.task(operation)["stage"], "issuing")
+            raise SystemExit(7)
+
+        worker, session = self.configured_status_transport(interrupted_oauth)
+        with self.assertRaises(SystemExit):
+            worker.run_once()
+        self.now += 121
+        self.store = self.pilot.store = Store(self.path, clock=lambda: self.now)
+        self.assertIsNone(self.store.claim())
+        self.assertEqual(self.post([self.terminal(operation, "no-request")]), "403 Forbidden")
+        saved = self.store.task(operation)
+        self.assertEqual((saved["state"], saved["error"]), ("failed", "bandwidth-request-not-started"))
+        self.assertFalse(self.store.approve("owner", action))
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertTrue(all(url == TOKEN_URL for url, _ in session.calls))
+        self.assertIsNone(self.read_sms_trace(operation)["callback"])
+        with self.store.read_db() as db:
+            self.assertIsNone(
+                db.execute(
+                    "SELECT 1 FROM usage WHERE task_id=? AND provider='bandwidth-attempt'", (operation,)
+                ).fetchone()
+            )
 
     def test_voice_check_reads_the_configured_number_without_opening_a_mutable_store(self):
         config = self.bandwidth_check_config()

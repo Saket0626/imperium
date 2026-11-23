@@ -1,5 +1,52 @@
 # Bandwidth Build pilot
 
+## Require a recorded send before accepting review delivery
+
+The configured Bandwidth worker records the attempt reservation in
+the same transaction that moves the SMS into the issuing stage. The
+final dispatch check records authorization after OAuth and before the
+message POST. A terminal callback for an attempt with only a
+reservation is refused. A handoff callback for that attempt contributes
+no evidence. The existing handling for evidence that conflicts with a
+prior HTTP 429 still retires that retry.
+
+If the worker lease expires before the final check, recovery records
+a failed request that never started, releases that attempt's unused
+reservation and leaves the exact review unapproved. If the
+request was authorized and its response is ambiguous, an authenticated,
+matching delivery can still settle it. Records created before the
+reservation marker keep their existing receipt rules.
+
+The `e53aab5` baseline accepted a callback during OAuth and marked
+the final part of a Gmail review delivered after an ambiguous HTTP 500.
+It also accepted a late callback after a worker exited before the POST.
+In the updated fixture, a text approval sent before valid delivery
+stayed ineffective even when the worker processed it later. A fresh
+approval after authenticated delivery sent one exact message to the
+fixture mailbox. The interrupted-worker case made zero SMS POSTs and
+kept the action proposed after reopening.
+
+The final wheel passed 514 targeted tests. The two first-attempt cases
+also passed three repeated packaged runs. Ruff, compilation, dependency
+checks and targeted typing of the store and configuration passed.
+Engine typing reported the same existing diagnostic in both builds.
+All 160 packaged runtime files matched source.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-first-request
+$wheel = (Get-Item .vance/wheels/bandwidth-first-request/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_service test_pilot_profile_threads
+& $python -m unittest -q test_pilot_privacy test_pilot_messages test_pilot_rbm_runtime test_pilot_revisions test_pilot_google_review test_pilot_google test_pilot_context_handoff test_pilot_reply_evidence
+& $python -m unittest -q -k exact_review -k streamed_calendar_result -k handoff -k review_crossing -k delivery test_pilot_bandwidth_voice
+```
+
+The local evidence index is `.vance/bandwidth-first-request-evidence.json`.
+The owner runtime stayed disabled. The previous outbound 403 and
+uncertain setup message still need provider evidence. Spending was $0.
+
 ## Check account-level HTTP Messaging access without sending
 
 The `bandwidth-sms-access-check` command now reports whether `HTTPV2`

@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — bind Bandwidth review delivery to the send attempt
+
+- The configured SMS worker records its reservation before OAuth and
+  authorization immediately before the POST. A callback received before
+  authorization cannot count as delivery for that attempt.
+- In authenticated fixtures, an earlier callback no longer marks the
+  final Gmail review part delivered. A valid callback after the POST
+  and a fresh owner approval sent one exact fixture email. Losing the
+  worker before the POST kept the action proposed. See
+  docs/bandwidth-provider.md.
+- The final wheel passed 514 targeted tests. The two first-attempt
+  cases passed three additional packaged runs.
+- The owner runtime remains disabled. The saved outbound 403 requires
+  Bandwidth confirmation and spending was $0.
+
 ## Active increment — say noon and midnight in verified Calendar speech
 
 - Verified Calendar speech names exact noon and midnight in the account

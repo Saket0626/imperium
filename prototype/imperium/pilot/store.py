@@ -2582,6 +2582,7 @@ class Store:
         native_message_id=None,
         imessage_native_required=False,
         require_rcs_submission=False,
+        require_bandwidth_request=False,
         check_reply=None,
     ):
         """Atomic dispatch boundary shared with inbound contact-control transactions."""
@@ -2720,6 +2721,8 @@ class Store:
                         "VALUES(?,?,'bandwidth-attempt',1,'attempt','reserved',?)",
                         (task["account_id"], task["id"], now),
                     )
+                    if require_bandwidth_request:
+                        self._record_bandwidth_request(db, task, "request-reserved")
                 db.execute(
                     "UPDATE tasks SET stage='issuing',native_message_id=?,imessage_native_required=?,"
                     "rcs_submit_phase=? WHERE id=?",
@@ -3258,11 +3261,25 @@ class Store:
         latest = self._bandwidth_latest_request_attempt(db, account_id, operation)
         if latest is not None and latest >= attempt:
             raise ProviderError("bandwidth-request-already-authorized", uncertain=True)
-        detail = {"provider": "bandwidth", "phase": "request-authorized", "attempt": attempt}
+        self._record_bandwidth_request(db, task, "request-authorized")
+
+    def _record_bandwidth_request(self, db, task, phase):
+        detail = {"provider": "bandwidth", "phase": phase, "attempt": task["attempts"]}
         db.execute(
             "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'provider-boundary',?,?)",
-            (account_id, operation, encode(detail), self.clock()),
+            (task["account_id"], task["id"], encode(detail), self.clock()),
         )
+
+    @staticmethod
+    def _bandwidth_request_unstarted(db, account_id, operation, attempt):
+        phase = db.execute(
+            "SELECT json_extract(detail,'$.phase') FROM activity "
+            "WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+            "AND json_extract(detail,'$.provider')='bandwidth' AND json_extract(detail,'$.attempt')=? "
+            "AND json_extract(detail,'$.phase') IN ('request-reserved','request-authorized') ORDER BY id DESC LIMIT 1",
+            (account_id, operation, attempt),
+        ).fetchone()
+        return phase is not None and phase[0] == "request-reserved"
 
     @staticmethod
     def _bandwidth_submission_evidence(db, account_id, operation, attempt):
@@ -3361,6 +3378,16 @@ class Store:
     def _recover_bandwidth_submission(self, db, account_id, operation, attempt):
         from .bandwidth import submission_rejection_code, valid_message_id
 
+        if self._bandwidth_request_unstarted(db, account_id, operation, attempt):
+            retired = db.execute(
+                "UPDATE tasks SET state='failed',error='bandwidth-request-not-started' "
+                "WHERE account_id=? AND id=? AND kind='sms' AND stage='issuing' AND state='uncertain' "
+                "AND attempts=? AND (result IS NULL OR result='null')",
+                (account_id, operation, attempt),
+            ).rowcount
+            if retired:
+                self._release_bandwidth_reservation(db, account_id, operation)
+            return
         responses, accepted = self._bandwidth_submission_evidence(db, account_id, operation, attempt)
         if len(responses) > 1 or len(accepted) > 1:
             return
@@ -3552,6 +3579,10 @@ class Store:
                 )
                 if retry_result is not None:
                     return retry_result
+            # An event can contradict a prior 429, but it cannot settle a request
+            # that reached only the configured reservation and OAuth stage.
+            if bandwidth and self._bandwidth_request_unstarted(db, account_id, row["id"], row["attempts"]):
+                return "refused"
             if row["stage"] != "issuing":
                 return "refused"
             previous = row["state"]
@@ -3723,6 +3754,8 @@ class Store:
             if rate_limited is None and (row["state"] == "waiting" or row["stage"] == "ready"):
                 return "ignored"
             attempt = rate_limited if rate_limited is not None else row["attempts"]
+            if self._bandwidth_request_unstarted(db, account_id, operation, attempt):
+                return "ignored"
             responses, accepted = self._bandwidth_submission_evidence(db, account_id, operation, attempt)
             if len(responses) > 1 or len(accepted) > 1:
                 return "ignored"

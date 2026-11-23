@@ -48,6 +48,8 @@ def twilio_client(config):
 
 
 class Adapters:
+    requires_bandwidth_request_authorization = True
+
     def __init__(self, store, config, *, local_token_store=None):
         self.store, self.config, self.cache = store, config, {}
         self.clients = []

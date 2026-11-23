@@ -1045,7 +1045,10 @@ class Pilot:
         if "messages_binding" in task["args"]:
             return self._send_message(task)
         account = self.store.account(task["account_id"])
-        decision = self.store.prepare_sms(task)
+        requires_authorization = (
+            getattr(self.sms_adapter, "requires_bandwidth_request_authorization", False) is True
+        )
+        decision = self.store.prepare_sms(task, require_bandwidth_request=requires_authorization)
         if not decision["allowed"]:
             if decision["reason"] in {
                 "status-reply-retired",

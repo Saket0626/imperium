@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest first-attempt Bandwidth receipt evidence in docs/bandwidth-provider.md.
+  Configured reservations and final request checks are recorded separately.
+  An early callback cannot unlock a review, while an authorized ambiguous
+  request keeps its reconciliation path. Owner disabled, $0.
+
 - Latest spoken Calendar boundary evidence in docs/recognition-interruption.md.
   Calendar speech names exact local noon and midnight. Two phone audio
   replays recovered the checked window and matching fixture result.
