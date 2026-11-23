@@ -935,6 +935,14 @@ class GoogleConnector:
         saved = self.tokens.operation(self.account_id, operation_id, digest)
         if saved is None:
             raise ProviderError("operation-not-recorded", uncertain=True)
+        if saved["state"] == "rate-limited" and saved["payload"] is None:
+            # An explicit rejection is local evidence for this exact write.
+            # Keep connection and scope checks without refreshing an access token.
+            _require_authorized(authorized)
+            record = self._connection(authorized)
+            if not set(CAPABILITIES[operation]["scopes"]).issubset(record["scopes"]):
+                raise ProviderError("google-scope-missing")
+            raise ProviderError("operation-rate-limited")
         self._credentials(CAPABILITIES[operation]["scopes"], authorized)
         if saved["state"] == "verified":
             return self._saved_evidence(saved["payload"], authorized)

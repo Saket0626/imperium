@@ -655,6 +655,56 @@ class RevisionTests(unittest.TestCase):
     def test_same_week_correction_reconciles_post_acceptance_crash_without_second_create(self):
         self.check_google_reconciliation("Wait, actually Friday of that week, same time.")
 
+    def test_correction_recovers_a_saved_rejection_after_worker_restart(self):
+        from prototype.tests import test_pilot_google as fixtures
+
+        google = fixtures.GoogleTests()
+        google.setUp()
+        self.addCleanup(google.doCleanups)
+        google.tokens.save("owner", google.record | {"expires_at": self.now + 86400})
+        google.connector.clock = lambda: self.now
+        self.pilot.connector = lambda _: google.connector
+
+        def reject_create(method, *_):
+            self.assertEqual(method, "GET")
+            google.http.override = lambda *_: fixtures.Response(status=429)
+            return fixtures.Response(status=404)
+
+        def lose_worker(account_id, operation_id, digest, state, *args, **kwargs):
+            persist(account_id, operation_id, digest, state, *args, **kwargs)
+            self.assertEqual(state, "rate-limited")
+            raise SystemExit(23)
+
+        google.http.override = reject_create
+        persist = google.tokens.finish
+        old = self.proposal()
+        self.assertTrue(self.store.approve("owner", old))
+        self.retire_fixture_sms()
+        with patch.object(google.tokens, "finish", side_effect=lose_worker):
+            with self.assertRaises(SystemExit):
+                self.pilot.run_once()
+        self.assertEqual(self.store.task(old)["state"], "running")
+        self.assertIsNone(self.turn("Wait, actually Friday of that week, same time.")["action_id"])
+        self.assertFalse(self.pilot.run_once())
+
+        self.now += 121
+        reopened = fixtures.EncryptedTokenStore(google.temp.name, google.key)
+        self.pilot.connector = lambda _: fixtures.GoogleConnector(
+            "owner", reopened, session=google.http, clock=lambda: self.now
+        )
+        self.run_next()
+        original = self.store.task(old)
+        self.assertEqual((original["state"], original["error"]), ("failed", "google-rate-limited"))
+        self.assertEqual(original["result"], {"dispatch": "rate-limited"})
+        self.assertIsNone(original["approved_until"])
+        [revision] = self.store.status("owner")["revisions"]
+        new = self.store.task(revision["replacement_id"])
+        self.assertEqual(new["state"], "proposed")
+        self.assertEqual(new["args"]["arguments"], FRIDAY)
+        self.assertIsNone(new["approved_until"])
+        self.assertEqual([method for method, _, _ in google.http.calls], ["GET", "POST"])
+        self.assertEqual(google.http.events, {})
+
     def check_google_reconciliation(self, correction):
         from prototype.tests import test_pilot_google as fixtures
 

@@ -784,6 +784,9 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_spoken_calendar_correction_reconciles_after_provider_acceptance(self):
         self.stream_text_clock_answer("period", "before", correct=True, race="after-acceptance")
 
+    def test_spoken_calendar_correction_recovers_a_rate_limited_write(self):
+        self.stream_text_clock_answer("period", "before", correct=True, race="after-rate-limit")
+
     def test_spoken_calendar_correction_checks_for_unreserved_write_after_issue(self):
         self.stream_text_clock_answer("period", "before", correct=True, race="after-issue")
 
@@ -1131,9 +1134,12 @@ class BandwidthVoiceTests(unittest.TestCase):
                 pause()
             return issuing
 
-        def after_acceptance(method, url, **options):
+        def after_response(method, url, **options):
+            create = method == "POST" and url.endswith("/events")
+            if create and race == "after-rate-limit":
+                http.override = lambda *_: Response(status=429)
             result = request(method, url, **options)
-            if method == "POST" and url.endswith("/events"):
+            if create:
                 pause()
             return result
 
@@ -1147,8 +1153,8 @@ class BandwidthVoiceTests(unittest.TestCase):
         if race == "after-reserve":
             reserve = tokens.operation
             hook = patch.object(tokens, "operation", after_reservation)
-        elif race == "after-acceptance":
-            hook = patch.object(http, "request", after_acceptance)
+        elif race in {"after-acceptance", "after-rate-limit"}:
+            hook = patch.object(http, "request", after_response)
         else:
             hook = patch.object(self.store, "mark_issuing", around_issue)
         with hook, ThreadPoolExecutor(1) as pool:
@@ -1289,7 +1295,8 @@ class BandwidthVoiceTests(unittest.TestCase):
 
                 held_at = "after-acceptance" if finish_before_repeat else race
                 accepted = held_at == "after-acceptance"
-                reconcile = race in {"after-issue", "after-reserve", "after-acceptance"}
+                rejected = held_at == "after-rate-limit"
+                reconcile = race in {"after-issue", "after-reserve", "after-acceptance", "after-rate-limit"}
                 initial_receipt = None
                 old_work = self.calendar_worker_at(http, old["id"], held_at) if held_at else nullcontext()
                 with old_work as finish:
@@ -1346,12 +1353,24 @@ class BandwidthVoiceTests(unittest.TestCase):
                         self.assertEqual(self.store.task(old["id"])["state"], "verified", spoken)
                         self.assertIn("original booking", spoken[-1])
                         self.assertIn("exact update", spoken[-1])
-                old_state = "verified" if accepted else "cancelled"
+                old_state = "verified" if accepted else "failed" if rejected else "cancelled"
                 if reconcile:
                     self.assertEqual(self.store.task(old["id"])["state"], "uncertain")
+                    if rejected:
+                        self.assertEqual(
+                            self.pilot.local_token_store.rate_limited_operation_ids("owner", [old["id"]]),
+                            {old["id"]},
+                        )
                     self.drain()
                     self.assertEqual(self.store.task(old["id"])["state"], old_state)
-                if accepted:
+                if rejected:
+                    original = self.store.task(old["id"])
+                    self.assertEqual(original["error"], "google-rate-limited")
+                    self.assertEqual(original["result"], {"dispatch": "rate-limited"})
+                    self.assertIsNone(original["approved_until"])
+                    self.assertEqual([method for method, _, _ in http.calls], ["GET", "POST"])
+                    self.assertEqual(http.events, {})
+                elif accepted:
                     recovered_requests = http.calls[accepted_requests:]
                     self.assertTrue(recovered_requests)
                     self.assertTrue(all(method == "GET" for method, _, _ in recovered_requests))
@@ -1470,6 +1489,8 @@ class BandwidthVoiceTests(unittest.TestCase):
                 "spoken": spoken,
                 "requested_restatement": asked_to_repeat,
                 "race": race,
+                "original_state": self.store.task(old["id"])["state"],
+                "original_error": self.store.task(old["id"])["error"],
                 "fixture_writes": http.create_count + http.patch_count,
                 "fixture_creates": http.create_count,
                 "fixture_updates": http.patch_count,

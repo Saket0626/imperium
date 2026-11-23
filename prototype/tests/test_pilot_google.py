@@ -661,8 +661,34 @@ class GoogleTests(unittest.TestCase):
             self.execute("gmail.send", self.email_args())
         self.assertTrue(caught.exception.uncertain)
         self.assertEqual(self.tokens.rate_limited_operation_ids("owner", ["task1"]), set())
+        recovered = self.connector.reconcile("gmail.send", self.email_args(), "task1", lambda: True)
+        self.assertTrue(recovered.verified)
         self.execute("gmail.send", self.email_args())
         self.assertEqual(self.http.send_count, 1)
+
+    def test_reconcile_exact_rate_limit_without_refresh_or_provider_reads(self):
+        args = self.email_args()
+        self.http.fail_send = "429"
+        with self.assertRaisesRegex(ProviderError, "google-rate-limited"):
+            self.execute("gmail.send", args)
+        before = list(self.http.calls)
+        self.tokens.save("owner", self.record | {"expires_at": 900})
+        with self.assertRaisesRegex(ProviderError, "operation-rate-limited") as rejected:
+            self.connector.reconcile("gmail.send", args, "task1", lambda: True)
+        self.assertFalse(rejected.exception.uncertain)
+        self.assertFalse(rejected.exception.retryable)
+        with self.assertRaisesRegex(ProviderError, "operation-id-reused"):
+            self.connector.reconcile("gmail.send", args | {"subject": "Changed"}, "task1", lambda: True)
+        with self.assertRaisesRegex(ProviderError, "permission-revoked"):
+            self.connector.reconcile("gmail.send", args, "task1", lambda: False)
+        self.tokens.save("owner", self.record | {"scopes": []})
+        with self.assertRaisesRegex(ProviderError, "google-scope-missing"):
+            self.connector.reconcile("gmail.send", args, "task1", lambda: True)
+        self.tokens.revoke("owner")
+        with self.assertRaisesRegex(ProviderError, "google-revoked"):
+            self.connector.reconcile("gmail.send", args, "task1", lambda: True)
+        self.assertEqual(self.http.calls, before)
+        self.assertEqual(self.http.messages, {})
 
     def test_wrong_verification_content_does_not_invent_success(self):
         self.http.fail_send = "after"

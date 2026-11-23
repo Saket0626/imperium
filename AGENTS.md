@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest rate-limited correction evidence in docs/action-corrections.md.
+  The original write's saved 429 can release a correction for a fresh
+  exact review. The old approval cannot dispatch it. Owner disabled, $0.
+
 - Latest Gmail voice receipt evidence in docs/current-work-status.md.
   The saved send or reply leads with the result and the delivery caveat.
   Signed local audio matched six of six updated openings. Physical

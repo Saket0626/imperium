@@ -7,6 +7,70 @@ handset → correction → approved Google action → verified handset reply pat
 still unaccepted because outbound Build SMS returns HTTP 403. No new live Google writes,
 carrier call, public ingress, paid resource or Hume audio were used.
 
+## Recover a correction after Google rate-limits the original write
+
+If a correction arrives while Google is responding to an approved
+write, VANCE holds the original until its outcome can be checked. A
+saved HTTP 429 for that exact operation lets the correction proceed.
+The old action is marked failed with Google’s rejection in activity.
+The correction gets a new review and requires fresh approval after
+delivery. The correction worker uses the local proof without a second
+Google request, including when the access token would otherwise need
+refresh.
+
+The proof must match the operation ID, payload and connected Google
+identity. A revoked scope or connection blocks use of the proof. An old
+rejection for a replaced reservation cannot settle a newer attempt.
+The existing read-only path still checks accepted or unresolved writes.
+
+The signed phone and RCS fixture held the Calendar POST until the owner
+corrected Friday to Saturday. The prior wheel kept the action uncertain
+after the fixture returned 429. The updated wheel recorded the
+rejection and prepared a separate Saturday review. Replaying the
+original approval and approving the replacement before delivery made
+zero Google requests. A fresh RCS approval created exactly one
+Saturday event and returned the matching text receipt.
+
+The worker-loss fixture simulated exit after saving the 429 in the
+encrypted operation journal and before updating the action. Reopening
+the journal after lease expiry recovered the rejection and prepared the
+Friday correction with zero provider calls and no event in the fixture.
+Connector checks used expired credentials, revoked access and a changed
+payload. A newer accepted Gmail attempt reconciled to its own receipt.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/gmail-spoken-status/*.whl).FullName
+$focus = '-k','recovers_a_rate_limited_write','-k','reconcile_exact_rate_limit','-k','saved_rejection_after_worker_restart'
+$suites = 'test_pilot_google','test_pilot_revisions','test_pilot_bandwidth_voice'
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -v @focus @suites
+
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-correction-rate-limit
+$wheel = (Get-Item .vance/wheels/calendar-correction-rate-limit/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q @focus -k explicit_rate_limit_can_retry @suites
+& $python -m unittest -q test_pilot_google test_pilot_revisions test_pilot_google_review test_pilot_calendar_plan test_pilot_receipts test_pilot_reply_evidence test_pilot_voice_service
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_privacy test_pilot_presence test_pilot_service test_pilot_context_handoff
+& $python -m unittest -q -k calendar -k reconciliation -k status_lineage test_pilot_bandwidth_voice
+& $python ops/probe_phone_delivered_calendar_clock.py --source wheel --model .vance/vosk-acoustic-window/6 --output .vance/NEW-calendar-correction-rate-limit-native.jsonl --race-reviewed
+```
+
+All three new cases failed on the previous wheel. The final wheel passed
+679 related tests, including 50 signed phone tests. Four focused checks
+passed three additional runs. Lint, formatting, targeted typing,
+compilation and dependency checks passed. All 160 packaged runtime files
+matched source.
+
+All eight local phone-audio runs passed with Vosk and Windows SAPI,
+including two at the rate-limit boundary. The quiet first correction
+required a restatement in every run. Each rate-limit run preserved the
+failed original and verified one corrected event after fresh approval.
+The private evidence record is `.vance/calendar-correction-rate-limit-evidence.json`.
+The owner runtime stayed disabled, spending was $0, and live carrier and
+handset verification remain open.
+
 ## Resolve an explicit corrected week at intake
 
 A correction such as “Friday this week, same time” or “Friday next week,

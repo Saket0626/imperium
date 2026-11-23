@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — recover a correction after a saved Google rejection
+
+- A held action with an exact journaled HTTP 429 is marked failed.
+  The correction worker uses that proof without reading or retrying
+  the old request. A new review and exact approval govern dispatch.
+- The signed phone and RCS fixture verified one Saturday event after
+  fresh approval. The worker-loss fixture recovered the saved rejection
+  after lease expiry without sending or reading the old request.
+- The final wheel passed 679 related tests, including 50 phone cases.
+  Eight local acoustic runs passed, including two with the saved 429.
+- Live handset and carrier checks remain open. Owner runtime disabled,
+  $0. See [correction evidence](docs/action-corrections.md#recover-a-correction-after-google-rate-limits-the-original-write).
+
 ## Active increment — lead with the saved Gmail result in voice
 
 - Saved voice status gives the send result and unknown recipient delivery

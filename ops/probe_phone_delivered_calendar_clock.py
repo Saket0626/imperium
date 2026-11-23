@@ -146,7 +146,7 @@ def main():
     refresh_scenarios = ()
     worker_scenarios = ()
     if args.race_reviewed:
-        worker_scenarios = ("before-issue", "after-issue", "after-acceptance") * 2
+        worker_scenarios = ("before-issue", "after-issue", "after-acceptance", "after-rate-limit") * 2
     elif args.finish_during_repeat:
         worker_scenarios = ("before-repeat", "stale-review") * 2
     elif args.refresh_stale:

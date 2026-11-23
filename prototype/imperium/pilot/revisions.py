@@ -1448,38 +1448,46 @@ def reconcile(pilot, job):
             except ProviderError as error:
                 from .google import GoogleConnector
 
-                if error.code not in {"operation-not-recorded", "operation-not-submitted"} or not isinstance(
-                    connector, GoogleConnector
-                ):
+                proof = {
+                    "operation-not-recorded": (
+                        "no-connector-write-reservation",
+                        "google-write-journal-not-reserved",
+                    ),
+                    "operation-not-submitted": ("google-write-not-submitted", "google-final-request-refused"),
+                    "operation-rate-limited": ("google-rate-limited", "google-write-rate-limited"),
+                }.get(error.code)
+                if proof is None or not isinstance(connector, GoogleConnector):
                     raise
-                known_unsent = error.code == "operation-not-submitted"
-                reason = "google-write-not-submitted" if known_unsent else "no-connector-write-reservation"
-                proof = (
-                    "google-final-request-refused" if known_unsent else "google-write-journal-not-reserved"
-                )
+                reason, source = proof
+                rejected = error.code == "operation-rate-limited"
+                state = "failed" if rejected else "cancelled"
+                dispatch = {"dispatch": "rate-limited"} if rejected else None
                 # The connector proof and the permanently fenced lease let a new review proceed.
                 with store.db() as db:
                     db.execute("BEGIN IMMEDIATE")
                     if not current():
                         raise ProviderError("revision-reconciliation-expired")
-                    live = db.execute("SELECT state FROM tasks WHERE id=?", (target_id,)).fetchone()
+                    live = db.execute("SELECT state,result FROM tasks WHERE id=?", (target_id,)).fetchone()
                     if live[0] == "running":
                         raise ProviderError("revision-original-still-running", retryable=True)
+                    if live[0] == "verified":
+                        raise ProviderError("revision-original-outcome-changed", retryable=True)
                     store._cancel(db, job["account_id"], target_id)
                     db.execute(
-                        "UPDATE tasks SET state='cancelled',approved_until=NULL,error=? WHERE id=?",
-                        (reason, target_id),
+                        "UPDATE tasks SET state=?,approved_until=NULL,error=?,result=? WHERE id=?",
+                        (state, reason, encode(dispatch) if rejected else live["result"], target_id),
                     )
                     db.execute(
                         "UPDATE action_revisions SET state='ready',error=NULL WHERE id=?", (revision_id,)
                     )
                     db.execute("DELETE FROM revision_holds WHERE revision_id=?", (revision_id,))
                     db.execute(
-                        "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'not-dispatched',?,?)",
+                        "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
                         (
                             job["account_id"],
                             target_id,
-                            encode({"revision_id": revision_id, "proof": proof}),
+                            "dispatch-rejected" if rejected else "not-dispatched",
+                            encode({"revision_id": revision_id, "proof": source}),
                             store.clock(),
                         ),
                     )
@@ -1487,13 +1495,17 @@ def reconcile(pilot, job):
                         pilot,
                         db,
                         job,
-                        original | {"state": "cancelled", "result": None},
+                        original | {"state": state, "result": dispatch},
                         result={
                             "revision_id": revision_id,
                             "original_task": target_id,
-                            "write_attempted": False,
+                            "write_attempted": rejected,
                         },
-                        reply="The original action wasn't dispatched, and its proposal is cancelled. The correction still needs a new review.",
+                        reply=(
+                            "Google rejected the original request because of a rate limit. The correction still needs a new review."
+                            if rejected
+                            else "The original action wasn't dispatched, and its proposal is cancelled. The correction still needs a new review."
+                        ),
                     )
                 return
     if not receipt_matches(original, evidence):
