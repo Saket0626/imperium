@@ -1195,16 +1195,16 @@ def respond(
                         None,
                     )
             payload = _payload(draft["payload"])
-            # An exact copy can outlive the approval epoch, but must wait for its original send to resolve.
-            origin = draft["copy_origin"] or draft["id"]
+            # An identical draft can be entered independently after a reconnect.
+            # Check the saved payload and context even if the earlier approval expired.
             conflicts = db.execute(
                 "SELECT d.*,t.state AS task_state,t.stage AS task_stage FROM home_drafts d JOIN tasks t ON t.id=d.review_id "
                 "AND t.account_id=d.account_id AND t.kind='action' "
-                "WHERE d.account_id=? AND d.context=? AND d.id!=? AND (d.id=? OR d.copy_origin=?) "
+                "WHERE d.account_id=? AND d.context=? AND d.id!=? "
                 "AND d.payload=? AND (t.state IN ('proposed','waiting','running','uncertain') "
                 "OR (t.state='failed' AND t.stage='issuing')) "
                 "ORDER BY (t.state='uncertain' OR t.stage='issuing') DESC",
-                (account_id, context, draft["id"], origin, origin, draft["payload"]),
+                (account_id, context, draft["id"], draft["payload"]),
             ).fetchall()
             for conflict in conflicts:
                 # An older epoch can supply evidence, since the new draft and approval use the current epoch.
@@ -1212,7 +1212,7 @@ def respond(
                     continue
                 if conflict["task_state"] == "uncertain" or conflict["task_stage"] == "issuing":
                     return (
-                        "The matching draft's send is unconfirmed. Check its outcome in activity before reviewing this copy.",
+                        "The matching draft's send is unconfirmed. Check its outcome in activity before opening another review.",
                         None,
                     )
                 return "A matching draft already has an active review. Check its status in activity.", None

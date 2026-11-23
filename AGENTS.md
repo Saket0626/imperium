@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest reentered home draft evidence in docs/home-link-recovery.md.
+  Exact payloads in the same Company context wait on unresolved sends
+  even when saved as independent drafts. Reconciliation clears the
+  hold while a new exact review still needs approval. Owner disabled, $0.
+
 - Latest Calendar handoff deadline evidence in docs/voice-text-handoff.md.
   The original answer window controls text dispatch and the call's
   handoff decision. Late receipt evidence stays intact and the caller

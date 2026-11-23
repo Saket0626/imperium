@@ -446,12 +446,12 @@ The editor has no send control. A connected profile must still use
 `HOME REVIEW <id>` and exact approval. A local-only crew profile keeps
 the draft on the device.
 
-If an identical draft in the same family has an active review or an
-unconfirmed send, VANCE directs the owner to activity before opening
-another review. It checks the exact recipient, subject and body. A
-changed payload follows the regular review and approval path. Drafts
-copied by older versions have no recorded source, so this check applies
-to copies linked by the updated editor.
+If an identical draft in the same account and Company context has an
+active review or an unconfirmed send, VANCE directs the owner to
+activity before opening another review. It checks the exact recipient,
+subject and body for linked copies, older drafts and independently
+saved drafts. A changed payload follows the regular review and
+approval path.
 
 Three native Chrome runs with isolated local crew profiles saved,
 changed and reopened the same draft. One run used a 420-pixel mobile

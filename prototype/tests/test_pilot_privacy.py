@@ -616,6 +616,68 @@ class PrivacyTests(unittest.TestCase):
         }
         return presence.browser_home_drafts(self.store, "owner", copy, lambda _: True)["draft"]["id"]
 
+    def test_reentered_home_draft_waits_for_uncertain_send_after_reconnect(self):
+        draft, original = self.open_short_home_review()
+        self.http.fail_send = "after"
+        self.pilot._run_task(original)
+        action = original["id"]
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(self.http.send_count, 1)
+
+        record = self.tokens.load("owner")
+        self.tokens.revoke("owner")
+        publish_google_connection(self.store, self.tokens, "owner", record, self.tokens.revision("owner"))
+        self.store = self.pilot.store = Store(self.store.path, clock=lambda: self.now)
+        self.sms("Company offline")
+        saved = presence.browser_home_drafts(
+            self.store,
+            "owner",
+            {
+                "type": "home-drafts",
+                "operation": "save",
+                "scope": presence._state(self.store, "owner")["generation"],
+                "request": "d" * 24,
+                "payload": MAIL,
+            },
+            lambda _: True,
+        )["draft"]
+        self.assertNotEqual(saved["id"], draft)
+        self.assertEqual(saved["payload"], MAIL)
+        before = len(self.http.calls)
+        self.sms("Company online")
+        answer = self.sms("HOME REVIEW " + saved["id"])["result"]
+        self.assertIsNone(answer["action"])
+        self.assertIn("send is unconfirmed", answer["reply"])
+        self.assertEqual(len(self.http.calls), before)
+        with self.store.read_db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 1)
+            row = db.execute("SELECT review_id,copy_origin FROM home_drafts WHERE id=?", (saved["id"],))
+            self.assertEqual(tuple(row.fetchone()), (None, None))
+
+        self.sms("Company on drycrew")
+        self.sms("HOME QUEUE " + json.dumps(MAIL))
+        [separate] = presence.inspect(self.store, "owner", "drycrew")["drafts"]
+        self.sms("Company online")
+        other_review = self.sms("HOME REVIEW " + separate["id"])["result"]["action"]
+        self.assertIsNotNone(other_review)
+        self.assertEqual(self.store.task(other_review)["state"], "proposed")
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(len(self.http.calls), before)
+
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        evidence = self.reconcile(action)
+        self.assertEqual(evidence["data"]["to"], MAIL["to"])
+        reads = self.http.calls[before:]
+        self.assertTrue(reads)
+        self.assertTrue(all(method == "GET" for method, _, _ in reads))
+        fresh = self.sms("HOME REVIEW " + saved["id"])["result"]["action"]
+        self.assertIsNotNone(fresh)
+        fresh_task = self.store.task(fresh)
+        self.assertEqual((fresh_task["state"], fresh_task["approved_until"]), ("proposed", None))
+        self.assertEqual(fresh_task["args"]["arguments"], MAIL)
+        self.assertEqual(self.http.send_count, 1)
+
     def failed_home_send_after_fixture_acceptance(self):
         draft, original = self.open_short_home_review()
         request = self.http.request

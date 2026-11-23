@@ -265,12 +265,16 @@ assert pilot.run_once()
         } | details
         return presence.browser_home_drafts(self.store, "owner", command, lambda _: True)["draft"]
 
-    def test_matching_draft_review_is_shared_by_copies_but_changes_need_their_own_review(self):
+    def test_matching_draft_review_is_shared_by_copies_and_reentered_drafts(self):
         self.sms("Company on habitat")
         self.sms("Company online")
         original = self.browser_draft("save", "a" * 24, payload=PAYLOAD)
         first = self.sms("HOME REVIEW " + original["id"])["result"]["action"]
         self.assertIsNotNone(first)
+        entered = self.browser_draft("save", "d" * 24, payload=PAYLOAD)
+        independently_requested = self.sms("HOME REVIEW " + entered["id"])["result"]
+        self.assertIsNone(independently_requested["action"])
+        self.assertIn("active review", independently_requested["reply"])
         source = {"id": original["id"], "version": original["version"]}
         copied = self.browser_draft("copy", "b" * 24, **source, payload=PAYLOAD)
         self.assertEqual(self.browser_draft("copy", "b" * 24, **source, payload=PAYLOAD), copied)

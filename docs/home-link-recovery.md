@@ -1,5 +1,42 @@
 # Messages home across link loss
 
+## Hold a reentered draft while the earlier send is unresolved
+
+The review checks the exact recipient, subject and body against other
+drafts in the same account and private Company context. An active review
+or unresolved send holds an identical draft even if the owner typed it
+again in the browser or by text. The check and the new proposal share
+the same journal transaction. A changed payload and a different private
+context keep their own review paths.
+
+At `fbf0cdf` the fixture opened a second review for a reentered copy
+while the first review was active, and again after an ambiguous Gmail
+send. In the updated reconnect fixture Gmail writes one message, then
+the response times out. The journal reopens under a new connection
+epoch. The owner reenters the draft offline and reconnects. The
+review command makes no Google request and leaves the second draft
+unreviewed. A read-only reconciliation verifies the original message.
+A new explicit review then proposes the exact payload with fresh
+approval still pending. The fixture mailbox retains one message.
+
+The final wheel passed 623 targeted tests. Five draft and recovery cases
+passed three additional packaged runs. Ruff, targeted typing, compilation
+and dependency checks passed. All 160 packaged runtime files matched source.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-reentered-draft
+$wheel = (Get-Item .vance/wheels/home-reentered-draft/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_presence test_pilot_privacy test_pilot_company_controls test_pilot_context_handoff test_pilot_revisions test_pilot_local_voice test_pilot_voice_worker_storage
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_receipts test_pilot_service test_pilot_adversarial
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_sms_parts
+```
+
+The fixture evidence is indexed in `.vance/home-reentered-draft-evidence.json`.
+The owner runtime stayed disabled. Spending was $0.
+
 ## Honor link loss after leaving Company
 
 `Company off` exits the private companion context. An already approved

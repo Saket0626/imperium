@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — hold a reentered home draft while its send is unresolved
+
+- An identical recipient, subject and body in the same account and
+  Company context shares the earlier active review or unresolved send
+  check. Independently saved drafts and linked copies use the same rule.
+- The reconnect fixture made one Gmail send. A new offline draft stayed
+  unreviewed until read-only reconciliation verified the first send.
+  The next explicit review used the same payload and required fresh
+  approval. See docs/home-link-recovery.md.
+- The package passed 623 targeted tests and five focused cases passed
+  three extra runs. Owner runtime disabled, $0.
+
 ## Active increment — keep Calendar handoffs within their answer window
 
 - The text for a Calendar clarification keeps the original answer
