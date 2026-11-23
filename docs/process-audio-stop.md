@@ -1,5 +1,56 @@
 # Local render timing for manual and spoken interruptions
 
+## Measure a keypad stop through the phone playback receiver
+
+`ops/probe_phone_keypad_render.py` reuses the mounted PIN and keypad
+fixture. A background WebSocket reader sends each received audio packet
+to the Windows receiver as it arrives. The receiver captures the
+original channel and resets playback when the authenticated `clear`
+arrives. The probe timestamps the synthetic keypad HTTP POST and
+requires active original render immediately before each POST.
+
+Each pass runs six stop measurements with a synthetic tone and two
+with Vosk caller recognition and the regular Windows speech response.
+Two complete passes verified all 16 stops. The existing fixture also
+checks that wrong credentials, the wrong offer, stale events and a
+duplicate cannot stop the reply. It sends another utterance and gets a
+reply after the first authorized stop. The independent scheduled task
+keeps its exact saved state, and the calls produce no external actions.
+
+| Local measure | Samples | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Keypad callback POST to clear receipt | 16 | 20 ms | 29 ms |
+| Clear receipt to last original render signal | 16 | 53 ms | 61 ms |
+| Keypad callback POST to last original render signal | 16 | 74 ms | 82 ms |
+| Same end-to-end measure, speech trials | 4 | 70 ms | 80 ms |
+
+The p95 uses nearest rank. The first probe read media in batches while
+sending caller audio and overfilled the native speech receiver.
+Its six tone trials are retained in `.vance/keypad-render-first.json`
+outside the summary. The continuous reader verified both the tone and
+speech paths in `.vance/keypad-render-paced.json` and
+`.vance/keypad-render-final.json`. The latter verified at least 150 ms
+of silence after the last original signal. The shortest observed
+silent tail was 1,060 ms.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/phone-backchannel-evidence/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python ops/probe_phone_keypad_render.py --model .vance/assets/vosk-model-small-en-us-0.15 --output .vance/NEW-keypad-render.json
+& $python -m unittest -q test_pilot_render_grade test_pilot_phone_echo test_pilot_voice_interruption test_pilot_voice_capture test_pilot_bandwidth_voice.BandwidthVoiceTests.test_mounted_keypad_stop_is_fenced_to_active_playback test_pilot_bandwidth_voice.BandwidthVoiceTests.test_mounted_pin_selects_one_stream_and_keeps_the_private_listener_separate test_pilot_bandwidth_voice.BandwidthVoiceTests.test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval
+```
+
+All 86 related packaged checks passed, along with Ruff, formatting,
+targeted typing, compilation and dependency checks.
+
+These measurements begin at the synthetic callback POST and end at
+process-scoped Windows digital render. A live test still needs actual
+key-to-callback transport and handset playback. The same distinction
+applies to the separate 300 ms spoken interruption target. Owner
+runtime disabled, $0.
+
 ## Measure a reversible hold on an early wait cue
 
 `ops/probe_phone_warm_hold.py` runs the warmed decoder in both arms of

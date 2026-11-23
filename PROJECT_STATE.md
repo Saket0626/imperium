@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — measure keypad stop through the phone receiver
+
+- Sixteen signed fixture keypad stops reached local digital silence
+  at 74 ms median and 82 ms p95 from the synthetic callback POST. Four
+  used Vosk and Windows speech. The callback-to-clear median was 20 ms.
+- The continuous reader resolved a receiver overflow in the first
+  speech replay. The corrected runs verified another reply after Stop
+  and preserved the independent scheduled task. All 86 related tests passed.
+- Physical key-to-callback and handset playback remain open. Owner
+  runtime disabled, $0. See [keypad render evidence](docs/process-audio-stop.md#measure-a-keypad-stop-through-the-phone-playback-receiver).
+
 ## Active increment — measure a reversible phone hold on an early wait cue
 
 - The experimental hold stopped submitting new original audio earlier

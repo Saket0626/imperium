@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest keypad stop render evidence in docs/process-audio-stop.md.
+  The fixture measures from authenticated callback POST to local
+  Windows render. Key-to-callback and handset timing remain open.
+  Owner disabled, $0.
+
 - Latest early wait hold evidence in docs/process-audio-stop.md.
   Keep the reversible hold in the lab and voice authority with the
   streaming gate. Grade the receiver's render in addition to the clear.

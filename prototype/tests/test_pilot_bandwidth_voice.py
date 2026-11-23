@@ -11,7 +11,7 @@ from http.client import HTTPConnection
 from io import BytesIO
 import json
 from pathlib import Path
-from queue import Empty, SimpleQueue
+from queue import Empty, Queue, SimpleQueue
 from random import Random
 import re
 import socket
@@ -101,6 +101,51 @@ def media_frame(sequence, data=b"\xff" * 160):
             "payload": base64.b64encode(data).decode(),
         }
     )
+
+
+@contextmanager
+def observe_carrier_playback(client, observer):
+    if observer is None:
+        yield client.recv
+        return
+    events: Queue = Queue(maxsize=128)
+    stopped = threading.Event()
+
+    def read():
+        while not stopped.is_set():
+            try:
+                raw = client.recv(timeout=0.05)
+            except TimeoutError:
+                continue
+            except Exception as error:
+                events.put(error, timeout=1)
+                return
+            message = json.loads(raw)
+            if message["eventType"] == "playAudio":
+                observer("audio", base64.b64decode(message["media"]["payload"], validate=True))
+            elif message["eventType"] == "clear":
+                observer("clear", None)
+            events.put(raw, timeout=1)
+
+    with ThreadPoolExecutor(1) as pool:
+        reader = pool.submit(read)
+
+        def receive(*, timeout):
+            try:
+                event = events.get(timeout=timeout)
+            except Empty:
+                if reader.done():
+                    reader.result()
+                raise TimeoutError("fixture playback receive") from None
+            if isinstance(event, Exception):
+                raise event
+            return event
+
+        try:
+            yield receive
+        finally:
+            stopped.set()
+            reader.result(timeout=2)
 
 
 @contextmanager
@@ -6714,7 +6759,9 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_mounted_keypad_stop_is_fenced_to_active_playback(self):
         self.mounted_speech_roundtrip(keypad_stop=True)
 
-    def mounted_speech_roundtrip(self, *, vosk_model=None, utterance=None, keypad_stop=False):
+    def mounted_speech_roundtrip(
+        self, *, vosk_model=None, utterance=None, keypad_stop=False, playback_observer=None, keypad_audio=None
+    ):
         from websockets.exceptions import ConnectionClosedError, InvalidStatus
         from websockets.sync.client import connect
 
@@ -6740,7 +6787,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         def synthesize(reply, token):
             token.check()
             speech.append(reply["text"])
-            return b"\x89" * (48000 if keypad_stop else 1920)
+            return keypad_audio if keypad_audio is not None else b"\x89" * (48000 if keypad_stop else 1920)
 
         synthesize.prepare = lambda: None
         with ExitStack() as stack:
@@ -6823,12 +6870,15 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertEqual(refused.exception.response.status_code, expected)
 
             target = endpoint + provider_route.path
-            with connect(
-                target,
-                additional_headers={"Authorization": authorization},
-                max_queue=64,
-                close_timeout=1,
-            ) as client:
+            with (
+                connect(
+                    target,
+                    additional_headers={"Authorization": authorization},
+                    max_queue=64,
+                    close_timeout=1,
+                ) as client,
+                observe_carrier_playback(client, playback_observer) as receive,
+            ):
                 client.send(json.dumps(stream_event()))
                 replay = ET.fromstring(self.follow(link, digits=number)[1])
                 self.assertEqual([node.tag for node in replay], ["StopStream", "Hangup"])
@@ -6852,8 +6902,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                         client.send(media_frame(sequence, audio[offset : offset + 160]))
                         time.sleep(max(0, started + index / 50 - time.monotonic()))
 
-                def receive_audio():
-                    play = json.loads(client.recv(timeout=4))
+                def receive_audio(play=None):
+                    if play is None:
+                        play = json.loads(receive(timeout=4))
                     self.assertEqual(play["eventType"], "playAudio")
                     return base64.b64decode(play["media"]["payload"], validate=True)
 
@@ -6866,7 +6917,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                 if native:
                     self.assertGreater(len(set(received)), 12)
                 else:
-                    self.assertEqual(received, b"\x89" * 1920)
+                    self.assertEqual(
+                        received, keypad_audio[:1920] if keypad_audio is not None else b"\x89" * 1920
+                    )
                     self.assertRegex(speech[0], r"\d+:\d+")
                 if keypad_stop:
                     keypad = bxml.find("StartGather").attrib
@@ -6889,19 +6942,25 @@ class BandwidthVoiceTests(unittest.TestCase):
                         receive_audio()
 
                     def press_and_clear(event):
+                        if playback_observer is not None:
+                            playback_observer("before-keypad", None)
                         began = time.perf_counter()
+                        if playback_observer is not None:
+                            playback_observer("caller-onset", None)
                         self.assertEqual(self.post(keypad_url, event, keypad_auth), ("204 No Content", ""))
+                        if playback_observer is not None:
+                            playback_observer("keypad-response", None)
                         for _ in range(50):
-                            message = json.loads(client.recv(timeout=2))
+                            message = json.loads(receive(timeout=2))
                             if message["eventType"] == "clear":
                                 keypad_clear_ms.append((time.perf_counter() - began) * 1000)
                                 return
-                            self.assertEqual(message["eventType"], "playAudio")
+                            receive_audio(message)
                         self.fail("Keypad press did not clear active playback")
 
                     press_and_clear(key)
                     with self.assertRaises(TimeoutError):
-                        client.recv(timeout=0.15)
+                        receive(timeout=0.15)
                     self.now += 1.7
                     feed()
                     receive_audio()
@@ -6915,7 +6974,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertEqual(self.static("disconnect"), ("204 No Content", ""))
                 with self.assertRaises(ConnectionClosedError):
                     for _ in range(64):
-                        client.recv(timeout=4)
+                        receive(timeout=4)
             reply = ET.fromstring(self.follow(link, digits=number)[1])
             self.assertEqual([node.tag for node in reply], ["Hangup"])
             other = ET.fromstring(self.follow(other_link, callId=concurrent, digits=other_pin)[1])
