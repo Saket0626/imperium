@@ -612,6 +612,47 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(str(sent["Subject"]), "Arrival")
         self.assertEqual(sent.get_content().strip(), "Ten minutes late.")
 
+    def test_invalid_mail_destination_asks_before_exact_review(self):
+        destination = "maya.chen@example.test"
+        self.store.grant("owner", "gmail.send", {"to": destination}, self.now + 1000)
+        self.plan = {
+            "action": {
+                "name": "gmail.send",
+                "arguments": {"to": "Chen", "subject": "Wrong", "body": "Wrong"},
+            },
+            "reply": "",
+        }
+        request = 'Email Chen with subject "Arrival" and body "Ten minutes late."'
+        self.assertEqual(self.incoming("ask", request), "accepted")
+        self.drain()
+        question, reply = self.requests[-1]
+        self.assertIn("email address for Chen?", reply)
+        self.assertEqual(len(self.model_inputs), 1)
+        self.assertEqual(self.http.calls, [])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+        self.assertEqual(self.delivery(question), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("address", destination), "accepted")
+        self.drain()
+        review, _ = self.requests[-1]
+        action = self.store.task(review)["sms_review_action"]
+        self.assertEqual(self.store.task(action)["state"], "proposed")
+        self.assertEqual(self.http.calls, [])
+        self.assertEqual(self.delivery(review), "reconciled")
+        self.now += 1
+        self.assertEqual(self.incoming("approve", f"APPROVE {action}"), "accepted")
+        self.assertEqual(self.incoming("approve", f"APPROVE {action}"), "duplicate")
+        self.drain()
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(len(self.model_inputs), 1)
+        self.assertEqual(self.http.send_count, 1)
+        actual = self.http.parsed("sent1")
+        self.assertEqual(str(actual["To"]), destination)
+        self.assertEqual(str(actual["Subject"]), "Arrival")
+        self.assertEqual(actual.get_content().strip(), "Ten minutes late.")
+
     def test_shared_surname_requires_a_choice_before_exact_mail_review(self):
         first, second = "alex.chen@example.test", "maya.chen@example.test"
         contacts.save(self.store, "owner", "Alex Chen", first)

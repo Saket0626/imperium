@@ -157,6 +157,13 @@ def _requested_name(text):
     return name if name and len(name) <= 80 else None
 
 
+def destination_clarification(operation, text, preferences, *, channel="sms", handoff=False):
+    if operation == "gmail.send" and (name := _requested_name(text)):
+        question = RecipientAmbiguity(name)
+        return question.question(preferences, channel=channel, handoff=handoff), question.presentation()
+    return "Please repeat the email request with one exact email address.", {}
+
+
 def _match_name(db, account_id, name, now):
     key, name = _alias(name)
     prefix, suffix = key + " ", " " + key

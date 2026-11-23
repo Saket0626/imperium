@@ -1218,7 +1218,7 @@ def awaiting_details(store, revision):
 def replacement_clarification(revision, error):
     question = (
         'Which email address should I use instead? Say or text "change the recipient to" followed by the address.'
-        if error.code == "revision-recipient-needs-clarification"
+        if error.code in {"revision-recipient-needs-clarification", "invalid-email-address"}
         else "What exact change should I use?"
     )
     return clarification_reply(revision, question, trusted=True)

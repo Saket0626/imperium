@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest email destination evidence in docs/mail-recipient-review.md.
+  Validate one Gmail address before creating an exact review, and again
+  before connector dispatch. Bind an address answer to the delivered
+  question and require a separate review and approval. Owner disabled, $0.
+
 - Latest short-name draft evidence in docs/mail-recipient-review.md.
   A unique confirmed short name binds the draft to that address and
   still requires exact review. Recheck the contact revision at dispatch.

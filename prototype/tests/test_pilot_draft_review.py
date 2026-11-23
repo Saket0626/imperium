@@ -293,6 +293,40 @@ class RecipientReviewTests(unittest.TestCase):
         self.assertEqual(str(sent["Subject"]), self.arguments["subject"])
         self.assertEqual(sent.get_content().rstrip("\r\n"), self.arguments["body"])
 
+    def test_invalid_mail_reply_destination_cannot_be_reviewed_on_voice(self):
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        self.model.plan = {
+            "action": {
+                "name": "gmail.reply",
+                "arguments": {
+                    "to": "Alex",
+                    "message_id": "original-1",
+                    "subject": "Workshop",
+                    "body": "Ready.",
+                },
+            },
+            "reply": "",
+        }
+        text = "Reply to Alex's email and say the slides are ready."
+        result = session.generate(text, *session.begin(text))
+        self.assertIsNone(result.get("action_id"))
+        self.assertIn("repeat the email request with one exact email address", result["text"])
+        self.assertEqual(self.http.calls, [])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+    def test_legacy_invalid_mail_destination_stops_before_connector_init(self):
+        self.store.grant("owner", "gmail.send", {"to": "Alex"}, self.now + 1000)
+        action = self.store.enqueue(
+            "owner", "action", {"name": "gmail.send", "arguments": dict(self.arguments, to="Alex")}, "legacy"
+        )
+        with patch.object(self.pilot, "connected", wraps=self.pilot.connected) as connected:
+            self.drain()
+        connected.assert_not_called()
+        self.assertEqual(self.store.task(action)["state"], "failed")
+        self.assertEqual(self.http.calls, [])
+
     def test_ambiguous_mail_recipient_on_voice_uses_saved_names_and_no_inference(self):
         contacts.save(self.store, "owner", "Álex Chen", "alex.chen@example.test")
         contacts.save(self.store, "owner", "Álex Rivera", "alex.rivera@example.test")

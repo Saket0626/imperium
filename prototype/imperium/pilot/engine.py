@@ -10,7 +10,7 @@ import sqlite3
 import time
 
 from .contracts import Evidence, ProviderError
-from .google import GoogleWriteRateLimited
+from .google import GoogleWriteRateLimited, InvalidMailDestination, validate_mail_destination
 from .messages import approval_matches_review
 from .store import (
     ACTION_EXPIRED_BEFORE_DISPATCH,
@@ -846,6 +846,14 @@ class Pilot:
             return self._reply(
                 task, question.question(account["preferences"]), presentation=question.presentation()
             )
+        except InvalidMailDestination as error:
+            if not messages_current():
+                raise ProviderError("text-authority-changed") from None
+            if revision:
+                revisions.awaiting_details(self.store, revision)
+                return self._reply(task, revisions.replacement_clarification(revision, error))
+            reply, presentation = contacts.destination_clarification(name, text, account["preferences"])
+            return self._reply(task, reply, presentation=presentation)
         except ProviderError as error:
             if error.code == contacts.ANSWER_UNAVAILABLE:
                 return self._reply(task, contacts.ANSWER_REPLY)
@@ -897,6 +905,7 @@ class Pilot:
         if not self._action_authorized(task):
             raise ProviderError("permission-missing-or-revoked")
         validate_arguments(self.capabilities[name]["parameters"], args)
+        validate_mail_destination(name, args)
         if name in LOCAL_CAPABILITIES:
             return self._local_action(task, name, args)
         if self.connector is None:

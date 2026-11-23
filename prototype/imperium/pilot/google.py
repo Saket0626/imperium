@@ -53,6 +53,16 @@ _MESSAGE_IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 _EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}\Z")
 
 
+class InvalidMailDestination(ProviderError):
+    def __init__(self):
+        super().__init__("invalid-email-address")
+
+
+def validate_mail_destination(operation, args):
+    if operation in ("gmail.send", "gmail.reply"):
+        GoogleConnector._address(args.get("to"))
+
+
 def _schema(properties, required=()):
     return {
         "type": "object",
@@ -903,6 +913,7 @@ class GoogleConnector:
         if CAPABILITIES[operation]["mutation"] and self.tokens.erased(self.account_id, operation_id):
             raise ProviderError("operation-content-erased")
         _require_authorized(authorized)
+        validate_mail_destination(operation, args)
         authorized = _GoogleAuthority(
             authorized, self.tokens.revision(self.account_id), before_write, before_submit
         )
@@ -1142,7 +1153,7 @@ class GoogleConnector:
     @staticmethod
     def _address(value):
         if type(value) is not str or not _EMAIL.fullmatch(value) or len(value) > 254:
-            raise ProviderError("invalid-email-address")
+            raise InvalidMailDestination()
         return value
 
     @staticmethod

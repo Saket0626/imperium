@@ -1,5 +1,61 @@
 # Recipient evidence for standing mail grants
 
+## Ask for a usable email address before review
+
+The proposal transaction for text and voice applies Gmail's existing
+single-address check before it creates a send or reply review. This catches
+bare names, display-name forms and address lists. A named new-email request
+can ask for the exact address, retain the original quoted fields and bind the
+answer to the delivered question. The resulting draft gets its own exact
+review and approval. A reply still needs its original Gmail source and asks
+for a complete request with one address when the recipient is unusable.
+
+The worker independently checks the destination before opening the connector.
+The Google connector also checks it before token refresh or any Gmail request.
+An invalid destination on an older queued task fails locally. None of these
+checks establish that an otherwise supported mailbox exists or can receive mail.
+
+The previous wheel opened a review with `To: "Chen"` in signed RCS and a
+Gmail reply with `To: "Alex"` in the local voice session. The new RCS
+replay requests the address, verifies that no action or Gmail request exists,
+then delivers the exact review after the address answer. The approved
+message reaches fixture Sent once across duplicate approval delivery. MIME
+readback checks the exact destination, subject and body. Local voice makes
+no action for the invalid reply. The older queued case never opens a
+connector, and the direct connector cases never load credentials.
+
+In a matched local Qwen3-4B replay with no confirmed alias, both packages
+received `Chen` in the model's recipient field. The new package asked
+“What's the email address for Chen?” and created no action on that turn.
+After the delivered question, the address answer reached exact review in
+0.11 s without another model call. The approval produced one exact fixture
+Gmail send. Both local model listeners closed. Reports are in
+`.vance/mail-address-model-baseline` and `.vance/mail-address-model-candidate`.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$old = (Get-Item .vance/wheels/short-contact-draft-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$old;$parser;prototype/tests;ops"
+& $python -m unittest -v -k invalid_mail test_pilot_rbm test_pilot_draft_review test_pilot_google
+& $python -u .vance/probe-mail-destination-before-review.py .vance/NEW-mail-address-model-baseline
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/mail-destination-before-review
+$wheel = (Get-Item .vance/wheels/mail-destination-before-review/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k invalid_mail test_pilot_rbm test_pilot_draft_review test_pilot_google
+& $python -m unittest -q test_pilot_rbm test_pilot_rbm_runtime test_pilot_draft_review test_pilot_google_review test_pilot_google test_pilot_policy test_pilot_profiles test_pilot_messages test_pilot_local_voice test_pilot_voice_service test_pilot_bandwidth_integration
+& $python -m unittest -q -k mail_recipient -k exact_review -k contact test_pilot_bandwidth_voice.BandwidthVoiceTests
+& $python -u .vance/probe-mail-destination-before-review.py .vance/NEW-mail-address-model-candidate --candidate
+```
+
+All 528 related packaged tests passed, including ten signed phone tests.
+The four regression cases passed three additional runs. All 160 runtime
+files matched the wheel. Ruff, format, compile, dependency and five-file
+Mypy checks passed. `engine.py` retained its existing `isinstance` typing
+diagnostic on both versions. Owner runtime disabled, $0. The existing
+Bandwidth HTTP 403 still gates the live handset acceptance run.
+
 ## Draft to the confirmed address for a unique short name
 
 A supported request such as “Email Chen” can use an owner-confirmed

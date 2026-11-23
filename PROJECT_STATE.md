@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — ask for a usable email destination before review
+
+- Text and voice apply Gmail's single-address check before creating a
+  review. “Email Chen” can ask for the exact address and carry forward
+  the original subject and body into a fresh review. The signed RCS
+  replay used pinned Qwen3-4B and verified one exact fixture send after
+  separate approval. It reused the exact quoted fields without inference
+  on the address answer.
+- Older invalid queued tasks stop before opening the connector. The
+  Google connector rejects invalid destinations before credential use.
+  All 528 related packaged checks passed. Owner runtime disabled, $0.
+- Live handset acceptance still needs Bandwidth outbound access. See
+  [destination evidence](docs/mail-recipient-review.md#ask-for-a-usable-email-address-before-review).
+
 ## Active increment — bind an email draft to a unique saved short name
 
 - When a supported short name such as “Chen” matches one confirmed

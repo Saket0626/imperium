@@ -4,6 +4,7 @@ import re
 import time
 
 from .contracts import ProviderError
+from .google import InvalidMailDestination
 from .engine import validate_arguments
 from .policy import owner_mail_literals, parse_contact_request
 from .profiles import (
@@ -667,6 +668,18 @@ def respond(
         if timings is not None:
             timings.update(question.presentation())
         return question.question(preferences, channel="voice", handoff=recipient_handoff), None
+    except InvalidMailDestination as error:
+        if not current():
+            raise ProviderError("voice-turn-interrupted") from None
+        if revision:
+            revisions.awaiting_details(pilot.store, revision)
+            return revisions.replacement_clarification(revision, error), None
+        reply, presentation = contacts.destination_clarification(
+            name, text, preferences, channel="voice", handoff=recipient_handoff
+        )
+        if timings is not None:
+            timings.update(presentation)
+        return reply, None
     except ProviderError as error:
         if error.code == contacts.ANSWER_UNAVAILABLE:
             return contacts.ANSWER_REPLY, None

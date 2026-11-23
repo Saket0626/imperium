@@ -1877,6 +1877,7 @@ class Store:
             if not account or not account[0] or not current():
                 return None
             from .contacts import bind, bind_answer
+            from .google import validate_mail_destination
 
             mail_literal = self._mail_literal(
                 db, account_id, event_id, name, args, repaired=mail_repair, revision_id=revision_id
@@ -1919,6 +1920,7 @@ class Store:
                         revision_id=revision_id,
                     )
                 )
+            validate_mail_destination(name, args)
             self._calendar_proof(db, account_id, event_id, name, args, calendar_plan)
             action_id = self._enqueue(
                 db,
@@ -2264,6 +2266,7 @@ class Store:
             if not active or (source_current is not None and not source_current()):
                 return False
             from .contacts import bind, bind_answer, short_contact
+            from .google import validate_mail_destination
 
             source = json.loads(active[0])
             mail_literal = self._mail_literal(
@@ -2294,6 +2297,7 @@ class Store:
                     )
                 )
             )
+            validate_mail_destination(name, args)
             review_policy = self._conversation_review_policy(
                 db,
                 task["account_id"],

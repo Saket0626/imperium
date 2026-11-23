@@ -316,6 +316,17 @@ class GoogleTests(unittest.TestCase):
         self.assertEqual((self.http.send_count, self.http.create_count, self.http.patch_count), (0, 1, 0))
         self.assertEqual(self.http.events[("primary", event.external_id)]["summary"], event.data["summary"])
 
+    def test_invalid_mail_destination_fails_before_credentials(self):
+        for destination in ("Chen", "Chen <chen@example.test>", "chen@example.test, maya@example.test"):
+            with self.subTest(destination=destination):
+                with patch.object(
+                    self.connector, "_credentials", wraps=self.connector._credentials
+                ) as credentials:
+                    with self.assertRaisesRegex(ProviderError, "invalid-email-address"):
+                        self.execute("gmail.send", dict(self.email_args(), to=destination))
+                credentials.assert_not_called()
+        self.assertEqual(self.http.calls, [])
+
     def test_send_verifies_exact_mail_and_replay_never_resends(self):
         result = self.execute("gmail.send", self.email_args())
         self.assertTrue(result.verified)
