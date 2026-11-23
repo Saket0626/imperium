@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — keep synthesis warm after a completed reply is cancelled
+
+- A cancelled, fully validated response is discarded while its Windows
+  speech worker stays ready. An unfinished or invalid pipe exchange
+  still retires the worker.
+- Six packaged local phone replays per build measured 1,151 ms versus
+  792 ms median from estimated speech end to the first audio packet.
+  All 12 clock replies matched the same rendered bytes and decoded
+  time. See docs/speech-pipeline-timing.md.
+- The package passed 286 tests. The four process tests passed three
+  additional packaged runs.
+- This local evidence covers the replacement after cancellation.
+  Actual handset playback remains open. Owner disabled, $0.
+
 ## Active increment — hold a reentered home draft while its send is unresolved
 
 - An identical recipient, subject and body in the same account and

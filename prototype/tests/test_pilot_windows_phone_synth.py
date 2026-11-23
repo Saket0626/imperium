@@ -106,6 +106,28 @@ class WindowsPhoneSynthesisTests(unittest.TestCase):
             self.assertEqual(result["text"], "Replacement fixture")
             self.assertEqual(len(self.started), 2)
 
+    def test_cancellation_after_the_complete_response_keeps_the_worker_ready(self):
+        token, decode = Cancellation(), speech.b64decode
+
+        def cancel_after_decode(*args, **kwargs):
+            audio = decode(*args, **kwargs)
+            token.cancel()
+            return audio
+
+        with speech.WindowsPhoneSynthesizer() as synth:
+            synth.prepare()
+            with (
+                patch.object(speech, "b64decode", side_effect=cancel_after_decode),
+                self.assertRaisesRegex(ProviderError, "voice-turn-interrupted"),
+            ):
+                synth({"text": "Discarded completed reply", "voice": {}}, token)
+            self.assertIsNone(self.started[0].poll())
+            ready = {"text": "Next fixture after interruption", "voice": {}}
+            following = json.loads(synth(ready, Cancellation()))
+            self.assertEqual((following["id"], following["text"]), (3, ready["text"]))
+            self.assertEqual(len(self.started), 1)
+        self.assertIsNotNone(self.started[0].poll())
+
     def test_stale_oversized_and_stalled_replies_are_retired_without_retry(self):
         with speech.WindowsPhoneSynthesizer() as synth:
             for text in ("Old request fixture", "Out of bounds fixture"):

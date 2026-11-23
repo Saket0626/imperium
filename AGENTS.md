@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Windows speech recovery evidence in docs/speech-pipeline-timing.md.
+  Cancellation discards the complete verified response and retains the
+  worker. Unfinished or invalid exchanges still retire it. Local packet
+  timings and exact waveform checks passed. Owner disabled, $0.
+
 - Latest reentered home draft evidence in docs/home-link-recovery.md.
   Exact payloads in the same Company context wait on unresolved sends
   even when saved as independent drafts. Reconciliation clears the

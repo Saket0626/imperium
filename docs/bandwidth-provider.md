@@ -1376,9 +1376,10 @@ On Windows, a trusted local host can prepare a
 `WindowsPhoneSynthesizer` before creating the call offer and pass it as the
 `synthesize` callable. The worker uses installed Windows speech voices
 and renders directly to 8 kHz mono μ-law. It keeps one request in flight
-on private pipes. Cancelling a request retires that worker and discards
-its output. The next request gets a fresh worker. An expired, oversized,
-or mismatched response ends the attempt without replaying it.
+on private pipes. Cancelling an unfinished exchange retires the worker.
+After a complete, validated response, cancellation discards the audio
+and keeps the worker available. An expired, oversized or mismatched
+response ends the attempt without replaying it.
 
 The renderer applies the saved speed, matches an available accent/language
 or exact `sapi:<installed voice name>`, and applies the saved aliases for

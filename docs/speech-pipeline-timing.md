@@ -1,5 +1,62 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Keep speech synthesis ready after discarding a completed reply
+
+Windows synthesis still drops a cancelled reply. If the worker has
+already returned one complete, validated response on its private pipe,
+the next request can reuse that worker. Cancelling while the exchange
+is still running, timing out or receiving an invalid frame still
+retires the process. The result has to match the current request before
+any audio can be returned.
+
+The packaged regression on `da59a85` confirmed that cancelling at
+response validation closed the already drained worker. The updated
+fixture discards that response and reads the next request's exact new
+frame from the same worker.
+
+The paired Windows replay injects cancellation while decoding a
+completed synthetic synthesis response. It then sends the same clock
+question through Vosk and the authenticated local phone socket with
+fixed, varied and jittered packet layouts. The same installed Windows
+voice renders the clock reply. The time origin is the host's estimated
+speech end. These are local digital-path observations.
+
+| Measured stage | Previous build median / p95 | Updated build median / p95 |
+| --- | ---: | ---: |
+| Replacement reply synthesis | 370.59 / 433.88 ms | 6.91 / 7.43 ms |
+| Estimated speech end to first submitted audio packet | 1,151.13 / 1,235.13 ms | 792.13 / 829.13 ms |
+
+Each build contributed six trials. The runs bracketed the two updated
+groups with a previous-build group on each side. The p95 uses nearest
+rank. All 12 replies had the same synthesized bytes and a separate
+Vosk pass recovered the exact clock reading. The local socket verified
+the submitted opening packets. These values do not measure physical
+handset playback or model inference.
+
+The packaged suites passed 286 tests. The four synthesis process tests
+passed three additional runs. Ruff, targeted typing, compilation and
+dependencies passed. All 160 packaged runtime files matched source.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-synth-drained
+$previous = (Get-Item .vance/wheels/home-reentered-draft/*.whl).FullName
+$current = (Get-Item .vance/wheels/phone-synth-drained/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+foreach ($condition in @('baseline-a','current-a','current-b','baseline-b')) {
+    $arm = ($condition -split '-')[0]
+    $wheel = if ($arm -eq 'baseline') { $previous } else { $current }
+    $env:PYTHONPATH = "$wheel;$parser;.;prototype/tests;ops"
+    & $python -u .vance/probe-phone-synth-drained.py $arm "FRESH-$condition"
+}
+$env:PYTHONPATH = "$current;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_windows_phone_synth test_pilot_voice_service test_pilot_local_voice test_pilot_voice_endpoint test_pilot_recognition_worker test_pilot_voice_analysis test_pilot_phone_echo test_pilot_voice_interruption test_pilot_voice_capture test_pilot_voice_worker_storage
+& $python -m unittest -q -k synthesis -k streamed_calendar_result -k mounted_keypad -k handoff -k streamed_listen test_pilot_bandwidth_voice
+```
+
+The evidence index is `.vance/phone-synth-drained-evidence.json`.
+Owner runtime disabled and spending was $0.
+
 ## Test a short volume reduction during overlap
 
 The signed loopback now compares a shadow activity trigger with a short

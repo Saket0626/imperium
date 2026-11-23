@@ -178,7 +178,6 @@ class WindowsPhoneSynthesizer:
                         result.result(timeout=min(0.01, remaining))
                     except TimeoutError:
                         continue
-                cancellation.check()
                 line = result.result()
                 prefix = str(request).encode("ascii") + b":"
                 if not line.startswith(prefix) or not line.endswith(b"\n") or len(line) > _MAX_LINE:
@@ -188,15 +187,17 @@ class WindowsPhoneSynthesizer:
                     audio.startswith(b"RIFF") and audio[8:12] == b"WAVE"
                 ):
                     raise RuntimeError("local-speech-invalid-response")
-                with self._guard:
-                    cancellation.check()
-                    if self._process is not process:
-                        raise RuntimeError("local-speech-closed")
-                    return audio
             except BaseException:
                 with self._guard:
                     if self._process is process:
                         self._retire()
                 raise
+            # A complete, validated frame leaves no pending response on the pipe.
+            # Drop cancelled audio without discarding the ready worker.
+            with self._guard:
+                cancellation.check()
+                if self._process is not process:
+                    raise RuntimeError("local-speech-closed")
+                return audio
         finally:
             self._serial.release()
