@@ -45,7 +45,7 @@ from imperium.pilot.calendar_plan import CLOCK_QUESTION_REPLY, PERIOD_QUESTION_R
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.engine import Pilot
 from imperium.pilot.expression import ExpressionSidecar
-from imperium.pilot.google import CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
+from imperium.pilot.google import CALENDAR_URL, CAPABILITIES, SCOPES, EncryptedTokenStore, GoogleConnector
 from imperium.pilot.lifecycle import run_web
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.phone_echo import PhoneEcho
@@ -55,7 +55,7 @@ from imperium.pilot.sqlite_reads import scoped_readers
 from imperium.pilot.presence import bind_turn
 from imperium.pilot.profiles import preview_profile, render_event
 from imperium.pilot.rbm import RbmChannel, RbmTesterGrant
-from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, identity, utc
+from imperium.pilot.store import STYLE_PREVIEW_REFERENCE, Store, encode, identity, utc
 from imperium.pilot.voice_service import build_voice_services
 from imperium.pilot.voice_analysis import FixtureTransport
 from test_pilot_google import GoogleHTTP, Response
@@ -2731,6 +2731,205 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_streamed_progress_is_withdrawn_if_work_finishes_during_synthesis(self):
         self.stream_calendar_work(finish_during_synthesis=True)
 
+    def test_streamed_calendar_result_follows_the_current_answer(self):
+        self.stream_availability_result()
+
+    def test_streamed_calendar_result_withdraws_changed_evidence_during_synthesis(self):
+        self.stream_availability_result(change_receipt=True)
+
+    def test_streamed_calendar_result_can_be_interrupted_without_repeating(self):
+        self.stream_availability_result(interrupt_result=True)
+
+    def test_streamed_calendar_result_clears_playback_if_the_receipt_changes(self):
+        self.stream_availability_result(change_during_playback=True)
+
+    def stream_availability_result(
+        self, *, change_receipt=False, change_during_playback=False, interrupt_result=False, native=None
+    ):
+        http = self.calendar_fixture()
+        decoder = SpeechFixture(
+            {
+                b"\xa0": "Check when I am free tomorrow from eight AM to noon.",
+                b"\x86": "What time is it?",
+                b"\x83": "Wait.",
+            }
+        )
+        if native:
+            decoder = native.decoder
+        provider_entered, release_provider = threading.Event(), threading.Event()
+        side_entered, release_side = threading.Event(), threading.Event()
+        result_entered, release_result = threading.Event(), threading.Event()
+        rendered = []
+        audio_by_code = {}
+        first_received_at = {}
+
+        def render_audio(reply, token, code, size=320):
+            audio = native.synthesize(reply, token) if native else code * size
+            audio_by_code[code] = audio
+            return audio
+
+        def held_read():
+            provider_entered.set()
+            self.assertTrue(release_provider.wait(18 if native else 9))
+
+        def synthesize(reply, token):
+            token.check()
+            text = reply["text"]
+            rendered.append(text)
+            if text.startswith("You're busy from 9 to 10 a.m."):
+                result_entered.set()
+                if change_receipt:
+                    self.assertTrue(release_result.wait(5))
+                return render_audio(
+                    reply, token, b"\x89", 24000 if interrupt_result or change_during_playback else 320
+                )
+            if "verified result" in text:
+                return render_audio(reply, token, b"\x08")
+            if "exact action" in text:
+                return render_audio(reply, token, b"\xa0")
+            if text == render_event("wait_for_change", channel="voice"):
+                return render_audio(reply, token, b"\x79")
+            self.assertRegex(text, r"\d+:\d+")
+            side_entered.set()
+            self.assertTrue(release_side.wait(5))
+            return render_audio(reply, token, b"\x99")
+
+        def expect_audio(client, code):
+            frame = json.loads(client.recv(timeout=4))
+            first_received_at[code] = time.monotonic()
+            self.assertEqual(frame["eventType"], "playAudio", frame)
+            chunks = bytearray(base64.b64decode(frame["media"]["payload"]))
+            self.assertEqual(chunks, audio_by_code[code][:320])
+            if native:
+                while len(chunks) < len(audio_by_code[code]):
+                    frame = json.loads(client.recv(timeout=4))
+                    self.assertEqual(frame["eventType"], "playAudio", frame)
+                    chunks.extend(base64.b64decode(frame["media"]["payload"]))
+                self.assertEqual(chunks, audio_by_code[code])
+
+        def source_audio(code):
+            clip = native.audio[code] if native else code * (14 * 160)
+            return clip + b"\xff" * (-len(clip) % 160)
+
+        def remove_provider_window(action):
+            receipt = self.store.task(action)["result"]
+            del receipt["data"]["provider_window"]
+            with self.store.db() as db:
+                db.execute("UPDATE tasks SET result=? WHERE id=?", (encode(receipt), action))
+
+        with (
+            self.stream_speech(lambda: decoder, synthesize, simulated_source=not native) as (host, client),
+            paced_carrier(client) as (send, stop_media),
+            ThreadPoolExecutor(1) as pool,
+        ):
+            try:
+                send(source_audio(b"\xa0"))
+                expect_audio(client, b"\xa0")
+                [proposal] = self.actions()
+                action = proposal["id"]
+                self.assertEqual(proposal["state"], "proposed")
+                self.assertEqual(http.calls, [])
+                self.drain()
+                self.deliver(0)
+                self.now += 1
+                self.sms("APPROVE " + action, "availability-approved")
+                self.drain(stop=lambda: self.store.task(action)["state"] == "waiting")
+                self.assertTrue(self.pilot.run_once())  # Approval acknowledgment.
+                before_result = len(self.payloads)
+                http.before = held_read
+                worker = pool.submit(self.pilot.run_once)
+                self.assertTrue(provider_entered.wait(3))
+                expect_audio(client, b"\x08")
+                send(b"\xff" * (22 * 160) + source_audio(b"\x86"))
+                self.assertTrue(side_entered.wait(4))
+                self.assertFalse(worker.done())
+                provider_released_at = time.monotonic()
+                release_provider.set()
+                self.assertTrue(worker.result(timeout=3))
+                self.assertEqual(self.store.task(action)["state"], "verified")
+                self.assertFalse(result_entered.is_set())
+                release_side.set()
+                expect_audio(client, b"\x99")
+                self.assertTrue(result_entered.wait(4))
+                if change_receipt:
+                    remove_provider_window(action)
+                    release_result.set()
+                else:
+                    expect_audio(client, b"\x89")
+                if change_during_playback:
+                    remove_provider_window(action)
+                if interrupt_result:
+                    send(source_audio(b"\x83"))
+                if interrupt_result or change_during_playback:
+                    for _ in range(60):
+                        frame = json.loads(client.recv(timeout=3))
+                        if frame["eventType"] == "clear":
+                            break
+                        self.assertEqual(base64.b64decode(frame["media"]["payload"]), b"\x89" * 320)
+                    else:
+                        self.fail("Streaming playback did not clear the obsolete result audio")
+                if interrupt_result:
+                    expect_audio(client, b"\x79")
+                with self.assertRaises(TimeoutError):
+                    client.recv(timeout=0.75)
+                self.drain()
+                self.deliver(before_result)
+                result_parts = [
+                    part
+                    for part in self.payloads[before_result:]
+                    if self.store.task(part["tag"])["parent"] == action
+                ]
+                self.assertTrue(result_parts)
+                for part in result_parts:
+                    self.assertEqual(self.store.task(part["tag"])["state"], "delivered")
+                text = "".join(re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in result_parts)
+                self.assertIn("9:00 AM CST", text)
+                self.assertIn("10:00 AM CST", text)
+                self.assertEqual(len(http.calls), 1)
+                method, url, request = http.calls[0]
+                self.assertEqual((method, url), ("POST", CALENDAR_URL + "/freeBusy"))
+                self.assertEqual(
+                    request["json"],
+                    {
+                        "timeMin": "2026-11-17T08:00:00-06:00",
+                        "timeMax": "2026-11-17T12:00:00-06:00",
+                        "items": [{"id": "primary"}],
+                        "calendarExpansionMax": 10,
+                    },
+                )
+                result_text = next(
+                    text for text in rendered if text.startswith("You're busy from 9 to 10 a.m.")
+                )
+                with self.store.read_db() as db:
+                    self.assertFalse(
+                        db.execute("SELECT 1 FROM messages WHERE content=?", (result_text,)).fetchone()
+                    )
+            finally:
+                release_provider.set()
+                release_side.set()
+                release_result.set()
+            stop_media()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(host.report["outcome"], "carrier-stop")
+        final = [entry for entry in host.report["timing"] if entry["kind"] == "work-result"]
+        if change_receipt:
+            self.assertTrue(all(entry["submitted_chunks"] == 0 for entry in final))
+            self.assertEqual(host.report["withdrawn_progress"], 1)
+        elif interrupt_result or change_during_playback:
+            self.assertEqual(len(final), 1)
+            self.assertLess(final[0]["submitted_samples"], 24000)
+            reason = "caller-interruption" if interrupt_result else "work-result-withdrawn"
+            self.assertEqual(host.report["clear_reasons"], {reason: 1})
+        else:
+            self.assertEqual(len(final), 1)
+            self.assertEqual(final[0]["submitted_samples"], len(audio_by_code[b"\x89"]))
+        return host.report | {
+            "fixture_to_first_result_ms": (first_received_at[b"\x89"] - provider_released_at) * 1000
+            if b"\x89" in first_received_at
+            else None,
+        }
+
     def test_late_socket_polls_keep_sample_cadence_with_bounded_catch_up(self):
         call = object.__new__(_Call)
         issued = []
@@ -3802,13 +4001,13 @@ class BandwidthVoiceTests(unittest.TestCase):
 
         observe = LocalVoiceSession.work_progress
 
-        def briefly_busy(session, work):
+        def briefly_busy(session, work, **options):
             if not finish_during_synthesis and progress_render.is_set() and not busy_read.is_set():
                 busy_read.set()
                 problem = sqlite3.OperationalError("database is locked")
                 problem.sqlite_errorcode = sqlite3.SQLITE_BUSY
                 raise problem
-            return observe(session, work)
+            return observe(session, work, **options)
 
         with (
             patch.object(LocalVoiceSession, "work_progress", briefly_busy),

@@ -1,5 +1,71 @@
 # Recognition-confirmed local interruption
 
+## Speak the saved Calendar result after a side answer
+
+On a PIN-authenticated streaming call, the active availability check
+can give one spoken result after the current answer. The call watches
+the original owner turn and exact action across an unrelated question.
+An active capture, a pending turn or existing playback gets priority.
+The notice uses the saved Google Calendar receipt and the caller's
+current wording and voice settings.
+
+The host rechecks the same receipt before submitting audio and between
+chunks. It drops a changed receipt before playback and clears queued
+audio if the receipt changes after submission. An interruption after
+the first chunk keeps the result quiet for the rest of the call. A
+request for the saved status is still available. The notice stays out
+of conversation history. The carrier interface supplies no proof of
+what the caller heard.
+
+The packaged `d4096d4` baseline gave the clock answer but timed out
+waiting for the Calendar result. The updated fixture runs perform one
+exact FreeBusy read after an authenticated SMS approval of a delivered
+review. They cover the side-answer order, receipt withdrawal during
+synthesis, receipt withdrawal during playback, and a spoken “Wait.”
+The result text matches the fixture response and its signed delivery
+callbacks settle the exact owner message. Speech interruption and
+withdrawal issue no additional Calendar requests.
+
+The phone lab uses 8 kHz μ-law speech replay on an authenticated local
+WebSocket. Real Vosk decodes the synthetic input, Windows SAPI renders
+the replies and the fixture compares received audio to the synthesis
+bytes. In the first replay, the saved-status wording put the window
+before the busy period. Vosk recovered the hours and decoded “busy”
+as “lizzie.” The foreground renderer now puts the result first in the
+caller’s wording profile, then states the checked range and any omitted
+busy periods. Explicit requests for an older saved result still use
+the existing status wording.
+
+Both final replays recovered “you're busy from nine to ten a.m.” Vosk
+misrecognized “eight a.m.” in the subsequent checked range in both
+replays. The result audio was 11.95 seconds, down from 15.19 seconds
+in the first replay. From releasing the fixture provider to receiving
+the first result packet, including the clock answer and its audio
+guard, the median was 3.76 s and p95 was 3.83 s (n = 2, nearest rank).
+Result synthesis took 25.03 ms median and 26.39 ms p95. These timings
+measure the local transport and synthetic audio.
+
+The final wheel passed 16 streaming phone checks and 404 related
+tests. All 160 runtime files matched source. Ruff, targeted typing
+and dependency checks passed.
+
+The owner runtime remains disabled. The outbound Bandwidth 403 and
+earlier uncertain SMS are preserved. Actual call and handset delivery
+remain open. No live provider request or spending occurred.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/carrier-calendar-result-ready
+$wheel = (Get-Item .vance/wheels/carrier-calendar-result-ready/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k streamed_calendar_result -k progress -k mounted_keypad -k same_call -k streamed_listen -k streamed_correction test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_receipts test_pilot_local_voice test_pilot_reply_evidence test_pilot_voice_service test_pilot_voice_interruption test_pilot_context_handoff test_pilot_presence test_pilot_privacy test_pilot_calendar_plan
+& $python -u .vance/probe-carrier-calendar-result.py 2
+```
+
+The evidence index is `.vance/carrier-calendar-result-evidence-index.json`.
+
 ## Stop a streaming reply from the keypad
 
 The PIN-authenticated Bandwidth streaming route can opt into a keypad

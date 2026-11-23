@@ -679,7 +679,7 @@ class LocalVoiceTests(unittest.TestCase):
         self.save_calendar_result(action)
         watching, offered = self.session.work_progress(work, include_result=True)
         self.assertTrue(watching)
-        self.assertIn("No busy time was returned", offered.message)
+        self.assertTrue(offered.message.startswith("The calendars I checked show no busy time."))
         with self.store.db() as db:
             db.execute(
                 "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
@@ -746,7 +746,9 @@ class LocalVoiceTests(unittest.TestCase):
                         binding,
                         {"generation": side["generation"], "request": side["request"], "action_id": action},
                     )
-                    self.assertIn("No busy time was returned", outcome["message"])
+                    self.assertTrue(
+                        outcome["message"].startswith("The calendars I checked show no busy time.")
+                    )
                     send(type="prepare-work-result", **(binding | {"generation": original["generation"]}))
                     send(type="prepare-work-result", **binding)
                     self.assertEqual(receive("work-result-playback")["message"], outcome["message"])

@@ -41,6 +41,7 @@ from .voice_interruption import (
     words,
 )
 from .voice_analysis import CaptureAnalysis, FIXTURES
+from .work_status import ForegroundCalendarResult
 
 
 _FRAME_SAMPLES = 1600
@@ -305,6 +306,9 @@ class _HandoffNotice:
     state: str
 
 
+_WorkNotice = tuple[_WorkProgress, str | ForegroundCalendarResult, str]
+
+
 @dataclass
 class _SpokenReply:
     generation: int
@@ -313,7 +317,7 @@ class _SpokenReply:
     audio: bytes = field(repr=False)
     metrics: dict
     action: _WorkProgress | None = None
-    progress: tuple[_WorkProgress, str, str] | None = field(default=None, repr=False)
+    progress: _WorkNotice | None = field(default=None, repr=False)
     status: _StatusAudio | _HandoffNotice | None = field(default=None, repr=False)
     handoff_event: str | None = field(default=None, repr=False)
     suppress_work_progress: bool = False
@@ -1032,26 +1036,26 @@ class _Call:
 
     def _observe_work(self, work):
         try:
-            return self.session.work_progress(work)
+            return self.session.work_progress(work, include_result=True)
         except sqlite3.OperationalError as error:
             if not _sqlite_busy(error):
                 raise
             return None
 
     def _work_current(self, progress):
-        work, lease, message = progress
+        work, proof, message = progress
         if work is not self.work:
             return False
         observed = self._observe_work(work)
         if observed is None:
             return None
         _, live = observed
-        return live is not None and live[:2] == (lease, message)
+        if isinstance(proof, ForegroundCalendarResult):
+            return live == proof
+        return isinstance(live, tuple) and live[:2] == (proof, message)
 
-    def _generate_progress(
-        self, progress: tuple[_WorkProgress, str, str], generation, carrier_generation, token
-    ):
-        work, _, message = progress
+    def _generate_work_notice(self, progress: _WorkNotice, generation, carrier_generation, token):
+        work, proof, message = progress
         current = self.work
         if current is None or work is not current:
             raise ProviderError("voice-turn-interrupted")
@@ -1070,7 +1074,10 @@ class _Call:
             carrier_generation,
             reference,
             audio,
-            {"kind": "work-progress", "synthesis_ms": synthesis_ms},
+            {
+                "kind": "work-result" if isinstance(proof, ForegroundCalendarResult) else "work-progress",
+                "synthesis_ms": synthesis_ms,
+            },
             progress=progress,
         )
 
@@ -1093,7 +1100,7 @@ class _Call:
 
     def _poll_work(self, now):
         work = self.work
-        if work is None or work.announced or now < work.next_poll:
+        if work is None or work.result_checked or now < work.next_poll:
             return
         work.next_poll = now + WORK_POLL_SECONDS
         observed = self._observe_work(work)
@@ -1106,12 +1113,20 @@ class _Call:
         if live is None:
             work.lease = None
             return
-        lease, message, _ = live
-        if lease != work.lease:
-            work.lease, work.observed_at = lease, now
+        result = isinstance(live, ForegroundCalendarResult)
+        if result:
+            proof, message, observed_at = live, live.message, now
+        else:
+            if work.announced:
+                return
+            proof, message, _ = live
+            if proof != work.lease:
+                work.lease, work.observed_at = proof, now
+            observed_at = work.observed_at
+            if now - observed_at < WORK_PROGRESS_SECONDS:
+                return
         if (
-            now - work.observed_at < WORK_PROGRESS_SECONDS
-            or self.capture is not None
+            self.capture is not None
             or self.future
             or self.pending
             or self.playback
@@ -1119,16 +1134,17 @@ class _Call:
             or now < self.echo_until
         ):
             return
-        work.announced = True
-        progress = work, lease, message
+        if not result:
+            work.announced = True
+        progress = work, proof, message
         future = self.reasoning.submit(
-            self._generate_progress,
+            self._generate_work_notice,
             progress,
             self.session.generation,
             self.stream.generation,
             self.session.token,
         )
-        self.future = future, {"observed_at": work.observed_at}
+        self.future = future, {"observed_at": observed_at, "result_notice": result}
 
     def _receive_reply(self, reply, timings):
         if reply.carrier_generation != self.stream.generation or not self.session.current(reply.generation):
@@ -1145,10 +1161,11 @@ class _Call:
                 return
             self.first_audio_origin = timings.pop("handoff_observed_at")
         elif reply.progress is not None:
-            if self.capture is not None or reply.progress[0] is not self.work:
+            if self.capture is not None or self.pending is not None or reply.progress[0] is not self.work:
                 self.withdrawn_progress += 1
                 return
             self.first_audio_origin = timings.pop("observed_at")
+            timings.pop("result_notice", None)
         else:
             if (
                 isinstance(reply.status, _StatusAudio)
@@ -1160,6 +1177,13 @@ class _Call:
             self.first_audio_origin = timings.pop("end_of_speech_at")
             if reply.action is not None or reply.suppress_work_progress:
                 self.work = reply.action
+            elif (
+                isinstance(reply.status, _StatusAudio)
+                and self.work is not None
+                and reply.status.target == self.work.action_id
+                and reply.status.evidence.get("state") == "verified"
+            ):
+                self.work = None
             self.handoff = (
                 _TextHandoff(reply.handoff_event, time.monotonic() + VOICE_HANDOFF_TTL)
                 if reply.handoff_event is not None
@@ -1264,13 +1288,18 @@ class _Call:
                 released_after_backchannel = True
         if self.progress is not None:
             submitted = self.metrics["submitted_chunks"]
-            current = self._work_current(self.progress) if submitted or self.capture is None else False
+            work, proof, _ = self.progress
+            work_result = isinstance(proof, ForegroundCalendarResult)
+            ready = submitted or (self.capture is None and self.pending is None)
+            current = self._work_current(self.progress) if ready else False
             if current is None and now - self.play_at < _PLAYBACK_READ_GRACE:
                 return
             if current is not True:
                 self.withdrawn_progress += 1
+                if work_result and ready and self.work is work:
+                    self.work = None
                 if submitted:
-                    self._clear_carrier("work-progress-withdrawn")
+                    self._clear_carrier("work-result-withdrawn" if work_result else "work-progress-withdrawn")
                     self.echo.reset()
                     self.last_filtered_sample = 0
                 self.playback, self.progress = b"", None
@@ -1334,6 +1363,8 @@ class _Call:
         send_started = time.perf_counter()
         if not self.stream.play(self.carrier_generation, chunk):
             return
+        if self.progress is not None and isinstance(self.progress[1], ForegroundCalendarResult):
+            self.progress[0].result_checked = True
         if isinstance(self.status, _HandoffNotice):
             # Sending this notice commits to continuing on the call.
             self.handoff = self.status = None
@@ -1546,6 +1577,10 @@ class _Call:
                     self.handoff = None
                 elif "observed_at" in asr_timing:
                     self.withdrawn_progress += 1
+                    if asr_timing.get("result_notice") and not (
+                        isinstance(error, ProviderError) and error.code == "voice-turn-interrupted"
+                    ):
+                        self.work = None
                 elif asr_timing.get("status_refresh"):
                     self.withdrawn_status += 1
                 elif asr_timing.get("cadence_refresh"):

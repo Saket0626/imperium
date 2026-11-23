@@ -766,8 +766,7 @@ def _foreground_calendar_result(db, task, account, current, now):
         task["args"].get("arguments"),
         profile=effective_profile(account["preferences"], "voice"),
         timezone=account["timezone"],
-        spoken_status=True,
-        spoken_preview_limit=1,
+        foreground_availability=True,
         allow_fallback=False,
     )
     if message is None:

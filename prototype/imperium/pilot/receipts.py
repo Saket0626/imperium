@@ -311,7 +311,7 @@ def verified_availability_window(data):
     return low, high
 
 
-def _availability(data, args, zone, profile, *, spoken_status, spoken_preview_limit):
+def _availability(data, args, zone, profile, *, spoken_status, spoken_preview_limit, foreground):
     if "provider_window" not in data and data.get("coverage") == "selected-calendars-only":
         return _voice(
             profile,
@@ -345,7 +345,9 @@ def _availability(data, args, zone, profile, *, spoken_status, spoken_preview_li
                 raise ValueError()
             if start < requested_high and end > requested_low:
                 intervals.append((max(start, requested_low), min(end, requested_high)))
-    if spoken_status:
+    if foreground:
+        lead = "The check covered"
+    elif spoken_status:
         lead = _voice(
             profile,
             "The last saved availability check covered",
@@ -369,6 +371,14 @@ def _availability(data, args, zone, profile, *, spoken_status, spoken_preview_li
         else:
             merged.append((start, end))
     if not merged:
+        if foreground:
+            opening = _voice(
+                profile,
+                "Your selected calendars show no busy time.",
+                "No busy time on the checked calendars.",
+                "The calendars I checked show no busy time.",
+            )
+            return f"{opening} {reply}"
         return reply + " No busy time was returned for that window. This covers only the selected calendars."
     limit = spoken_preview_limit if spoken_status else 5
     reference = _spoken_context(requested_low, requested_high, zone) if spoken_status else None
@@ -376,7 +386,17 @@ def _availability(data, args, zone, profile, *, spoken_status, spoken_preview_li
         _range(a.isoformat(), b.isoformat(), zone, spoken=spoken_status, reference=reference)
         for a, b in merged[:limit]
     ]
-    if spoken_status:
+    if foreground:
+        period = periods[0]
+        ending = period.rstrip(".") + "."
+        opening = _voice(
+            profile,
+            f"Your selected calendars show that you are busy {ending}",
+            f"The checked calendars show you are busy {ending}",
+            f"You're busy {period} on the calendars I checked.",
+        )
+        reply = f"{opening} {reply}"
+    elif spoken_status:
         reply += "\n" + "\n".join(f"Busy {period.rstrip('.')}." for period in periods)
     else:
         reply += "\nBusy: " + "; ".join(periods) + "."
@@ -385,7 +405,7 @@ def _availability(data, args, zone, profile, *, spoken_status, spoken_preview_li
             reply += f" That's {limit} of {len(merged)} busy periods. The rest are in activity."
         else:
             reply += f" Showing {limit} of {len(merged)} busy periods; the rest are in activity."
-    return reply + " This covers only the selected calendars."
+    return reply if foreground else reply + " This covers only the selected calendars."
 
 
 def _calendar_list(data, args, evidence, zone, profile, *, spoken_status, spoken_preview_limit):
@@ -490,12 +510,14 @@ def render_receipt(
     timezone="America/Chicago",
     spoken_status=False,
     spoken_preview_limit=3,
+    foreground_availability=False,
     allow_fallback=True,
 ):
     """Render connector evidence, or an honest bounded fallback when incomplete.
 
     ``args`` supplies checked scope, never missing outcome facts. Unknown profiles
     use Friend. IDs, retrieval timestamps and full content remain in activity.
+    A foreground availability notice leads with the verified outcome.
     """
     profile = profile if type(profile) is str and profile in _PROFILES else "friend"
     fallback = _unknown(profile) if allow_fallback else None
@@ -531,8 +553,9 @@ def render_receipt(
                 args,
                 zone,
                 profile,
-                spoken_status=spoken_status,
-                spoken_preview_limit=spoken_preview_limit,
+                spoken_status=spoken_status or foreground_availability,
+                spoken_preview_limit=1 if foreground_availability else spoken_preview_limit,
+                foreground=foreground_availability,
             )
         if capability == "calendar.list":
             return _calendar_list(

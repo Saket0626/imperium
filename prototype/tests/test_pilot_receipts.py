@@ -154,6 +154,25 @@ class ReceiptTests(unittest.TestCase):
             self.assertIn("only the selected calendars", output)
             self.assertNotIn("free", output)
 
+    def test_foreground_availability_leads_with_the_verified_busy_period_across_profiles(self):
+        evidence = self.execute("calendar.availability", WINDOW)
+        evidence.data["calendars"]["primary"]["busy"].append(
+            {"start": "2026-11-17T17:00:00Z", "end": "2026-11-17T17:30:00Z"}
+        )
+        for profile, opening in (
+            ("butler", "Your selected calendars show that you are busy from 9 to 10 a.m."),
+            ("robotic", "The checked calendars show you are busy from 9 to 10 a.m."),
+            ("friend", "You're busy from 9 to 10 a.m. on the calendars I checked."),
+        ):
+            with self.subTest(profile=profile):
+                output = render_receipt(
+                    "calendar.availability", evidence, WINDOW, profile=profile, foreground_availability=True
+                )
+                self.assertTrue(output.startswith(opening), output)
+                self.assertIn("from 8 a.m. to 12 p.m. Central Standard Time", output)
+                self.assertIn("That's 1 of 2 busy periods. The rest are in activity.", output)
+                self.assertNotIn("free", output)
+
     def test_busy_overlaps_merge_and_empty_result_requires_full_window(self):
         evidence = self.execute("calendar.availability", WINDOW)
         evidence.data["calendars"]["primary"]["busy"].append(

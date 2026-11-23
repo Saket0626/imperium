@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest streaming Calendar completion evidence in docs/recognition-interruption.md.
+  The same saved availability result can follow the current phone reply.
+  Changed receipts withdraw audio, and interruption silences a started
+  notice. The approved work and its follow-up retain their own state.
+  Carrier playback remains open. Owner disabled, $0.
+
 - Latest browser Calendar completion evidence in docs/voice-turn-timing.md.
   The current conversation can show one exact saved availability result and
   authorize optional speech after the other reply. Stop or a changed receipt

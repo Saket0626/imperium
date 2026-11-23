@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — speak the saved Calendar result on streaming calls
+
+- After the caller asks a side question, VANCE finishes the reply before
+  speaking the saved availability result. The notice leads with the
+  outcome and checks the same receipt at each audio submission.
+- Signed local phone and SMS fixtures exercise one exact approved read,
+  matching follow-up text, changed evidence before and after first
+  audio, and a caller interruption. The notice stays outside chat
+  history. See docs/recognition-interruption.md.
+- The final wheel passed 420 tests. Two Vosk and SAPI replays recovered
+  the spoken busy period. Both misrecognized the subsequent checked
+  window's start time. Median time to the first result packet after
+  releasing the fixture provider was 3.76 seconds.
+- Live call and handset verification remain open. The owner task stays
+  disabled and spending was $0.
+
 ## Active increment — present a verified Calendar result in the browser
 
 - The active foreground availability check can show its exact saved result
