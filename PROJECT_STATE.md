@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — ask which contact shares a surname
+
+- Authenticated requests like “Email Chen” check distinct recipients at
+  either end of a saved name. An ambiguous surname opens a clarification
+  before drafting, including if the second contact appears during inference.
+- The previous local model proposed one guessed recipient. The new Friend
+  and Butler replies asked in 0.09 and 0.06 seconds, without inference.
+  Each test selected the exact recipient and verified one fixture Gmail
+  send after delivery and separate approval. All 247 related tests passed.
+- Owner runtime disabled, $0. Live handset acceptance remains open. See
+  [surname clarification evidence](docs/mail-recipient-review.md#ask-which-person-when-a-surname-is-shared).
+
 ## Active increment — measure keypad stop through the phone receiver
 
 - Sixteen signed fixture keypad stops reached local digital silence

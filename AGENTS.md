@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest surname clarification evidence in docs/mail-recipient-review.md.
+  Check complete words at either end of saved contact names. Delivery and
+  separate exact approval still gate the send. Owner disabled, $0.
+
 - Latest keypad stop render evidence in docs/process-audio-stop.md.
   The fixture measures from authenticated callback POST to local
   Windows render. Key-to-callback and handset timing remain open.

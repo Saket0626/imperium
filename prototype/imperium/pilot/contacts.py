@@ -148,12 +148,13 @@ def _requested_name(text):
 
 def _ambiguity(db, account_id, name, now):
     key, name = _alias(name)
-    prefix = key + " "
+    prefix, suffix = key + " ", " " + key
     confirmed = db.execute(
         "SELECT min(alias_key) AS alias_key,address FROM mail_contacts WHERE account_id=? "
-        "AND (expires IS NULL OR expires>?) AND (alias_key=? OR (alias_key>=? AND alias_key<?)) "
+        "AND (expires IS NULL OR expires>?) AND (alias_key=? OR (alias_key>=? AND alias_key<?) "
+        "OR substr(alias_key, ?)=?) "
         "GROUP BY address ORDER BY min(alias_key) LIMIT 3",
-        (account_id, now, key, prefix, key + "!"),
+        (account_id, now, key, prefix, key + "!", -len(suffix), suffix),
     ).fetchall()
     if len(confirmed) > 1:
         if len(confirmed) != 2:
@@ -179,9 +180,9 @@ def _ambiguity(db, account_id, name, now):
                 label_key, _ = _alias(label)
             except ValueError:
                 continue
-            if (label_key == key or label_key.startswith(prefix)) and mentioned_addresses(address) == [
-                address
-            ]:
+            if (label_key == key or label_key.startswith(prefix) or label_key.endswith(suffix)) and (
+                mentioned_addresses(address) == [address]
+            ):
                 addresses.add(address)
                 if len(addresses) > 1:
                     return RecipientAmbiguity(name)

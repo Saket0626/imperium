@@ -1,5 +1,57 @@
 # Recipient evidence for standing mail grants
 
+## Ask which person when a surname is shared
+
+“Email Chen” now checks confirmed contacts whose saved names end in
+the whole word `Chen`, as well as the existing exact and beginning-of-name
+matches. Two distinct addresses trigger a question before inference
+or proposal. A competing address in a saved note can trigger an exact
+address question. The note supplies no selectable recipient. The submit
+path repeats the ambiguity check before saving a model-proposed review.
+
+On the previous wheel, the signed RCS fixture drafted to the first Chen
+instead of asking. It could also draft to that address if a second Chen
+was added while the model ran. The fixed fixture asks first in both
+cases. Choosing Maya Chen after the delivery receipt opens a separate
+review with the original quoted subject and body. Its exact approval
+and a duplicate approval caused one fixture Gmail send to Maya Chen.
+The voice fixture distinguished two Unicode display names, excluded a
+different account and excluded `Achen` from a `Chen` match.
+
+Two matched signed RCS threads used the pinned local Qwen3-4B and the
+same restored startup cache. The previous Friend thread guessed Alex
+Chen from a two-address note in 16.24 s. The previous Butler thread
+asked which confirmed contact in 24.09 s. Updated Friend asked for
+the exact address in 0.09 s and Butler offered both confirmed names in
+0.06 s. Both updated questions used zero inference calls. Selection,
+review delivery and fresh approval produced one exact fixture email
+per thread. Ordinary questions still used Qwen and answered correctly
+in all four runs. Their reply times were 8–10 s on the previous wheel
+and 19–25 s on the new wheel, where they followed more turns. Both
+private model listeners closed.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$old = (Get-Item .vance/wheels/phone-backchannel-evidence/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/contact-surname-review/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$old;$parser;prototype/tests;ops"
+& $python -m unittest -v -k surname test_pilot_rbm.RbmTests test_pilot_draft_review.RecipientReviewTests
+& $python -u .vance/probe-surname-mail-review.py .vance/NEW-surname-mail-baseline
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u .vance/probe-surname-mail-review.py .vance/NEW-surname-mail-current --candidate
+& $python -m unittest -q test_pilot_rbm test_pilot_rbm_runtime test_pilot_draft_review test_pilot_google_review test_pilot_policy test_pilot_profiles test_pilot_messages
+& $python -m unittest -q -k mail_recipient test_pilot_bandwidth_voice.BandwidthVoiceTests
+```
+
+The two private model reports are in `.vance/surname-mail-baseline` and
+`.vance/surname-mail-current`. All 247 related packaged tests passed,
+including nine signed phone tests. All 160 runtime paths in the wheel
+matched source. Ruff, formatting, typing, compilation and dependency
+checks passed. The evidence uses signed local messaging, typed voice
+and fixture Gmail. Live handset delivery remains open. Owner runtime
+disabled, $0.
+
 ## Ask which recipient in ordinary email drafting requests
 
 The existing contact check now covers requests like “Could you write Alex

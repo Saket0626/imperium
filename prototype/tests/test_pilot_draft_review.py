@@ -325,6 +325,29 @@ class RecipientReviewTests(unittest.TestCase):
         self.now += 3600
         self.assertIsNone(contacts.ambiguity(self.store, "owner", text))
 
+    def test_partial_surname_requires_a_word_boundary_and_preserves_contact_evidence(self):
+        self.store.register("other", "+13125550109", "+13125550108", "AC" + "9" * 32, "UTC")
+        contacts.save(self.store, "owner", "Álex Chen", "alex.chen@example.test")
+        contacts.save(self.store, "owner", "Ada Achen", "ada.achen@example.test")
+        contacts.save(self.store, "other", "Maya Chen", "maya.chen@example.test")
+        text = "Email Chen saying I am late."
+        self.assertIsNone(contacts.ambiguity(self.store, "owner", text))
+        self.store.remember("owner", "Records", "Renée Chen: renee.chen@example.test", "note")
+        question = contacts.ambiguity(self.store, "owner", text)
+        self.assertEqual(question.choices, ())
+        self.assertEqual(question.name, "Chen")
+        contacts.save(self.store, "owner", "Renée Chen", "renee.chen@example.test")
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        self.pilot.reasoner = SimpleNamespace(respond=lambda **_: self.fail("unexpected model request"))
+        result = session.generate(text, *session.begin(text))
+        self.assertIsNone(result.get("action_id"))
+        self.assertIn("Álex Chen", result["text"])
+        self.assertIn("Renée Chen", result["text"])
+        self.assertNotIn("Ada Achen", result["text"])
+        self.assertNotIn("Maya Chen", result["text"])
+        self.assertEqual(self.http.calls, [])
+
     def test_conditional_send_requires_approval_even_with_a_standing_grant(self):
         text = "Email alex@example.test that the slides are ready, but only after I say yes."
         task = self.propose(text, 2)
