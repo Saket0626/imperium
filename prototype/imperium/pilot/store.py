@@ -3031,23 +3031,7 @@ class Store:
         )
         if verified is None and not replacement:
             return None
-        # The original key is stable across older builds. The graph excludes the review itself.
-        parts = [
-            part[0]
-            for part in db.execute(
-                "WITH RECURSIVE parts(id) AS (SELECT :first UNION SELECT id FROM tasks "
-                "WHERE kind='sms' AND account_id=:account AND parent=:action "
-                "AND (json_extract(args,'$.action_outcome_notice')=1 "
-                "OR json_extract(args,'$.reconciled_action_notice')=1) "
-                "UNION SELECT t.id FROM tasks t JOIN parts p ON t.sms_previous=p.id "
-                "WHERE t.kind='sms' AND t.account_id=:account AND t.parent=:action) SELECT id FROM parts",
-                {
-                    "first": identity(account_id, "sms", action_id + ":reply:0"),
-                    "account": account_id,
-                    "action": action_id,
-                },
-            )
-        ]
+        parts = self._action_notice_parts(db, account_id, action_id)
         if task["id"] not in parts:
             return None
         part_ids = encode(parts)
@@ -3090,6 +3074,35 @@ class Store:
             return missing
         action |= {"args": args, "approval_binding": verified["approval_binding"]}
         return action, reply, part_ids, digest
+
+    def _action_notice_parts(self, db, account_id, action_id):
+        # The original key is stable across older builds. The graph excludes the review itself.
+        return [
+            part[0]
+            for part in db.execute(
+                "WITH RECURSIVE parts(id) AS (SELECT :first UNION SELECT id FROM tasks "
+                "WHERE kind='sms' AND account_id=:account AND parent=:action "
+                "AND (json_extract(args,'$.action_outcome_notice')=1 "
+                "OR json_extract(args,'$.reconciled_action_notice')=1) "
+                "UNION SELECT t.id FROM tasks t JOIN parts p ON t.sms_previous=p.id "
+                "WHERE t.kind='sms' AND t.account_id=:account AND t.parent=:action) SELECT id FROM parts",
+                {
+                    "first": identity(account_id, "sms", action_id + ":reply:0"),
+                    "account": account_id,
+                    "action": action_id,
+                },
+            )
+        ]
+
+    def retire_unsubmitted_action_notice(self, db, account_id, action_id):
+        """An explicit outcome check owns its reply. Preserve anything already issued."""
+        part_ids = encode(self._action_notice_parts(db, account_id, action_id))
+        db.execute(
+            "UPDATE tasks SET state='cancelled',lease=NULL,error='owner-rechecked-outcome' "
+            "WHERE account_id=? AND parent=? AND kind='sms' AND state IN ('waiting','running') "
+            "AND stage='ready' AND id IN (SELECT value FROM json_each(?))",
+            (account_id, action_id, part_ids),
+        )
 
     def _calendar_notice_superseded(self, db, notice, event, retrieved_at):
         """An exact verified correction makes a queued confirmation for the old event version stale."""

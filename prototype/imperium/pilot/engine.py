@@ -375,6 +375,12 @@ class Pilot:
                     reply_expires=restriction["until"] if restriction else None,
                 )
             return self._reply(task, "Contact preferences updated: " + encode(update))
+        from .work_status import recheck, recheck_task_id, respond as work_status
+
+        if target := recheck_task_id(text):
+            return recheck(self, task, account, target, messages_current)
+        if text.upper() == "RECHECK":
+            return self._reply(task, "Text RECHECK followed by the task ID to check Google for the outcome.")
         from .presence import respond as company_respond
 
         presentation_evidence: dict[str, object] = {}
@@ -395,8 +401,6 @@ class Pilot:
                 result["presentation"] = presentation_evidence
             self.store.finish(task, "verified", result=result, reply=reply)
             return
-        from .work_status import respond as work_status
-
         status = work_status(
             self.store,
             account,

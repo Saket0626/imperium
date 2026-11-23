@@ -103,6 +103,11 @@ Optional voice configuration mounts signed routes on the same server. The owner-
 
 ## Recovery and deployment
 
+Text `RECHECK <task-id>` to recover an uncertain Google action in the
+current account context. This checks the existing result through the
+read-only connector. The reply confirms a matching receipt or leaves
+the outcome uncertain. See [text recovery evidence](current-work-status.md#recheck-an-uncertain-google-action-from-text).
+
 SQLite WAL/FULL transactions retain events, conversations, approvals, outbox and schedules. Workers claim leases. Expired read/processing leases retry up to three attempts; interrupted non-idempotent writes become uncertain. Calendar create uses a deterministic external event ID. Gmail's separate encrypted operation journal reserves before sending and reconciles using provider data. Duplicate webhooks and workers cannot intentionally resubmit the same reserved effect.
 
 `reconcile aarav TASK_ID` performs **read-only** Google reconciliation for an uncertain action. After reconnect, the original Google identity can verify a recorded write from an older account epoch. The action keeps its original epoch and the result goes to local activity. Any new write uses the current proposal and approval path. An uncertain SMS with no provider SID waits for its signed operation callback or manual provider investigation. Accepted SMS and delivered SMS remain different observations. A provider callback that arrives before the send response cannot be overwritten by that late response.

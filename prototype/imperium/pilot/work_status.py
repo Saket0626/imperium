@@ -12,7 +12,14 @@ from .profiles import effective_profile, render_event, validate_communication
 from .policy import schedule_status
 from .provider_time import parse_provider_time
 from .receipts import render_receipt
-from .store import ACTION_EXPIRED_BEFORE_DISPATCH, REVIEW_CONTACT_STALE, review_delivery_parts, utc
+from .store import (
+    ACTION_EXPIRED_BEFORE_DISPATCH,
+    REVIEW_CONTACT_STALE,
+    _action_digest,
+    encode,
+    review_delivery_parts,
+    utc,
+)
 from .contracts import ProviderError
 
 
@@ -23,6 +30,7 @@ UNCONFIRMED_WRITE_DETAIL = (
 _EXPLICIT = re.compile(
     r"(?:(?:work )?status|what(?: is|'s|’s) the status of)\s+([a-f0-9]{32})", re.IGNORECASE
 )
+_RECHECK = re.compile(r"(?:recheck|check again)\s+([a-f0-9]{32})", re.IGNORECASE)
 _FOLLOWUP = re.compile(r"(?:any update(?: on that)?|is (?:it|that) done|did (?:it|that) go through)", re.I)
 HOME_STATUS = re.compile(r"home status\s+([a-f0-9]{32})", re.IGNORECASE)
 _OWNER_ID = re.compile(r"(?<![A-Za-z0-9])[a-fA-F0-9]{32}(?![A-Za-z0-9])")
@@ -215,12 +223,17 @@ def _contact_blocks_pending(db, task, now):
     )
 
 
-def _render(db, task, account, now, channel):
+def _render(db, task, account, now, channel, *, rechecked=False):
     preferences = account["preferences"]
     state, stage = task["state"], task["stage"]
     evidence = {"version": VERSION, "task_id": task["id"], "state": state, "stage": stage, "as_of": utc(now)}
     held = task["held_for_revision"]
     correction = " A correction to this request is pending." if held else ""
+    unknown = (
+        "The original action may have reached Google."
+        if rechecked and google_write_issuing(task)
+        else UNCONFIRMED_WRITE_DETAIL
+    )
     if held:
         evidence["correction_pending"] = True
     if _held_before_dispatch(task, now):
@@ -274,7 +287,8 @@ def _render(db, task, account, now, channel):
             if spoken_calendar:
                 return reply + correction, evidence
             prefix = "" if spoken_mail else "Last saved result: "
-            return prefix + reply + " No new provider check was made." + correction, evidence
+            provider_note = "" if rechecked else " No new provider check was made."
+            return prefix + reply + provider_note + correction, evidence
         except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             pass
     if (
@@ -290,7 +304,7 @@ def _render(db, task, account, now, channel):
     if state == "uncertain" or stage == "issuing" and state not in {"verified", "failed"}:
         return render_event(
             "uncertain",
-            UNCONFIRMED_WRITE_DETAIL + correction,
+            unknown + correction,
             preferences,
             channel,
         ), evidence
@@ -314,9 +328,7 @@ def _render(db, task, account, now, channel):
                 "status_write_not_submitted", preferences=preferences, channel=channel
             ), evidence
         evidence["resolution"] = "outcome-unconfirmed"
-        return render_event(
-            "uncertain", UNCONFIRMED_WRITE_DETAIL + correction, preferences, channel
-        ), evidence
+        return render_event("uncertain", unknown + correction, preferences, channel), evidence
     if state == "proposed" and stage == "ready":
         delivery = _review_delivery(db, task, now)
         if delivery is not None:
@@ -570,7 +582,8 @@ def _render_bound(db, task, account, current, now, channel):
     target = task["id"]
     if target not in _owner_ids(current) and latest_target(db, account["id"], target) != target:
         return _selection_changed(now, target)
-    return _render(db, task, account, now, channel)
+    rechecked = channel == "sms" and recheck_task_id(current["content"]) == target
+    return _render(db, task, account, now, channel, rechecked=rechecked)
 
 
 def capture_followup(store, db, account, event_id):
@@ -712,6 +725,118 @@ def refresh(store, db, account, event_id, target_id, *, channel):
                 return latest
         return UNAVAILABLE, {"version": VERSION, "resolution": "unavailable", "as_of": utc(now)}
     return _render_bound(db, task, account, current, now, channel)
+
+
+def recheck_task_id(text):
+    """Only an explicit owner text with an exact operation ID starts a provider check."""
+    match = _RECHECK.fullmatch(text.strip().rstrip(".!?").rstrip())
+    return match[1].lower() if match else None
+
+
+def _recheckable(task):
+    return (
+        task is not None
+        and google_write_issuing(task)
+        and not task["held_for_revision"]
+        and isinstance(task["args"].get("arguments"), dict)
+        and task["action_digest"] in (None, _action_digest(task["account_id"], task["id"], task["args"]))
+        and (task["state"] == "uncertain" or _failed_google_dispatch(task) == "unconfirmed")
+    )
+
+
+def recheck(pilot, turn, account, target, route_current):
+    """Recover an existing write through the connector's read-only boundary."""
+    from .google import GoogleConnector
+    from .revisions import receipt_matches
+
+    store, tokens = pilot.store, pilot.local_token_store
+    account_id, event_id = account["id"], turn["args"]["event_id"]
+
+    def authorized_turn(db):
+        if turn["expires"] <= store.clock() or not store.current(turn, _db=db) or not route_current():
+            return None
+        try:
+            source = _owner_turn(db, account, event_id, include_company=True)
+        except ProviderError:
+            return None
+        return source if recheck_task_id(source["content"]) == target else None
+
+    with store.db() as db:
+        source = authorized_turn(db)
+        if source is None:
+            return
+        original = _visible_task(db, account, target) if source["company_context"] is None else None
+
+    subject = None
+    if _recheckable(original) and tokens is not None and pilot.connector is not None:
+        subject = tokens.status(account_id).get("subject")
+
+    def can_read(db, source):
+        if source is None or source["company_context"] is not None:
+            return False
+        if (
+            tokens is None
+            or subject is None
+            or store.google_connection_change(account_id, _db=db) is not None
+        ):
+            return False
+        if _visible_task(db, account, target) != original:
+            return False
+        return tokens.status(account_id).get("subject") == subject
+
+    def current():
+        with store.db() as db:
+            return can_read(db, authorized_turn(db))
+
+    evidence = None
+    if subject is not None and current():
+        try:
+            assert original is not None
+            with pilot.connected(account_id) as connector:
+                if isinstance(connector, GoogleConnector):
+                    evidence = connector.reconcile(
+                        original["args"]["name"], original["args"]["arguments"], target, current
+                    )
+        except ProviderError:
+            pilot.sync_google_disconnect(account_id)
+
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        source = authorized_turn(db)
+        if source is None:
+            return
+        if (
+            evidence is not None
+            and original is not None
+            and can_read(db, source)
+            and receipt_matches(original, evidence)
+        ):
+            returned_at = parse_provider_time(evidence.retrieved_at)
+            if returned_at is not None and returned_at <= store.clock() + 1:
+                db.execute(
+                    "UPDATE tasks SET state='verified',result=?,error=NULL WHERE id=? AND account_id=?",
+                    (encode(evidence.as_dict()), target, account_id),
+                )
+                db.execute(
+                    "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'verified',?,?)",
+                    (account_id, target, encode({"reconciled": True, "source": "owner-text"}), store.clock()),
+                )
+                store.retire_unsubmitted_action_notice(db, account_id, target)
+        if source["company_context"] is None:
+            reply, status = refresh(store, db, account, event_id, target, channel="sms")
+        else:
+            reply, status = (
+                UNAVAILABLE,
+                {"version": VERSION, "resolution": "unavailable", "as_of": utc(store.clock())},
+            )
+        if not store.finish(
+            turn,
+            "verified",
+            result={"reply": reply, "presentation": {"work_status": status}},
+            reply=reply,
+            _db=db,
+        ):
+            raise ProviderError("work-status-context-changed")
 
 
 def _saved_briefing(store, db, account, current, now, *, target_id=None):

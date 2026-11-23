@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Active increment — recheck an uncertain Google action from text
+
+- The explicit owner command checks one exact uncertain Google action.
+  A matching receipt settles the original task and refreshes its reply
+  on the requesting route. Repeated checks of a verified task use its
+  saved result.
+- Signed SMS recovered Gmail and signed RCS recovered Calendar after
+  restart. Each used one read and preserved the one original write.
+  Company scope and mid-read revocation checks withheld private or
+  unverified results.
+- The final wheel passed 628 related tests, and four focused cases
+  passed three more runs.
+- Live handset and carrier checks remain open. Owner runtime disabled,
+  $0. See [text recovery evidence](docs/current-work-status.md#recheck-an-uncertain-google-action-from-text).
+
 ## Active increment — retire old Calendar confirmation after a verified correction
 
 - Text dispatch checks whether a linked, later verified update changed

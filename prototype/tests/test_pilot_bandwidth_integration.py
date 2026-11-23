@@ -440,6 +440,22 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(provider.parsed("sent2").get_body().get_content().rstrip(), followup["body"])
         intake("handset-repeat-approval", f"APPROVE {uncertain_id}")
         self.assertEqual(provider.send_count, 2)
+        before_recheck = len(provider.calls)
+        bad = self.event(f"RECHECK {uncertain_id}", "handset-unsigned-recheck")
+        self.assertEqual(self.post([bad], auth=False), "403 Forbidden")
+        checked = intake("handset-recheck", f"RECHECK {uncertain_id}")
+        self.assertEqual(self.store.task(uncertain_id)["state"], "verified")
+        self.assertEqual([method for method, _, _ in provider.calls[before_recheck:]], ["GET"])
+        self.assertEqual(checked["result"]["presentation"]["work_status"]["task_id"], uncertain_id)
+        recovered = handset_text(checked["id"])
+        self.assertIn("Confirmed in Gmail's Sent folder", recovered)
+        self.assertIn(followup["subject"], recovered)
+        self.assertIn("recipient delivery is unconfirmed", recovered)
+        self.assertNotIn("No new provider check was made", recovered)
+        again = intake("handset-check-again", f"Check again {uncertain_id}.")
+        self.assertIn("Confirmed in Gmail's Sent folder", handset_text(again["id"]))
+        self.assertEqual([method for method, _, _ in provider.calls[before_recheck:]], ["GET"])
+        self.assertEqual(provider.send_count, 2)
         with self.store.db() as db:
             boundaries = db.execute(
                 "SELECT task_id,detail FROM activity WHERE event='provider-boundary' "
@@ -2393,7 +2409,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertFalse(pilot.run_once())
         self.assertEqual(len(session.calls), sends)
 
-    def action_notice_fixture(self, *, multipart=False, with_review=False, verified=False):
+    def action_notice_fixture(
+        self, *, multipart=False, with_review=False, verified=False, owner_recheck=False
+    ):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
         args = {"to": "crew@example.test", "subject": "Fixture notice", "body": "The slides are ready."}
@@ -2424,6 +2442,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
             connector=lambda _: connector,
             local_token_store=tokens,
         )
+        if owner_recheck:
+            self.pilot.connector = google.connector
+            self.pilot.local_token_store = tokens
         action = self.store.enqueue(
             "owner",
             "action",
@@ -2484,6 +2505,43 @@ class BandwidthIntegrationTests(unittest.TestCase):
             self.assertEqual(mailbox.send_count, 1)
 
         return action, notice, mailbox, reconcile
+
+    def test_owner_recheck_stays_unconfirmed_if_google_is_revoked_during_read(self):
+        action, notice, mailbox, _ = self.action_notice_fixture(with_review=True, owner_recheck=True)
+        self.assertTrue(self.store.finish(notice, "waiting", retry_at=self.now + 1000))
+        mailbox.before = lambda: self.pilot.local_token_store.revoke("owner")
+        before = len(mailbox.calls)
+        replies_before = len(self.payloads)
+        request = self.event(f"RECHECK {action}", "recheck-during-google-revocation")
+        self.assertEqual(self.post([request, request]), "200 OK")
+        while self.pilot.run_once():
+            self.now += 11
+        self.assertEqual([method for method, _, _ in mailbox.calls[before:]], ["GET"])
+        self.assertEqual(mailbox.send_count, 1)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertFalse(
+            any("Confirmed in Gmail" in message["text"] for message in self.payloads[replies_before:])
+        )
+
+    def test_owner_recheck_does_not_cross_into_company_context(self):
+        action, notice, mailbox, _ = self.action_notice_fixture(owner_recheck=True)
+        self.assertTrue(self.store.finish(notice, "waiting", retry_at=self.now + 1000))
+        before = list(mailbox.calls)
+        self.now += 1
+        self.assertEqual(self.post([self.event("Company on habitat", "private-recheck-context")]), "200 OK")
+        self.now += 1
+        request = self.event(f"RECHECK {action}", "private-recheck")
+        self.assertEqual(self.post([request, request]), "200 OK")
+        for _ in range(12):
+            if not self.pilot.run_once():
+                break
+            self.now += 11
+        resolved = self.store.task(identity("owner", "conversation", "private-recheck"))["result"]
+        self.assertEqual(resolved["presentation"]["work_status"]["resolution"], "unavailable")
+        self.assertNotIn(action, resolved["reply"])
+        self.assertNotIn("crew@example.test", resolved["reply"])
+        self.assertEqual(mailbox.calls, before)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
 
     def assert_reconciled_notice(self, pilot, session, mailbox):
         for _ in range(8):

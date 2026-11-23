@@ -1,5 +1,57 @@
 # Current work status across text and voice
 
+## Recheck an uncertain Google action from text
+
+Send `RECHECK <task-id>` after an uncertain Gmail or Calendar result.
+`CHECK AGAIN <task-id>` also works. The check reads the original Google
+operation and can record a verified receipt in the existing task.
+`STATUS <task-id>` reads the journal without asking Google. The recheck
+accepts an authenticated text in the current normal account context.
+The worker rechecks the sender's route, account scope and exact action
+before reading and before saving the receipt.
+
+The connector uses the original operation ID and payload. It can
+recover accepted results and leaves an insufficient result uncertain.
+The receipt and its reply commit together. A recovered result retires
+any unsent automatic notice for the same action. Notices already
+submitted retain their delivery evidence. The explicit reply stays on
+the route that requested it.
+
+The signed SMS fixture recovered an accepted Gmail send with one GET.
+A duplicate callback did not create another check, and a second
+authenticated request read the saved receipt. The RCS fixture reopened
+the queue after intake and recovered one Calendar event with one GET.
+It retired the waiting uncertainty text and delivered the confirmed
+time through RCS. A Google revocation during the read left the action
+unconfirmed. A command from Company returned an unavailable reply
+without revealing the task and made zero Google requests. Each provider fixture kept its
+one original write.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/calendar-correction-outbox/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -q -k owner_recheck -k signed_handset_thread test_pilot_bandwidth_integration test_pilot_bandwidth_voice
+
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/owner-text-outcome-recheck
+$wheel = (Get-Item .vance/wheels/owner-text-outcome-recheck/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k owner_recheck -k signed_handset_thread test_pilot_bandwidth_integration test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_service test_pilot_rbm_runtime test_pilot_messages test_pilot_mac_messages test_pilot_context_handoff test_pilot_sms_parts
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_revisions test_pilot_receipts test_pilot_reply_evidence test_pilot_privacy test_pilot_presence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_voice_service
+& $python -m unittest -q -k owner_recheck -k calendar_correction -k reconciliation test_pilot_bandwidth_voice
+```
+
+The prior wheel failed the four focused cases. The final wheel passed
+628 related tests. All four focused cases passed three more packaged
+runs. Lint, formatting, targeted Store and work-status typing,
+compilation and dependencies passed. The existing Engine typing
+diagnostic reproduced on both versions. All 160 wheel runtime files
+matched source. The private record is `.vance/owner-text-outcome-recheck-evidence.json`.
+Owner runtime disabled, $0. The SMS and RCS results used local fixtures.
+
 ## Lead with the saved Gmail result in voice
 
 An authenticated spoken status reply for a verified Gmail send or reply

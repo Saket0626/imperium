@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest owner text recheck evidence in docs/current-work-status.md.
+  The explicit command recovers an uncertain Gmail or Calendar action
+  using its original operation. SMS and RCS fixtures passed.
+  Owner disabled, $0.
+
 - Latest Calendar correction receipts in docs/receipt-grounded-replies.md.
   A verified update of the same event retires pending old confirmation
   text. The issued prefix keeps its receipt, and a pending proposal keeps

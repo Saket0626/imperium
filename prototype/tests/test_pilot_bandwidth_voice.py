@@ -1985,6 +1985,41 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(self.payloads, [])
         self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 1, 1))
 
+    def test_rcs_owner_recheck_recovers_one_calendar_event_after_restart(self):
+        http, request = self.calendar_guest_voice_request()
+        texts = self.rcs_review_route()
+        arguments = self.model.plan["action"]["arguments"]
+        del arguments["attendees"], arguments["send_updates"]
+        self.rcs_text("native-recheck-calendar", request.replace(" and invite Joe.", "."))
+        self.drain()
+        (first,) = self.actions()
+        action = first["id"]
+        self.rcs_review_delivery(texts, 0)
+        self.now += 1
+        http.fail_create = "after"
+        self.rcs_approve("native-approve-calendar-for-recheck", action)
+        self.drain(stop=lambda: self.store.task(action)["state"] == "uncertain")
+        notice = identity("owner", "sms", action + ":reply:0")
+        self.assertEqual(self.store.task(notice)["state"], "waiting")
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now + 1200, notice))
+        self.now += 1
+        self.rcs_text("native-calendar-recheck", f"RECHECK {action}")
+        self.pilot.store = self.store = Store(self.store.path, clock=lambda: self.now)
+        calls_at = len(http.calls)
+        receipt_index = len(texts)
+        self.drain()
+        self.assertEqual([method for method, _, _ in http.calls[calls_at:]], ["GET"])
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(self.store.task(notice)["error"], "owner-rechecked-outcome")
+        [reply] = texts[receipt_index:]
+        self.assertIn("Thu, Dec 3, 2026", reply["text"])
+        self.assertIn("Confirmed in Google Calendar", reply["text"])
+        self.rcs_review_delivery(texts, receipt_index)
+        self.assertEqual(self.store.task(reply["tag"])["state"], "delivered")
+        self.assertEqual(self.payloads, [])
+        self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
+
     def native_voice_search(self):
         self.model.plan = {
             "reply": "",
