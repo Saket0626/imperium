@@ -174,13 +174,15 @@ def _trial_chunks(text, tokens, widths, capacity, *, wrap_words):
     return chunks
 
 
-def bandwidth_sms_parts(text, *, wrap_words=True):
-    """Split reversible content, with historical packing for saved review checks."""
+def bandwidth_sms_parts(text, *, wrap_words=True, literal_ascii=False):
+    """Pack a trial body for display, or use reversible escaping for exact reviews."""
     if not isinstance(text, str) or not text:
         raise ValueError("sms-body-required")
-    # The backtick is printable ASCII but unavailable in GSM-7. Escaping
-    # preserves the exact review text without switching the wire to UCS-2.
-    tokens = [r"\u0060" if ord(c) == 0x60 else json.dumps(c, ensure_ascii=True)[1:-1] for c in text]
+    if literal_ascii and text.isprintable() and _TRIAL_ASCII.fullmatch(text):
+        tokens = list(text)
+    else:
+        # The backtick is printable ASCII but unavailable in GSM-7.
+        tokens = [r"\u0060" if ord(c) == 0x60 else json.dumps(c, ensure_ascii=True)[1:-1] for c in text]
     widths = [_gsm_units(token) for token in tokens]
     if sum(widths) <= _TRIAL_BODY_UNITS:
         return ["".join(tokens)]

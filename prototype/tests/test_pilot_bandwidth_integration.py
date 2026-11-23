@@ -283,14 +283,15 @@ class BandwidthIntegrationTests(unittest.TestCase):
             drain(deliver=deliver)
             return self.store.task(identity("owner", "conversation", key))
 
-        def handset_text(parent, *, since=0):
+        def handset_text(parent, *, since=0, escaped=True):
             chunks = [
                 re.sub(r"^\(\d+/\d+\) ", "", payload["text"])
                 for payload in self.payloads[since:]
                 if self.store.task(payload["tag"])["parent"] == parent
             ]
             self.assertTrue(chunks, f"No text submitted for {parent}")
-            return json.loads('"' + "".join(chunks) + '"')
+            text = "".join(chunks)
+            return json.loads('"' + text + '"') if escaped else text
 
         self.store.set_provisioned("owner", verified=False)
         link = self.event(self.store.begin_number_verification("owner"), "handset-link")
@@ -415,10 +416,16 @@ class BandwidthIntegrationTests(unittest.TestCase):
         first_mail_result = len(self.payloads)
         intake("handset-current-approve", f"APPROVE {corrected_id}")
         self.assertEqual(self.store.task(corrected_id)["state"], "verified")
-        receipt = handset_text(corrected_id, since=first_mail_result)
+        receipt = handset_text(corrected_id, since=first_mail_result, escaped=False)
         self.assertIn("Confirmed in Gmail's Sent folder", receipt)
         self.assertIn("recipient delivery is unconfirmed", receipt)
-        self.assertIn(FOLDED_SUBJECT, receipt)
+        self.assertIn(f'Subject: "{FOLDED_SUBJECT}".', receipt)
+        with self.store.read_db() as db:
+            saved = db.execute(
+                "SELECT content FROM messages WHERE account_id='owner' AND role='assistant' AND event_id=?",
+                (corrected_id,),
+            ).fetchone()
+        self.assertEqual(receipt, saved["content"])
         self.assertEqual(str(provider.parsed("sent1")["To"]), payload["to"])
         self.assertIn(("Subject", "\r\n " + payload["subject"]), tuple(provider.parsed("sent1").raw_items()))
         self.assertEqual(provider.parsed("sent1").get_body().get_content().rstrip(), literal)
@@ -460,13 +467,13 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(self.store.task(uncertain_id)["state"], "verified")
         self.assertEqual([method for method, _, _ in provider.calls[before_recheck:]], ["GET"])
         self.assertEqual(checked["result"]["presentation"]["work_status"]["task_id"], uncertain_id)
-        recovered = handset_text(checked["id"])
+        recovered = handset_text(checked["id"], escaped=False)
         self.assertIn("Confirmed in Gmail's Sent folder", recovered)
         self.assertIn(followup["subject"], recovered)
         self.assertIn("recipient delivery is unconfirmed", recovered)
         self.assertNotIn("No new provider check was made", recovered)
         again = intake("handset-check-again", f"Check again {uncertain_id}.")
-        self.assertIn("Confirmed in Gmail's Sent folder", handset_text(again["id"]))
+        self.assertIn("Confirmed in Gmail's Sent folder", handset_text(again["id"], escaped=False))
         self.assertEqual([method for method, _, _ in provider.calls[before_recheck:]], ["GET"])
         self.assertEqual(provider.send_count, 2)
         with self.store.db() as db:
@@ -2828,10 +2835,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
         payloads = [kw["json"] for url, kw in session.calls if url == BUILD_URL.format(account="1234567")]
         self.assertEqual(len({part["tag"] for part in payloads}), len(payloads))
         self.assertTrue(payloads)
-        contents = json.loads(
-            '"' + "".join(re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in payloads) + '"'
-        )
+        contents = "".join(re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in payloads)
         self.assertIn("Confirmed in Gmail's Sent folder", contents)
+        self.assertIn('Subject: "Practice".', contents)
         self.assertIn(args["to"], contents)
         self.assertNotIn("still working", contents)
         for payload in payloads:
@@ -3223,10 +3229,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
             if not pilot.run_once():
                 break
         payloads = [kw["json"] for url, kw in session.calls if url == BUILD_URL.format(account="1234567")]
-        contents = json.loads(
-            '"' + "".join(re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in payloads) + '"'
-        )
+        contents = "".join(re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in payloads)
         self.assertIn("crew@example.test", contents)
+        self.assertIn('Subject: "Fixture notice".', contents)
         self.assertIn("recipient delivery is unconfirmed", contents)
         self.assertNotIn("couldn't verify", contents)
         self.assertEqual(len({part["tag"] for part in payloads}), len(payloads))

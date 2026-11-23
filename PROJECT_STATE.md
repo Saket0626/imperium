@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — keep quotes readable in verified SMS replies
+
+- Verified Google receipt texts and saved work status keep printable ASCII
+  punctuation on the Bandwidth wire. Exact reviews and unsupported text
+  retain the established reversible encoding. Persisted parts remain durable.
+- The signed Calendar replay exposed literal backslashes around the title
+  and a report that joined separate replies. The fixture now exposes each
+  message and attributes the receipt to the verified action. It made one
+  exact fixture Calendar write. All 551 packaged checks passed. Owner runtime
+  disabled, $0. Saved Bandwidth HTTP 403 still gates live handset acceptance.
+  [Wire evidence](docs/bandwidth-provider.md#keep-literal-punctuation-in-verified-receipts).
+
 ## Active increment — grade the beginning of a phone reply
 
 - The signed local measurement now records the arrival of the packet at

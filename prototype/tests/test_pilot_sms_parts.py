@@ -89,6 +89,18 @@ class SmsPartsTests(unittest.TestCase):
                 self.assertTrue(parts[0].startswith("(1/2) "))
         self.assertEqual(bandwidth_sms_parts(chr(96)), [r"\u0060"])
 
+    def test_printable_receipt_parts_preserve_literal_ascii_and_trial_bounds(self):
+        body = 'I added "Radio practice" to your calendar. ' + r"Reference: crew\audio [checked]. " * 8
+        parts = bandwidth_sms_parts(body, literal_ascii=True)
+        self.assertGreater(len(parts), 1)
+        self.assertTrue(all(fits_trial_sms(part) for part in parts))
+        self.assertEqual("".join(part.split(") ", 1)[1] for part in parts), body)
+        for unsupported in ("café", "one\ntwo", "`", "Two\twords"):
+            with self.subTest(unsupported=unsupported):
+                self.assertEqual(
+                    bandwidth_sms_parts(unsupported, literal_ascii=True), bandwidth_sms_parts(unsupported)
+                )
+
     def test_trial_wrap_keeps_calendar_words_and_email_addresses_whole(self):
         texts = (
             "I checked your selected calendars: Fri, Nov 20, 2026 at 8:00 AM CST to 12:00 PM CST "

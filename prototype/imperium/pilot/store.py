@@ -642,6 +642,7 @@ class Store:
         category=None,
         expires=None,
         review_action=None,
+        literal_sms=False,
     ):
         account = db.execute(
             "SELECT epoch,preferences,sms_provider FROM accounts WHERE id=?", (account_id,)
@@ -685,10 +686,6 @@ class Store:
             if not decision["allowed"]:
                 due = max(due, decision["next_at"] or now + 300)
         expires = max(due, now) + 86400 if expires is None else expires
-        parts = [args]
-        if kind == "sms" and (account["sms_provider"] == "bandwidth" or "messages_binding" in args):
-            if "messages_binding" not in args:
-                parts = [args | {"body": body} for body in bandwidth_sms_parts(args["body"])]
         if kind == "sms" and (proposal := review_action or parent):
             review = db.execute(
                 "SELECT id,expires FROM tasks WHERE id=? AND account_id=? AND epoch=? "
@@ -700,6 +697,15 @@ class Store:
             if review:
                 review_action = review["id"]
                 expires = min(expires, review["expires"])
+        parts = [args]
+        if kind == "sms" and account["sms_provider"] == "bandwidth" and "messages_binding" not in args:
+            body = args["body"]
+            bodies = (
+                bandwidth_sms_parts(body, literal_ascii=True)
+                if literal_sms and review_action is None
+                else bandwidth_sms_parts(body)
+            )
+            parts = [args | {"body": body} for body in bodies]
         previous = None
         for index, part in enumerate(parts):
             part_id = task_id if index == 0 else identity(account_id, kind, key, "part", index)
@@ -735,8 +741,9 @@ class Store:
                 alias(db, account_id, parent, part_id)
         return task_id
 
-    def _enqueue_reply(self, db, task, reply, key, *, metadata=None, expires=None):
+    def _enqueue_reply(self, db, task, reply, key, *, metadata=None, expires=None, literal_sms=False):
         account_id = task["account_id"]
+        literal_sms = literal_sms or (metadata is not None and "status_reply_digest" in metadata)
         provider = db.execute("SELECT sms_provider FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
         native = (
             task.get("approval_binding") is not None
@@ -761,6 +768,7 @@ class Store:
                 key + f":{index}",
                 parent=task["id"],
                 expires=expires,
+                literal_sms=literal_sms,
             )
 
     def scheduled_message_binding(self, account_id, occurrence_id, *, _db=None):
@@ -3521,8 +3529,19 @@ class Store:
                     ):
                         metadata["status_target"] = target
                 if reply_expires is None or self.clock() < reply_expires:
+                    verified_google_reply = (
+                        task["kind"] == "action"
+                        and state == "verified"
+                        and (result or {}).get("provider") == "google"
+                    )
                     self._enqueue_reply(
-                        db, task, reply, task["id"] + ":reply", metadata=metadata, expires=reply_expires
+                        db,
+                        task,
+                        reply,
+                        task["id"] + ":reply",
+                        metadata=metadata,
+                        expires=reply_expires,
+                        literal_sms=verified_google_reply,
                     )
             return True
 

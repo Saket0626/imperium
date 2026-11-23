@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Google receipt wording evidence in docs/bandwidth-provider.md.
+  Preserve printable ASCII in verified replies and journal-backed status
+  while exact reviews keep reversible encoding. Grade the provider's `text`
+  field and keep each outgoing message distinct in replay evidence.
+
 - Latest phone reply padding evidence in docs/speech-pipeline-timing.md.
   Preserve the original leading padding. The shorter settings lost exact
   opening verification on signed local replays. Keep separate measurements

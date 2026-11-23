@@ -1,5 +1,51 @@
 # Bandwidth Build pilot
 
+## Keep literal punctuation in verified receipts
+
+Verified Google replies and journal-backed work status can use printable
+trial-compatible ASCII directly. The sender still counts GSM-7 units,
+reserves the trial prefix and saves each numbered part before dispatch.
+Quotes around a Calendar title or Gmail subject now appear as ordinary
+quotes in the outbound `text` field. Non-ASCII text, controls and the
+backtick still use reversible escapes. Native text keeps its original
+channel formatting. Exact reviews keep their existing reversible encoding
+and delivery requirements. Previously queued parts use their saved bodies.
+
+The signed phone fixture reproduced the defect on the previous package.
+The JSON-decoded provider request still contained literal backslashes
+around the title. The fixture now records each outgoing message and builds
+the Calendar outcome from parts linked to the Calendar action. The
+approval acknowledgment was already a separate text. Signed mail tests
+compare the exact quoted subject on the wire and confirm the fixture Sent
+record and original approval payload.
+
+The native Windows speech replay waited for a fresh Friday approval,
+verified one fixture Calendar write and emitted the separate approval
+acknowledgment and both numbered result parts. The result kept the exact
+title and 3–4 p.m. Central window. It verified four local response openings
+after the interrupted initial review. The proof is the signed local
+carrier fixture. The real Build send still needs authorization for the
+saved HTTP 403 before an owner handset replay. Owner runtime disabled, $0.
+
+The final package passed 548 messaging, Google and policy tests plus three
+signed phone correction cases. All 160 packaged runtime files matched the
+checkout. Lint, formatting, targeted typing, compilation and dependency
+checks passed. The replay's private evidence file is
+`.vance/literal-google-calendar-final.json`.
+
+[Bandwidth Build message limits](https://dev.bandwidth.com/docs/messaging/build-free-trial/#free-trial-message-rules).
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/literal-google-notice-final
+$wheel = (Get-Item .vance/wheels/literal-google-notice-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_receipts test_pilot_google test_pilot_google_review test_pilot_revisions test_pilot_privacy test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_context_handoff
+& $python -m unittest -q -k streamed_correction_clears_playback -k streamed_correction_and_calendar_receipt -k streamed_correction_after_backchannel test_pilot_bandwidth_voice
+& $python -u ops/probe_phone_work_conversation.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --analysis off --grade-openings --progress-audio-ms 1400 --endpoint-ms 720
+```
+
 ## Recover a recorded throttling refusal after worker loss
 
 If a worker exits after recording exactly one HTTP 429 for its authorized

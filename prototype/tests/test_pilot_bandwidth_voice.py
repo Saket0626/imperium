@@ -5433,8 +5433,14 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(event["attendees"], [])
         receipt = self.store.task(new["id"])["result"]
         self.assertEqual((calendar, event_id), ("primary", receipt["external_id"]))
-        response = "".join(re.sub(r"^\(\d+/\d+\) ", "", part["text"]) for part in texts[first_response:])
+        response = "".join(
+            re.sub(r"^\(\d+/\d+\) ", "", part["text"])
+            for part in texts[first_response:]
+            if self.store.task(part["tag"])["parent"] == new["id"]
+        )
         self.assertIn("Confirmed in Google Calendar", response)
+        self.assertIn('"Radio practice"', response)
+        self.assertNotIn("recorded your approval", response)
         expected_window = "3:00 PM CST to 4:00 PM CST" if native else "2:00 PM CST to 2:30 PM CST"
         self.assertIn(f"Fri, Dec 4, 2026 at {expected_window}", response)
         if rcs_review:
@@ -5495,6 +5501,7 @@ class BandwidthVoiceTests(unittest.TestCase):
                 verification_started_at=verification_started_at,
                 replies=sent,
                 follow_up=response,
+                follow_up_messages=[part["text"] for part in texts[first_response:]],
                 receipt=receipt,
             )
         return result
