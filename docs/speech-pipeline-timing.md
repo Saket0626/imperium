@@ -1,5 +1,73 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Release phone speech when decoding catches up
+
+The streamed phone host now rechecks the endpoint when recognition reaches
+the samples already received. The turn can finish during a gap between
+packets if those samples contain enough quiet. The gap contributes no
+silence of its own. Capture freshness, the configured silence interval,
+the transcript settling checks and the existing call and context checks
+still apply. The host submits the residual audio to the original decoder
+before requesting one final transcript.
+
+On `9b89ff9`, the signed loopback got no reply when the last quiet packet
+queued a late decode and no additional packets arrived. The updated host
+replied once. A second test inserted a gap after only 600 ms of received
+silence. When the caller continued, the session kept the complete question
+in one turn. A separate aligned test held the last decode until its audio
+was stale. The exploratory catch-up build played a reply, and the final
+build stayed quiet with no admitted turn.
+
+The native replays use Vosk and two installed Windows voices on identical
+PCMU inputs. The test briefly holds a real decoder feed, sends the full
+quiet interval, then withholds further packets for 240 or 360 ms. All
+four final replies started before those packets resumed, and all four
+prior replies waited for more input. Both groups retained one exact clock
+question per call and independently verified the same reply opening.
+
+| Measurement | Prior median / p95 | Updated median / p95 |
+| --- | ---: | ---: |
+| Estimated input end to first received audio packet | 1,172 / 1,254 ms | 903 / 926 ms |
+| Estimated input end to packet carrying the first verified word | 1,505 / 1,598 ms | 1,216 / 1,238 ms |
+| Held decoder released to first received audio packet | 406 / 500 ms | 141 / 157 ms |
+
+Each cell uses four observations with nearest-rank p95. The first
+word still arrived after one second here. The local digital receiver
+does not measure physical playback or carrier latency.
+
+The baseline and final Calendar runs used matching input hashes. Both made
+two playback clears, retired the Thursday draft, and booked exactly one
+Friday event after fresh exact approval. The saved receipt and fixture
+follow-up text agree on December 4 from 3 to 4 p.m. Central. The separate
+receiver recognized the replacement review, progress, clock answer and
+verified status. Both interrupted original reviews missed the opening
+grade. The initial timing driver also held the wrong decoder feed during
+warmup. The corrected driver starts counting feeds after preparation.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-endpoint-fresh-catchup
+$prior = (Get-Item .vance/wheels/greeting-preserved-prefix/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/phone-endpoint-fresh-catchup/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -u .vance/probe-phone-endpoint-catchup.py --output .vance/NEW-phone-gaps-prior.jsonl
+& $python -u .vance/probe-phone-silence-padding.py trimmed .vance/NEW-phone-endpoint-work-prior.json --work
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u .vance/probe-phone-endpoint-catchup.py --expect-early --output .vance/NEW-phone-gaps-final.jsonl
+& $python -u .vance/probe-phone-silence-padding.py trimmed .vance/NEW-phone-endpoint-work-final.json --work
+& $python -m unittest -q test_pilot_bandwidth_voice.BandwidthVoiceTests
+& $python -m unittest -q test_pilot_windows_phone_synth test_pilot_voice_service test_pilot_recognition_worker test_pilot_voice_endpoint test_pilot_phone_echo test_pilot_voice_interruption test_pilot_local_voice test_pilot_voice_analysis test_pilot_voice_capture test_pilot_voice_worker_storage test_pilot_voice_contention
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_google_review test_pilot_context_handoff test_pilot_revisions test_pilot_privacy
+```
+
+All 848 targeted packaged tests passed, including all 192 tests in
+the signed phone class. The three endpoint tests passed in three
+repeated runs. Ruff, formatting, targeted mypy, compilation and
+dependency checks passed. All 160 runtime paths matched source.
+Private report hashes are in `.vance/phone-endpoint-catchup-evidence-index.json`.
+Owner runtime disabled, $0.
+
 ## Trim silence after a Windows-rendered phone reply
 
 The mounted Bandwidth voice service now trims trailing digital silence from

@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — finish a phone turn when decoding catches up
+
+- The phone host can finish from already-received quiet samples when
+  the decoder arrives at their position. Packet gaps add no silence.
+  Pending partial speech, stale audio and context changes stay fenced.
+- Across four signed PCMU replays per build, median receipt of the first
+  audio packet fell from 1,172 to 903 ms. The first verified word packet
+  remained above one second. The matched Calendar rehearsal verified
+  one exact Friday booking with an approved replacement and matching text.
+- All 848 targeted packaged tests passed. Owner runtime disabled, $0.
+  Actual carrier timing, listening and handset verification remain open.
+  See [phone timing evidence](docs/speech-pipeline-timing.md#release-phone-speech-when-decoding-catches-up).
+
 ## Active increment — generate a greeting without dropping the work prefix
 
 - An isolated first greeting uses the local model and the selected wording

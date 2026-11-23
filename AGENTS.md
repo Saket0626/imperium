@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest phone endpoint evidence in docs/speech-pipeline-timing.md.
+  Decoder catch-up can use already-received quiet samples before the
+  next packet. Keep freshness, silence and context checks in place.
+  Owner disabled, $0.
+
 - Latest greeting evidence in docs/voice-model-timing.md. Keep the shared
   prompt prefix warm when generating a reply-only opening. A shorter
   cold prompt displaced the timeout to the next work turn. Preserve

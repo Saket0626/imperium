@@ -299,6 +299,111 @@ class BandwidthVoiceTests(unittest.TestCase):
                 self.assertFalse(thread.is_alive())
                 self.assertTrue(finished or host.done.is_set(), host.report)
 
+    def quiet_endpoint_with_held_decode(self, *, stale=False):
+        entered, release = threading.Event(), threading.Event()
+        audio = b"\x89" * 320
+        spoken_byte = b"\xb0" if stale else b"\xa0"
+        packet_count = 50 if stale else 51
+
+        class HeldFinalFeed(SpeechFixture):
+            def __init__(self):
+                self.feeds = 0
+                super().__init__({spoken_byte: "What time is it?"})
+
+            def feed(self, pcm):
+                self.feeds += 1
+                if self.feeds == 10:
+                    entered.set()
+                    if not release.wait(3):
+                        raise RuntimeError("fixture-decode-timeout")
+                return super().feed(pcm)
+
+        decoder = HeldFinalFeed()
+        with self.stream_speech(lambda: decoder, lambda _reply, _token: audio, simulated_source=True) as (
+            host,
+            client,
+        ):
+            try:
+                # The last packet queues a decode behind an already sufficient
+                # quiet interval. No later media can act as a wake-up.
+                started = time.monotonic()
+                for index in range(packet_count):
+                    # End the stale case on a decoder boundary so there is
+                    # no buffered tail for the recognizer to reject separately.
+                    count = 161 if stale and index == packet_count - 1 else 160
+                    data = (spoken_byte if index < 14 else b"\xff") * count
+                    time.sleep(max(0, started + index * 0.02 - time.monotonic()))
+                    client.send(media_frame(index + 1, data))
+                self.assertTrue(entered.wait(1))
+                with self.assertRaises(TimeoutError):
+                    client.recv(timeout=1.1 if stale else 0.08)
+                release.set()
+                if not stale:
+                    reply = json.loads(client.recv(timeout=0.7))
+                    self.assertEqual(reply["eventType"], "playAudio")
+                    self.assertEqual(base64.b64decode(reply["media"]["payload"]), audio)
+                with self.assertRaises(TimeoutError):
+                    client.recv(timeout=0.15)
+            finally:
+                release.set()
+                client.send(json.dumps(stream_event("stop")))
+                self.assertTrue(host.done.wait(2))
+        self.assertEqual(host.report["recognition_recoveries"], 0)
+        self.assertEqual(host.report["clear_submissions"], 0)
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.payloads, [])
+        with self.store.read_db() as db:
+            turns = [row[0] for row in db.execute("SELECT content FROM messages WHERE role='user'")]
+        self.assertEqual(host.report["turns"], len(turns))
+        return turns
+
+    def test_streamed_quiet_endpoint_releases_when_decoder_catches_up(self):
+        self.assertEqual(self.quiet_endpoint_with_held_decode(), ["What time is it?"])
+
+    def test_streamed_quiet_endpoint_does_not_release_from_stale_audio(self):
+        self.assertEqual(self.quiet_endpoint_with_held_decode(stale=True), [])
+
+    def test_streamed_quiet_endpoint_does_not_count_a_packet_gap_as_silence(self):
+        decoder = SpeechFixture({b"\xa0": "What time is it?", b"\x90": "What time is it in Chicago?"})
+        audio = b"\x89" * 320
+        self.model.plan = {"reply": "Let me check the time.", "action": None}
+        with self.stream_speech(lambda: decoder, lambda _reply, _token: audio, simulated_source=True) as (
+            host,
+            client,
+        ):
+            sequence = 0
+
+            def send_packets(code, count):
+                nonlocal sequence
+                started = time.monotonic()
+                for index in range(count):
+                    sequence += 1
+                    time.sleep(max(0, started + index * 0.02 - time.monotonic()))
+                    client.send(media_frame(sequence, code * 160))
+
+            try:
+                send_packets(b"\xa0", 14)
+                send_packets(b"\xff", 30)
+                # The elapsed gap exceeds base patience, while only 600 ms
+                # of quiet samples were actually received.
+                with self.assertRaises(TimeoutError):
+                    client.recv(timeout=0.25)
+                send_packets(b"\x90", 15)
+                send_packets(b"\xff", 41)
+                reply = json.loads(client.recv(timeout=1))
+                self.assertEqual(reply["eventType"], "playAudio")
+            finally:
+                client.send(json.dumps(stream_event("stop")))
+                self.assertTrue(host.done.wait(2))
+        self.assertEqual(host.report["turns"], 1)
+        self.assertEqual(host.report["recognition_recoveries"], 0)
+        self.assertEqual(self.actions(), [])
+        with self.store.read_db() as db:
+            self.assertEqual(
+                [row[0] for row in db.execute("SELECT content FROM messages WHERE role='user'")],
+                ["What time is it in Chicago?"],
+            )
+
     def test_streamed_listening_only_holds_speech_until_explicit_resume(self):
         from imperium.pilot.voice_analysis import CaptureAnalysis
 

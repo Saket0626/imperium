@@ -190,6 +190,7 @@ class _Capture:
     segment_scores: tuple[float, ...] | None = field(default=(), repr=False)
     cursor: int = 0
     voiced: int = 0
+    last_frame: PcmFrame | None = field(default=None, repr=False)
     next_check: int = _PATIENCE_MS
     patience_ms: int | None = None
     finishing_at: float | None = None
@@ -671,27 +672,35 @@ class _Call:
             capture.last_voice_at = frame.captured_at + frame.duration
             capture.voiced += frame.samples
             capture.next_check = capture.patience_ms or _PATIENCE_MS
-        quiet_ms = (end - capture.last_voice_end) // 16
         if end - capture.start > _TURN_SAMPLES:
             self._reset_capture()
-        elif quiet_ms >= capture.next_check and capture.endpoint.cursor >= capture.cursor:
-            check = capture.endpoint.check(
-                secrets.token_hex(12),
-                capture.cursor,
-                quiet_ms,
-                capture.endpoint_patience(),
-                False,
-                0,
-            )
-            if not check["finish"] and check["retry_ms"] and quiet_ms < 3000:
-                capture.next_check += check["retry_ms"]
-                return
-            if len(capture.buffer):
-                self._send_to_decoder(capture, frame, len(capture.buffer))
-            if not self.recognition.finish(capture.id):
-                raise RecognitionError("capture-recognition-refused")
-            capture.finishing_at = time.monotonic()
-            self._discard_capture_echo()
+            return
+        capture.last_frame = frame
+        self._finish_ready_capture(capture, frame)
+
+    def _finish_ready_capture(self, capture, frame):
+        # Only received samples count as quiet, even when the carrier stops
+        # sending. Decoder catch-up can satisfy an existing endpoint check.
+        quiet_ms = (frame.start_sample + frame.samples - capture.last_voice_end) // 16
+        if (
+            capture.finishing_at is not None
+            or quiet_ms < capture.next_check
+            or capture.endpoint.cursor < capture.cursor
+        ):
+            return
+        check = capture.endpoint.check(
+            secrets.token_hex(12), capture.cursor, quiet_ms, capture.endpoint_patience(), False, 0
+        )
+        if not check["finish"] and check["retry_ms"] and quiet_ms < 3000:
+            capture.next_check = max(quiet_ms + 1, capture.next_check + check["retry_ms"])
+            return
+        if capture.buffer:
+            self._send_to_decoder(capture, frame, len(capture.buffer))
+        if not self.recognition.finish(capture.id):
+            raise RecognitionError("capture-recognition-refused")
+        capture.finishing_at = time.monotonic()
+        capture.last_frame = None
+        self._discard_capture_echo()
 
     def _clear_carrier(self, reason):
         sent_audio = self.stream.audio_since_clear
@@ -1577,9 +1586,22 @@ class _Call:
         self.echo.expire_readback(now)
         if self.recovery is not None and time.monotonic() >= self.recovery.deadline:
             raise RecognitionError(self.recovery.error)
-        for result in self.recognition.drain():
+        results = self.recognition.drain()
+        for result in results:
             self._decode(result)
             self.recognition.acknowledge(result)
+        capture = self.capture
+        if (
+            results
+            and capture
+            and (frame := capture.last_frame) is not None
+            and -1 <= time.monotonic() - frame.captured_at <= 1
+        ):
+            try:
+                self._finish_ready_capture(capture, frame)
+            except RecognitionError as error:
+                if not self._recover_recognition(str(error), frame):
+                    raise
         if self.capture and self.capture.finishing_at is not None:
             if time.monotonic() - self.capture.finishing_at > 1.5:
                 raise RecognitionError("capture-recognition-final-timeout")
