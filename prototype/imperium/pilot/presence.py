@@ -157,11 +157,15 @@ def _retire_unsent_home_review(pilot, db, account_id, draft):
             and error in {"home-link-interrupted", "google-write-not-submitted"}
         ):
             return True
-        if not expired and not (
+        if expired or (
             state in {"proposed", "waiting", "running"} and saved["expires"] <= pilot.store.clock()
         ):
+            state, error, proof = "failed", "expired", "task-expired-before-issuing"
+        elif state == "proposed" and not home_review_context_current(db, account_id, task_id):
+            state = "cancelled"
+            error = proof = "home-review-context-changed"
+        else:
             return False
-        state, error, proof = "failed", "expired", "task-expired-before-issuing"
     elif stage == "issuing" and state in {"failed", "uncertain"}:
         tokens = pilot.local_token_store
         if tokens is None:
@@ -347,6 +351,20 @@ def home_review_online(db, account_id, task_id):
         return row["link"] == "online"
     # A Company action without its active draft binding has no home review authority.
     return not private_action(db, account_id, task_id)
+
+
+def home_review_context_current(db, account_id, task_id, *, source_event_id=None):
+    """Bind a proposed home review and an incoming approval to the same private session."""
+    row = db.execute(
+        "SELECT s.enabled=1 AND s.context=d.context AND r.context=d.context AND r.generation=s.generation "
+        "AND (? IS NULL OR (a.context=d.context AND a.generation=s.generation)) AS current "
+        "FROM home_drafts d LEFT JOIN company_state s ON s.account_id=d.account_id "
+        "LEFT JOIN company_turns r ON r.account_id=d.account_id AND r.event_id=d.review_id "
+        "LEFT JOIN company_turns a ON a.account_id=d.account_id AND a.event_id=? "
+        "WHERE d.account_id=? AND d.review_id=?",
+        (source_event_id, source_event_id, account_id, task_id),
+    ).fetchone()
+    return row is None or bool(row["current"])
 
 
 _COMPANY_ON = re.compile(r"company on(?: ([a-z0-9_-]{1,32}))?[.! ]*", re.IGNORECASE)

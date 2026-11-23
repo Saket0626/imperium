@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — keep home approvals in their private session
+
+- The previous package let a signed Dry Crew approval send a proposed
+  Habitat draft. Leaving and returning to Habitat could also strand an
+  undelivered review until it expired.
+- Approval now checks the current private context and session. On return,
+  Home status asks for a fresh review and Home review replaces the stale
+  proposal using the exact saved draft. Reconnect itself makes no writes.
+- The signed fixture sent one exact Gmail message after fresh review
+  delivery and approval. All 620 packaged tests passed. The owner task
+  is disabled and spending was $0. A staffed rehearsal and physical
+  loss-of-contact evidence remain open.
+  See [home review evidence](docs/home-link-recovery.md#keep-home-review-approval-in-its-private-session).
+
 ## Active increment — transfer a phone recipient question to text
 
 - “Text me instead” moves the pending recipient question into the

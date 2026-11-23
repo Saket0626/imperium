@@ -618,6 +618,10 @@ new literal draft. APPROVE and CANCEL keep their existing authenticated controls
 Bandwidth's delivered-review gate still applies. Dispatch/reconciliation reuse
 the existing executor, provider journal, permission recheck and receipts.
 
+Approve a proposed home review in the private Company session that opened it.
+After leaving and returning, use HOME REVIEW again for a fresh exact review.
+[Private session verification](home-link-recovery.md#keep-home-review-approval-in-its-private-session)
+
 HOME STATUS uses the active account and Company context to read local
 draft state and any saved review outcome. This works with the analog
 link offline and makes no fresh provider check. It requests no approval.

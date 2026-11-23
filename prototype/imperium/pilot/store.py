@@ -1394,7 +1394,7 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             from .messages import approval_matches_review
             from .privacy import blocked
-            from .presence import home_review_online, private_action
+            from .presence import home_review_context_current, home_review_online, private_action
 
             if blocked(db, account_id, task_id) or not home_review_online(db, account_id, task_id):
                 return "unavailable"
@@ -1411,6 +1411,8 @@ class Store:
                 (account_id, task_id, now),
             ).fetchone()
             if frozen is None:
+                return "unavailable"
+            if not home_review_context_current(db, account_id, task_id, source_event_id=source_event_id):
                 return "unavailable"
             arguments = json.loads(frozen["args"])
             digest = _action_digest(account_id, task_id, arguments)

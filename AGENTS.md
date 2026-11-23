@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest home review evidence in docs/home-link-recovery.md. A new approval
+  must match the private session that opened its review. After a context
+  change, reissue the unapproved review from the saved draft. Approved
+  work follows the existing link and dispatch checks. Owner disabled, $0.
+
 - Latest carrier recipient handoff evidence in docs/mail-recipient-review.md.
   Carry the open question into the configured authenticated text thread.
   Bind timed replies only after matching delivery and preserve exact approval.

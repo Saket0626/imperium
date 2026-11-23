@@ -718,6 +718,8 @@ def _home_reference(text):
 
 
 def _home_status(db, account, turn, draft_id, now, channel):
+    from .presence import home_review_context_current
+
     reference = _home_reference(turn["content"])
     evidence = {"version": VERSION, "as_of": utc(now)}
     ambiguous = (
@@ -773,6 +775,11 @@ def _home_status(db, account, turn, draft_id, now, channel):
             return unavailable
     except (KeyError, TypeError, ValueError):
         return unavailable
+    if task["state"] == "proposed" and not home_review_context_current(db, account["id"], task["id"]):
+        return (
+            "The earlier review is no longer active. Use HOME REVIEW with the draft ID for a fresh review.",
+            evidence | {"home_draft_id": draft_id, "task_id": task["id"], "state": "review-required"},
+        )
     reply, evidence = _render(db, task, account, now, channel)
     return reply, evidence | {"home_draft_id": draft_id}
 

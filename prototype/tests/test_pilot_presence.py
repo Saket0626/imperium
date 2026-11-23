@@ -802,6 +802,28 @@ os._exit(23)
         self.assertEqual(len(self.actions()), 1)
         self.assertEqual(len(self.mailbox.messages), 1)
 
+    def test_home_review_can_be_reissued_after_switching_away_and_back_without_link_loss(self):
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        original = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+        self.sms("Company off")
+        self.sms("Company on habitat")
+        self.assertEqual(presence._state(self.store, "owner")["link"], "online")
+        status = self.sms("HOME STATUS " + draft["id"])["result"]
+        self.assertIn("HOME REVIEW", status["reply"])
+        self.assertEqual(status["presentation"]["work_status"]["state"], "review-required")
+        refusal = self.sms("APPROVE " + original)["result"]["reply"]
+        self.assertIn("unavailable", refusal)
+        self.assertEqual(self.store.task(original)["state"], "proposed")
+        replacement = self.sms("HOME REVIEW " + draft["id"])["result"].get("action")
+        self.assertIsNotNone(replacement)
+        self.assertNotEqual(replacement, original)
+        self.assertEqual(self.store.task(original)["state"], "cancelled")
+        self.assertEqual(self.store.task(replacement)["args"]["arguments"], PAYLOAD)
+        self.assertEqual(self.store.task(replacement)["state"], "proposed")
+        self.assertEqual(self.mailbox.send_attempts, [])
+
     def test_abrupt_worker_restart_retires_approval_before_claim_and_keeps_draft(self):
         self.sms("Company on habitat")
         self.sms("Company online")

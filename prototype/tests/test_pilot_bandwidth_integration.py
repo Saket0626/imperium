@@ -2316,6 +2316,87 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(str(received["Subject"]), payload["subject"])
         self.assertEqual(received.get_content().replace("\r\n", "\n").rstrip("\n"), payload["body"])
 
+    def test_home_review_requires_fresh_delivery_after_leaving_its_private_context(self):
+        from imperium.pilot import presence
+
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.pilot.capabilities.update(CAPABILITIES)
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        mailbox = GoogleHTTP()
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, tokens, session=mailbox, clock=lambda: self.now
+        )
+        payload = {"to": "home@example.test", "subject": "From habitat", "body": "I miss the garden."}
+
+        def text(event_id, body, *, deliver_review=True):
+            self.now += 1
+            callback = self.event(body, event_id)
+            self.assertEqual(self.post([callback, callback]), "200 OK")
+            for _ in range(40):
+                before = len(self.payloads)
+                if not self.pilot.run_once():
+                    return
+                self.now += 11
+                for item in self.payloads[before:]:
+                    task = self.store.task(item["tag"])
+                    if deliver_review or task["sms_review_action"] is None:
+                        receipt = self.terminal(task["id"], task["result"]["external_id"])
+                        self.assertEqual(self.post([receipt, receipt]), "200 OK")
+            self.fail("fixture worker did not quiesce")
+
+        def draft():
+            [saved] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+            return saved
+
+        text("habitat", "Company on habitat")
+        text("online", "Company online")
+        text("home-draft", "HOME QUEUE " + json.dumps(payload))
+        draft_id = draft()["id"]
+        text("original-review", "HOME REVIEW " + draft_id)
+        original = draft()["review_id"]
+        text("drycrew", "Company on drycrew")
+        text("wrong-context-approval", "APPROVE " + original)
+        self.assertEqual(mailbox.calls, [])
+        self.assertIsNone(self.store.task(original)["approved_until"])
+
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        presence.recover_home_link(self.store)
+        text("returned-habitat", "Company on habitat")
+        text("reconnect", "Company online")
+        text("old-approval", "APPROVE " + original)
+        self.assertEqual(mailbox.calls, [])
+        text("replacement-review", "HOME REVIEW " + draft_id, deliver_review=False)
+        replacement = draft()["review_id"]
+        self.assertNotEqual(replacement, original)
+        self.assertEqual(self.store.task(replacement)["args"]["arguments"], payload)
+        text("premature-approval", "APPROVE " + replacement)
+        self.assertEqual(mailbox.calls, [])
+        self.assertEqual(self.store.task(replacement)["state"], "proposed")
+        for item in self.payloads:
+            task = self.store.task(item["tag"])
+            if task["sms_review_action"] == replacement:
+                receipt = self.terminal(task["id"], task["result"]["external_id"])
+                self.assertEqual(self.post([receipt, receipt]), "200 OK")
+        text("fresh-approval", "APPROVE " + replacement)
+        self.assertEqual(self.store.task(replacement)["state"], "verified")
+        self.assertEqual(mailbox.send_count, 1)
+        message = mailbox.parsed("sent1")
+        self.assertEqual(str(message["To"]), payload["to"])
+        self.assertEqual(str(message["Subject"]), payload["subject"])
+        self.assertEqual(message.get_content().rstrip("\r\n"), payload["body"])
+
     def test_link_loss_after_company_off_retires_timed_home_approval_without_replay(self):
         from imperium.pilot import presence
 

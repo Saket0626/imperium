@@ -1,5 +1,54 @@
 # Messages home across link loss
 
+## Keep home review approval in its private session
+
+A home review must still belong to the active Company session when the
+owner approves it. The approval transaction checks the saved review and
+the authenticated approval turn against the same context and generation.
+An old review ID cannot authorize a send from ordinary chat, a different
+crew context or a reopened session. Work that already has approval uses
+the existing link, permission and dispatch checks.
+
+After returning to the original context, `HOME STATUS` tells the owner
+when an earlier proposal needs a fresh review. `HOME REVIEW` retires the
+unapproved proposal and reuses the exact saved draft in a new review.
+The old ID and any old delivery receipt cannot approve the replacement.
+Restart and link confirmation leave the draft local until review and
+approval are requested again.
+
+On `665360f`, a signed approval in Dry Crew sent a private Habitat draft
+to the fixture mailbox. A separate case could not open a fresh review
+after returning to Habitat until the stale proposal expired. The updated
+signed Bandwidth scenario refused the wrong-context approval and sent
+nothing after simulated restart and reconnect. After a new review was
+delivered, a fresh signed approval produced one Gmail fixture message
+with the exact recipient, subject and body. Duplicated authenticated
+callbacks did not replay the send.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-review-context
+$wheel = (Get-Item .vance/wheels/home-review-context/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k home_review_requires_fresh_delivery_after_leaving -k home_review_can_be_reissued -k exact_payload_fresh_approval -k link_loss_after_company_off test_pilot_presence test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_presence test_pilot_company_controls test_pilot_privacy test_pilot_context_handoff test_pilot_revisions
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm test_pilot_messages test_pilot_google_review test_pilot_draft_review
+& $python -m unittest -q -k company -k home test_pilot_bandwidth_voice test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_voice_service
+& $python -m unittest -q test_pilot_reply_evidence test_pilot_status_benchmark test_pilot_google test_pilot_service
+```
+
+All 620 distinct packaged tests passed. The five focused tests passed
+three repeat runs. Ruff, formatting, targeted mypy, compilation and
+dependency checks passed. All 160 packaged runtime files matched source.
+The protected owner database and configuration hashes matched.
+
+These tests use isolated journals and provider fixtures. The owner
+runtime stayed disabled and spending was $0. During the staffed
+rehearsal, switch between Habitat and Dry Crew after sending a review,
+then return and verify that a fresh review is required. Physical outage
+recovery and the independent human channel still need participant evidence.
+
 ## Save an authenticated home draft before acknowledging intake
 
 A valid `HOME QUEUE` in an authenticated text turn inside an active
