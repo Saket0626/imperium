@@ -70,16 +70,21 @@ _DRAFT_MAIL_PREFIX = (
 )
 _INDIRECT_MAIL_PREFIX = _OWNER_MAIL_INTRO + rf"(?:send|{_MAIL_DRAFT_VERBS})\s+"
 _INDIRECT_MAIL_END = r"\s+(?:an?|the)\s+e-?mail\b"
+_INDIRECT_MAIL_NAME = (
+    rf"{_INDIRECT_MAIL_PREFIX}(?!(?:and|then)\s+send\b)(?P<before_email>{MAIL_ALIAS}?){_INDIRECT_MAIL_END}"
+)
+_ADDRESS_AFTER_MAIL = rf"[ \t]+(?:at|to)[ \t]+{_ADDRESS_ITEM}"
 _NAMED_MAIL_REQUEST = re.compile(
     rf"(?:{_DIRECT_MAIL_PREFIX}|{_DRAFT_MAIL_PREFIX})(?P<name>{MAIL_ALIAS}?)"
     r"(?=[.!?]?$|:\s|[ \t]+(?:about\b|regarding\b|saying\b|that\b|asking\b|"
     r"to\s+(?:ask|tell|say|request|confirm|invite|check)\b|with\s+(?:exact\s+)?(?:subject|body)\b))"
-    rf"|{_INDIRECT_MAIL_PREFIX}(?P<before_email>{MAIL_ALIAS}?){_INDIRECT_MAIL_END}",
+    rf"|{_INDIRECT_MAIL_NAME}(?!{_ADDRESS_AFTER_MAIL})",
     re.IGNORECASE,
 )
 _NEW_MAIL_REQUEST = re.compile(
     rf"(?:{_DIRECT_MAIL_PREFIX}|{_DRAFT_MAIL_PREFIX})"
-    rf"|{_INDIRECT_MAIL_PREFIX}{_MAIL_ADDRESS}{_INDIRECT_MAIL_END}",
+    rf"|{_INDIRECT_MAIL_PREFIX}{_MAIL_ADDRESS}{_INDIRECT_MAIL_END}"
+    rf"|{_INDIRECT_MAIL_NAME}{_ADDRESS_AFTER_MAIL}",
     re.IGNORECASE,
 )
 _MAIL_QUOTED_VALUE = r'"(?:[^"\\]|\\.)*"|“[^”]*”'

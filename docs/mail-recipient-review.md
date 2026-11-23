@@ -1,5 +1,58 @@
 # Recipient evidence for standing mail grants
 
+## Confirm an unresolved named recipient before review
+
+For a recognized named Gmail request with no confirmed contact, VANCE
+asks the owner for the exact address. A single address in a saved note,
+an address in the requested body and a standing send grant cannot resolve
+the name. When the request already contains the exact subject and body,
+the host can ask before it calls the model. For an open draft it checks
+the model's proposed recipient against the contact binding before it saves
+the review. It can still use the model to understand the request.
+
+The subject and body carry over if the authenticated owner supplies an
+address after the question arrives. The new draft still has a separate
+exact review and approval. The bound voice follow-up also requires the
+question's playback acknowledgment. Directly addressed requests and
+Gmail replies keep their own existing review and source checks.
+
+The `9bcdfde` package put a fixture note and body address into a review
+for a different named recipient. The new signed RCS case produced no
+draft and no Gmail calls. The exact RCS request accepted an address answer,
+showed the original subject and body in the new review, and reached
+fixture Sent once after a delivered review and separate approval. The
+local voice case blocked a plausible address, acknowledged the question
+and bound the spoken answer to the original request for a new review.
+
+The same signed RCS request used the pinned Qwen3-4B startup snapshot on
+both packages. The previous replay made one model call and asked in
+17.28 seconds. The updated package asked in 0.11 seconds with zero model
+calls. Both replays verified the one exact fixture message after separate
+approval. Both local listeners closed. The matched reports are in
+`.vance/mail-address-model-candidate` and `.vance/unconfirmed-named-mail-model`.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$old = (Get-Item .vance/wheels/mail-destination-before-review/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$old;$parser;prototype/tests;ops"
+& $python -m unittest -v -k unconfirmed_named_mail test_pilot_rbm test_pilot_draft_review
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/confirmed-mail-address-final
+$wheel = (Get-Item .vance/wheels/confirmed-mail-address-final/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k unconfirmed_named_mail -k natural_mail_draft_cues test_pilot_rbm test_pilot_draft_review
+& $python -m unittest -q test_pilot_rbm test_pilot_rbm_runtime test_pilot_draft_review test_pilot_google_review test_pilot_google test_pilot_policy test_pilot_profiles test_pilot_messages test_pilot_local_voice test_pilot_voice_service test_pilot_bandwidth_integration test_pilot_reply_evidence test_pilot_revisions test_pilot_service test_pilot_context_handoff test_pilot_leads
+& $python -m unittest -q -k mail_recipient -k exact_review -k contact test_pilot_bandwidth_voice.BandwidthVoiceTests
+& $python -u .vance/probe-unconfirmed-named-mail.py .vance/NEW-unconfirmed-named-mail-model --candidate
+```
+
+All 696 related packaged tests passed, including ten signed phone cases.
+The four focused cases passed three packaged runs. All 160 packaged runtime
+files matched source. Ruff, formatting, targeted Mypy, compilation and
+dependency checks passed. Owner runtime disabled, $0. Live handset delivery
+still depends on resolving the saved Bandwidth HTTP 403.
+
 ## Ask for a usable email address before review
 
 The proposal transaction for text and voice applies Gmail's existing
@@ -618,12 +671,14 @@ grant. The owner message is checked again at dispatch.
 Locally confirmed aliases are described below.
 
 Names, prior conversation and saved memory can inform a proposal. Draft
-addresses and quoted source text stay data. These cases go through exact
-review when the current request lacks an explicit recipient. A conflicting
-unquoted address also requires review. The review shows the exact destination,
-subject and body. Conversational replies need exact review because the source
-message also matters. Voice proposals and destination-bound workflow actions
-continue through their existing approval and configuration checks.
+addresses and quoted source text stay data. For a recognized named request,
+[an unresolved contact needs an address answer](#confirm-an-unresolved-named-recipient-before-review).
+Other proposals whose current request lacks an explicit recipient require
+exact review. A conflicting unquoted address can also require clarification.
+The review shows the exact destination, subject and body. Conversational
+replies need exact review because the source message also matters. Voice
+proposals and destination-bound workflow actions continue through their
+existing approval and configuration checks.
 
 The same check applies to legacy queued conversation tasks without the newer
 review flag. If the original message has been removed, the action fails before

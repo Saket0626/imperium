@@ -1279,7 +1279,7 @@ class RbmRuntimeTests(unittest.TestCase):
                 self.assertIn(args["to"], notice["args"]["body"])
                 worker._run_task(notice)
             elif during_oauth in review_modes or rejected_review:
-                text = "Draft an email to Sam"
+                text = "Draft an email to sam@example.test"
                 binding = None
                 if during_oauth == "review-contact":
                     text = "Email Sam saying we can meet."

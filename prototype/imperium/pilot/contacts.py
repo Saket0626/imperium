@@ -138,6 +138,8 @@ def for_turn(store, account_id, text, *, allow_short=False):
             match = _match_name(db, account_id, name, now)
             if isinstance(match, RecipientAmbiguity):
                 raise match
+            if match is None and set(owner_mail_literals(text)) == {"subject", "body"}:
+                raise RecipientAmbiguity(name)
             if match and not mentioned_addresses(unquoted_instructions(text)):
                 return match
         return None
@@ -755,8 +757,9 @@ def bind(db, account_id, event_id, operation, arguments, contact, now, *, revisi
                 match = _match_name(db, account_id, name, now)
                 if isinstance(match, RecipientAmbiguity):
                     raise match
-                if match and not mentioned_addresses(unquoted_instructions(source[0])):
-                    raise ProviderError(CONFIRMATION_NEEDED)
+                if match is None:
+                    raise RecipientAmbiguity(name)
+                raise ProviderError(CONFIRMATION_NEEDED)
             return {}
         target = db.execute(
             "SELECT t.args FROM action_revisions r JOIN tasks t ON t.id=r.target_id AND t.account_id=r.account_id "

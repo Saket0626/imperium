@@ -612,7 +612,31 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(str(sent["Subject"]), "Arrival")
         self.assertEqual(sent.get_content().strip(), "Ten minutes late.")
 
-    def test_invalid_mail_destination_asks_before_exact_review(self):
+    def test_unconfirmed_named_mail_ignores_an_address_in_memory_and_message_text(self):
+        guess = "sam@example.test"
+        self.store.remember("owner", "Address note", f"Chen: {guess}", "fixture-note")
+        self.store.grant("owner", "gmail.send", {"to": guess}, self.now + 1000)
+        self.plan = {
+            "action": {
+                "name": "gmail.send",
+                "arguments": {"to": guess, "subject": "Arrival", "body": f"Contact Sam at {guess}."},
+            },
+            "reply": "",
+        }
+        self.assertEqual(
+            self.incoming("ask", f"Send Chen an email saying to contact Sam at {guess}."), "accepted"
+        )
+        self.drain()
+        question, reply = self.requests[-1]
+        self.assertIn("email address for Chen?", reply)
+        self.assertNotIn(guess, reply)
+        self.assertIsNone(self.store.task(question)["sms_review_action"])
+        self.assertEqual(len(self.model_inputs), 1)
+        self.assertEqual(self.http.calls, [])
+        with self.store.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM tasks WHERE kind='action'").fetchone())
+
+    def test_unconfirmed_named_mail_with_exact_fields_asks_before_inference_and_review(self):
         destination = "maya.chen@example.test"
         self.store.grant("owner", "gmail.send", {"to": destination}, self.now + 1000)
         self.plan = {
@@ -627,7 +651,7 @@ class RbmTests(unittest.TestCase):
         self.drain()
         question, reply = self.requests[-1]
         self.assertIn("email address for Chen?", reply)
-        self.assertEqual(len(self.model_inputs), 1)
+        self.assertEqual(len(self.model_inputs), 0)
         self.assertEqual(self.http.calls, [])
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
@@ -646,7 +670,7 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(self.incoming("approve", f"APPROVE {action}"), "duplicate")
         self.drain()
         self.assertEqual(self.store.task(action)["state"], "verified")
-        self.assertEqual(len(self.model_inputs), 1)
+        self.assertEqual(self.model_inputs, [])
         self.assertEqual(self.http.send_count, 1)
         actual = self.http.parsed("sent1")
         self.assertEqual(str(actual["To"]), destination)
@@ -1388,7 +1412,7 @@ class RbmTests(unittest.TestCase):
 
     def test_rcs_approval_time_and_arrival_must_follow_review_proof(self):
         self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
-        self.assertEqual(self.incoming("draft", "Draft a message to Sam."), "accepted")
+        self.assertEqual(self.incoming("draft", "Draft a message to sam@example.test."), "accepted")
         self.drain()
         review = self.requests[-1][0]
         action = self.store.task(review)["sms_review_action"]
@@ -1436,7 +1460,9 @@ class RbmTests(unittest.TestCase):
                 self.assertEqual(self.incoming(profile, "STYLE " + profile), "accepted")
                 self.drain()
                 self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
-                self.assertEqual(self.incoming(profile + "-draft", "Draft a message to Sam."), "accepted")
+                self.assertEqual(
+                    self.incoming(profile + "-draft", "Draft a message to sam@example.test."), "accepted"
+                )
                 self.drain()
                 review = self.requests[-1][0]
                 action = self.store.task(review)["sms_review_action"]
@@ -1460,7 +1486,7 @@ class RbmTests(unittest.TestCase):
 
     def test_rcs_superseded_text_cannot_cancel_a_pending_review_after_reopen(self):
         self.plan = {"action": {"name": "gmail.send", "arguments": fixtures.PAYLOAD}, "reply": ""}
-        self.assertEqual(self.incoming("draft", "Draft a message to Sam."), "accepted")
+        self.assertEqual(self.incoming("draft", "Draft a message to sam@example.test."), "accepted")
         self.drain()
         action = self.store.task(self.requests[-1][0])["sms_review_action"]
         self.now += 3

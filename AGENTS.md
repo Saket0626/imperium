@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest unresolved-recipient evidence in docs/mail-recipient-review.md.
+  Ask for the exact address when a recognized named Gmail request has no
+  confirmed contact. Keep notes and body text separate from the destination.
+  Bind the address answer and require its own review. Owner disabled, $0.
+
 - Latest email destination evidence in docs/mail-recipient-review.md.
   Validate one Gmail address before creating an exact review, and again
   before connector dispatch. Bind an address answer to the delivered

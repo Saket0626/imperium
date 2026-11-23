@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — confirm unresolved named email recipients
+
+- A recognized named Gmail draft needs a confirmed contact or an explicit
+  address answer. A model-supplied address from a saved note or the message
+  body cannot start the review. Text and voice reuse the delivered question
+  and open a separate exact review.
+- In matched signed RCS replays, the exact request asked in 0.11 seconds
+  with zero model calls, compared with 17.28 seconds with one Qwen call.
+  The new flow verified one exact fixture Gmail send after separate approval.
+- All 696 related packaged tests passed. The local voice replay bound an
+  address answer after acknowledged playback and opened an exact review.
+- Owner runtime disabled, $0. Live handset acceptance still needs Bandwidth
+  outbound authorization. See [named recipient evidence](docs/mail-recipient-review.md#confirm-an-unresolved-named-recipient-before-review).
+
 ## Active increment — ask for a usable email destination before review
 
 - Text and voice apply Gmail's single-address check before creating a

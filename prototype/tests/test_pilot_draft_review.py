@@ -132,7 +132,7 @@ class DraftReviewTests(unittest.TestCase):
         self.assertEqual(self.connector.calls, [])
 
     def test_cleared_approval_cannot_use_the_claimed_snapshot(self):
-        task = self.proposal("Draft an email to Alex about the slides.", grant=False)
+        task = self.proposal("Draft an email to alex@example.test about the slides.", grant=False)
         self.drain()
         self.assertTrue(self.store.approve("owner", task["id"]))
         leased = self.store.claim()
@@ -146,7 +146,7 @@ class DraftReviewTests(unittest.TestCase):
         self.assertEqual(self.connector.calls, [])
 
     def test_fresh_approval_records_the_snapshot_for_an_older_proposal(self):
-        task = self.proposal("Draft an email to Alex about the slides.", grant=False)
+        task = self.proposal("Draft an email to alex@example.test about the slides.", grant=False)
         self.drain()
         with self.store.db() as db:
             db.execute("UPDATE tasks SET action_digest=NULL WHERE id=?", (task["id"],))
@@ -248,6 +248,13 @@ class DraftReviewTests(unittest.TestCase):
         ):
             self.assertIsNone(named_mail_recipient(exercise))
             self.assertFalse(new_mail_request(exercise))
+        for addressed in (
+            f"Draft and send an email to {address} saying the slides are ready.",
+            f"Draft then send an email to {address} saying the slides are ready.",
+            f"Write Alex an email at {address} saying the slides are ready.",
+        ):
+            self.assertIsNone(named_mail_recipient(addressed))
+            self.assertTrue(new_mail_request(addressed))
 
 
 class RecipientReviewTests(unittest.TestCase):
@@ -292,6 +299,30 @@ class RecipientReviewTests(unittest.TestCase):
         self.assertEqual(str(sent["To"]), self.arguments["to"])
         self.assertEqual(str(sent["Subject"]), self.arguments["subject"])
         self.assertEqual(sent.get_content().rstrip("\r\n"), self.arguments["body"])
+
+    def test_unconfirmed_named_mail_on_voice_asks_for_an_address(self):
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        self.model.plan = {"action": {"name": "gmail.send", "arguments": self.arguments}, "reply": ""}
+        text = "Email Chen about the slides."
+        result = session.generate(text, *session.begin(text))
+        self.assertIsNone(result.get("action_id"))
+        self.assertIn("email address for Chen?", result["text"])
+        self.assertNotIn(self.arguments["to"], result["text"])
+        self.assertEqual(self.http.calls, [])
+
+        self.assertTrue(session.acknowledge(result["generation"], len(result["text"]), complete=True))
+        self.now += 1
+        address = "chen@example.test"
+        expected = dict(self.arguments, to=address)
+        self.model.plan = {"action": {"name": "gmail.send", "arguments": expected}, "reply": ""}
+        result = session.generate(address, *session.begin(address))
+        action = self.store.task(result["action_id"])
+        self.assertEqual(action["args"]["arguments"], expected)
+        self.assertEqual(action["state"], "proposed")
+        self.assertIn("mail_answer_source", action["args"])
+        self.assertEqual(self.model.contexts[-1]["history"][-1]["content"], text.replace("Chen", address))
+        self.assertEqual(self.http.calls, [])
 
     def test_invalid_mail_reply_destination_cannot_be_reviewed_on_voice(self):
         session = LocalVoiceSession(self.pilot, "owner")
@@ -426,13 +457,10 @@ class RecipientReviewTests(unittest.TestCase):
         self.drain()
         self.assert_one_exact_send()
 
-    def test_memory_quotes_payload_addresses_and_multiple_choices_do_not_supply_the_recipient(self):
-        self.store.remember("owner", "Riley's address", "alex@example.test", "fixture-memory")
+    def test_quoted_addresses_and_conflicting_recipients_cannot_use_standing_permission(self):
         for event, text in enumerate(
             (
-                "Email Riley that the slides are ready.",
                 'Summarize this message: "Email alex@example.test with body The slides are ready."',
-                "Send an email to Riley with body The slides are ready. Write to alex@example.test.",
                 "Send an email to alex@example.test or riley@example.test with body The slides are ready.",
                 "Send an email to alex@example.test with body Slides are ready. Should it go to riley@example.test instead?",
                 '"Send an email to alex@example.test with body The slides are ready."',
@@ -778,7 +806,7 @@ class RecipientReviewTests(unittest.TestCase):
         self.assertEqual(self.store.task(task["id"])["state"], "failed")
 
     def test_legacy_waiting_model_task_is_rechecked_after_reopen(self):
-        task = self.propose("Email Riley about the workshop.", 2)
+        task = self.propose("Can you get a note ready for Riley about the workshop?", 2)
         args = dict(task["args"])
         args.pop("approval_required", None)
         args.pop("review_policy", None)
@@ -993,7 +1021,7 @@ class RecipientReviewTests(unittest.TestCase):
         self.assertEqual(self.store.task(replacement["id"])["state"], "verified")
 
     def test_recipient_recovery_voice_survives_model_loss_and_rechecks_its_source(self):
-        original = self.propose("Draft an email to Riley about the slides.", 2)
+        original = self.propose("Draft an email to alex@example.test about the slides.", 2)
         self.drain()
         self.pilot.reasoner = None
         voice = LocalVoiceSession(self.pilot, "owner")
@@ -1012,7 +1040,7 @@ class RecipientReviewTests(unittest.TestCase):
         self.assertEqual(self.http.calls, [])
 
     def test_multi_field_edit_preserves_the_requested_subject_and_recipient(self):
-        self.propose("Draft an email to Riley about the slides.", 2)
+        self.propose("Draft an email to alex@example.test about the slides.", 2)
         self.drain()
         expected = dict(self.arguments, to="robin@example.test", subject="Friday workshop")
         text = (

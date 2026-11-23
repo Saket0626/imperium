@@ -2101,7 +2101,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
     def configured_review_during_oauth(self, correction):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
-        self.assertEqual(self.post([self.event("Draft an email to Sam", "review-before-oauth")]), "200 OK")
+        self.assertEqual(
+            self.post([self.event("Draft an email to sam@example.test", "review-before-oauth")]), "200 OK"
+        )
         turn = self.store.claim()
         args = {"to": "sam@example.test", "subject": "Before correction", "body": "Meet on Thursday?"}
         self.assertTrue(self.store.propose(turn, "gmail.send", args, False))
@@ -2139,7 +2141,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
     def test_configured_review_crossing_deadline_during_oauth_cannot_issue(self):
         with self.store.db() as db:
             db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
-        self.assertEqual(self.post([self.event("Draft an email to Sam", "review-before-expiry")]), "200 OK")
+        self.assertEqual(
+            self.post([self.event("Draft an email to sam@example.test", "review-before-expiry")]), "200 OK"
+        )
         turn = self.store.claim()
         args = {"to": "sam@example.test", "subject": "Expiry fixture", "body": "Meet on Thursday?"}
         self.assertTrue(self.store.propose(turn, "gmail.send", args, False))
