@@ -51,6 +51,105 @@ transmitted and spending was $0.
 The package passed 81 access, expression, recognition and voice
 analysis checks. Lint, formatting and targeted typing passed.
 
+## Reproduce the EVI experience
+
+Hume's first EVI combined streaming prosody analysis with a language
+model and expressive synthesis. In EVI 3, a single autoregressive
+model processed both audio and text tokens. Its prompt conditioned
+the words and vocal delivery, and it could take additional context
+from reasoning and search running in parallel. Its turn controls
+gave a caller time to think and separated continued speech from a
+brief sound during playback. This combination explains what a
+standalone voice swap can and cannot reproduce. [EVI launch](https://www.hume.ai/blog/introducing-hume-evi-api)
+· [EVI 3 architecture](https://www.hume.ai/blog/introducing-evi-3)
+· [EVI turn detection](https://dev.hume.ai/voice/docs/speech-to-speech-evi/configuration/turn-detection).
+
+VANCE can use the same architectural split between a responsive
+voice path and asynchronous work. Stream speech early, keep listening
+during playback, stop on a verified interruption, and speak new
+work results only when the shared executor has evidence. The voice
+path can adjust pacing and phrasing. The shared authenticated thread
+still owns context, exact approvals and provider effects. Expression
+Measurement is an optional timing input. Accuracy on names and
+numbers, recovery after an interruption, and listener comfort are
+separate acceptance measures.
+
+Hume released TADA, a separate speech model that aligns each text
+token with its corresponding audio representation. It is a local
+synthesis candidate. The released TADA setup requires access to Meta
+Llama 3.2 on Hugging Face. Anonymous metadata showed that Hume's
+TADA-1B checkpoints are public and Meta's base model is manually
+gated. An unauthenticated request for the base config returned 401.
+The 1B Hume checkpoint is 3.92 GB on its own. Local latency, quality
+and memory with the codec remain unmeasured. [TADA paper](https://arxiv.org/abs/2602.23068)
+· [Hume setup](https://github.com/HumeAI/tada)
+· [TADA-1B files](https://huggingface.co/HumeAI/tada-1b/tree/main)
+· [Meta model access](https://huggingface.co/meta-llama/Llama-3.2-1B).
+
+Kyutai's Moshi models both sides of a conversation as concurrent
+audio streams. NVIDIA's PersonaPlex extends it with voice and persona
+conditioning. This is the closer architecture for testing simultaneous
+listening and speaking. Published real-time measurements depend on
+their test hardware. This Windows laptop has Intel UHD Graphics and
+about 16 GB of system memory. Full-duplex inference on this machine
+remains unmeasured. [Moshi paper](https://kyutai.org/assets/pdfs/Moshi.pdf)
+· [PersonaPlex architecture](https://research.nvidia.com/labs/adlr/personaplex/).
+
+### Measure speech streaming on the current laptop
+
+On November 23, the official Kyutai Pocket TTS Windows release
+`v4.0.1` (binary reports `3.3.0`) ran on this CPU in an isolated
+loopback process. The release archive matched GitHub's published
+SHA-256 `98753041f2e65744b989776f87bccb93f1f574a08afe1890c5427ec94cd6309c`.
+The runtime used the public non-cloning English weights at
+`a7056f505a4a8ca72d8b5fb1440071d6f1a35739`, tokenizer at
+`00eac05ed3d16bdc3f6b5d598874019c34a89214` and the published
+`george` voice embedding at `a3055dcb533cf2ec90458008a01e7cef550bae2a`.
+All were read from local files for the measured run. The WAVs
+and timing records are in `.vance/pocket-tts-v4.0.1/loopback`.
+[Release](https://github.com/kyutai-labs/pocket-tts/releases/tag/v4.0.1)
+· [Public non-cloning weights](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning)
+· [Streaming server](https://github.com/kyutai-labs/pocket-tts/blob/v4.0.1/rust/src/server.rs).
+
+| Fixture | First PCM median / p95 | First signal median / p95 | Full render median / p95 | Runs |
+| --- | ---: | ---: | ---: | ---: |
+| Clock | 79 / 153 ms | 187 / 246 ms | 592 / 697 ms | 5 |
+| Calendar | 113 / 135 ms | 226 / 341 ms | 1,070 / 1,247 ms | 5 |
+
+Time starts at the loopback request with the model and voice warm.
+First PCM excludes the WAV header. First signal is the receipt
+of PCM with absolute amplitude at least 300 on the signed 16-bit
+scale. Neither marker measures a complete word or sound heard by
+a caller. With five runs the nearest-rank p95 is the maximum.
+The saved WAVs contain the decoded result of 8 kHz μ-law conversion.
+After resampling them for Vosk, the recognizer recovered twelve
+o'clock in all five clock clips, and Thursday, noon and two thirty
+in all five Calendar clips. It recovered Joe in three Calendar
+clips and heard “job” or “go” in the other two. The test cannot
+attribute those errors to synthesis, phone filtering or recognition.
+No listener ratings, real mic, carrier call, Hume media or spend.
+
+For replay, unpack the verified Windows archive in an ignored
+directory. A synthetic `generate --voice george` invocation prepares
+the public assets in a private `HF_HOME`. Copy the
+[pinned English config](https://github.com/kyutai-labs/pocket-tts/blob/v4.0.1/pocket_tts/config/english.yaml)
+and replace both weight paths and the tokenizer path with their
+local absolute file paths. Pass the local embedding to the probe.
+The probe binds an isolated server to loopback and stops its child
+when the run ends.
+
+```powershell
+.venv/Scripts/python.exe ops/probe_pocket_voice.py --exe $pocketExe --config $localEnglishConfig --voice $localGeorgeEmbedding --output .vance/pocket-tts-replay
+```
+
+The probe passed Ruff, formatting and compile checks. All 80 existing
+phone synthesis, interruption, render grading and endpoint tests passed.
+
+Next, compare Pocket and Kokoro in the same signed phone harness.
+Measure first intelligible word and cancellation with audio queued.
+Use matched listening clips to decide whether the voice earns a pilot
+trial. The standalone PCM measurements do not meet phone acceptance.
+
 ## Evaluate a local neural voice
 
 The isolated Windows test used the published Sherpa-ONNX Kokoro

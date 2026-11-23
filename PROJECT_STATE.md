@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — EVI architecture and Pocket TTS streaming
+
+- Hume's EVI 3 combined audio and text generation with parallel
+  reasoning. TADA is a separate Hume synthesis candidate. The
+  documented Llama 3.2 dependency is gated and returned 401 without
+  authentication. Moshi and PersonaPlex offer a full-duplex research
+  comparison, with current Windows hardware still untested for it.
+- A pinned Pocket TTS runtime streamed 10 synthetic replies through
+  local HTTP using public, cached assets. Clock and Calendar median
+  first signal was 187 and 226 ms. After phone-format conversion,
+  Vosk recovered both Calendar times in five of five and Joe in
+  three of five. No heard-audio or carrier test. Owner disabled, $0.
+- Next, run Pocket and Kokoro through the same signed phone harness,
+  grade first intelligible word, cancellation and contact read-back,
+  and compare matched clips with listeners.
+  [Research and reproducible probe](docs/hume-integration.md#reproduce-the-evi-experience).
+
 ## Active increment — neural phone playback and interruption
 
 - Kokoro George and SAPI each played through six signed loopback calls.
