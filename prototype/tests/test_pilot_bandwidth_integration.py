@@ -2631,6 +2631,193 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(tuple(suffix), ("cancelled", "status-no-longer-current"))
         self.assertEqual(mailbox.calls, before)
 
+    def calendar_notice_correction_fixture(self):
+        self.now = datetime.fromisoformat("2026-12-01T18:00:00+00:00").timestamp()
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        calendar = GoogleHTTP()
+        plan = {
+            "action": {
+                "name": "calendar.plan",
+                "arguments": {
+                    "operation": "calendar.create",
+                    "summary": "Rehearsal",
+                    "day": {"kind": "date", "value": "2026-12-04"},
+                    "start_time": "15:00",
+                    "end_time": "16:00",
+                },
+            },
+            "reply": "Proposed.",
+        }
+        self.pilot.reasoner = SimpleNamespace(respond=lambda **_: (plan, {}))
+        self.pilot.daily_model_calls = 1
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.local_token_store = tokens
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, tokens, session=calendar, clock=lambda: self.now
+        )
+
+        def drain(stop=lambda: False):
+            for _ in range(40):
+                before = len(self.payloads)
+                if stop() or not self.pilot.run_once():
+                    return
+                self.now += 11
+                for payload in self.payloads[before:]:
+                    part = self.store.task(payload["tag"])
+                    callback = self.terminal(part["id"], part["result"]["external_id"])
+                    self.assertEqual(self.post([callback, callback]), "200 OK")
+                    self.assertEqual(self.store.task(part["id"])["state"], "delivered")
+            self.fail("Calendar fixture did not drain")
+
+        def text(key, body, *, stop=lambda: False):
+            self.now += 1
+            request = self.event(body, key)
+            self.assertEqual(self.post([request, request]), "200 OK")
+            drain(stop)
+            return self.store.task(identity("owner", "conversation", key))
+
+        request = text(
+            "calendar-notice-request",
+            "Schedule Rehearsal on December 4, 2026 from 3 PM to 4 PM.",
+        )
+        self.pilot.reasoner = None
+        original = request["result"]["action"]
+        text(
+            "calendar-notice-approve-original",
+            f"APPROVE {original}",
+            stop=lambda: self.store.task(original)["state"] == "verified",
+        )
+        [event] = calendar.events.values()
+        self.assertEqual(event["start"]["dateTime"], "2026-12-04T15:00:00-06:00")
+        outgoing = self.store.task(identity("owner", "sms", original + ":reply:0"))
+        self.assertEqual(outgoing["state"], "waiting")
+        self.assertIn("Fri, Dec 4, 2026", outgoing["args"]["body"])
+        # Model a carrier delay for this result while leaving later reviews deliverable.
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now + 1200, outgoing["id"]))
+        correction = text(
+            "calendar-notice-correct",
+            f"REVISE {original}: Saturday December 5, 2026, same time.",
+        )
+        replacement = correction["result"]["action"]
+        proposed = self.store.task(replacement)
+        self.assertEqual(proposed["state"], "proposed")
+        self.assertIsNone(proposed["approved_until"])
+        self.assertEqual(proposed["args"]["arguments"]["event_id"], event["id"])
+        self.assertEqual(proposed["args"]["arguments"]["etag"], event["etag"])
+        return calendar, original, outgoing["id"], replacement, text, drain
+
+    def test_calendar_notice_retires_old_date_when_correction_verifies_during_oauth(self):
+        calendar, original, notice, replacement, text, drain = self.calendar_notice_correction_fixture()
+        text(
+            "calendar-notice-approve-correction",
+            f"APPROVE {replacement}",
+            stop=lambda: self.store.task(replacement)["state"] == "waiting",
+        )
+        self.assertTrue(self.pilot.run_once())  # Deliver the approval acknowledgment before the action.
+        update = self.store.claim(action_slots=1)
+        self.assertEqual(update["id"], replacement)
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now, notice))
+        waiting = self.store.claim(action_slots=0, active_action_accounts=("owner",))
+        self.assertEqual(waiting["id"], notice)
+
+        def verify_correction():
+            self.assertEqual(self.store.task(notice)["stage"], "issuing")
+            self.pilot._run_task(update)
+            self.assertEqual(self.store.task(replacement)["state"], "verified")
+
+        worker, session = self.configured_status_transport(verify_correction)
+        worker._run_task(waiting)
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL])
+        retired = self.store.task(notice)
+        self.assertEqual((retired["state"], retired["error"]), ("cancelled", "status-no-longer-current"))
+        before = len(self.payloads)
+        drain()
+        replies = self.payloads[before:]
+        self.assertTrue(replies)
+        self.assertIn("Sat, Dec 5, 2026", "".join(part["text"] for part in replies))
+        for part in replies:
+            saved = self.store.task(part["tag"])
+            self.assertEqual((saved["parent"], saved["state"]), (replacement, "delivered"))
+        self.assertEqual(self.store.task(original)["state"], "verified")
+        self.assertEqual((calendar.create_count, calendar.patch_count, len(calendar.events)), (1, 1, 1))
+        [event] = calendar.events.values()
+        self.assertEqual(event["start"]["dateTime"], "2026-12-05T15:00:00-06:00")
+
+    def test_calendar_notice_uses_last_verified_date_while_later_correction_is_pending(self):
+        calendar, _, notice, replacement, text, drain = self.calendar_notice_correction_fixture()
+        text(
+            "calendar-notice-approve-correction",
+            f"APPROVE {replacement}",
+            stop=lambda: self.store.task(replacement)["state"] == "verified",
+        )
+        current_notice = identity("owner", "sms", replacement + ":reply:0")
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now + 900, current_notice))
+        further = text(
+            "calendar-notice-further-draft",
+            f"REVISE {replacement}: Monday December 7, 2026, same time.",
+        )["result"]["action"]
+        self.assertEqual(self.store.task(further)["state"], "proposed")
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id IN (?,?)", (self.now, notice, current_notice))
+        before = len(self.payloads)
+        calls = list(calendar.calls)
+        drain()
+        replies = self.payloads[before:]
+        self.assertEqual(replies[0]["tag"], current_notice)
+        self.assertIn("Sat, Dec 5, 2026", "".join(part["text"] for part in replies))
+        self.assertEqual({self.store.task(part["tag"])["parent"] for part in replies}, {replacement})
+        self.assertEqual(self.store.task(notice)["state"], "cancelled")
+        self.assertEqual(self.store.task(further)["state"], "proposed")
+        self.assertEqual(calendar.calls, calls)
+        self.assertEqual((calendar.create_count, calendar.patch_count, len(calendar.events)), (1, 1, 1))
+
+    def test_calendar_notice_keeps_issued_prefix_and_retires_old_suffix_after_correction(self):
+        calendar, original, notice, replacement, text, drain = self.calendar_notice_correction_fixture()
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now, notice))
+            suffix = db.execute("SELECT id FROM tasks WHERE sms_previous=?", (notice,)).fetchone()[0]
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now + 1200, suffix))
+        self.assertTrue(self.pilot.run_once())
+        prefix = self.store.task(notice)
+        self.assertEqual(prefix["state"], "submitted")
+        self.assertEqual(self.payloads[-1]["tag"], notice)
+        text(
+            "calendar-notice-approve-correction",
+            f"APPROVE {replacement}",
+            stop=lambda: self.store.task(replacement)["state"] == "verified",
+        )
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now, suffix))
+        before = len(self.payloads)
+        drain()
+        replies = self.payloads[before:]
+        self.assertIn("Sat, Dec 5, 2026", "".join(part["text"] for part in replies))
+        self.assertEqual({self.store.task(part["tag"])["parent"] for part in replies}, {replacement})
+        remaining = self.store.task(suffix)
+        self.assertEqual((remaining["state"], remaining["error"]), ("cancelled", "status-no-longer-current"))
+        callback = self.terminal(notice, prefix["result"]["external_id"])
+        self.assertEqual(self.post([callback, callback]), "200 OK")
+        self.assertEqual(self.store.task(notice)["state"], "delivered")
+        self.assertEqual(self.store.task(original)["state"], "verified")
+        self.assertEqual((calendar.create_count, calendar.patch_count, len(calendar.events)), (1, 1, 1))
+
     def test_configured_status_retires_only_unsent_suffix_if_receipt_changes_during_oauth(self):
         target, original = self.status_batch()
         self.assertTrue(self.pilot.run_once())

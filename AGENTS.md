@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Calendar correction receipts in docs/receipt-grounded-replies.md.
+  A verified update of the same event retires pending old confirmation
+  text. The issued prefix keeps its receipt, and a pending proposal keeps
+  the last verified text eligible. Owner disabled, $0.
+
 - Latest folded Gmail subject evidence in docs/google-provider.md.
   Verification preserves the approved subject through header folding.
   Read-only recovery verifies the prior fixture without another send.

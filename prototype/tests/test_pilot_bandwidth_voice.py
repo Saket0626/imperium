@@ -1943,6 +1943,48 @@ class BandwidthVoiceTests(unittest.TestCase):
         )
         self.assertEqual(self.pilot.ingest_messages("owner", signed), "accepted")
 
+    def test_rcs_calendar_notice_uses_verified_replacement_on_original_route(self):
+        http, request = self.calendar_guest_voice_request()
+        texts = self.rcs_review_route()
+        arguments = self.model.plan["action"]["arguments"]
+        del arguments["attendees"], arguments["send_updates"]
+        self.rcs_text("native-delayed-calendar", request.replace(" and invite Joe.", "."))
+        self.drain()
+        (first,) = self.actions()
+        old = first["id"]
+        self.rcs_review_delivery(texts, 0)
+        self.now += 1
+        self.rcs_approve("native-approve-old-calendar", old)
+        self.drain(stop=lambda: self.store.task(old)["state"] == "verified")
+        notice = identity("owner", "sms", old + ":reply:0")
+        self.assertEqual(self.store.task(notice)["state"], "waiting")
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now + 1200, notice))
+        self.now += 1
+        self.rcs_text("native-correct-calendar", f"REVISE {old}: Friday December 4, 2026, same time.")
+        self.drain()
+        (_, correction) = self.actions()
+        replacement = correction["id"]
+        self.assertEqual(correction["state"], "proposed")
+        index = next(i for i, item in enumerate(texts) if "APPROVE " + replacement in item["text"])
+        self.rcs_review_delivery(texts, index)
+        self.now += 1
+        self.rcs_approve("native-approve-calendar-correction", replacement)
+        self.drain(stop=lambda: self.store.task(replacement)["state"] == "verified")
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now, notice))
+        receipt_index = len(texts)
+        self.drain()
+        self.assertEqual(len(texts[receipt_index:]), 1)
+        [reply] = texts[receipt_index:]
+        self.assertIn("Fri, Dec 4, 2026", reply["text"])
+        self.assertEqual(self.store.task(reply["tag"])["parent"], replacement)
+        self.assertEqual(self.store.task(notice)["state"], "cancelled")
+        self.rcs_review_delivery(texts, receipt_index)
+        self.assertEqual(self.store.task(reply["tag"])["state"], "delivered")
+        self.assertEqual(self.payloads, [])
+        self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 1, 1))
+
     def native_voice_search(self):
         self.model.plan = {
             "reply": "",

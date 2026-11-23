@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — retire old Calendar confirmation after a verified correction
+
+- Text dispatch checks whether a linked, later verified update changed
+  the same Calendar event. It retires obsolete pending text while keeping
+  the original action and any issued delivery evidence.
+- Signed SMS and RCS fixtures each kept one event after fresh approval
+  for its change. The OAuth fixture stopped before the old message POST.
+  A third unapproved date left the latest verified receipt eligible.
+- The final wheel passed 712 related tests. The four new fixtures
+  reproduced stale sends on the prior wheel.
+- Live handset and carrier checks remain open. Owner runtime disabled,
+  $0. See [Calendar receipt evidence](docs/receipt-grounded-replies.md#retire-an-old-calendar-confirmation-after-a-verified-correction).
+
 ## Active increment — verify folded Gmail subjects
 
 - Outbound subject verification accounts for the field separator on the

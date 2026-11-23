@@ -3071,6 +3071,10 @@ class Store:
         received = parse_provider_time(receipt.get("retrieved_at")) if isinstance(receipt, dict) else None
         if received is None or received > self.clock() + 1 or not receipt_matches({"args": args}, receipt):
             receipt = None
+        elif args["name"] in {"calendar.create", "calendar.update"} and self._calendar_notice_superseded(
+            db, task, receipt["data"], received
+        ):
+            return missing
         reply = render_receipt(
             args["name"],
             receipt,
@@ -3086,6 +3090,49 @@ class Store:
             return missing
         action |= {"args": args, "approval_binding": verified["approval_binding"]}
         return action, reply, part_ids, digest
+
+    def _calendar_notice_superseded(self, db, notice, event, retrieved_at):
+        """An exact verified correction makes a queued confirmation for the old event version stale."""
+        from .presence import current_db
+        from .revisions import receipt_matches
+
+        account_id, original = notice["account_id"], notice["parent"]
+        rows = db.execute(
+            "WITH RECURSIVE replacements(id) AS (SELECT :original UNION SELECT r.replacement_id "
+            "FROM action_revisions r JOIN replacements p ON r.target_id=p.id "
+            "WHERE r.account_id=:account AND r.epoch=:epoch "
+            "AND r.state='replacement-proposed' AND r.replacement_id IS NOT NULL) "
+            "SELECT t.id,t.args,t.result,t.action_digest FROM tasks t JOIN replacements p ON p.id=t.id "
+            "WHERE t.id!=:original AND t.account_id=:account AND t.epoch=:epoch "
+            "AND t.kind='action' AND t.state='verified'",
+            {"original": original, "account": account_id, "epoch": notice["epoch"]},
+        )
+        now = self.clock()
+        for row in rows:
+            try:
+                args, receipt = json.loads(row["args"]), json.loads(row["result"] or "null")
+            except (TypeError, ValueError):
+                continue
+            if (
+                not isinstance(args, dict)
+                or args.get("name") != "calendar.update"
+                or not isinstance(args.get("arguments"), dict)
+                or row["action_digest"] not in (None, _action_digest(account_id, row["id"], args))
+                or not isinstance(receipt, dict)
+                or not receipt_matches({"args": args}, receipt)
+            ):
+                continue
+            observed = parse_provider_time(receipt["retrieved_at"])
+            data = receipt["data"]
+            if (
+                observed is not None
+                and retrieved_at <= observed <= now + 1
+                and data["event_id"] == event["event_id"]
+                and data["calendar_id"] == event["calendar_id"]
+                and current_db(db, account_id, row["id"])
+            ):
+                return True
+        return False
 
     def _replace_stale_status_reply(
         self, db, task, row, origin, reply, digest, *, before_post, action_parts=None

@@ -1,5 +1,49 @@
 # Work status and actionless model replies
 
+## Retire an old Calendar confirmation after a verified correction
+
+The last text dispatch check follows saved corrections for the
+original Calendar action. A newer verified update for the same event
+and calendar retires the obsolete confirmation. The update keeps its
+own receipt and route. The original receipt remains in activity. A
+proposal by itself cannot retire the last verified confirmation.
+
+In a signed Bandwidth fixture the new time verified while the old
+confirmation was in OAuth. The old message request was withheld and
+the correction's own result reached the fixture route. A restart
+fixture with a third, unapproved date sent only the last verified
+date. Another fixture sent the first part of the old text before the
+correction. Its duplicate signed delivery callback still reconciled,
+and the stale unsent suffix was retired. An RCS fixture on the same
+shared dispatch code sent just the corrected receipt, with no SMS
+fallback. Each fixture had one original create, one approved update
+and one resulting event.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/gmail-folded-subject/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -q -k calendar_notice test_pilot_bandwidth_integration test_pilot_bandwidth_voice
+
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/calendar-correction-outbox
+$wheel = (Get-Item .vance/wheels/calendar-correction-outbox/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k calendar_notice -k verified_action_notice -k reconciled_action_notice test_pilot_bandwidth_integration test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_messages test_pilot_mac_messages test_pilot_sms_parts test_pilot_context_handoff test_pilot_service
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_receipts test_pilot_reply_evidence test_pilot_revisions test_pilot_calendar_plan test_pilot_privacy test_pilot_presence
+& $python -m unittest -q test_pilot_voice_service
+& $python -m unittest -q -k rcs_calendar_notice -k spoken_calendar_correction -k correct_approved_calendar_window -k stale_calendar_refresh -k voice_reconciliation test_pilot_bandwidth_voice
+```
+
+All four new fixtures reproduced the stale send on the prior wheel.
+The final wheel passed 712 related tests. Eleven focused checks passed
+three repeated packaged runs. Lint, formatting, targeted Store typing,
+compilation and dependency checks passed. All 160 wheel runtime files
+matched source. The private evidence index is
+`.vance/calendar-correction-outbox-evidence.json`. Owner runtime
+disabled, $0. The SMS and RCS evidence comes from local fixtures.
+
 ## Recheck ordinary Google write confirmations
 
 Before sending a Gmail or Calendar write confirmation, the outbox
