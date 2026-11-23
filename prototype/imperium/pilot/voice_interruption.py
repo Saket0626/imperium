@@ -9,6 +9,7 @@ import re
 
 VERSION = "vance-recognition-interruption-v1"
 FILLER = {"mm", "mmm", "mhm", "hm", "hmm", "hum", "uh", "um", "huh", "hmmhmm"}
+NASAL_BACKCHANNELS = {("mm",), ("mmm",), ("mhm",), ("mm", "him"), ("mm", "hm")}
 CONTROLS = {"wait", "stop", "pause", "actually", "no"}
 _CLOCK_HOURS = {
     word: str(hour)
@@ -245,6 +246,7 @@ class InterruptionGate:
         self.contaminated = False
         self.confirmed = False
         self._mixed_partial: tuple[str, ...] = ()
+        self._mixed_nasal_ack = False
 
     def offer(
         self,
@@ -263,6 +265,7 @@ class InterruptionGate:
             return None
         previous_partial = self._mixed_partial
         self._mixed_partial = tuple(tokens) if not final and playback_filtered and playback_mixed else ()
+        self._mixed_nasal_ack |= self._mixed_partial in NASAL_BACKCHANNELS
         # Some decoders spell a hum as two single letters. Without aligned
         # scores this isolated fragment is too ambiguous to interrupt playback.
         filler = is_backchannel(tokens) or (tokens == ["m", "m"] and len(word_confidences) != len(tokens))
@@ -305,6 +308,14 @@ class InterruptionGate:
             ):
                 return None
         if playback_mixed and not any(token in CONTROLS for token in tokens):
+            if (
+                final
+                and self._mixed_nasal_ack
+                and tuple(tokens[:-1]) in NASAL_BACKCHANNELS
+                and tuple(tokens) != previous_partial
+            ):
+                # The final score can be high even when a hum has acquired a new word.
+                return None
             short = len(tokens) < 3
             if short and not final:
                 # A finalized segment can precede more speech in this capture.

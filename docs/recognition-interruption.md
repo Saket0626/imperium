@@ -1,5 +1,76 @@
 # Recognition-confirmed local interruption
 
+## Keep a backchannel from starting or extending a pause
+
+The early hold already used after a nasal acknowledgment now uses the
+phone media clock. Its voiced samples have to be fresh, arrive from after
+playback resumed, and show no match from the playback echo filter. The
+quiet timer follows the last observed source audio. A packet arriving
+after that timer expires cannot revive the hold. During the hold the host
+keeps unsent reply audio in order and resumes from that position.
+Recognition still controls the carrier clear and caller-turn admission.
+
+A separate signed replay exposed a false clear in ordinary playback with
+returned audio. Vosk offered “mmm,” then “mmm have,” and finalized
+“mmm ohio” on the synthetic “mm-hm.” The new check keeps a known nasal
+acknowledgment from clearing the reply when a lone added word changes on
+finalization in a mixed capture. A stable extra word can still qualify
+through the existing confidence check. Explicit interruption commands
+keep their existing path. The check is scoped to one capture.
+
+The earlier wheel started the reversible hold on late audio, audio from
+before playback, and a residual already matched by the echo filter. It
+also extended an expired hold. The updated tests reject those inputs,
+pause on fresh continuation and resume without moving audio bytes. The
+earlier gate cleared the revised nasal acknowledgment even with an
+imprecise lone word. The updated tests preserve an explicit “wait” and a
+stable, confident continuation.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-backchannel-evidence
+$prior = (Get-Item .vance/wheels/post-review-model-context/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/phone-backchannel-evidence/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$heldout = @('--model','.vance/assets/vosk-model-small-en-us-0.15','--activity','.vance/assets/silero-vad-066409f/silero_vad.onnx','--waveforms','.vance/interruption-baseline-waveforms.json','--return-echo')
+$continuation = @('--model','.vance/assets/vosk-model-small-en-us-0.15','--waveforms','.vance/interruption-baseline-waveforms.json','--during-render','--finish-reply','--case','backchannel','--case','correction','--backchannel-gap','600','--backchannel-impulse')
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q -k yield_uses_fresh_audio -k mixed_nasal_acknowledgment test_pilot_bandwidth_voice.BandwidthVoiceTests test_pilot_voice_interruption
+& $python .vance/probe-ordinary-phone-pause-heldout.py @heldout
+& $python ops/probe_bandwidth_interruptions.py @continuation
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python .vance/probe-ordinary-phone-pause-heldout.py @heldout --repeat 2
+& $python ops/probe_bandwidth_interruptions.py @continuation
+& $python ops/probe_phone_work_conversation.py --source wheel --model .vance/assets/vosk-model-small-en-us-0.15 --analysis off --grade-openings --progress-audio-ms 1400
+& $python -m unittest -q -k backchannel -k echo -k streamed_correction -k streamed_calendar -k mounted_keypad test_pilot_bandwidth_voice.BandwidthVoiceTests
+& $python -m unittest -q test_pilot_privacy test_pilot_company_controls test_pilot_context_handoff test_pilot_voice_service test_pilot_local_voice
+& $python -m unittest -q test_pilot_voice_interruption test_pilot_phone_echo test_pilot_recognition_worker test_pilot_voice_endpoint test_pilot_voice_capture test_pilot_voice_analysis
+```
+
+The held-out signed replay counted one false clear among three controls on
+the previous wheel. Two updated repetitions completed the entire reply
+on all six acknowledgment controls. All four intentional interruptions
+cleared and reached the journal once. Caller and rendered-reply hashes
+matched. Both builds paused for the 600 ms backchannel-to-Friday sequence
+and kept it one turn. The isolated impulse completed playback. Both builds
+admitted the standalone correction during synthesis without a carrier
+clear, which the harness counted as a miss.
+
+The separate Calendar call made two clears, wrote one exact Friday event
+from 3 to 4 p.m. Central, and produced matching fixture text. The receiver
+recognized four completed reply openings. The interrupted original review
+still lacks a complete opening grade.
+
+All 358 related packaged tests passed, including 24 signed voice cases.
+The four focused tests passed three repeats. Lint, formatting, targeted
+typing, compilation and dependencies passed. All 160 runtime files
+matched source. The local reports are `.vance/fresh-phone-heldout-*` and
+`.vance/phone-backchannel-*-final.json`. Protected owner files and the
+journal matched their hashes. Owner runtime disabled, $0. The 300 ms
+target and physical handset playback remain open. The next during-render
+replay should distinguish the original reply bytes from the new turn's
+reply when grading a stop before submission.
+
 ## Ask for fresh words on a weak correction after playback
 
 The streaming phone path checks aligned recognition scores on an

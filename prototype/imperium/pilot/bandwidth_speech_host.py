@@ -37,6 +37,7 @@ from .store import (
 from .voice_endpoint import EndpointPolicy
 from .voice_interruption import (
     InterruptionGate,
+    NASAL_BACKCHANNELS,
     SegmentOpening,
     bare_clock,
     echo_prefix,
@@ -80,7 +81,6 @@ _BACKCHANNEL_CONTINUATION_GRACE = 1.85
 _BACKCHANNEL_QUIET_SAMPLES = 16000 * 480 // 1000
 _BACKCHANNEL_STABILITY_SAMPLES = 1600
 _CONTINUATION_PAUSE_SAMPLES = 16000 * 100 // 1000
-_NASAL_BACKCHANNELS = {("mm",), ("mmm",), ("mhm",), ("mm", "him"), ("mm", "hm")}
 _BACKCHANNEL_YIELD_WINDOW = 1.0
 _BACKCHANNEL_YIELD_SPEECH = 16000 * 80 // 1000
 _BACKCHANNEL_YIELD_QUIET = 0.26
@@ -225,7 +225,7 @@ class _Capture:
         return (
             not self.playback_filtered
             and not self.gate.contaminated
-            and tuple(words(self.endpoint.text)) in _NASAL_BACKCHANNELS
+            and tuple(words(self.endpoint.text)) in NASAL_BACKCHANNELS
         )
 
     def endpoint_patience(self):
@@ -257,14 +257,22 @@ class _PlaybackYield:
     paused_at: float | None = None
     last_voice_at: float = 0.0
 
-    def observe(self, voiced, samples, now):
-        if self.paused_at is None and now >= self.armed_until:
+    def observe(self, frame, voiced, now):
+        if (self.paused_at is None and now >= self.armed_until) or (
+            self.paused_at is not None and not self.holding(now)
+        ):
             return False
-        if not voiced:
+        # Use the media clock so replayed packets cannot start or extend the pause.
+        media_end = frame.captured_at + frame.duration
+        if (
+            not voiced
+            or not -_BACKCHANNEL_YIELD_QUIET < now - media_end < _BACKCHANNEL_YIELD_QUIET
+            or media_end <= self.armed_until - _BACKCHANNEL_YIELD_WINDOW
+        ):
             self.voiced_samples = 0
             return False
-        self.last_voice_at = now
-        self.voiced_samples += samples
+        self.last_voice_at = min(now, media_end)
+        self.voiced_samples += frame.samples
         if self.paused_at is None and self.voiced_samples >= _BACKCHANNEL_YIELD_SPEECH:
             self.paused_at = now
             return True
@@ -567,7 +575,8 @@ class _Call:
         self.received_frames += 1
         self.max_media_lag_ms = max(self.max_media_lag_ms, (now - frame.captured_at - frame.duration) * 1000)
         cleaned = self.echo.reduce(frame, now)
-        if cleaned is not frame:
+        filtered = cleaned is not frame
+        if filtered:
             self.last_filtered_sample = frame.start_sample + frame.samples
             frame = cleaned
         # Sample-weighted RMS over carrier frames. This is an initial lab
@@ -579,7 +588,7 @@ class _Call:
         if (
             self.playback_yield is not None
             and self.playback
-            and self.playback_yield.observe(voiced, frame.samples, time.monotonic())
+            and self.playback_yield.observe(frame, voiced and not filtered, time.monotonic())
         ):
             self.metrics["yielded_after_backchannel"] = True
         capture = self.capture

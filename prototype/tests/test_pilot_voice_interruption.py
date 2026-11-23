@@ -66,6 +66,20 @@ class RecognitionGateTests(unittest.TestCase):
         self.assertIsNotNone(gate.offer("M M actually Friday", final=True))
         self.assertIsNotNone(InterruptionGate().offer("M M", final=True, word_confidences=(0.98, 0.97)))
 
+    def test_mixed_nasal_acknowledgment_does_not_clear_on_a_revised_lone_word(self):
+        mixed = {"playback_filtered": True, "playback_mixed": True}
+        for partial, final, expected in (
+            ("mmm have", "mmm Ohio", False),
+            ("mmm Friday", "mmm Friday", True),
+            ("mmm have", "mmm wait", True),
+        ):
+            with self.subTest(final=final):
+                gate = InterruptionGate()
+                self.assertIsNone(gate.offer("mmm", **mixed))
+                self.assertIsNone(gate.offer(partial, **mixed))
+                decision = gate.offer(final, final=True, word_confidences=(0.96, 0.93), **mixed)
+                self.assertEqual(decision is not None, expected)
+
     def test_a_final_distinct_mixed_tail_requests_a_repeat_after_echo(self):
         context = {
             "reply": "We can talk for a while or leave a little quiet.",

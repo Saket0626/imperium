@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest backchannel evidence in docs/recognition-interruption.md. An
+  early hold uses fresh media after playback and excludes matched echo.
+  Mixed nasal acknowledgments need corroboration for a revised final word.
+  Owner disabled, $0.
+
 - Latest local call device evidence in docs/speech-pipeline-timing.md.
   Use the tracked CPU/Vulkan replay to grade complete received words and
   the exact Calendar receipt. Owner disabled, $0.

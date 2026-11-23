@@ -3975,12 +3975,17 @@ class BandwidthVoiceTests(unittest.TestCase):
             )
             call._submit_audio(10.0)
         hold = call.playback_yield = _PlaybackYield(11.0)
-        self.assertFalse(hold.observe(True, 320, 10.05))
-        self.assertFalse(hold.observe(False, 320, 10.07))
+        binding = TurnBinding("fixture", "owner", "call", 1)
+
+        def observe(voiced, now):
+            return hold.observe(PcmFrame(binding, 0, now - 0.02, bytes(640)), voiced, now)
+
+        self.assertFalse(observe(True, 10.05))
+        self.assertFalse(observe(False, 10.07))
         self.assertFalse(hold.holding(10.07))
         for now in (10.10, 10.12, 10.14):
-            self.assertFalse(hold.observe(True, 320, now))
-        self.assertTrue(hold.observe(True, 320, 10.16))
+            self.assertFalse(observe(True, now))
+        self.assertTrue(observe(True, 10.16))
         call._submit_audio(10.17)
         self.assertEqual(issued, [(3, b"x" * 320)])
         with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.43):
@@ -3992,12 +3997,51 @@ class BandwidthVoiceTests(unittest.TestCase):
         from imperium.pilot.bandwidth_speech_host import _PlaybackYield
 
         hold = _PlaybackYield(11.0)
-        self.assertTrue(hold.observe(True, 1280, 10.1))
-        hold.observe(True, 1280, 10.94)
+        binding = TurnBinding("fixture", "owner", "call", 1)
+        self.assertTrue(hold.observe(PcmFrame(binding, 0, 10.02, bytes(2560)), True, 10.10))
+        for now in (10.30, 10.50, 10.70, 10.90, 10.94):
+            hold.observe(PcmFrame(binding, 0, now - 0.08, bytes(2560)), True, now)
         self.assertTrue(hold.holding(10.94))
-        hold.observe(True, 1280, 10.96)
+        hold.observe(PcmFrame(binding, 0, 10.88, bytes(2560)), True, 10.96)
         self.assertFalse(hold.holding(10.96))
-        self.assertFalse(_PlaybackYield(11.0).observe(True, 1280, 11.01))
+        self.assertFalse(_PlaybackYield(11.0).observe(PcmFrame(binding, 0, 10.93, bytes(2560)), True, 11.01))
+
+    def test_post_backchannel_yield_uses_fresh_audio_without_matched_return(self):
+        from dataclasses import replace
+        from imperium.pilot.bandwidth_speech_host import _PlaybackYield
+
+        binding = TurnBinding("fixture", "owner", "call", 1)
+        for condition in ("late-packets", "before-playback", "filtered-return", "fresh-caller"):
+            with self.subTest(condition=condition):
+                call = object.__new__(_Call)
+                call.playback = b"remaining-reply"
+                call.playback_yield = _PlaybackYield(11.0)
+                call.received_frames = call.max_media_lag_ms = 0
+                call.echo = SimpleNamespace(
+                    reduce=lambda frame, now: replace(frame) if condition == "filtered-return" else frame
+                )
+                call.recovery = None
+                call.capture = SimpleNamespace(finishing_at=10.0, cleared_echo_until=0.0)
+                call._remember = lambda frame: None
+                call.metrics = {}
+                for index in range(4):
+                    captured = (9.87 if condition == "before-playback" else 10.02) + index * 0.02
+                    frame = PcmFrame(binding, index * 320, captured, struct.pack("<320h", *((800,) * 320)))
+                    delay = {"late-packets": 0.40, "before-playback": 0.20}.get(condition, 0.02)
+                    received = captured + delay
+                    with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=received):
+                        call.receive(frame)
+                self.assertEqual(call.playback, b"remaining-reply")
+                self.assertEqual(
+                    bool(call.metrics.get("yielded_after_backchannel")), condition == "fresh-caller"
+                )
+                if condition == "fresh-caller":
+                    assert call.playback_yield is not None
+                    self.assertTrue(call.playback_yield.holding(10.11))
+                    with patch("imperium.pilot.bandwidth_speech_host.time.monotonic", return_value=10.4):
+                        call.receive(frame)
+                        call.receive(replace(frame, captured_at=10.38))
+                    self.assertFalse(call.playback_yield.holding(10.4))
 
     def test_hesitation_and_possible_echo_keep_the_normal_hold(self):
         capture = _Capture("fixture", 0, 0, (), 0, 0, 0, 6400, 0.4, True, "")

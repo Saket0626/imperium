@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — keep backchannels from interrupting playback
+
+- The early continuation pause uses fresh media from after playback
+  resumed. Matched echo and packets captured earlier cannot start the
+  hold, and expired holds cannot restart. Recognition still owns clears.
+- The prior signed fixture cleared on “mm-hm” after Vosk revised one word.
+  Two updated repeats completed all six acknowledgment controls and kept
+  four genuine interrupts. A separate fixture booked one exact Friday
+  event and produced matching text.
+- All 358 related packaged tests passed. Owner runtime disabled, $0.
+  During-render grading, physical playback and live handset acceptance
+  remain open. See [interruption evidence](docs/recognition-interruption.md#keep-a-backchannel-from-starting-or-extending-a-pause).
+
 ## Active increment — grade the first complete word in a local call
 
 - The tracked CPU/Vulkan replay uses matched signed 8 kHz input,
