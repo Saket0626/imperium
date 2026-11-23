@@ -570,7 +570,7 @@ def _render_bound(db, task, account, current, now, channel):
 
 
 def capture_followup(store, db, account, event_id):
-    """Bind scheduling to one active action, even when the answer is a clarification."""
+    """Keep a short status question tied to the owner's visible work at intake."""
     try:
         current = _owner_turn(db, account, event_id, include_company=True)
     except ProviderError as error:
@@ -580,8 +580,10 @@ def capture_followup(store, db, account, event_id):
     if current["company_context"] is not None:
         return {}
     plausible, changed = _linked_status_tasks(db, account, current)
-    if changed:
+    if changed or not plausible:
         return {}
+    if len(plausible) == 1:
+        return {"status_target": plausible[0]["id"], "status_followup": "bound"}
     now = store.clock()
     running = [
         task["id"]
@@ -590,9 +592,12 @@ def capture_followup(store, db, account, event_id):
         and task["lease"]
         and min(task["lease_until"] or 0, task["expires"]) > now
     ]
-    if len(running) != 1:
-        return {}
-    return {"status_target": running[0], "status_followup": "ambiguous" if len(plausible) > 1 else "bound"}
+    # A sole live lease can schedule the clarification during work, without
+    # selecting that action as the answer to an ambiguous question.
+    capture = {"status_followup": "ambiguous"}
+    if len(running) == 1:
+        capture["status_target"] = running[0]
+    return capture
 
 
 def _home_reference(text):

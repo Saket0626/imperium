@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — answer status when the result text failed
+
+- Short SMS and native text status follow-ups bind a single visible task
+  at intake, including verified and uncertain work. Several possible tasks
+  prompt a clarification. A later request cannot retarget an earlier question.
+- Signed Bandwidth fixtures rejected the original result text and then
+  delivered a receipt-grounded answer after journal reopen without the
+  model. Each fixture mailbox held one exact send, and the status request
+  made zero connector calls. Two signed RCS replays used a saved voice task.
+- The wheel passed 695 tests. Owner disabled, $0. The saved outbound 403
+  still gates live handset acceptance. See [follow-up evidence](docs/current-work-status.md#answer-a-short-status-text-after-a-result-reply-fails).
+
 ## Active increment — keep home drafts across acknowledgment loss
 
 - Authenticated `HOME QUEUE` saves the exact draft with the inbound

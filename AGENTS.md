@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest text status recovery evidence in docs/current-work-status.md.
+  Short status follow-ups use the saved task after work has ended, with
+  the same context and revision checks. Ambiguity asks for clarification.
+  SMS and RCS fixtures passed. The existing 403 remains open. Owner disabled, $0.
+
 - Latest Home draft intake evidence in docs/home-link-recovery.md.
   A valid private text saves its draft with the inbound receipt before the
   reply worker runs. Link loss or reply expiration leaves the draft local.

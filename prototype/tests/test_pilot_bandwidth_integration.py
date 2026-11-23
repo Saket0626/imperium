@@ -1367,6 +1367,128 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertNotIn(other, self.payloads[0]["text"])
         self.assertEqual(self.store.task(active)["state"], "running")
         self.assertEqual(self.store.task(other)["state"], "proposed")
+        self.assertTrue(self.store.finish(work, "uncertain"))
+        self.now += 11
+        self.assertEqual(self.post([self.event("Any update?", "ambiguous-no-lease")]), "200 OK")
+        later = identity("owner", "conversation", "ambiguous-no-lease")
+        while self.pilot.run_once():
+            self.now += 11
+        self.assertNotIn("status_target", self.store.task(later)["args"])
+        self.assertEqual(
+            self.store.task(later)["result"]["presentation"]["work_status"]["resolution"], "ambiguous"
+        )
+        self.assertEqual(len(self.payloads), 2)
+        self.assertIn("Which task", self.payloads[-1]["text"])
+
+    def test_followup_recovers_verified_send_after_a_failed_text_result_without_model(self):
+        self.check_followup_after_failed_text_result("verified")
+
+    def test_followup_preserves_uncertainty_after_a_failed_text_result_without_model(self):
+        self.check_followup_after_failed_text_result("uncertain")
+
+    def check_followup_after_failed_text_result(self, expected_state):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        self.pilot.capabilities.update(CAPABILITIES)
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        mailbox = GoogleHTTP()
+        mailbox.fail_verify = expected_state == "uncertain"
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, tokens, session=mailbox, clock=lambda: self.now
+        )
+        payload = {"to": "recap@example.test", "subject": "Exact follow-up", "body": "The reviewed text."}
+        source = self.event("Draft this recap for recap@example.test.", "recap-request")
+        self.assertEqual(self.post([source]), "200 OK")
+        self.assertTrue(self.store.finish(self.store.claim(), "verified"))
+        action = self.store.propose_from_channel(
+            "owner", "recap-request", "gmail.send", payload, current=lambda: True
+        )
+        with self.store.db() as db:
+            link_action(db, "owner", "recap-request", action)
+
+        while self.pilot.run_once():
+            self.now += 11
+        for outbound in self.payloads:
+            queued = self.store.task(outbound["tag"])
+            self.assertEqual(queued["sms_review_action"], action)
+            delivered = self.terminal(queued["id"], queued["result"]["external_id"])
+            self.assertEqual(self.post([delivered]), "200 OK")
+        self.now += 1
+        approval = self.event("APPROVE " + action, "recap-approval")
+        self.assertEqual(self.post([approval, approval]), "200 OK")
+        for _ in range(15):
+            if self.store.task(action)["state"] == expected_state:
+                break
+            self.assertTrue(self.pilot.run_once())
+            self.now += 11
+        self.assertEqual(self.store.task(action)["state"], expected_state)
+        self.assertEqual(mailbox.send_count, 1)
+        sent = mailbox.parsed("sent1")
+        self.assertEqual(str(sent["To"]), payload["to"])
+        self.assertEqual(str(sent["Subject"]), payload["subject"])
+        self.assertEqual(sent.get_content().rstrip("\r\n"), payload["body"])
+        calls = list(mailbox.calls)
+        normal_client = self.adapter.client
+        denied_transport = self.transport(403)
+        notice = self.store.claim()
+        self.assertEqual(notice["parent"], action)
+        self.pilot._run_task(notice)
+        self.assertEqual(self.store.task(notice["id"])["state"], "failed")
+        self.assertEqual(len(denied_transport.calls), 2)
+        self.adapter.client = normal_client
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+
+        question = self.event("Did it go through?", "recap-status")
+        self.assertEqual(self.post([question, question]), "200 OK")
+        query_id = identity("owner", "conversation", "recap-status")
+        self.assertIsNone(self.pilot.reasoner)
+        self.assertEqual(self.store.task(query_id)["args"]["status_target"], action)
+        later = self.event("Review an unrelated Calendar event.", "later-work")
+        self.assertEqual(self.post([later]), "200 OK")
+        later_action = self.store.enqueue(
+            "owner", "action", {"name": "calendar.create", "arguments": {}}, "later-work", state="proposed"
+        )
+        with self.store.db() as db:
+            link_action(db, "owner", "later-work", later_action)
+            db.execute(
+                "UPDATE tasks SET due=? WHERE id=?",
+                (self.now + 600, identity("owner", "conversation", "later-work")),
+            )
+        payload_offset = len(self.payloads)
+        while self.pilot.run_once():
+            self.now += 11
+        result = self.store.task(query_id)["result"]
+        evidence = result["presentation"]["work_status"]
+        self.assertEqual((evidence["task_id"], evidence["state"]), (action, expected_state))
+        if expected_state == "verified":
+            expected_text = "Confirmed in Gmail's Sent folder"
+            self.assertIn("recipient delivery is unconfirmed", result["reply"])
+        else:
+            expected_text = "reconcile before retrying"
+            self.assertNotIn("I sent your email", result["reply"])
+        self.assertIn(expected_text, result["reply"])
+        delivered_status = []
+        for outbound in self.payloads[payload_offset:]:
+            queued = self.store.task(outbound["tag"])
+            self.assertEqual(queued["parent"], query_id)
+            delivered = self.terminal(queued["id"], queued["result"]["external_id"])
+            self.assertEqual(self.post([delivered]), "200 OK")
+            self.assertEqual(self.store.task(queued["id"])["state"], "delivered")
+            delivered_status.append(re.sub(r"^\(\d+/\d+\)\s+", "", outbound["text"]).strip())
+        self.assertIn(expected_text, " ".join(delivered_status))
+        self.assertEqual(mailbox.calls, calls)
+        self.assertEqual(self.store.task(later_action)["state"], "proposed")
 
     def test_followup_does_not_bind_old_normal_context_or_compound_text(self):
         self.store.receive("owner", "link", self.store.begin_link("owner"))

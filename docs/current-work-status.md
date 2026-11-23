@@ -1,5 +1,59 @@
 # Current work status across text and voice
 
+## Answer a short status text after a result reply fails
+
+The short text follow-ups already recognized at intake now bind to one
+visible, recently linked task in the same context regardless of its state.
+The answer reads the current saved record for that task. If several tasks
+could fit, VANCE asks which one. A sole running lease may let that
+clarification run sooner. Questions without matching work stay on the
+ordinary conversational path. A later task cannot take over an earlier
+question, and the existing revision, epoch and privacy checks still apply.
+
+The signed Bandwidth fixture approved one exact Gmail message and injected
+HTTP 403 on its first result text. It reopened the journal and processed
+“Did it go through?” with the model unavailable. With a verified Gmail
+receipt, the new text named the Sent-folder confirmation and kept
+recipient delivery unconfirmed. With a failed verification read, the
+message reported uncertainty and pointed to reconciliation. Independent
+inspection of the fixture mailbox found one exact email in each case.
+The status lookup made zero additional Gmail requests. A later Calendar
+proposal stayed unapproved.
+Both new cases and the ambiguity case without an active lease failed on
+the previous wheel.
+
+Two configured RCS replays per build used a seeded result tied to an
+authenticated local voice turn. The prior build returned a model-usage
+fallback. The updated build sent the saved result over fixture RCS and
+accepted the matching signed delivery callback once. It made zero
+connector calls. These replays used fixture transport and receipts.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/handset-saved-followup
+$prior = (Get-Item .vance/wheels/home-draft-intake/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/handset-saved-followup/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+foreach ($arm in @('prior','updated')) {
+    $build = if ($arm -eq 'prior') { $prior } else { $wheel }
+    $env:PYTHONPATH = "$build;prototype/tests;ops"
+    & $python -u .vance/probe-handset-saved-followup-rcs.py $arm ".vance/NEW-handset-followup-rcs-$arm.json"
+}
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k failed_text_result -k ambiguous_followup -k followup_does_not_bind test_pilot_bandwidth_integration
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_bandwidth test_pilot_service test_pilot_sms_parts test_pilot_profiles test_pilot_profile_threads test_pilot_reply_evidence test_pilot_status_benchmark test_pilot_number_verification
+& $python -m unittest -q test_pilot_rbm_runtime test_pilot_rbm test_pilot_messages test_pilot_revisions test_pilot_context_handoff test_pilot_privacy test_pilot_presence test_pilot_google test_pilot_google_review test_pilot_voice_service test_pilot_adversarial
+& $python -m unittest -q -k status -k google_disconnect test_pilot_bandwidth_voice
+```
+
+The package passed 695 tests, including 12 selected streaming phone
+cases. Four focused cases passed four packaged runs. All 160 packaged
+runtime files matched source. Ruff, targeted typing, compilation and
+dependency checks passed. The local evidence index is
+`.vance/handset-saved-followup-evidence.json`. The live Bandwidth send
+still needs provider clearance for the saved 403. The owner runtime
+stayed disabled and spending was $0.
+
 The [catalog comparison](catalog-layout-comparison.md) captured a Calendar reply
 that repeated a busy interval after its saved receipt had been cleared and the
 task had become uncertain. The reply cited an earlier availability check in
