@@ -7,6 +7,7 @@ authorize work. Reconnection has no executor or retry loop.
 
 import json
 import re
+import sqlite3
 import time
 
 from . import company_guide
@@ -128,7 +129,7 @@ INSTRUCTION = (
 )
 
 
-def _retire_unsent_home_review(pilot, db, account_id, draft):
+def _retire_unsent_home_review(store, db, account_id, draft, *, token_store):
     """Retire the exact review using its deadline or proof from the connector."""
     task_id = draft["review_id"]
     saved = db.execute(
@@ -157,9 +158,7 @@ def _retire_unsent_home_review(pilot, db, account_id, draft):
             and error in {"home-link-interrupted", "google-write-not-submitted"}
         ):
             return True
-        if expired or (
-            state in {"proposed", "waiting", "running"} and saved["expires"] <= pilot.store.clock()
-        ):
+        if expired or (state in {"proposed", "waiting", "running"} and saved["expires"] <= store.clock()):
             state, error, proof = "failed", "expired", "task-expired-before-issuing"
         elif state == "proposed" and not home_review_context_current(db, account_id, task_id):
             state = "cancelled"
@@ -167,18 +166,20 @@ def _retire_unsent_home_review(pilot, db, account_id, draft):
         else:
             return False
     elif stage == "issuing" and state in {"failed", "uncertain"}:
-        tokens = pilot.local_token_store
-        if tokens is None:
+        if token_store is None:
             return False
-        connection = tokens.status(account_id)
-        if not connection["connected"] or not tokens.write_not_submitted(
+        try:
+            connection = token_store.status(account_id, timeout=0)
+        except sqlite3.OperationalError:
+            return False
+        if not connection["connected"] or not token_store.write_not_submitted(
             account_id, task_id, args["name"], args["arguments"], connection["subject"]
         ):
             return False
         state, error, proof = "cancelled", "google-write-not-submitted", "google-final-request-refused"
     else:
         return False
-    pilot.store._cancel(db, account_id, task_id)
+    store._cancel(db, account_id, task_id)
     db.execute(
         "UPDATE tasks SET state=?,stage='ready',approved_until=NULL,lease=NULL,lease_until=NULL,"
         "error=? WHERE id=? AND account_id=?",
@@ -187,7 +188,7 @@ def _retire_unsent_home_review(pilot, db, account_id, draft):
     db.execute("UPDATE home_drafts SET state='review-required' WHERE id=?", (draft["id"],))
     db.execute(
         "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'not-dispatched',?,?)",
-        (account_id, task_id, encode({"proof": proof}), pilot.store.clock()),
+        (account_id, task_id, encode({"proof": proof}), store.clock()),
     )
     return True
 
@@ -270,6 +271,15 @@ def recover_home_link(store, *, local_account: str | None = None, token_store=No
                     "VALUES(?,?,'home-write-rejection-recovered',?,?)",
                     [(account_id, action_id, encode({"http_status": 429}), now) for action_id in rejected],
                 )
+                unsent = token_store.unsent_operation_ids(account_id, ids)
+                if unsent:
+                    drafts = db.execute(
+                        "SELECT d.* FROM home_drafts d JOIN accounts a ON a.id=d.account_id AND a.epoch=d.epoch "
+                        "WHERE d.account_id=? AND d.review_id IN (SELECT value FROM json_each(?))",
+                        (account_id, encode(sorted(unsent))),
+                    ).fetchall()
+                    for draft in drafts:
+                        _retire_unsent_home_review(store, db, account_id, draft, token_store=token_store)
         links = db.execute(
             "SELECT s.account_id,s.generation,s.enabled FROM company_state s "
             f"WHERE s.link='online' AND s.account_id IN ({accounts})",
@@ -1243,7 +1253,9 @@ def respond(
                     "Account permission changed after this draft. Queue a new exact draft before review.",
                     None,
                 )
-            if draft["review_id"] and not _retire_unsent_home_review(pilot, db, account_id, draft):
+            if draft["review_id"] and not _retire_unsent_home_review(
+                store, db, account_id, draft, token_store=pilot.local_token_store
+            ):
                 return (
                     f"This draft already has task {draft['review_id']}. Check its status in activity.",
                     None,
@@ -1281,7 +1293,9 @@ def respond(
             ).fetchall()
             for conflict in conflicts:
                 # An older epoch can supply evidence, since the new draft and approval use the current epoch.
-                if _retire_unsent_home_review(pilot, db, account_id, conflict):
+                if _retire_unsent_home_review(
+                    store, db, account_id, conflict, token_store=pilot.local_token_store
+                ):
                     continue
                 if conflict["task_state"] == "uncertain" or conflict["task_stage"] == "issuing":
                     return (

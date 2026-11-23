@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — recover a home send that stopped before dispatch
+
+- The worker can settle a previously interrupted home send when the
+  encrypted journal proves the same operation and payload stopped before
+  dispatch. `HOME STATUS` says the draft is saved and needs a fresh review.
+- The previous worker left this outcome uncertain after actual process
+  exit and a detached torn-WAL replay. The updated worker recovered it.
+  Reconnect sent nothing. One exact fixture send followed a new approval.
+  All 579 packaged checks passed. Owner runtime disabled, $0. Physical
+  outage and participant gates stay open.
+  [Recovery evidence](docs/company-offline-analogs.md#recover-proof-that-a-home-message-stopped-before-dispatch).
+
 ## Active increment — bind queued Google read replies to their receipts
 
 - The last SMS and native text dispatch check now includes Gmail and

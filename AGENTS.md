@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest home-draft recovery evidence in docs/company-offline-analogs.md.
+  Recover a terminal no-submit record only for the exact draft, current
+  epoch and connected Google identity. Reconnect still requires a fresh
+  exact review and approval. Keep possibly issued writes uncertain.
+
 - Latest queued Google read evidence in docs/receipt-grounded-replies.md.
   Bind new result parts to their saved receipt. Recheck at final dispatch,
   preserve issued delivery evidence and clear derived fingerprints on

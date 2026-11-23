@@ -978,6 +978,96 @@ os._exit(23)
         self.assertEqual((sent["To"], sent["Subject"]), (PAYLOAD["to"], PAYLOAD["subject"]))
         self.assertEqual(sent.get_content().rstrip("\r\n"), PAYLOAD["body"])
 
+    def test_restart_recovers_definite_no_send_after_a_torn_task_update(self):
+        tokens = google.EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+                "scopes": list(google.SCOPES),
+                "expires_at": self.now + 7 * 86400,
+            },
+        )
+        mailbox = GoogleHTTP()
+        self.pilot.connector = lambda account: google.GoogleConnector(
+            account, self.pilot.local_token_store, session=mailbox, clock=lambda: self.now
+        )
+        self.pilot.local_token_store = tokens
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        original = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+        self.assertTrue(self.store.approve("owner", original))
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms'", (self.now + 600,))
+        deadline = self.store.require_action_deadline
+
+        def expire_at_final_guard(task, **kwargs):
+            if kwargs.get("after_reservation"):
+                self.now = task["expires"] + 1
+            return deadline(task, **kwargs)
+
+        def finish_attempt():
+            with patch.object(self.store, "require_action_deadline", side_effect=expire_at_final_guard):
+                self.assertTrue(self.pilot.run_once())
+            self.assertTrue(
+                tokens.write_not_submitted("owner", original, "gmail.send", PAYLOAD, "fixture-owner")
+            )
+            self.assertEqual(mailbox.calls, [])
+
+        self.reopen_with_torn_commit(finish_attempt)
+        interrupted = self.store.task(original)
+        self.assertEqual((interrupted["stage"], interrupted["state"]), ("issuing", "running"))
+        self.now += 30
+        with patch.object(tokens, "status", side_effect=sqlite3.OperationalError("database is locked")):
+            self.restart_worker()
+        self.assertEqual(self.store.task(original)["state"], "uncertain")
+        connection = tokens.status("owner")
+        with patch.object(tokens, "status", return_value=connection | {"subject": "different-fixture-owner"}):
+            self.restart_worker()
+        self.assertEqual(self.store.task(original)["state"], "uncertain")
+        self.assertEqual(mailbox.calls, [])
+        self.restart_worker()
+        retired = self.store.task(original)
+        self.assertEqual(
+            (retired["state"], retired["stage"], retired["error"]),
+            ("cancelled", "ready", "google-write-not-submitted"),
+        )
+        self.assertFalse(self.store.approve("owner", original))
+        self.assertEqual(presence._state(self.store, "owner")["link"], "unknown")
+        self.restart_worker()
+        with self.store.read_db() as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM activity WHERE task_id=? AND event='not-dispatched'", (original,)
+                ).fetchone()[0],
+                1,
+            )
+        status = self.sms("HOME STATUS " + draft["id"])["result"]
+        self.assertIn("before dispatch", status["reply"])
+        self.assertEqual(status["presentation"]["work_status"]["resolution"], "not-dispatched")
+        self.assertIn("offline or unknown", self.sms("HOME REVIEW " + draft["id"])["result"]["reply"])
+        self.now += 3 * 86400
+        self.sms("Company online")
+        self.assertEqual(len(self.actions()), 1)
+        self.assertEqual(mailbox.calls, [])
+        replacement = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+        self.assertNotEqual(replacement, original)
+        proposed = self.store.task(replacement)
+        self.assertEqual((proposed["state"], proposed["approved_until"]), ("proposed", None))
+        self.assertEqual(proposed["args"]["arguments"], PAYLOAD)
+        self.assertTrue(self.store.approve("owner", replacement))
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms' AND state='waiting'", (self.now + 600,))
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(replacement)["state"], "verified")
+        self.assertEqual(mailbox.send_count, 1)
+        sent = mailbox.parsed("sent1")
+        self.assertEqual((sent["To"], sent["Subject"]), (PAYLOAD["to"], PAYLOAD["subject"]))
+        self.assertEqual(sent.get_content().rstrip("\r\n"), PAYLOAD["body"])
+
     def test_restart_retires_approval_after_a_torn_link_loss_commit(self):
         self.sms("Company on habitat")
         self.sms("Company online")

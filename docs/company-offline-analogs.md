@@ -1,5 +1,54 @@
 # Company and offline analog increment
 
+## Recover proof that a home message stopped before dispatch
+
+On worker start, VANCE can recover a terminal no-submit record from the
+encrypted Google journal. The draft, operation, exact payload, active
+account epoch and connected Google identity must match. Recovery uses
+local reads and clears the old approval. If the journal is busy, identity
+differs or proof is unavailable, the old attempt remains uncertain. The
+simulated link still needs explicit confirmation. `HOME STATUS` reports
+the confirmed no-send outcome and points to a new review after reconnect.
+
+In the isolated child-process replay, the real connector committed the
+no-submit record after the final host deadline check refused the request.
+The child then exited with code 23 before settling the main task. The
+previous package reported the outcome as uncertain even though the proof
+survived. The updated package recovered the refusal and kept the draft.
+A simulated three-day gap and reconnect produced zero sends in either
+arm. Only a fresh exact review and approval produced one verified fixture
+message with the exact recipient, subject and body.
+
+The torn-WAL test exercises the same boundary by dropping the last task
+commit in a detached copy. It also checks a busy credential journal, a
+different Google subject and repeated startup. The recorded refusal is
+applied once. A separate existing process-loss test keeps an already
+issued write uncertain and never replays it. These are process-loss and
+storage fault simulations. Physical power-loss and participant evidence
+remain open. Owner runtime disabled, $0.
+
+The package passed 576 related checks and three signed phone checks.
+Six focused checks passed three times. All 160 runtime files matched
+source. Lint, formatting, targeted typing, compilation and dependency
+checks passed.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/google-read-notice-proof/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q -k restart_recovers_definite_no_send test_pilot_presence
+& $python -u .vance/probe-home-no-send-recovery.py baseline .vance/NEW-home-no-send-baseline.json
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-no-send-recovery
+$wheel = (Get-Item .vance/wheels/home-no-send-recovery/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u .vance/probe-home-no-send-recovery.py candidate .vance/NEW-home-no-send-candidate.json
+& $python -m unittest -q -k restart_recovers_ -k abrupt_worker_restart -k restart_retires_approval -k torn_receipt_commit test_pilot_presence
+& $python -m unittest -q test_pilot_presence test_pilot_company_controls test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_context_handoff test_pilot_privacy
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_bandwidth_integration test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages
+& $python -m unittest -q -k home -k priority_mute test_pilot_bandwidth_voice
+```
+
 ## Ask about current conditions in the rehearsal
 
 In Company, “Has the simulated link been confirmed yet?” can read the current

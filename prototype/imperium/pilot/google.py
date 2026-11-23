@@ -357,9 +357,9 @@ class EncryptedTokenStore:
             )
         return revision + 1
 
-    def load(self, account_id):
+    def load(self, account_id, *, timeout=10):
         _account_id(account_id)
-        with self._db() as db:
+        with self._db(timeout=timeout) as db:
             row = db.execute(
                 "SELECT revision,revoked,payload FROM connections WHERE account=?", (account_id,)
             ).fetchone()
@@ -433,9 +433,9 @@ class EncryptedTokenStore:
         except sqlite3.OperationalError:
             return set()
 
-    def status(self, account_id):
+    def status(self, account_id, *, timeout=10):
         try:
-            record = self.load(account_id)
+            record = self.load(account_id, timeout=timeout)
         except ProviderError as error:
             return {"connected": False, "reason": error.code}
         return {

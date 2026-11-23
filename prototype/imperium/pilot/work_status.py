@@ -866,6 +866,20 @@ def _home_status(db, account, turn, draft_id, now, channel):
     task = _home_review_task(db, account, draft)
     if task is None:
         return unavailable
+    if (task["state"], task["stage"], task["error"]) == ("cancelled", "ready", "google-write-not-submitted"):
+        reply = render_event(
+            "status_write_not_submitted", preferences=account["preferences"], channel=channel
+        )
+        return (
+            reply + " The draft is saved. Use HOME REVIEW with the draft ID after confirming the link.",
+            evidence
+            | {
+                "home_draft_id": draft_id,
+                "task_id": task["id"],
+                "state": "review-required",
+                "resolution": "not-dispatched",
+            },
+        )
     if task["state"] == "proposed" and not home_review_context_current(db, account["id"], task["id"]):
         return (
             "The earlier review is no longer active. Use HOME REVIEW with the draft ID for a fresh review.",
