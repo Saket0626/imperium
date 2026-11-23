@@ -1,13 +1,73 @@
 # Speech stage accounting — partial Batch B evidence
 
+## Keep Windows synthesis ready after interrupting an unfinished reply
+
+VANCE can cancel an active Windows speech render and keep the worker for
+the next reply. The worker cancels the current prompt and waits for that
+prompt's completion before clearing its output. The host allows 150 ms
+for the private pipe to settle after it requests cancellation. A matching
+acknowledgment or a complete, validated audio response settles the request.
+The cancelled reply yields no audio. If the request has yet to reach the
+pipe, the response is invalid, or the deadline expires, the host retires
+the worker so the next reply starts fresh. [Windows prompt cancellation](https://learn.microsoft.com/en-us/dotnet/api/system.speech.synthesis.speechsynthesizer.speakasynccancel?view=netframework-4.8.1) · [Prompt completion event](https://learn.microsoft.com/en-us/dotnet/api/system.speech.synthesis.speechsynthesizer.speakcompleted?view=netframework-4.8.1).
+
+The portable regression covers a matching acknowledgment, valid audio that
+crosses cancellation, an unrelated acknowledgment and a worker that ignores
+the cancellation. The previous wheel restarted on the first two cases.
+
+The paired replay interrupted a long synthetic render on the actual Windows
+worker before response audio was ready. It then sent the same clock question
+through Vosk and the authenticated local phone socket with fixed, varied
+and jittered packet layouts. The previous build restarted the process in
+all six samples. The updated build acknowledged cancellation and reused the
+same process in all six. All 12 replacements rendered the same μ-law bytes
+and a separate Vosk pass recovered the exact spoken clock reading.
+
+| Measured stage | Samples per build | Previous median / p95 | Updated median / p95 |
+| --- | ---: | ---: | ---: |
+| Cancellation to synthesis returning control | 6 | 25.65 / 29.30 ms | 26.83 / 41.98 ms |
+| Ordinary warm synthesis | 18 | 6.23 / 8.24 ms | 17.30 / 20.60 ms |
+| Replacement reply synthesis | 6 | 358.79 / 407.05 ms | 18.49 / 21.46 ms |
+| Estimated speech end to first replacement packet | 6 | 1,151.63 / 1,188.13 ms | 794.12 / 813.13 ms |
+
+The previous build ran before and after the two updated groups. P95 uses
+nearest rank. Completion polling adds about 11 ms to ordinary warm
+synthesis on this host. The local replacement starts about 358 ms sooner
+at the median. These timings measure the digital path at the local socket.
+Physical playback and carrier interruption timing still need a live call.
+
+The packaged suites passed 287 tests. All five process tests passed three
+additional packaged runs. Ruff, targeted typing, compilation and dependency
+checks passed. All 160 packaged runtime files matched source.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-synth-inflight
+$previous = (Get-Item .vance/wheels/phone-synth-drained/*.whl).FullName
+$current = (Get-Item .vance/wheels/phone-synth-inflight/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+foreach ($condition in @('baseline-a','current-a','current-b','baseline-b')) {
+    $arm = ($condition -split '-')[0]
+    $wheel = if ($arm -eq 'baseline') { $previous } else { $current }
+    $env:PYTHONPATH = "$wheel;$parser;.;prototype/tests;ops"
+    & $python -u .vance/probe-phone-synth-inflight.py $arm "FRESH-$condition"
+}
+$env:PYTHONPATH = "$current;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_windows_phone_synth test_pilot_voice_service test_pilot_local_voice test_pilot_voice_endpoint test_pilot_recognition_worker test_pilot_voice_analysis test_pilot_phone_echo test_pilot_voice_interruption test_pilot_voice_capture test_pilot_voice_worker_storage
+& $python -m unittest -q -k synthesis -k streamed_calendar_result -k mounted_keypad -k handoff -k streamed_listen test_pilot_bandwidth_voice
+```
+
+The private evidence index is `.vance/phone-synth-inflight-evidence.json`.
+The owner service stayed disabled and spending was $0.
+
 ## Keep speech synthesis ready after discarding a completed reply
 
-Windows synthesis still drops a cancelled reply. If the worker has
+At this earlier checkpoint, Windows synthesis dropped a cancelled reply. If the worker had
 already returned one complete, validated response on its private pipe,
-the next request can reuse that worker. Cancelling while the exchange
-is still running, timing out or receiving an invalid frame still
-retires the process. The result has to match the current request before
-any audio can be returned.
+the next request could reuse that worker. Cancelling while the exchange
+was still running, timing out or receiving an invalid frame retired the
+process. The result had to match the current request before any audio
+could be returned.
 
 The packaged regression on `da59a85` confirmed that cancelling at
 response validation closed the already drained worker. The updated

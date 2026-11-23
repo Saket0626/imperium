@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — keep Windows synthesis warm during cancellation
+
+- The native Windows speech worker acknowledges cancellation of the
+  current prompt. A matching acknowledgment or a complete valid audio
+  frame lets VANCE discard the reply and keep the process. An invalid
+  response or an expired acknowledgment deadline retires the worker.
+- In six packaged local phone replays per build, median time from
+  estimated speech end to the replacement packet fell from 1,152 ms
+  to 794 ms. All 12 replacements had the same audio bytes and decoded
+  clock reading. Ordinary warm synthesis took about 11 ms longer.
+  See [speech timing](docs/speech-pipeline-timing.md#keep-windows-synthesis-ready-after-interrupting-an-unfinished-reply).
+- The package passed 287 tests. All five process tests passed three
+  additional packaged runs. The 160 shipped runtime files match source.
+- Actual carrier playback and physical interruption timing remain
+  open. Owner runtime disabled, $0.
+
 ## Active increment — keep synthesis warm after a completed reply is cancelled
 
 - A cancelled, fully validated response is discarded while its Windows

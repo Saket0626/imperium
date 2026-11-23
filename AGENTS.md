@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Latest in-flight Windows synthesis cancellation evidence in
+  docs/speech-pipeline-timing.md. A matching native acknowledgment or
+  validated audio frame preserves the ready worker. An expired or wrong
+  response retires it. Paired local phone replays kept exact replacement
+  audio and improved first-packet timing. Handset playback remains
+  open. Owner disabled, $0.
+
 - Latest Windows speech recovery evidence in docs/speech-pipeline-timing.md.
   Cancellation discards the complete verified response and retains the
   worker. Unfinished or invalid exchanges still retire it. Local packet

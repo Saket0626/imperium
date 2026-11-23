@@ -8,10 +8,11 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 import time
 
 from .bandwidth_speech import pronunciation_preview
+from .contracts import ProviderError
 from .profiles import validate_communication
 from .reasoning import Cancellation
 
@@ -19,18 +20,30 @@ from .reasoning import Cancellation
 _MAX_AUDIO = 8000 * 45
 _MAX_LINE = (_MAX_AUDIO + 2) // 3 * 4 + 16
 _TIMEOUT = 10
+_CANCEL_GRACE = 0.15
 _ACCENTS = {"british english": "en-GB", "american english": "en-US", "australian english": "en-AU"}
 _SCRIPT = """
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 $speaker = [System.Speech.Synthesis.SpeechSynthesizer]::new()
+$reader = [IO.StreamReader]::new([Console]::OpenStandardInput())
+Register-ObjectEvent -InputObject $speaker -EventName SpeakCompleted -SourceIdentifier VanceSpeechCompleted
 try {
     $default = $speaker.Voice.Name
     $installed = @($speaker.GetInstalledVoices() | Where-Object Enabled)
     $format = [System.Speech.AudioFormat.SpeechAudioFormatInfo]::new(
         [System.Speech.AudioFormat.EncodingFormat]::ULaw, 8000, 8, 1, 8000, 1, [byte[]]@())
-    while ($null -ne ($line = [Console]::ReadLine())) {
+    $pendingInput = $reader.ReadLineAsync()
+    $last = $null
+    while ($null -ne ($line = $pendingInput.GetAwaiter().GetResult())) {
+        $pendingInput = $reader.ReadLineAsync()
         $data = ConvertFrom-Json -InputObject $line
+        if ($null -ne $data.cancel) {
+            # A completed response can cross in flight with its cancellation.
+            if ($data.cancel -cne $last) { throw 'Unknown cancellation' }
+            continue
+        }
+        $last = $data.id
         $voice = $default
         if ($data.locale) {
             $preferred = $installed | Where-Object { $_.VoiceInfo.Culture.Name -eq $data.locale } |
@@ -48,8 +61,31 @@ try {
         try {
             $audio.SetLength(0)
             $speaker.SetOutputToAudioStream($audio, $format)
-            $speaker.Speak([string]$data.text)
+            $prompt = $speaker.SpeakAsync([string]$data.text)
+            $cancelled = $false
+            do {
+                if (!$cancelled -and $pendingInput.IsCompleted) {
+                    $control = $pendingInput.GetAwaiter().GetResult()
+                    if ($null -eq $control) { return }
+                    $pendingInput = $reader.ReadLineAsync()
+                    $command = ConvertFrom-Json -InputObject $control
+                    if ($command.cancel -cne $data.id) { throw 'Unexpected request during speech' }
+                    if (!$prompt.IsCompleted) { $speaker.SpeakAsyncCancel($prompt) }
+                    $cancelled = $true
+                }
+                $completed = Get-Event -SourceIdentifier VanceSpeechCompleted -ErrorAction Ignore
+                if (!$completed) { [Threading.Thread]::Sleep(2) }
+            } while (!$completed)
+            Remove-Event -EventIdentifier $completed.EventIdentifier
+            $result = $completed.SourceEventArgs
+            if ($result.Prompt -ne $prompt) { throw 'Unexpected completion' }
             $speaker.SetOutputToNull()
+            if ($result.Error -and $result.Error -isnot [OperationCanceledException]) { throw 'Synthesis failed' }
+            if ($cancelled) {
+                [Console]::WriteLine(('{0}:cancelled' -f $data.id))
+                continue
+            }
+            if ($result.Error -or $result.Cancelled) { throw 'Synthesis failed' }
             $payload = [Convert]::ToBase64String($buffer, 0, [int]$audio.Length)
             [Console]::WriteLine(('{0}:{1}' -f $data.id, $payload))
         } finally {
@@ -57,7 +93,9 @@ try {
         }
     }
 } finally {
+    Unregister-Event -SourceIdentifier VanceSpeechCompleted
     $speaker.Dispose()
+    $reader.Dispose()
 }
 """
 
@@ -78,13 +116,33 @@ def _launch():
     )
 
 
-def _exchange(process, payload, result):
+def _exchange(process, payload, result, sent):
     try:
         process.stdin.write(payload)
         process.stdin.flush()
+        sent.set()
         result.set_result(process.stdout.readline(_MAX_LINE + 1))
     except (OSError, ValueError):
         result.set_exception(RuntimeError("local-speech-pipe-unavailable"))
+
+
+def _cancel_exchange(process, request, result, sent):
+    if result.done():
+        return result.result()
+    if not sent.is_set():
+        raise RuntimeError("local-speech-request-incomplete")
+    acknowledged: Future[bytes] = Future()
+
+    def send_cancel():
+        try:
+            process.stdin.write((json.dumps({"cancel": request}) + "\n").encode("ascii"))
+            process.stdin.flush()
+            acknowledged.set_result(result.result())
+        except (OSError, ValueError, RuntimeError) as error:
+            acknowledged.set_exception(error)
+
+    Thread(target=send_cancel, daemon=True).start()
+    return acknowledged.result(timeout=_CANCEL_GRACE)
 
 
 class WindowsPhoneSynthesizer:
@@ -165,12 +223,18 @@ class WindowsPhoneSynthesizer:
                 + "\n"
             ).encode("ascii")
             result: Future[bytes] = Future()
-            pipe = Thread(target=_exchange, args=(process, payload, result), daemon=True)
+            sent = Event()
+            pipe = Thread(target=_exchange, args=(process, payload, result, sent), daemon=True)
+            interrupted = None
             try:
                 pipe.start()
                 deadline = time.monotonic() + _TIMEOUT
                 while not result.done():
-                    cancellation.check()
+                    try:
+                        cancellation.check()
+                    except ProviderError as error:
+                        interrupted = error
+                        break
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         raise TimeoutError("local-speech-timeout")
@@ -178,23 +242,36 @@ class WindowsPhoneSynthesizer:
                         result.result(timeout=min(0.01, remaining))
                     except TimeoutError:
                         continue
-                line = result.result()
+                line = (
+                    result.result()
+                    if interrupted is None
+                    else _cancel_exchange(process, request, result, sent)
+                )
                 prefix = str(request).encode("ascii") + b":"
                 if not line.startswith(prefix) or not line.endswith(b"\n") or len(line) > _MAX_LINE:
                     raise RuntimeError("local-speech-invalid-response")
-                audio = b64decode(line[len(prefix) :].rstrip(b"\r\n"), validate=True)
-                if not 1 <= len(audio) <= _MAX_AUDIO or (
-                    audio.startswith(b"RIFF") and audio[8:12] == b"WAVE"
-                ):
-                    raise RuntimeError("local-speech-invalid-response")
-            except BaseException:
+                payload = line[len(prefix) :].rstrip(b"\r\n")
+                audio = b""
+                if payload == b"cancelled":
+                    if interrupted is None:
+                        raise RuntimeError("local-speech-invalid-response")
+                else:
+                    audio = b64decode(payload, validate=True)
+                    if not 1 <= len(audio) <= _MAX_AUDIO or (
+                        audio.startswith(b"RIFF") and audio[8:12] == b"WAVE"
+                    ):
+                        raise RuntimeError("local-speech-invalid-response")
+            except BaseException as error:
                 with self._guard:
                     if self._process is process:
                         self._retire()
+                if interrupted is not None and isinstance(error, Exception):
+                    raise interrupted from None
                 raise
-            # A complete, validated frame leaves no pending response on the pipe.
-            # Drop cancelled audio without discarding the ready worker.
+            # A validated audio frame or cancellation acknowledgment settles the exchange.
             with self._guard:
+                if interrupted is not None:
+                    raise interrupted
                 cancellation.check()
                 if self._process is not process:
                     raise RuntimeError("local-speech-closed")

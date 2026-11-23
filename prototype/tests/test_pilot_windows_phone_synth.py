@@ -23,6 +23,18 @@ for line in sys.stdin.buffer:
     text = request["text"]
     if text == "Hold this fixture":
         time.sleep(30)
+    if text in ("Acknowledge cancel fixture", "Bad acknowledgment fixture", "Finish before cancel fixture"):
+        command = json.loads(sys.stdin.buffer.readline())
+        assert command == {"cancel": request["id"]}
+        if text != "Finish before cancel fixture":
+            number = request["id"] - int(text == "Bad acknowledgment fixture")
+            sys.stdout.buffer.write((str(number) + ":cancelled\n").encode("ascii"))
+            sys.stdout.buffer.flush()
+            continue
+    if text == "Unsolicited cancel fixture":
+        sys.stdout.buffer.write((str(request["id"]) + ":cancelled\n").encode("ascii"))
+        sys.stdout.buffer.flush()
+        continue
     if text == "Old request fixture":
         request["id"] -= 1
     if text == "Out of bounds fixture":
@@ -85,10 +97,12 @@ class WindowsPhoneSynthesisTests(unittest.TestCase):
     def test_inflight_cancellation_retires_the_busy_process_and_future_reply_is_fresh(self):
         token, entered = Cancellation(), Event()
         exchange = speech._exchange
+        writes = []
 
-        def mark(process, payload, result):
+        def mark(process, payload, result, sent):
+            writes.append(sent)
             entered.set()
-            exchange(process, payload, result)
+            exchange(process, payload, result, sent)
 
         with speech.WindowsPhoneSynthesizer() as synth, ThreadPoolExecutor(1) as pool:
             synth.prepare()
@@ -96,6 +110,7 @@ class WindowsPhoneSynthesisTests(unittest.TestCase):
             with patch.object(speech, "_exchange", side_effect=mark):
                 pending = pool.submit(synth, reply, token)
                 self.assertTrue(entered.wait(3))
+                self.assertTrue(writes[0].wait(3))
                 with self.assertRaisesRegex(RuntimeError, "local-speech-busy"):
                     synth(reply, Cancellation())
                 token.cancel()
@@ -105,6 +120,41 @@ class WindowsPhoneSynthesisTests(unittest.TestCase):
             result = json.loads(synth({"text": "Replacement fixture", "voice": {}}, Cancellation()))
             self.assertEqual(result["text"], "Replacement fixture")
             self.assertEqual(len(self.started), 2)
+
+    def test_completed_inflight_cancellation_settles_only_the_current_request(self):
+        exchange = speech._exchange
+        for interrupted, reuse in (
+            ("Acknowledge cancel fixture", True),
+            ("Finish before cancel fixture", True),
+            ("Bad acknowledgment fixture", False),
+        ):
+            with self.subTest(interrupted=interrupted):
+                token, entered = Cancellation(), Event()
+                writes = []
+
+                def mark(*args):
+                    if len(args) == 4:
+                        writes.append(args[3])
+                    entered.set()
+                    exchange(*args)
+
+                started = len(self.started)
+                with speech.WindowsPhoneSynthesizer() as synth, ThreadPoolExecutor(1) as pool:
+                    synth.prepare()
+                    with patch.object(speech, "_exchange", side_effect=mark):
+                        pending = pool.submit(synth, {"text": interrupted, "voice": {}}, token)
+                        self.assertTrue(entered.wait(3))
+                        if writes:
+                            self.assertTrue(writes[0].wait(3))
+                        token.cancel()
+                        with self.assertRaisesRegex(ProviderError, "voice-turn-interrupted"):
+                            pending.result(timeout=3)
+                    self.assertEqual(self.started[started].poll() is None, reuse)
+                    next_reply = json.loads(
+                        synth({"text": "Fresh reply fixture", "voice": {}}, Cancellation())
+                    )
+                    self.assertEqual((next_reply["id"], next_reply["text"]), (3, "Fresh reply fixture"))
+                    self.assertEqual(len(self.started) - started, 1 if reuse else 2)
 
     def test_cancellation_after_the_complete_response_keeps_the_worker_ready(self):
         token, decode = Cancellation(), speech.b64decode
@@ -130,12 +180,12 @@ class WindowsPhoneSynthesisTests(unittest.TestCase):
 
     def test_stale_oversized_and_stalled_replies_are_retired_without_retry(self):
         with speech.WindowsPhoneSynthesizer() as synth:
-            for text in ("Old request fixture", "Out of bounds fixture"):
+            for text in ("Old request fixture", "Out of bounds fixture", "Unsolicited cancel fixture"):
                 with self.assertRaisesRegex(RuntimeError, "local-speech-invalid-response"):
                     synth({"text": text, "voice": {}}, Cancellation())
                 self.assertIsNotNone(self.started[-1].poll())
             with patch.object(speech, "_TIMEOUT", 0.25):
                 with self.assertRaisesRegex(TimeoutError, "local-speech-timeout"):
                     synth({"text": "Hold this fixture", "voice": {}}, Cancellation())
-            self.assertEqual(len(self.started), 3)
+            self.assertEqual(len(self.started), 4)
             self.assertTrue(all(process.poll() is not None for process in self.started))
