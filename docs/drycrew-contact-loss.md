@@ -1,5 +1,52 @@
 # Dry-crew contact loss and private reconnect
 
+## A new operator mute takes priority over a queued resume
+
+Browser turns now carry the most recent operator mute that the connection
+has acknowledged. Before saving a turn, the host compares that signal
+with the current private profile. A fresh operator mute can arrive while
+the profile is already muted and keep the same Company scope. A queued
+resume still needs the browser to acknowledge that new signal. The host
+also checks for a new mute just before committing a resume. If the check
+finds one, it rolls back the turn and leaves the saved state muted.
+
+The `59d31b2` wheel cleared a newer mute when the operator had saved it
+but the browser had yet to receive it. It also committed a resume when a
+new mute was published during the resume transaction. Both regressions
+passed on the updated wheel. The loopback test keeps the latest signal
+pending until its matching browser acknowledgement, then accepts a fresh
+resume. Capture and speech still require separate media controls.
+
+Two Chrome trials with the prior wheel used a separate armed CLI process
+and a deliberately delayed browser notice. Both stale resumes cleared the
+mute and allowed a fake microphone to start. All three updated trials
+kept the microphone disabled until the notice arrived and a fresh resume
+was sent. Each then started the fake microphone only after an explicit
+click. The isolated journals recorded zero external tasks.
+
+The final wheel passed 416 distinct Python tests. Four focused Python
+cases passed in each of three repeats. Ruff, formatting, targeted mypy,
+compilation and dependency checks passed. All 160 packaged runtime files
+matched source. The actual hardware and independent human read-back
+still need a staffed rehearsal. Owner runtime disabled, $0.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/crew-resume-barrier
+$prior = (Get-Item .vance/wheels/crew-contact-heartbeat/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/crew-resume-barrier/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -q -k repeated_operator_mute -k mute_published_during_resume test_pilot_local_voice
+& $python -u .vance/probe-crew-resume-barrier.py baseline .vance/NEW-crew-resume-baseline 2
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u .vance/probe-crew-resume-barrier.py candidate .vance/NEW-crew-resume-candidate 3
+& $python -m unittest -q -k repeated_operator_mute -k mute_published_during_resume -k crew_heartbeat -k idle_browser_observes test_pilot_local_voice
+& $python -m unittest -q test_pilot_local_voice test_pilot_company_controls test_pilot_voice_contention test_pilot_voice_worker_storage test_pilot_context_handoff
+& $python -m unittest -q test_pilot_voice_activity test_pilot_voice_capture test_pilot_voice_interruption test_pilot_voice_endpoint test_pilot_voice_analysis test_pilot_recognition_control test_pilot_privacy test_pilot_presence
+& $python -m unittest -q -k company -k home -k priority_mute -k handoff test_pilot_bandwidth_voice test_pilot_voice_service
+```
+
 ## End a private crew session when the host stops responding
 
 The private dry-crew browser now expects an authenticated control signal

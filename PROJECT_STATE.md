@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — honor the latest operator mute before resume
+
+- The previous wheel let a queued resume overtake a newer operator mute
+  when the browser had yet to receive it. A mute published during the
+  transaction could also let the resume commit.
+- The browser turn is now tied to the most recent mute it acknowledged.
+  Resume checks again before saving. Three updated Chrome trials kept
+  a fake microphone disabled through the second mute and required a
+  fresh resume and manual media start.
+- All 416 targeted packaged tests passed. Owner task disabled, $0.
+  Staffed device audio and independent human read-back remain open.
+  See [operator mute and resume evidence](docs/drycrew-contact-loss.md#a-new-operator-mute-takes-priority-over-a-queued-resume).
+
 ## Active increment — clear private crew media after loss of contact
 
 - A private dry-crew session now stops its microphone and synthesis and

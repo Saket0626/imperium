@@ -1887,6 +1887,104 @@ class LocalCrewTests(unittest.TestCase):
                 thread.join(3)
                 self.assertTrue(lab.idle.wait(3))
 
+    def test_crew_repeated_operator_mute_rejects_resume_before_its_browser_receipt(self):
+        from imperium.pilot import local_voice
+        from imperium.pilot.company_controls import settle_local_crew_mute, view
+        from imperium.pilot.crew_mute import publish_request, read_request, request_path
+        from websockets.sync.client import connect
+        from websockets.sync.server import serve
+
+        account = "crew-habitat"
+        signal = request_path(self.path)
+        publish_request(signal)
+        first, initial = settle_local_crew_mute(self.store, account)
+        hold_watcher = threading.Event()
+
+        def read_with_delay(path):
+            if hold_watcher.is_set() and threading.current_thread().name == "vance-crew-priority":
+                return first
+            return read_request(path)
+
+        lab = BrowserVoiceLab(
+            Pilot(self.store, reasoner=None, sms_adapter=None), account, port=0, lifetime=30
+        )
+        with (
+            patch.object(local_voice, "read_request", read_with_delay),
+            serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server,
+        ):
+            lab.port = server.socket.getsockname()[1]
+            lab.origin = f"http://127.0.0.1:{lab.port}"
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                with connect(f"ws://127.0.0.1:{lab.port}/session", origin=lab.origin, proxy=None) as ws:
+                    ws.send(json.dumps({"token": lab.token}))
+                    ready = json.loads(ws.recv(timeout=2))
+                    self.assertTrue(ready["company"]["muted"])
+                    self.assertNotIn("priority_pending", ready)
+                    hold_watcher.set()
+                    publish_request(signal)
+                    latest, repeated = settle_local_crew_mute(self.store, account)
+                    self.assertNotEqual(latest, first)
+                    self.assertEqual(repeated, initial)
+
+                    ws.send(json.dumps({"type": "text", "text": "Resume company", "request": "1" * 24}))
+                    refused = json.loads(ws.recv(timeout=2))
+                    if refused["type"] == "turn":
+                        refused = json.loads(ws.recv(timeout=2))
+                    self.assertTrue(view(self.store, account).get("muted", False))
+                    self.assertEqual(refused["type"], "error")
+                    self.assertEqual(refused["code"], "voice-priority-mute-pending")
+                    self.assertEqual(self.store.history(account), [])
+
+                    hold_watcher.clear()
+                    stopped, saved = (json.loads(ws.recv(timeout=2)) for _ in range(2))
+                    self.assertEqual(stopped, {"type": "priority-stop", "control": latest})
+                    self.assertEqual(saved["type"], "context-changed")
+                    self.assertEqual(saved["control"], latest)
+                    self.assertTrue(saved["company"]["muted"])
+                    ws.send(json.dumps({"type": "priority-received", "control": latest}))
+                    ws.send(json.dumps({"type": "text", "text": "Resume company", "request": "2" * 24}))
+                    resumed, reply = (json.loads(ws.recv(timeout=2)) for _ in range(2))
+                    self.assertEqual(resumed["type"], "turn")
+                    self.assertEqual(reply["type"], "reply")
+                    self.assertFalse(reply["company"].get("muted", False))
+                    self.assertIsNone(self.store.claim())
+            finally:
+                hold_watcher.clear()
+                server.shutdown()
+                thread.join(3)
+                self.assertTrue(lab.idle.wait(3))
+
+    def test_crew_mute_published_during_resume_rolls_back_the_turn(self):
+        from imperium.pilot import revisions
+        from imperium.pilot.company_controls import settle_local_crew_mute, view
+        from imperium.pilot.crew_mute import publish_request, request_path
+
+        account = "crew-habitat"
+        signal = request_path(self.path)
+        publish_request(signal)
+        _, first = settle_local_crew_mute(self.store, account)
+        session = LocalVoiceSession(Pilot(self.store, reasoner=None, sms_adapter=None), account)
+        self.addCleanup(session.close)
+        prepare = revisions.prepare
+
+        def publish_during_resume(*args, **kwargs):
+            result = prepare(*args, **kwargs)
+            publish_request(signal)
+            return result
+
+        with patch.object(revisions, "prepare", publish_during_resume):
+            with self.assertRaisesRegex(ProviderError, "voice-priority-mute-pending"):
+                session.begin("Resume company")
+        self.assertTrue(view(self.store, account)["muted"])
+        self.assertEqual(view(self.store, account)["scope"], first["scope"])
+        with self.store.read_db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM local_voice_turns").fetchone()[0], 0)
+        settle_local_crew_mute(self.store, account)
+        fresh = session.generate("Resume company", *session.begin("Resume company"))
+        self.assertFalse(fresh["company"].get("muted", False))
+
     def test_crew_heartbeat_and_priority_notice_survive_a_locked_journal(self):
         from imperium.pilot.company_controls import view
         from imperium.pilot.crew_mute import publish_request, request_path

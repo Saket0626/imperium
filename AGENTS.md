@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest operator mute evidence in docs/drycrew-contact-loss.md. Admit a
+  browser turn against the last mute it acknowledged. Recheck before
+  committing resume and leave microphone and speech start explicit.
+  Owner disabled, $0.
+
 - Latest dry-crew contact-loss evidence in docs/drycrew-contact-loss.md.
   End browser media and clear the private view after four silent seconds.
   Keep operator mute independent of journal writes. Reopen from a fresh

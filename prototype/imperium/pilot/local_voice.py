@@ -77,6 +77,7 @@ COMPANY_STATUS_PROTOCOL = "vance-company-status-v1"
 WORK_PROGRESS_SECONDS = 2.0
 WORK_POLL_SECONDS = 0.5
 _RECEIVE_NOW = object()
+_PRIORITY_UNBOUND = object()
 _LISTEN_START = {"just listen", "please just listen"}
 _LISTEN_RESUME = {"you can answer now", "you can speak now", "resume conversation"}
 _LISTEN_CONTROLS = _LISTEN_START | _LISTEN_RESUME
@@ -297,15 +298,33 @@ class LocalVoiceSession:
     def listening_only(self, context):
         return self.listening_context is not None and self.listening_context == context
 
-    def begin(self, text, *, expected_context=None, received_at=_RECEIVE_NOW, intake_context=None):
+    def _check_crew_priority(self, db, expected_priority):
+        if self.crew_profile and (
+            local_crew_mute_pending(self.store, db, self.account_id)
+            or (
+                expected_priority is not _PRIORITY_UNBOUND
+                and acknowledged_request(db, self.account_id) != expected_priority
+            )
+        ):
+            raise ProviderError("voice-priority-mute-pending")
+
+    def begin(
+        self,
+        text,
+        *,
+        expected_context=None,
+        received_at=_RECEIVE_NOW,
+        intake_context=None,
+        expected_priority=_PRIORITY_UNBOUND,
+    ):
         if type(text) is not str or not 1 <= len(text.strip()) <= 2000 or "\x00" in text:
             raise ValueError("local-voice-text-bounds")
-        return self._begin(text.strip(), expected_context, received_at, intake_context)
+        return self._begin(text.strip(), expected_context, received_at, intake_context, expected_priority)
 
     def begin_transcript_readback(self, *, expected_context, received_at):
-        return self._begin(None, expected_context, received_at, None)
+        return self._begin(None, expected_context, received_at, None, _PRIORITY_UNBOUND)
 
-    def _begin(self, text, expected_context, received_at, intake_context):
+    def _begin(self, text, expected_context, received_at, intake_context, expected_priority):
         if expected_context is not None and (type(expected_context) is not int or expected_context < 0):
             raise ValueError("local-voice-context-generation")
         if received_at is _RECEIVE_NOW:
@@ -344,8 +363,7 @@ class LocalVoiceSession:
                         raise ProviderError("voice-session-expired")
                     if self.context_generation(db) != expected_context:
                         raise ProviderError("voice-context-changed")
-                    if self.crew_profile and local_crew_mute_pending(self.store, db, self.account_id):
-                        raise ProviderError("voice-priority-mute-pending")
+                    self._check_crew_priority(db, expected_priority)
                     if not valid_intake():
                         raise ProviderError("voice-intake-time-unavailable")
                     if self.listening_only(expected_context) and not (
@@ -380,6 +398,8 @@ class LocalVoiceSession:
                                 db, self.account_id, self.event_id, text, self.store.clock()
                             )
                         )
+                    if command == "resume company":
+                        self._check_crew_priority(db, expected_priority)
             except Exception as error:
                 self.event_id = self.request_id = None
                 self.reply = None
@@ -1456,7 +1476,15 @@ class BrowserVoiceLab:
             with work_lock:
                 if analysis and capture is None:
                     analysis.invalidate()
-                pending_text = (text, capture, request_id, expected_context, received_at, intake_context)
+                pending_text = (
+                    text,
+                    capture,
+                    request_id,
+                    expected_context,
+                    received_at,
+                    intake_context,
+                    cleared_priority if session.crew_profile else _PRIORITY_UNBOUND,
+                )
                 if worker_busy:
                     session.interrupt()
                     send(
@@ -1485,6 +1513,7 @@ class BrowserVoiceLab:
                                 expected_context,
                                 received_at,
                                 intake_context,
+                                expected_priority,
                             ) = pending
                             # Starting the journal and publishing its generation are
                             # atomic with respect to a stop or replacement request.
@@ -1494,23 +1523,24 @@ class BrowserVoiceLab:
                                     expected_context=expected_context,
                                     received_at=received_at,
                                     intake_context=intake_context,
+                                    expected_priority=expected_priority,
                                 )
                             except ProviderError as error:
                                 changed = error.code == "voice-context-changed"
+                                message = {
+                                    "voice-context-changed": "The conversation context changed. Please send that message again.",
+                                    "voice-intake-time-unavailable": "I couldn't verify this message's timing. Start a new private session and send it again.",
+                                    "voice-priority-mute-pending": "Human communication still has priority. Wait for the mute confirmation before continuing.",
+                                }.get(
+                                    error.code,
+                                    "I couldn't save that message, so I haven't started it. You can try again.",
+                                )
                                 send(
                                     {
                                         "type": "error",
                                         "request": request_id,
                                         "code": error.code,
-                                        "message": (
-                                            "The conversation context changed. Please send that message again."
-                                            if changed
-                                            else (
-                                                "I couldn't verify this message's timing. Start a new private session and send it again."
-                                                if error.code == "voice-intake-time-unavailable"
-                                                else "I couldn't save that message, so I haven't started it. You can try again."
-                                            )
-                                        ),
+                                        "message": message,
                                         **(
                                             {
                                                 "context_changed": True,
