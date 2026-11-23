@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Active increment — warm a decoder for early interruption commands
+
+- On 35 paced synthetic inputs, the warmed prefix worker and streaming
+  each recognized 12 of 14 intended commands, with zero false commands
+  on 21 controls. Median worker readiness fell from 755 to 528 ms.
+- On signed phone echo residuals, both Friday corrections yielded `wait`
+  at 363 and 412 ms in the concurrent replay. The original gate still
+  decides playback. All 120 related packaged tests passed. Owner runtime
+  disabled, $0. The sustained 300 ms target and live handset proof remain
+  open. See [warm decoder evidence](docs/streaming-recognizer-comparison.md#reuse-a-warmed-decoder-for-short-interruption-prefixes).
+
 ## Active increment — compare outgoing packet sizes on local phone playback
 
 - The matched 40 ms and 20 ms replay passed all 20 call cases, including

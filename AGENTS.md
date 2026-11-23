@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest warm-prefix timings in docs/streaming-recognizer-comparison.md.
+  Keep the warm decoder in the lab pending measurements alongside the
+  actual signed media stream and additional echo and ambiguity controls.
+  Owner disabled, $0.
+
 - Latest local packet-size comparison in docs/process-audio-stop.md.
   Keep 40 ms outgoing packets. The matched 20 ms run saved about 3 ms
   on the median interruption and stretched all four full control replies.

@@ -375,3 +375,67 @@ $tests += @(
 )
 .\.vance\activity-env\Scripts\python.exe -m unittest -q @tests
 ```
+## Reuse a warmed decoder for short interruption prefixes
+
+`ops/probe_warm_voice_prefix.py` compares ordinary streaming Vosk with
+full-vocabulary checks at 300, 450, 600 and 750 ms of the same input. The
+fresh arm constructs a decoder for each check. The warm arm initializes
+one decoder with silence before the fixture starts and resets it between
+checks. It attempts explicit leading controls and uses the existing
+text comparison against the assistant's reply. Each observation uses
+only audio available at its checkpoint. The shipping call still uses
+ordinary streaming to decide when to clear playback.
+
+The first comparison replays 35 synthetic PCM and phone-format fixtures.
+It measures decoder work and places each observation on a serial worker
+timeline, including earlier unsuccessful checks. A second replay runs
+streaming and the warm worker concurrently, with the same wall clock and
+the first 1.5 seconds of each fixture. Both preinitialize before starting
+that clock. The median warm setup took 199 ms in the concurrent run.
+
+| Replay and arm | Correct commands | False commands | Worker ready after estimated onset, median / p95 |
+| --- | ---: | ---: | ---: |
+| Serial estimate, streaming | 12/14 | 0/21 | 730 / 1,042 ms |
+| Serial estimate, fresh prefixes | 12/14 | 0/21 | 1,332 / 1,553 ms |
+| Serial estimate, warm prefixes | 12/14 | 0/21 | 522 / 655 ms |
+| Concurrent paced replay, streaming | 12/14 | 0/21 | 755 / 1,047 ms |
+| Concurrent paced replay, warm prefixes | 12/14 | 0/21 | 528 / 603 ms |
+
+The p95 uses nearest rank. All arms missed the same synthetic `pause`
+in its PCM and phone variants. No correct command was ready by 300 ms.
+The 227 ms median gain in the concurrent run measures recognizer output
+availability without transport or playback time.
+
+In a separate signed phone loopback, the harness captured the existing
+echo filter's residual from seven calls and replayed it in memory. The
+warm arm found `wait` on both Friday corrections at 359 and 404 ms
+of estimated worker time after caller onset. In the concurrent replay of
+new signed captures it found them at 363 and 412 ms. The streaming arm
+exposed no leading explicit command in the same captured prefixes. The four
+acknowledgment, key, returned-audio and noise controls had zero false
+commands. A quiet request also produced no explicit command. The actual
+call gate asked for a repeat on all three overlapping requests and kept
+playing on all four controls. The warm arm did not drive those outcomes.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/phone-backchannel-evidence/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+$probe = @('--model','.vance/assets/vosk-model-small-en-us-0.15','--waveforms','.vance/interruption-baseline-waveforms.json')
+$keywords = @('--keywords','.vance/zipformer-lab/keyword-fixtures')
+& $python ops/probe_warm_voice_prefix.py @probe @keywords --output .vance/NEW-warm-voice-prefix-baseline.json
+& $python ops/probe_warm_voice_prefix.py @probe @keywords --paced --output .vance/NEW-warm-voice-prefix-paced.json
+& $python ops/probe_warm_voice_prefix.py @probe --signed-overlap --output .vance/NEW-warm-voice-prefix-signed-base.json
+& $python ops/probe_warm_voice_prefix.py @probe --signed-overlap --paced --output .vance/NEW-warm-voice-prefix-signed-paced.json
+& $python -m unittest -q test_pilot_voice_interruption test_pilot_phone_echo test_pilot_voice_timing test_pilot_recognition_worker test_pilot_recognition_preparation test_pilot_voice_capture test_pilot_voice_activity
+```
+
+The four `.vance/warm-voice-prefix-*.json` reports preserve measured decode
+times, command decisions and inputs by hash. The lab persists no raw audio.
+All 120 related packaged tests passed, along with Ruff, formatting, typing,
+compilation and dependency checks. Next, run the bounded warm
+worker alongside recognition during a signed call and measure callback
+readiness and mailbox lag with fresh echo, backchannel and ambiguous-word
+controls. Actual play/clear and handset timing remain separate acceptance
+checks. Owner runtime disabled, $0.

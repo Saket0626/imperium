@@ -6,6 +6,7 @@ from importlib.metadata import version
 import json
 from pathlib import Path
 from time import perf_counter
+from typing import Any
 import wave
 
 from imperium.pilot.local_voice import OfflineRecognizer
@@ -65,9 +66,12 @@ def corpus(interruption_manifest, keyword_directory):
             yield f"echo-{label}", audio, None, echo, None
 
 
-def decode_stream(decoder, audio, width, mode):
+def decode_stream(decoder, audio, width, mode, before_decode=None):
     for offset in range(0, len(audio), width):
         chunk = audio[offset : offset + width]
+        source_ms = (offset + len(chunk)) / 32
+        if before_decode is not None:
+            before_decode(source_ms)
         start = perf_counter()
         if mode == "production":
             final, text = decoder.feed(chunk)
@@ -75,7 +79,7 @@ def decode_stream(decoder, audio, width, mode):
             final = bool(decoder.AcceptWaveform(chunk))
             data = json.loads(decoder.Result() if final else decoder.PartialResult())
             text = data.get("text" if final else "partial", "")
-        yield text, final, (offset + len(chunk)) / 32, (perf_counter() - start) * 1000
+        yield text, final, source_ms, (perf_counter() - start) * 1000
 
 
 def decode_prefix(model, audio, grammar):
@@ -98,7 +102,7 @@ def measure(model, audio, reply, mode):
     else:
         observations = decode_prefix(model, audio, grammar=mode == "grammar-prefix")
     gate = InterruptionGate()
-    partials = []
+    partials: list[dict[str, Any]] = []
     for text, final, source_ms, compute_ms in observations:
         if text and (not partials or text != partials[-1]["hypothesis"]):
             partials.append({"hypothesis": text, "source_ms": source_ms, "compute_ms": compute_ms})
@@ -148,17 +152,18 @@ def main():
     cases = list(corpus(args.synthetic_interruptions, args.synthetic_keywords))
     SetLogLevel(-1)
     model = Model(str(args.asr_model))
-    report = {
+    rows: list[dict[str, Any]] = []
+    report: dict[str, Any] = {
         "purpose": "offline synthetic replay with no microphone, playback, assistant or provider",
         "vosk_version": version("vosk"),
         "prefix_checkpoints_ms": PREFIX_POINTS,
-        "observations": [],
+        "observations": rows,
     }
     for name, audio, expected, reply, wire_hash in cases:
         for mode in modes:
             result, partials = measure(model, audio, reply, mode)
             control = result["word"] if result and result["word"] in PAUSE_WORDS else None
-            report["observations"].append(
+            rows.append(
                 {
                     "case": name,
                     "mode": mode,
@@ -170,9 +175,7 @@ def main():
                     "nonempty_hypotheses": partials,
                 }
             )
-    report["summary"] = {
-        mode: summarize([row for row in report["observations"] if row["mode"] == mode]) for mode in modes
-    }
+    report["summary"] = {mode: summarize([row for row in rows if row["mode"] == mode]) for mode in modes}
     with args.output.open("x", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
     print(f"Measured {len(cases)} synthetic inputs across {len(modes)} methods.")
