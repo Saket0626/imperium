@@ -2125,6 +2125,14 @@ from the existing journal. No support request was sent.
 [Build trial](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
 · [Messaging errors](https://dev.bandwidth.com/docs/messaging/errors/)
 
+The concise private ticket at `.vance/bandwidth-build-support-ticket.md`
+uses the original request ID and UTC timestamp. It asks Bandwidth to
+trace the API authorization rejection, confirm outbound SMS eligibility
+on the existing Build number and identify the minimum trial grant.
+The full diagnostic history remains in the prior draft. This case is
+an API refusal before carrier submission and has a request ID.
+[Open a technical support ticket](https://www.bandwidth.com/support/en/articles/12822961-troubleshooting-technical-issues-and-service-impairments).
+
 November 20 read-only recheck. The existing Chrome profile redirected
 the account dashboard to Bandwidth Passport sign-in. The signed-in
 Build controls and current eligibility could not be read. Bandwidth

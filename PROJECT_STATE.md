@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Pilot launch priority
+
+- The immediate dependency is Bandwidth's outbound Build HTTP 403.
+  The private 141-word ticket preserves the original request ID and UTC
+  timestamp and asks for the minimum change on the free trial. The full
+  history is unchanged. Ticket submission awaits owner confirmation.
+- After access is confirmed, run one bounded owner handset session
+  through Calendar, an approved Google action, a correction and
+  receipt verification. Keep the original uncertain send untouched.
+  [Support handoff](docs/bandwidth-provider.md#november-16-owner-handset-checkpoint).
+
 ## Active increment — grow toward 100+ connected apps
 
 - The owner reiterated 100+ apps as a product target. Gmail and Calendar
