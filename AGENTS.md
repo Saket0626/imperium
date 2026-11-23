@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest local phone output evidence in docs/process-audio-stop.md.
+  Compare caller onset, carrier clear and actual Windows render on the
+  same clock. The ordinary correction still takes about 0.88 s to go
+  quiet. Keep acoustic and carrier acceptance open. Owner disabled, $0.
+
 - Latest render boundary evidence in docs/recognition-interruption.md.
   Grade the complete replacement separately from the original audio. A
   cancellation before any submission needs zero carrier clears.

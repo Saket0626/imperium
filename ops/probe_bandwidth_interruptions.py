@@ -88,6 +88,8 @@ def trial(
     expected_first_reply=None,
     capture_followup=False,
     replacement_reply=None,
+    playback_observer=None,
+    playback_lead_packets=0,
 ):
     from probe_phone_echo import mixed
     from websockets.exceptions import ConnectionClosed
@@ -165,6 +167,8 @@ def trial(
                 return
             if message["eventType"] == "playAudio":
                 payload = base64.b64decode(message["media"]["payload"], validate=True)
+                if playback_observer is not None:
+                    playback_observer("audio", payload)
                 if not events["clear"]:
                     received_first.extend(payload)
                     if "resume_byte" in case:
@@ -184,6 +188,8 @@ def trial(
                 first_audio.set()
             elif message["eventType"] == "clear":
                 clear_receipts.append(time.monotonic())
+                if playback_observer is not None:
+                    playback_observer("clear", None)
                 events["clear"] += 1
 
     quiet = b"\xff" * 160
@@ -230,6 +236,8 @@ def trial(
                             packet = mixed(echo, packet, 0.35)
                     if offset == resume_byte:
                         resumed_input_at = time.monotonic()
+                        if playback_observer is not None:
+                            playback_observer("caller-onset", None)
                     if track_stimulus:
                         presented_stimulus.update(packet)
                     client.send(media_frame(sequence, packet))
@@ -256,6 +264,7 @@ def trial(
                 while not ready.is_set() and time.monotonic() - began < 7:
                     send(quiet)
                 assert ready.is_set(), host.report
+                send(quiet * playback_lead_packets)
                 if fixed_echo:
                     echo_bytes = fixed_echo[0] * 8
                     while len(received_first) < echo_bytes and time.monotonic() - began < 8:

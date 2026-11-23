@@ -1,5 +1,98 @@
 # Local render timing for manual and spoken interruptions
 
+## Measure output from the signed local phone receiver
+
+`ops/probe_phone_render_stop.py` feeds signed local Bandwidth media through
+the existing synthetic caller, Vosk recognizer and Windows speech synth.
+It decodes the exact received 8 kHz μ-law into stereo Windows PCM, with
+the original reply audible in the left channel and any reply after a
+clear audible in the right. Each reply starts with 120 ms of prebuffer.
+The receiver handles `clear` using `waveOutReset`, then resumes only on
+new packets. Windows process-scoped loopback records render timestamps
+and per-channel levels. No caller microphone or raw output is recorded.
+[Windows queue reset](https://learn.microsoft.com/en-us/windows/win32/api/mmeapi/nf-mmeapi-waveoutreset) ·
+[Windows render clock](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudiocaptureclient-getbuffer).
+
+The driver compares the first active caller frame, clear receipt and
+native reset on the same QPC clock used by the capture timestamps. The
+stop estimate is the end of the last original-channel packet above 8 RMS
+on signed 16-bit PCM. A preceding speech gap and the end of the original
+signal can precede the clear. The estimated time therefore describes
+the captured signal. The clear and the count of pending buffers have
+separate fields. The replay separately checks the exact received reply
+bytes and the number of saved user turns. Missing output, wrong-side
+signal or capture errors fail the appropriate check.
+
+Before any call replay the receiver queues a 600 ms synthetic tone. In
+one run it drains the queue. In the other run it clears after 240 ms
+and queues a right-channel tone. The comparison requires a measurable
+tail in the first arm and a short original tail followed by the
+replacement in the second arm. This verifies the system can detect a
+queue flush before using the setup to grade a call.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/phone-backchannel-evidence/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python ops/probe_phone_render_stop.py --model .vance/assets/vosk-model-small-en-us-0.15 --waveforms .vance/interruption-baseline-waveforms.json --repeats 3 --output .vance/NEW-phone-render-stop.json
+& $python -m unittest -q test_pilot_bandwidth_voice test_pilot_voice_interruption test_pilot_voice_timing test_pilot_voice_service test_pilot_bandwidth_integration
+$case = 'test_pilot_bandwidth_voice.BandwidthVoiceTests.test_stream_transport_close_fences_text_handoff_before_outbox_commit'
+& $python -m unittest -q (@($case) * 12)
+& $python -m unittest -q -k stream_transport_close -k before_submission -k during_synthesis -k backchannel -k streamed_correction -k streamed_calendar test_pilot_bandwidth_voice.BandwidthVoiceTests
+```
+
+The drain calibration showed 389 ms of remaining signal after the
+measurement point. The matched reset calibration cut that to 49 ms
+and rendered the replacement on the other channel. Ten buffers were
+pending at the reset. Capture reported no timestamp errors or gaps.
+
+| Caller input | Replays | To last original signal, median / p95 | To clear receipt, median / p95 |
+| --- | ---: | ---: | ---: |
+| Friday correction during playback | 3 | 879 / 894 ms | 824 / 836 ms |
+| Quiet request during playback | 3 | 371 / 395 ms | 623 / 645 ms |
+| Friday correction after a backchannel | 3 | 193 / 223 ms | 615 / 618 ms |
+| All intentional interruptions | 9 | 371 / 894 ms | 623 / 836 ms |
+
+The ordinary Friday correction produced another 56–60 ms of original
+digital output after the receiver got the clear. Recognition used 800 ms
+of source audio in all three ordinary corrections. The host took another
+0–16 ms from result readiness to sending the clear. With the quiet request
+and the continuation after a backchannel, the last measured original
+signal preceded the clear. All nine interruptions received the exact
+replacement bytes and rendered replacement signal. All six backchannel
+and continuous-noise controls received the full original reply, with
+zero replacement signal or clears. One repeat of each case used jitter.
+The p95 uses nearest rank. With three observations per input it is the
+largest observation.
+
+The raw metrics are in `.vance/phone-render-stop-repeats.json`. The
+uncalibrated first run and final-code five-case smoke are preserved as
+`.vance/phone-render-stop-first.json` and
+`.vance/phone-render-stop-final-smoke.json`. In those two runs the
+receiver rendered a shorter prefix of the same ordinary reply. Its
+original channel went quiet at 475 and 473 ms, while the clear still
+took 813 and 804 ms. The receiver got 15,040 original μ-law samples in
+both shorter runs and 15,360–15,680 in the three longer ones. The extra
+40–80 ms of received media crosses a gap in the original waveform.
+
+The broad packaged run passed 477 of 478 tests. One socket-close fixture
+hit a Windows file-in-use error while deleting its temporary SQLite journal.
+The fixture now waits for the interrupted reasoning future as well as the
+socket. It confirmed the interrupted outcome and empty text outbox in 12
+repetitions. All 30 related packaged tests passed after the fixture fix,
+and all 160 packaged runtime files matched source. Ruff, formatting,
+targeted typing, compilation and dependency checks passed.
+
+The replay uses a local Windows queue with fixed prebuffer, stereo labels
+and synthetic media. Actual carrier buffering, speaker or handset output,
+acoustic echo and listener comfort still need their own measurements. The
+next timing increment should reduce time to confirmation without losing the
+backchannel and noise controls. The owner runtime stayed disabled and
+the test cost $0.
+
+## Digital render from browser synthesis
+
 Batch B evidence on VANCE source `c83c60f`. The Windows probe received output
 only from an isolated Chrome process and its children. It used synthetic reply
 text, an installed local voice, and the normal authenticated VANCE browser page.

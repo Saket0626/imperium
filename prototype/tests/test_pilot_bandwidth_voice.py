@@ -732,6 +732,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         reached, worker_release, worker_done, host_held, host_release = (threading.Event() for _ in range(5))
         start = _Call._start_turn
         enqueue = self.store.queue_voice_handoff
+        turns: list[Future] = []
 
         def hold_worker(*args, **kwargs):
             reached.set()
@@ -743,6 +744,8 @@ class BandwidthVoiceTests(unittest.TestCase):
 
         def hold_socket_thread(call, text, *args, **kwargs):
             start(call, text, *args, **kwargs)
+            self.assertIsNotNone(call.future)
+            turns.append(call.future[0])
             host_held.set()
             self.assertTrue(host_release.wait(5))
 
@@ -768,6 +771,10 @@ class BandwidthVoiceTests(unittest.TestCase):
                 worker_release.set()
                 host_release.set()
             self.assertTrue(host.done.wait(3))
+        # The socket closes while reasoning winds down. Join the turn before
+        # the fixture checks and deletes its SQLite journal.
+        with self.assertRaisesRegex(ProviderError, "voice-turn-interrupted"):
+            turns[0].result(timeout=3)
         self.assertEqual(self.store.status("owner")["tasks"], [])
         self.assertEqual(host.report["outcome"], "socket-closed")
         self.assertEqual(host.report["timing"], [])

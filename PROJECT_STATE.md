@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Active increment — measure digital output from the local phone receiver
+
+- The Windows capture distinguishes a draining playback queue from a
+  queue reset. The matched tone left 389 ms of signal when allowed to
+  drain and 49 ms after reset. The replay keeps original and replacement
+  audio in different channels and checks the exact signed media payloads.
+- All nine intentional interruptions rendered replacement audio. All six
+  backchannel and noise controls received the complete original reply
+  with no clear. The ordinary Friday correction's final original signal
+  arrived at 879 ms median and 894 ms p95 from fixture onset. It stopped
+  within 61 ms of clear receipt in those three replays.
+- All five final-code smoke replays passed. The broad suite passed 477
+  of 478 tests and exposed a fixture SQLite cleanup race. The fixed
+  fixture passed 12 repeats and all 30 related packaged tests passed.
+- Owner runtime disabled, $0. Physical output and live handset acceptance
+  remain open. See [phone receiver evidence](docs/process-audio-stop.md#measure-output-from-the-signed-local-phone-receiver).
+
 ## Active increment — verify a stop before the first audio packet
 
 - Distinct reply renders showed why the previous during-synthesis
