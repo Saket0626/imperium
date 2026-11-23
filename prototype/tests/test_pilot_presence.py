@@ -879,6 +879,83 @@ os._exit(23)
         self.assertEqual(json.loads(accepted.read_bytes()), {original: PAYLOAD})
         self.assertEqual(self.mailbox.send_attempts, [])
 
+    def test_restart_recovers_committed_rate_limit_after_torn_task_update(self):
+        token_directory = self.path.parent / "google"
+        key = Fernet.generate_key()
+        tokens = google.EncryptedTokenStore(token_directory, key)
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+                "scopes": list(google.SCOPES),
+                "expires_at": self.now + 7 * 86400,
+            },
+        )
+        mailbox = GoogleHTTP()
+        self.pilot.connector = lambda account: google.GoogleConnector(
+            account, self.pilot.local_token_store, session=mailbox, clock=lambda: self.now
+        )
+        self.pilot.local_token_store = tokens
+        self.sms("Company on habitat")
+        self.sms("Company online")
+        draft = self.queued()
+        original = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+        self.assertTrue(self.store.approve("owner", original))
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms'", (self.now + 600,))
+
+        def finish_attempt():
+            mailbox.fail_send = "429"
+            self.assertTrue(self.pilot.run_once())
+            self.assertEqual(self.store.task(original)["state"], "waiting")
+            self.assertEqual(mailbox.send_count, 0)
+            self.assertEqual(len(mailbox.calls), 1)
+
+        self.reopen_with_torn_commit(finish_attempt)
+        interrupted = self.store.task(original)
+        self.assertEqual((interrupted["stage"], interrupted["state"]), ("issuing", "running"))
+        self.pilot.local_token_store = None
+        self.now += 30
+        self.restart_worker()
+        self.assertEqual(self.store.task(original)["state"], "uncertain")
+        self.assertFalse(self.store.approve("owner", original))
+        self.assertEqual(len(mailbox.calls), 1)
+
+        self.pilot.local_token_store = google.EncryptedTokenStore(token_directory, key)
+        self.now += 30
+        self.restart_worker()
+        task = self.store.task(original)
+        self.assertEqual(
+            (task["stage"], task["state"], task["error"]), ("issuing", "failed", "google-rate-limited")
+        )
+        self.assertEqual(task["result"], {"dispatch": "rate-limited"})
+        self.assertIsNone(task["approved_until"])
+        self.assertFalse(self.store.approve("owner", original))
+        self.assertEqual(presence._state(self.store, "owner")["link"], "unknown")
+        self.assertIn("rate limit", self.sms("HOME STATUS " + draft["id"])["result"]["reply"])
+
+        self.now += 3 * 86400
+        self.sms("Company online")
+        self.assertEqual(len(self.actions()), 1)
+        self.assertEqual(len(mailbox.calls), 1)
+        replacement = self.sms("HOME REVIEW " + draft["id"])["result"]["action"]
+        self.assertNotEqual(replacement, original)
+        review = self.store.task(replacement)
+        self.assertEqual((review["state"], review["approved_until"]), ("proposed", None))
+        self.assertEqual(review["args"]["arguments"], PAYLOAD)
+        self.assertEqual(mailbox.send_count, 0)
+        self.assertTrue(self.store.approve("owner", replacement))
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE kind='sms' AND state='waiting'", (self.now + 600,))
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(replacement)["state"], "verified")
+        self.assertEqual(mailbox.send_count, 1)
+        sent = mailbox.parsed("sent1")
+        self.assertEqual((sent["To"], sent["Subject"]), (PAYLOAD["to"], PAYLOAD["subject"]))
+        self.assertEqual(sent.get_content().rstrip("\r\n"), PAYLOAD["body"])
+
     def test_restart_retires_approval_after_a_torn_link_loss_commit(self):
         self.sms("Company on habitat")
         self.sms("Company online")

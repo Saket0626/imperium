@@ -195,7 +195,12 @@ class GoogleWriteRateLimited(ProviderError):
         super().__init__("google-rate-limited", retryable=True)
 
 
+_RETRYABLE_WRITE_STATES = frozenset({"retryable", "rate-limited"})
+
+
 def _write_failure_state(error):
+    if isinstance(error, GoogleWriteRateLimited):
+        return "rate-limited"
     if error.retryable and not error.uncertain:
         return "retryable"
     return "not-submitted" if isinstance(error, _GoogleWriteNotStarted) else "uncertain"
@@ -382,6 +387,13 @@ class EncryptedTokenStore:
 
     def unsent_operation_ids(self, account_id, operation_ids):
         """Read terminal no-send proof for erasure without opening credentials."""
+        return self._operation_ids_in_state(account_id, operation_ids, "not-submitted")
+
+    def rate_limited_operation_ids(self, account_id, operation_ids):
+        """Read saved mutation rejections for exact local operation IDs."""
+        return self._operation_ids_in_state(account_id, operation_ids, "rate-limited")
+
+    def _operation_ids_in_state(self, account_id, operation_ids, state):
         _account_id(account_id)
         if not operation_ids:
             return set()
@@ -390,9 +402,9 @@ class EncryptedTokenStore:
                 return {
                     row[0]
                     for row in db.execute(
-                        "SELECT operation_id FROM operations WHERE account=? AND state='not-submitted' "
+                        "SELECT operation_id FROM operations WHERE account=? AND state=? "
                         "AND payload IS NULL AND operation_id IN (SELECT value FROM json_each(?))",
-                        (account_id, _json(operation_ids)),
+                        (account_id, state, _json(operation_ids)),
                     )
                 }
         except sqlite3.OperationalError:
@@ -439,9 +451,9 @@ class EncryptedTokenStore:
                 raise ProviderError("operation-id-reused")
             if row[1] == "not-submitted":
                 raise ProviderError("operation-not-submitted")
-            if reserve and row[1] == "retryable":
+            if reserve and row[1] in _RETRYABLE_WRITE_STATES:
                 db.execute(
-                    "UPDATE operations SET state='reserved' WHERE account=? AND operation_id=?",
+                    "UPDATE operations SET state='reserved',payload=NULL WHERE account=? AND operation_id=?",
                     (account_id, operation_id),
                 )
                 return {"state": "new"}
@@ -485,7 +497,7 @@ class EncryptedTokenStore:
             ).fetchone()
             if previous and previous[0] in {"verified", "not-submitted"}:
                 return
-            if state == "not-submitted" and (not previous or previous[0] != "reserved"):
+            if state in {"not-submitted", "rate-limited"} and (not previous or previous[0] != "reserved"):
                 raise ProviderError("google-write-state-changed")
             changed = db.execute(
                 "UPDATE operations SET state=?,payload=? WHERE account=? AND operation_id=? AND digest=?",
@@ -818,7 +830,7 @@ class GoogleConnector:
         credentials = None
         if authorized.before_write is not None:
             saved = self.tokens.operation(self.account_id, operation_id, digest)
-            if saved is not None and saved["state"] != "retryable":
+            if saved is not None and saved["state"] not in _RETRYABLE_WRITE_STATES:
                 return saved, None
             credentials = self._credentials(scopes, authorized)
             authorized.before_write()
@@ -889,7 +901,10 @@ class GoogleConnector:
             if saved:
                 if saved["state"] == "verified":
                     return self._saved_evidence(saved["payload"], authorized)
-                if operation in ("calendar.create", "calendar.update") and saved["state"] != "retryable":
+                if (
+                    operation in ("calendar.create", "calendar.update")
+                    and saved["state"] not in _RETRYABLE_WRITE_STATES
+                ):
                     return self._reconcile_calendar(operation, args, operation_id, digest, authorized)
         if operation == "gmail.search":
             return self._search(args, authorized)
@@ -1170,7 +1185,7 @@ class GoogleConnector:
         raw = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
         scopes = [GMAIL_READ, GMAIL_SEND]
         saved, credentials = self._reserve_write(scopes, authorized, operation_id, digest)
-        if saved["state"] not in {"new", "retryable"}:
+        if saved["state"] != "new" and saved["state"] not in _RETRYABLE_WRITE_STATES:
             return self._reconcile_mail(
                 operation, operation_id, digest, message_id, args, thread_id, authorized
             )

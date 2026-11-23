@@ -891,7 +891,7 @@ def main(argv=None):
                             from .presence import recover_home_link
 
                             if not stop.is_set():
-                                recover_home_link(pilot.store)
+                                recover_home_link(pilot.store, token_store=pilot.local_token_store)
                                 if args.once:
                                     pilot.run_once()
                                 else:

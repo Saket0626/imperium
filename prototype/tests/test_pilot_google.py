@@ -649,10 +649,18 @@ class GoogleTests(unittest.TestCase):
             self.execute("gmail.send", self.email_args())
         self.assertTrue(caught.exception.retryable)
         self.assertFalse(caught.exception.uncertain)
+        self.assertEqual(self.tokens.rate_limited_operation_ids("owner", ["task1"]), {"task1"})
+        self.assertEqual(self.tokens.rate_limited_operation_ids("other", ["task1"]), set())
+
+        def check_retry_reservation():
+            self.assertEqual(self.tokens.rate_limited_operation_ids("owner", ["task1"]), set())
+
+        self.http.before = check_retry_reservation
         self.http.fail_verify = True
         with self.assertRaises(ProviderError) as caught:
             self.execute("gmail.send", self.email_args())
         self.assertTrue(caught.exception.uncertain)
+        self.assertEqual(self.tokens.rate_limited_operation_ids("owner", ["task1"]), set())
         self.execute("gmail.send", self.email_args())
         self.assertEqual(self.http.send_count, 1)
 

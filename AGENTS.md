@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Home restart evidence in docs/home-link-recovery.md. The worker
+  can recover a committed 429 after a torn task update. Missing or newer
+  reserved evidence leaves the attempt unresolved. A new review requires
+  fresh approval after link recovery. Owner disabled, $0.
+
 - Latest conversational recall evidence in docs/batch-a-evidence.md.
   Qwen v23 recalls names from retained owner words. Status questions
   read the same task from the journal. The timeout fallback fails model

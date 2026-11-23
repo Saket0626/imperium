@@ -215,7 +215,7 @@ def _fence_home_reviews(store, db, account_id):
             )
 
 
-def recover_home_link(store, *, local_account: str | None = None):
+def recover_home_link(store, *, local_account: str | None = None, token_store=None):
     """Revalidate saved links for the worker or one newly owned local profile."""
     values: tuple[str, ...]
     if local_account is None:
@@ -234,14 +234,38 @@ def recover_home_link(store, *, local_account: str | None = None):
             f"WHERE account_id IN ({accounts})",
             (now, *values),
         )
+        issuing_home_actions = (
+            "t.kind='action' AND t.stage='issuing' "
+            f"AND t.account_id IN ({accounts}) "
+            "AND EXISTS(SELECT 1 FROM home_drafts d WHERE d.account_id=t.account_id AND d.review_id=t.id)"
+        )
         db.execute(
             "UPDATE tasks AS t SET state='uncertain',error='worker-interrupted',"
             "approved_until=NULL,lease=NULL,lease_until=NULL "
-            "WHERE t.kind='action' AND t.stage='issuing' AND t.state IN ('running','waiting') "
-            f"AND t.account_id IN ({accounts}) "
-            "AND EXISTS(SELECT 1 FROM home_drafts d WHERE d.account_id=t.account_id AND d.review_id=t.id)",
+            f"WHERE {issuing_home_actions} AND t.state IN ('running','waiting')",
             values,
         )
+        if token_store is not None:
+            interrupted = db.execute(
+                f"SELECT t.account_id,t.id FROM tasks t WHERE {issuing_home_actions} "
+                "AND t.state='uncertain' AND t.error='worker-interrupted'",
+                values,
+            )
+            operations: dict[str, list[str]] = {}
+            for row in interrupted:
+                operations.setdefault(row["account_id"], []).append(row["id"])
+            for account_id, ids in operations.items():
+                rejected = token_store.rate_limited_operation_ids(account_id, ids)
+                db.executemany(
+                    "UPDATE tasks SET state='failed',error='google-rate-limited',result=? "
+                    "WHERE account_id=? AND id=?",
+                    [(encode({"dispatch": "rate-limited"}), account_id, action_id) for action_id in rejected],
+                )
+                db.executemany(
+                    "INSERT INTO activity(account_id,task_id,event,detail,created) "
+                    "VALUES(?,?,'home-write-rejection-recovered',?,?)",
+                    [(account_id, action_id, encode({"http_status": 429}), now) for action_id in rejected],
+                )
         links = db.execute(
             "SELECT s.account_id,s.generation,s.enabled FROM company_state s "
             f"WHERE s.link='online' AND s.account_id IN ({accounts})",

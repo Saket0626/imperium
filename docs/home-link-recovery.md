@@ -1,5 +1,58 @@
 # Messages home across link loss
 
+## Recover a committed rejection after a torn task update
+
+The Google journal records an HTTP 429 from a mutation separately from
+generic retry eligibility. A later attempt reserves the same operation
+before transport and clears the earlier attempt's rejection. When the
+worker restarts, it retires the old home-send authority and uses a
+matching rejection from the local connector journal to settle the
+interrupted task. This lookup uses the saved account and operation ID.
+The worker holds unresolved attempts for verification. If the journal
+becomes readable on a later boot, the worker checks the open task again.
+
+The fault fixture used the real Google connector with a fixture mailbox.
+The mailbox returned one 429, and the connector committed it. The test
+truncated the final task-journal WAL frame, which restored the old running
+lease in the detached image. The previous package reported uncertainty
+and left the review blocked. In the updated run, the first boot with the
+connector journal unavailable kept the outcome uncertain. A second boot
+read the saved rejection and reported it in Home status. Both boots made
+zero provider requests.
+
+After a three-day simulated gap, confirming the link made no send or
+proposal. A new review kept the exact recipient, subject and body. It
+used a different operation ID, and explicitly approving it produced one
+verified message in the fixture sent mailbox. The torn-receipt control
+preserved an earlier accepted operation for reconciliation. A separate
+connector regression checks that another account sees none of the
+rejection evidence and that a later reservation removes the old rejection
+before a new request reaches transport.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$previous = (Get-Item .vance/wheels/dialogue-recall-boundary/*.whl).FullName
+$env:PYTHONPATH = "$previous;$parser;prototype/tests;ops"
+& $python -m unittest -v -k restart_recovers_committed_rate_limit test_pilot_presence
+
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/home-rate-limit-restart
+$current = (Get-Item .vance/wheels/home-rate-limit-restart/*.whl).FullName
+$env:PYTHONPATH = "$current;$parser;prototype/tests;ops"
+& $python -m unittest -v -k restart_recovers_committed_rate_limit -k explicit_rate_limit -k torn_receipt test_pilot_presence test_pilot_google
+& $python -m unittest -q test_pilot_presence test_pilot_company_controls test_pilot_privacy test_pilot_context_handoff test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_supervision
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_reply_evidence test_pilot_draft_review test_pilot_revisions test_pilot_service test_pilot_bandwidth_integration
+```
+
+The package passed 543 tests. The three focused cases passed four
+additional runs, and all 160 packaged runtime paths matched source.
+Ruff, targeted typing, compilation and dependency checks passed.
+The evidence index is `.vance/home-rate-limit-restart-evidence.json`.
+
+This fixture corrupts a detached copy of a real SQLite WAL. Physical
+power loss and the staffed dry-crew rehearsal remain open. The owner
+service stayed disabled and spending was $0.
+
 ## Hold a reentered draft while the earlier send is unresolved
 
 The review checks the exact recipient, subject and body against other

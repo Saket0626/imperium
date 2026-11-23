@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Active increment — recover rejected home sends after task-journal damage
+
+- A committed Google mutation rejection survives loss of the local
+  task update. Worker restart restores it from the original account
+  and operation record. An unreadable journal leaves the outcome
+  uncertain until a later boot can verify it.
+- The torn SQLite WAL fixture tested both boots and a three-day
+  simulated outage. Reconnect made zero writes. A fresh exact review
+  and approval produced one verified fixture send. The accepted
+  control remained on the reconciliation path. See
+  [Home recovery evidence](docs/home-link-recovery.md#recover-a-committed-rejection-after-a-torn-task-update).
+- The package passed 543 tests. Three focused cases passed four
+  additional runs and all 160 runtime paths matched source.
+- Physical power-loss and participant acceptance remain open.
+  Owner runtime disabled, $0.
+
 ## Active increment — distinguish remembered facts from work status
 
 - Qwen instruction v23 answers questions about what the owner said or

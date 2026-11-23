@@ -26,6 +26,9 @@ removed the local content and fenced the original operation without
 calling Google again. The older package failed both new checks. The
 existing tests still hold writes with unverified outcomes for reconciliation.
 Older tasks without the terminal receipt retain their saved evidence.
+When the connector commits the 429 and the task update is interrupted,
+the Home worker can recover the rejection from the exact original
+operation. [Restart and storage evidence](home-link-recovery.md#recover-a-committed-rejection-after-a-torn-task-update).
 
 The package passed 460 tests and matched all 160 runtime source files.
 Both focused regressions passed three additional packaged runs. Ruff,
