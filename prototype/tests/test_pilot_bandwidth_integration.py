@@ -5405,6 +5405,165 @@ class BandwidthIntegrationTests(unittest.TestCase):
             self.assertEqual(self.post([event]), "200 OK")
         return action, parts[-1]["id"]
 
+    def interrupt_after_bandwidth_rate_limit(self, operation, *, callback=None, delay=180):
+        worker, session = self.configured_status_transport(lambda: None)
+        actual_post = session.post
+        actual_record = self.store.record_sms_boundary
+
+        def post(url, **kwargs):
+            result = actual_post(url, **kwargs)
+            if "json" not in kwargs:
+                return result
+            self.assertEqual(kwargs["json"]["tag"], operation)
+            if callback is not None:
+                self.assertEqual(self.post([callback]), "200 OK")
+            response = Response(429, {})
+            if delay is not None:
+                response.headers = {"Retry-After": str(delay)}
+            return response
+
+        def record_then_exit(account, task, evidence):
+            actual_record(account, task, evidence)
+            if evidence.get("status") == 429:
+                raise SystemExit(7)
+
+        session.post = post
+        with patch.object(self.store, "record_sms_boundary", side_effect=record_then_exit):
+            with self.assertRaises(SystemExit):
+                worker.run_once()
+        self.assertEqual([url for url, _ in session.calls], [TOKEN_URL, BUILD_URL.format(account="1234567")])
+        self.assertEqual(self.store.task(operation)["state"], "running")
+        return self.now
+
+    def test_recover_bandwidth_rate_limit_preserves_exact_review_and_fresh_approval(self):
+        action, operation = self.prepare_bandwidth_review_for_first_attempt()
+        observed = self.interrupt_after_bandwidth_rate_limit(operation)
+        self.now = observed + 121
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertIsNone(self.store.claim())
+        saved = self.store.task(operation)
+        self.assertEqual((saved["state"], saved["stage"], saved["attempts"]), ("waiting", "ready", 1))
+        self.assertEqual(saved["due"], observed + 180)
+        self.assertFalse(self.store.approve("owner", action))
+
+        self.now = observed + 179
+        worker, session = self.configured_status_transport(lambda: None)
+        self.assertFalse(worker.run_once())
+        self.assertEqual(session.calls, [])
+        self.now = observed + 180
+        self.assertTrue(worker.run_once())
+        retry = self.store.task(operation)
+        self.assertEqual((retry["state"], retry["attempts"]), ("submitted", 2))
+        self.assertEqual(session.calls[-1][1]["json"]["text"], saved["args"]["body"])
+        self.assertFalse(self.store.approve("owner", action))
+        callback = self.terminal(operation, retry["result"]["external_id"])
+        self.assertEqual(self.post([callback, callback]), "200 OK")
+
+        tokens = EncryptedTokenStore(self.path.parent / "google", Fernet.generate_key())
+        tokens.save(
+            "owner",
+            {
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "expires_at": self.now + 3600,
+                "scopes": list(SCOPES),
+                "email": "owner@example.test",
+                "subject": "fixture-owner",
+            },
+        )
+        mailbox = GoogleHTTP()
+        self.pilot.capabilities.update(CAPABILITIES)
+        self.pilot.connector = lambda account: GoogleConnector(
+            account, tokens, session=mailbox, clock=lambda: self.now
+        )
+        self.now += 1
+        approval = self.event("APPROVE " + action, "approval-after-recovered-review")
+        self.assertEqual(self.post([approval, approval]), "200 OK")
+        while self.pilot.run_once():
+            self.now += 11
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(mailbox.send_count, 1)
+        message = mailbox.parsed("sent1")
+        self.assertEqual(str(message["To"]), "a@example.test")
+        self.assertEqual(str(message["Subject"]), "Draft")
+        self.assertEqual(message.get_content().rstrip("\r\n"), "Approved note.")
+        self.assertEqual(len(session.calls), 2)
+
+    def test_recover_bandwidth_rate_limit_keeps_conflicting_callbacks_uncertain(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        for kind, error in (
+            ("message-delivered", "bandwidth-conflicting-delivery"),
+            ("message-sent", "bandwidth-conflicting-handoff"),
+        ):
+            with self.subTest(kind=kind):
+                operation = self.store.enqueue("owner", "sms", {"body": "Test"}, kind)
+                callback = self.terminal(operation, "conflict-id", kind)
+                observed = self.interrupt_after_bandwidth_rate_limit(operation, callback=callback)
+                self.now = observed + 181
+                self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+                self.assertIsNone(self.store.claim())
+                actual = self.store.task(operation)
+                self.assertEqual((actual["state"], actual["error"]), ("uncertain", error))
+                self.assertIsNone(actual["result"])
+
+    def test_recover_bandwidth_rate_limit_late_callback_cancels_waiting_retry(self):
+        action, operation = self.prepare_bandwidth_review_for_first_attempt()
+        observed = self.interrupt_after_bandwidth_rate_limit(operation)
+        self.now = observed + 121
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertIsNone(self.store.claim())
+        self.assertEqual(self.store.task(operation)["state"], "waiting")
+        self.assertEqual(self.post([self.terminal(operation)]), "200 OK")
+        saved = self.store.task(operation)
+        self.assertEqual((saved["state"], saved["error"]), ("uncertain", "bandwidth-conflicting-delivery"))
+        self.now = observed + 181
+        self.assertIsNone(self.store.claim())
+        self.assertFalse(self.store.approve("owner", action))
+
+    def test_recover_bandwidth_rate_limit_drops_a_cancelled_review(self):
+        action, operation = self.prepare_bandwidth_review_for_first_attempt()
+        observed = self.interrupt_after_bandwidth_rate_limit(operation)
+        self.assertTrue(self.store.cancel("owner", action))
+        self.now = observed + 181
+        self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertIsNone(self.store.claim())
+        saved = self.store.task(operation)
+        self.assertEqual((saved["state"], saved["error"]), ("failed", "work-notice-stale"))
+        self.assertEqual(self.store.task(action)["state"], "cancelled")
+        self.assertFalse(self.store.approve("owner", action))
+
+    def test_recover_bandwidth_rate_limit_respects_expiry_and_owner_stop(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        for stop, error in ((False, "expired"), (True, "contact-revoked")):
+            with self.subTest(stop=stop):
+                operation = self.store.enqueue(
+                    "owner", "sms", {"body": "Test"}, error, expires=self.now + (900 if stop else 90)
+                )
+                observed = self.interrupt_after_bandwidth_rate_limit(operation, delay=None)
+                if stop:
+                    self.assertEqual(self.post([self.event("STOP", "stop-after-refusal")]), "200 OK")
+                self.now = observed + 121
+                self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+                self.assertIsNone(self.store.claim())
+                saved = self.store.task(operation)
+                self.assertEqual((saved["state"], saved["error"], saved["attempts"]), ("failed", error, 1))
+
+    def test_recover_bandwidth_rate_limit_honors_attempt_cap_without_header(self):
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=1 WHERE id='owner'")
+        operation = self.store.enqueue("owner", "sms", {"body": "Test"}, "attempt-cap")
+        for attempt in range(1, 4):
+            observed = self.interrupt_after_bandwidth_rate_limit(operation, delay=None)
+            self.assertEqual(self.store.task(operation)["attempts"], attempt)
+            self.now = observed + 121
+            self.pilot.store = self.store = Store(self.path, clock=lambda: self.now)
+        self.assertIsNone(self.store.claim())
+        saved = self.store.task(operation)
+        self.assertEqual((saved["state"], saved["error"]), ("failed", "bandwidth-rate-limited"))
+        self.assertEqual(saved["attempts"], 3)
+
     def test_bandwidth_exact_review_keeps_the_matching_early_delivery(self):
         action, operation = self.prepare_bandwidth_review_for_first_attempt()
         worker, session = self.configured_status_transport(lambda: None)

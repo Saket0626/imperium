@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — recover a recorded SMS throttling refusal
+
+- The outbox can resume after worker loss when the exact authorized
+  Bandwidth attempt has one HTTP 429 and no contradictory response or
+  callback. The provider deadline, attempt cap and delivery and approval
+  checks still apply.
+- A separate process exited immediately after the journal commit. The
+  previous wheel left the task uncertain. The new wheel resumed at the
+  saved deadline and made one exact fixture retry. The full review case
+  reached one verified fixture Gmail send after fresh approval. The 717
+  related tests included signed STOP, expiry and callback conflicts.
+- Live handset acceptance still needs Bandwidth outbound authorization.
+  Owner runtime disabled, $0. See [recovery evidence](docs/bandwidth-provider.md#recover-a-recorded-throttling-refusal-after-worker-loss).
+
 ## Active increment — respect Bandwidth's retry deadline
 
 - A valid `Retry-After` on HTTP 429 defers SMS for the affected provider

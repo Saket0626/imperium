@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Bandwidth worker-loss evidence in docs/bandwidth-provider.md.
+  Recover only one recorded 429 for the authorized attempt. Keep conflicting
+  or insufficient evidence uncertain and require normal review delivery and
+  exact approval. Owner disabled, $0.
+
 - Latest Bandwidth retry deadline evidence in docs/bandwidth-provider.md.
   Preserve a valid 429 `Retry-After` for the provider account. Recheck it
   before authorizing a POST, return unused reservations and preserve the

@@ -3437,13 +3437,7 @@ class Store:
                 task["kind"] == "sms"
                 and state == "waiting"
                 and error == "bandwidth-rate-limited"
-                and db.execute(
-                    "SELECT 1 FROM activity WHERE account_id=? AND task_id=? AND event='provider-boundary' "
-                    "AND json_extract(detail,'$.provider')='bandwidth' "
-                    "AND json_extract(detail,'$.phase')='handoff-observed' "
-                    "AND json_extract(detail,'$.attempt')=? LIMIT 1",
-                    (task["account_id"], task["id"], task["attempts"]),
-                ).fetchone()
+                and self._bandwidth_handoff_observed(db, task["account_id"], task["id"], task["attempts"])
             ):
                 state, error, retry_at = "uncertain", "bandwidth-conflicting-handoff", None
             if task["kind"] == "sms" and state == "waiting" and error == "bandwidth-rate-limited":
@@ -3544,6 +3538,17 @@ class Store:
             "ORDER BY id DESC LIMIT 1",
             (account_id, operation, attempt, receipt, receipt),
         ).fetchone()
+
+    @staticmethod
+    def _bandwidth_handoff_observed(db, account_id, operation, attempt):
+        handoff = db.execute(
+            "SELECT 1 FROM activity WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+            "AND json_extract(detail,'$.provider')='bandwidth' "
+            "AND json_extract(detail,'$.phase')='handoff-observed' "
+            "AND json_extract(detail,'$.attempt')=? LIMIT 1",
+            (account_id, operation, attempt),
+        ).fetchone()
+        return handoff is not None
 
     @staticmethod
     def _bandwidth_latest_request_attempt(db, account_id, operation):
@@ -3701,7 +3706,8 @@ class Store:
     def _recover_bandwidth_submission(self, db, account_id, operation, attempt):
         from .bandwidth import submission_rejection_code, valid_message_id
 
-        if self._bandwidth_request_unstarted(db, account_id, operation, attempt):
+        request_phase = self._bandwidth_request_phase(db, account_id, operation, attempt)
+        if request_phase == "request-reserved":
             retired = db.execute(
                 "UPDATE tasks SET state='failed',error='bandwidth-request-not-started' "
                 "WHERE account_id=? AND id=? AND kind='sms' AND stage='issuing' AND state='uncertain' "
@@ -3715,6 +3721,9 @@ class Store:
         if len(responses) > 1 or len(accepted) > 1:
             return
         status = responses[0] if len(responses) == 1 else None
+        if status == 429 and not accepted and request_phase == "request-authorized":
+            self._recover_bandwidth_rate_limit(db, account_id, operation, attempt)
+            return
         rejection = submission_rejection_code(status)
         state, result, error = None, None, None
         receipt = None
@@ -3742,6 +3751,57 @@ class Store:
                 recovering=True,
                 _db=db,
             )
+
+    def _recover_bandwidth_rate_limit(self, db, account_id, operation, attempt):
+        """Resume a lost worker's exact, rejected attempt through the normal outbox."""
+        from .presence import current_db
+
+        row = db.execute(
+            "SELECT t.id,t.account_id,t.args,t.parent,t.state,t.stage,t.epoch,t.sms_review_action,t.expires,t.due,"
+            "a.enabled AND t.epoch=a.epoch AS live FROM tasks t JOIN accounts a ON a.id=t.account_id "
+            "WHERE t.id=? AND t.account_id=? AND t.kind='sms' AND a.sms_provider='bandwidth' "
+            "AND t.state='uncertain' AND t.stage='issuing' AND t.attempts=? AND t.error='worker-interrupted' "
+            "AND (t.result IS NULL OR t.result='null') AND json_type(t.args,'$.messages_binding') IS NULL",
+            (operation, account_id, attempt),
+        ).fetchone()
+        if row is None:
+            return
+        response = db.execute(
+            "SELECT created FROM activity WHERE account_id=? AND task_id=? AND event='provider-boundary' "
+            "AND json_extract(detail,'$.provider')='bandwidth' AND json_extract(detail,'$.phase')='http-response' "
+            "AND json_extract(detail,'$.attempt')=? AND json_extract(detail,'$.status')=429 LIMIT 2",
+            (account_id, operation, attempt),
+        ).fetchall()
+        if len(response) != 1:
+            return
+        if self._bandwidth_pending(db, account_id, operation, attempt):
+            self._stop_bandwidth_retry(db, account_id, row, attempt, "bandwidth-conflicting-delivery")
+            return
+        if self._bandwidth_handoff_observed(db, account_id, operation, attempt):
+            self._stop_bandwidth_retry(db, account_id, row, attempt, "bandwidth-conflicting-handoff")
+            return
+        now = self.clock()
+        state, error, due = "failed", "bandwidth-rate-limited", row["due"]
+        if not row["live"] or not current_db(db, account_id, operation):
+            error = "contact-revoked"
+        elif row["expires"] <= now:
+            error = "expired"
+        elif attempt < 3:
+            task = {**dict(row), "args": json.loads(row["args"])}
+            review_problem = self.review_notice_problem(db, task, row["sms_review_action"])
+            if review_problem not in (None, "review-held-for-correction"):
+                error = review_problem
+            else:
+                state = "waiting"
+                due = max(response[0]["created"] + 2**attempt, self._bandwidth_retry_at(db, account_id, now))
+        db.execute(
+            "UPDATE tasks SET state=?,stage=?,error=?,due=? WHERE account_id=? AND id=?",
+            (state, "ready" if state == "waiting" else "issuing", error, due, account_id, operation),
+        )
+        db.execute(
+            "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
+            (account_id, operation, state, encode({"error": error, "submission_attempt": attempt}), now),
+        )
 
     @staticmethod
     def _sms_response_status(db, account_id, operation, attempt):

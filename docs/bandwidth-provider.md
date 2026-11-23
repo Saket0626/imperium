@@ -1,5 +1,58 @@
 # Bandwidth Build pilot
 
+## Recover a recorded throttling refusal after worker loss
+
+If a worker exits after recording exactly one HTTP 429 for its authorized
+SMS attempt, VANCE can put the same task back in the outbox. Its next due
+time respects both the saved provider deadline and the normal backoff.
+The three-attempt cap, route, contact policy, review and expiry checks
+still apply on dispatch. A cancelled review, expired task or owner STOP
+prevents a retry. A callback that conflicts with the recorded refusal keeps the
+operation uncertain. An older attempt without the recorded POST boundary
+or with ambiguous response evidence stays uncertain. [Bandwidth Messaging errors](https://dev.bandwidth.com/docs/messaging/errors/#http-status-codes)
+
+The configured fixture cut the first worker off after it saved the refusal
+for the final part of a Gmail review. Before the deadline it made zero
+retry requests. At the deadline the recovered worker submitted that exact
+part once. It still needed a matching authenticated delivery callback
+and fresh owner approval. The fixture mailbox received the exact reviewed
+recipient, subject and body once despite duplicate delivery and approval
+events. The conflict cases retired the replay even when a terminal receipt
+arrived after recovery, and the no-header case stopped at three attempts.
+
+A separate Python child exited with code 7 immediately after its response
+transaction committed. Both packages used the same disposable account and
+fixture provider. The previous wheel left the task uncertain. The updated
+wheel restored the queue, made zero pre-deadline requests and submitted one
+retry at the deadline. Evidence is in the private
+`.vance/bandwidth-throttled-process-{baseline,candidate}.json` reports.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$old = (Get-Item .vance/wheels/bandwidth-retry-after-final/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$old;$parser;prototype/tests;ops"
+& $python -m unittest -v -k recover_bandwidth_rate_limit test_pilot_bandwidth_integration
+& $python .vance/probe-429-worker-loss.py --baseline
+
+& ./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/bandwidth-throttled-recovery-final
+$wheel = (Get-Item .vance/wheels/bandwidth-throttled-recovery-final/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_bandwidth test_pilot_bandwidth_integration test_pilot_sms_parts test_pilot_service test_pilot_draft_review test_pilot_reply_evidence test_pilot_number_verification test_pilot_readiness
+& $python -m unittest -q test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_privacy test_pilot_context_handoff test_pilot_company_controls test_pilot_revisions test_pilot_google_review test_pilot_google
+& $python -m unittest -q -k sms -k exact_review -k streamed_correction -k work_status test_pilot_bandwidth_voice.BandwidthVoiceTests
+& $python -m unittest -q -k recover_bandwidth_rate_limit -k recorded_response_controls -k retry_after_date -k expiry_after_rate_limit -k bandwidth_first_attempt_worker_loss test_pilot_bandwidth_integration
+& $python .vance/probe-429-worker-loss.py --candidate
+```
+
+The related packaged suites passed 716 tests, including 14 signed phone
+cases. The added expiry and signed STOP control brings the distinct total
+to 717. All ten focused recovery checks passed three final repeat runs.
+Ruff, formatting, targeted Mypy, compilation and dependency checks passed.
+All 160 runtime files matched the wheel. The owner task stayed disabled,
+the protected journal matched its hash, and spending was $0. Live handset
+acceptance still needs Bandwidth outbound authorization for the saved 403.
+
 ## Respect the provider's retry time after throttling
 
 If a Bandwidth SMS submission returns HTTP 429 with a valid `Retry-After`,
@@ -25,8 +78,9 @@ when the fixture asked for 45 seconds. It also issued a new POST in the test
 that recorded throttling during another message's OAuth exchange. The updated
 package sent neither queued task early. At 45 seconds both eligible messages
 were submitted once to the fixture. Matching authenticated callbacks marked
-them delivered, including on duplicate intake. The HTTP-date case stopped the
-worker after the response was recorded. On reopen the original operation stayed uncertain,
+them delivered, including on duplicate intake. The legacy HTTP-date fixture stopped
+the worker after the response was recorded without a saved POST authorization.
+On reopen the original operation stayed uncertain,
 the waiting message expired before its send time and the independent account
 was eligible to prepare. These checks use synthetic HTTP responses.
 A disposable journal created by the previous wheel reopened with its original
