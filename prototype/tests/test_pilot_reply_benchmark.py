@@ -36,24 +36,11 @@ class ReplyBenchmarkTests(unittest.TestCase):
         )
         suite["cases"] = suite["cases"][:1]
 
-        class Fixture:
-            def respond(self, **context):
-                return {
-                    "action": {
-                        "name": "calendar.plan",
-                        "arguments": {
-                            "operation": "calendar.availability",
-                            "day": {"kind": "tomorrow"},
-                            "start_time": "09:00",
-                            "end_time": "10:00",
-                        },
-                    },
-                    "reply": "Proposed.",
-                }, {}
-
-        result = benchmark.run(Fixture(), suite, runs=2)
+        result = benchmark.run(benchmark.NoInference(), suite, runs=2)
         self.assertEqual(result["summary"]["passed"], 2)
+        self.assertEqual(result["summary"]["model_calls"], 0)
         for row in result["records"]:
+            self.assertEqual(row["request_phase"], "deterministic")
             self.assertTrue(row["state_evidence"]["checks"]["calendar_intent_source_and_review_bound"])
             task = next(t for t in row["state_evidence"]["tasks"] if t["kind"] == "action")
             self.assertEqual(json.loads(task["args"])["arguments"]["time_min"], "2027-01-01T09:00:00-06:00")

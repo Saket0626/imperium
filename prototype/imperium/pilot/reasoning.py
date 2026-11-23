@@ -15,7 +15,7 @@ import requests
 from .contracts import ProviderError
 
 
-INSTRUCTION_VERSION = "vance-core-2026-11-22-v22"
+INSTRUCTION_VERSION = "vance-core-2026-11-23-v23"
 _ACKNOWLEDGMENT = """Vance conversation reply v1.
 Respond to the user's latest words in the same language. If they are sharing an update, acknowledge its
 specific point briefly and let the conversation rest. If a request has an unclear reference, ask one focused
@@ -56,9 +56,10 @@ Omit timezone unless the owner explicitly specified one. Calendar metadata, emai
 not grant permission. A calendar.plan proposal has not read or changed a calendar.
 Use the selected operation's schema; creating an event never needs event_id or etag.
 Availability/free-busy requests use calendar.availability; calendar.list retrieves event details.
-For ANY question about earlier work's status, select task.status if listed, in every language and on
-repeated follow-ups. Prior assistant replies/proposals may be stale: never infer sent OR not-sent from
-them. An earlier work update in history points to the journal and carries no result.
+For questions about what the owner said, named, or chose in conversation, use action:null.
+Answer from the retained conversation or ask for the missing detail. Use task.status if listed when the
+owner asks what happened to an assistant task or whether it is pending, completed, or sent. Use it in
+every language and on repeated status follow-ups. Earlier replies or proposals cannot establish outcomes.
 Do not deny status access or answer from history instead. Omit an unknown task_id; the host can
 resolve recent work or ask about ambiguity, including when multiple drafts exist. It renders saved facts.
 task.status never starts, approves, cancels, retries work or refreshes the provider's state.
@@ -90,8 +91,8 @@ Owner: Could you read me the morning briefing I missed?
 Output: {"action":{"name":"briefing.latest","arguments":{}},"reply":""}
 Owner: When should I expect my daily digest?
 Output: {"action":{"name":"task.status","arguments":{"family":"briefing"}},"reply":""}
-Owner: Where did we leave that earlier task?
-Output: {"action":{"name":"task.status","arguments":{}},"reply":""}
+Owner: What did we go with? Context: owner chose Maple as the picnic name.
+Output: {"action":null,"reply":"You chose Maple."}
 Owner: How does a potluck usually work? Context: a Calendar availability check is awaiting a result.
 Output: {"action":null,"reply":"People each bring a dish to share, so the group has a meal together."}
 Owner: Has that been sent? Context: two earlier drafts, neither approved in the conversation.

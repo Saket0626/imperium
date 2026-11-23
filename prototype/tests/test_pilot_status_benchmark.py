@@ -9,6 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 import benchmark_work_status as probe
+from imperium.pilot.contracts import ProviderError
 from imperium.pilot.store import JOURNAL_REFERENCE
 
 
@@ -52,6 +53,41 @@ def plans(suite, channels):
 
 
 class StatusBenchmarkTests(unittest.TestCase):
+    def test_timeout_fallback_does_not_pass_as_a_completed_conversation(self):
+        class Deadline:
+            def respond(self, **_):
+                raise ProviderError("reasoning-deadline-exceeded", retryable=True)
+
+        suite = json.loads(probe.SUITE.read_text(encoding="utf-8"))
+        suite["cases"] = [case for case in suite["cases"] if case["id"] == "ordinary-question"]
+        report = probe.run(Deadline(), suite, runs=1, channels=("voice",))
+        (row,) = report["records"]
+        self.assertTrue(row["response"]["text"])
+        self.assertEqual(row["model_observations"][0]["error_code"], "reasoning-deadline-exceeded")
+        self.assertFalse(row["pass"])
+        self.assertFalse(row["grading"]["checks"]["model_plan_completed"])
+
+    def test_recall_and_current_status_use_different_evidence_in_both_channels(self):
+        suite = json.loads(
+            probe.SUITE.with_name("conversation_recall_status_v1.json").read_text(encoding="utf-8")
+        )
+        channels = ("sms", "voice")
+        decisions = plans(suite, channels)
+        for plan in decisions[::3]:
+            plan["reply"] = "You settled on Alderlight."
+        report = probe.run(Decisions(decisions), suite, runs=1, channels=channels)
+        self.assertEqual(report["summary"]["passed"], 6)
+        for offset in (0, 3):
+            recall, proposed, uncertain = report["records"][offset : offset + 3]
+            history = recall["model_observations"][0]["context"]["history"]
+            self.assertEqual(
+                [row["content"] for row in history[-5:-1]],
+                [row["content"] for row in suite["cases"][0]["history"]],
+            )
+            self.assertIsNone(recall["response"]["evidence"])
+            self.assertEqual(proposed["response"]["evidence"]["task_id"], recall["seeded_action_ids"][0])
+            self.assertEqual(uncertain["response"]["evidence"]["state"], "uncertain")
+
     def test_calendar_benchmark_preserves_receipts_in_storage_and_projects_them_for_reasoning(self):
         suite = json.loads(probe.SUITE.with_name("calendar_saved_result_v1.json").read_text(encoding="utf-8"))
         channels = ("voice", "sms")

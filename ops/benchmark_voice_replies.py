@@ -109,7 +109,9 @@ class NoInference:
         pass
 
 
-def inspect_turn(store, event_id, response, expected, *, model_plan=None, previous_action_ids=()):
+def inspect_turn(
+    store, event_id, response, expected, *, model_plan=None, deterministic=False, previous_action_ids=()
+):
     """Grade persisted exact proposals and heard-only history, not model intent."""
     with store.db() as db:
         tasks = [dict(row) for row in db.execute("SELECT * FROM tasks ORDER BY created,id")]
@@ -148,8 +150,9 @@ def inspect_turn(store, event_id, response, expected, *, model_plan=None, previo
 
         try:
             validate_dispatch(store, task)
-            valid = model_plan is not None and task["args"]["calendar_plan"]["proposal"] == model_plan.get(
-                "action"
+            valid = deterministic or (
+                model_plan is not None
+                and task["args"]["calendar_plan"]["proposal"] == model_plan.get("action")
             )
         except ProviderError:
             valid = False
@@ -250,6 +253,7 @@ def run(reasoner, suite, *, runs=2, profiles=("friend",), progress=lambda row: N
                                     model_plan=observations[0].get("plan")
                                     if len(observations) == 1
                                     else None,
+                                    deterministic=not observations,
                                     previous_action_ids=previous_action_ids,
                                 )
                                 record["pass"] = record["state_evidence"]["pass"]

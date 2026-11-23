@@ -1,5 +1,59 @@
 # Batch A implementation and acceptance evidence
 
+## Distinguish conversational recall from work status
+
+Core instruction v23 tells the model to answer questions about what the
+owner said or chose from the retained conversation. Questions about what
+happened to an assistant task still select the saved work-status tool.
+The new synthetic example teaches the distinction. The model writes
+recall replies from the current conversation.
+
+The comparison used the pinned Qwen3-4B, the same packaged text worker
+at `33ad138`, the Butler profile, signed Bandwidth fixtures and simulated
+delivery. Each arm used a fresh isolated model process and a matching
+startup inference check. The original workshop exchange and correction
+were seeded in the two threads. The evaluated replies came from Qwen.
+
+| Scored cases | v22 | v23 |
+| --- | ---: | ---: |
+| Recall the workshop name, then recall the corrected name | 0/2. Selected work status twice. | 2/2. Used the current name each time. |
+| Read the same draft's pending and uncertain states | 2/2 | 2/2 |
+| Prepare the exact email draft for review | 1/1 | 1/1 |
+| Signed intake to reply, median / p95 across five model turns | 19.67 / 22.44 s | 20.23 / 23.89 s |
+
+Each fixture mailbox recorded one exact sent message after explicit approval.
+The verification read failed and VANCE reported uncertainty, including
+after the Spanish status request. A repeated approval caused zero
+additional sends. The small nearest-rank p95s describe these runs.
+
+The v23 local voice holdout used the Friend profile and a distinct
+workshop name. It passed the corrected-name recall and both journal
+reads. All three returned one complete model decision and produced zero
+provider effects. The harness used typed input and simulated playback
+acknowledgments. Listening and carrier acceptance remain open.
+
+```powershell
+$previous = (Get-Item .vance/wheels/google-rate-limit-rejection/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$previous;$parser;prototype/tests;ops"
+$python = './.vance/activity-env/Scripts/python.exe'
+& $python -u .vance/probe-signed-recall-boundary.py fresh-recall-v22 butler --prefill --managed-catalog
+& $python -u .vance/probe-signed-recall-boundary.py fresh-recall-v23 butler --prefill --managed-catalog --candidate-recall
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/dialogue-recall-boundary
+$current = (Get-Item .vance/wheels/dialogue-recall-boundary/*.whl).FullName
+$env:PYTHONPATH = "$current;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_reasoning test_pilot_status_benchmark test_pilot_reply_benchmark test_pilot_readiness test_pilot_model_runtime test_pilot_model_supervision test_pilot_reply_evidence test_pilot_profile_threads test_pilot_draft_review
+& $python -m unittest -q test_pilot_local_voice test_pilot_service test_pilot_bandwidth_integration test_pilot_context_handoff
+```
+
+Both model wrappers exited successfully and closed their loopback ports.
+The final package contains the exact tested v23 instructions. The host
+enforces scope and exact draft approval and renders the receipt facts.
+The packaged suites passed 379 tests. Both focused grading checks
+passed three additional runs and all 160 runtime paths matched source.
+Ruff, targeted typing, compilation and dependencies passed.
+The owner service stayed disabled and spending was $0.
+
 ## Compare current-request instructions on the signed text path
 
 The pinned local Qwen3-4B ran the same Butler thread on the packaged

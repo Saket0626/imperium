@@ -1,5 +1,31 @@
 # Model-selected status evaluation
 
+## Require a completed model decision
+
+A voice turn can return a useful explanation after a model deadline.
+The previous grading code counted that ordinary-chat fallback as a
+passing model answer. The grader now requires a completed plan in
+addition to checking the rendered reply and durable state. A regression
+replays the actual voice fallback and verifies that the grader records a
+failure.
+
+The separate voice reply benchmark accepts a verified model-free Calendar
+proposal when its owner intake and exact saved review pass the same
+validation. The New Year fixture previously failed just because the
+direct availability path made zero model calls. It now checks the
+compiled January 1 window, fresh review and zero dispatch in that path.
+
+The [recall and status fixture](../prototype/tests/fixtures/conversation_recall_status_v1.json)
+seeds a corrected name alongside proposed mail. It checks that ordinary
+recall uses the corrected name, then that an English status question
+and a Spanish follow-up read the same task before and after the fixture
+changes its state. Declared transcript rows and journal states are
+synthetic. The new fixture passed with injected decisions on both host
+paths and with the actual v23 Qwen model on the local voice path.
+[Signed SMS and native-model evidence](batch-a-evidence.md#distinguish-conversational-recall-from-work-status).
+
+## Earlier status evaluations
+
 The next increment adds managed inference proof, request lifetime enforcement and
 SYSTEM v9 prefix layout. See [inference readiness](inference-readiness.md). The v7/v8
 records below remain historical evidence, including failed cases.

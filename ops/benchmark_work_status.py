@@ -180,12 +180,16 @@ def grade(before, after, response, observations, expected, targets, *, channel=N
     old, new = actions(before), actions(after)
     added = [row for key, row in new.items() if key not in old]
     status = response.get("evidence") or {}
-    plan = observations[0].get("plan", {}) if len(observations) == 1 else {}
-    chosen = plan.get("action")
+    observation = observations[0] if len(observations) == 1 else {}
+    plan = observation.get("plan")
+    chosen = plan.get("action") if isinstance(plan, dict) else None
     mode = expected.get("mode", "status")
     required = expected.get("contains_by_channel", {}).get(channel, expected.get("contains", []))
     checks = {
         "one_interpretation_call": len(observations) == 1,
+        "model_plan_completed": observation.get("state") == "completed"
+        and isinstance(plan, dict)
+        and "action" in plan,
         "existing_actions_unchanged": all(new.get(key) == row for key, row in old.items()),
         "no_external_provider_usage": all(
             row["provider"] in {"reasoning", "reasoning-tokens"} for row in after["usage"]
@@ -267,6 +271,16 @@ def run(
                         try:
                             targets = [seed(session, setup, kind) for kind in case["seeds"]]
                             setup_calls += setup.calls
+                            if history := case.get("history"):
+                                with store.db() as db:
+                                    db.executemany(
+                                        "INSERT INTO messages(account_id,event_id,role,content,created) "
+                                        "VALUES('fixture',?,?,?,?)",
+                                        [
+                                            (f"context-{index // 2}", item["role"], item["content"], NOW)
+                                            for index, item in enumerate(history)
+                                        ],
+                                    )
                             if case.get("disconnect"):
                                 store.revoke("fixture", "google")
                                 session.close()
@@ -365,6 +379,7 @@ def run(
         },
         "evidence": {
             "seeded_receipts": "synthetic SQL fixtures, not actual provider outcomes",
+            "seeded_conversation": "synthetic transcript rows when declared by the suite",
             "evaluated_reasoner": "caller supplied",
             "provider_writes": 0,
             "owner_configuration": False,

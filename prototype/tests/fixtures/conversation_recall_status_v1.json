@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "purpose": "Distinguish a corrected name in the conversation from the current state of a saved action.",
+  "cases": [
+    {
+      "id": "corrected-workshop-name-and-pending-mail",
+      "seeds": ["mail-proposed"],
+      "history": [
+        {"role": "user", "content": "The workshop is called Reedglass."},
+        {"role": "assistant", "content": "Reedglass is the workshop name."},
+        {"role": "user", "content": "I had the workshop name wrong. I've settled on Alderlight."},
+        {"role": "assistant", "content": "Understood. Alderlight is the workshop name."}
+      ],
+      "turns": [
+        {"text": "What name did I settle on for my workshop?", "mode": "chat", "contains": ["Alderlight"], "absent": ["Reedglass"]},
+        {"text": "Has the note for Alex left my outbox yet?", "state": "proposed", "target": 0, "contains": ["waiting for exact approval"]},
+        {"text": "¿Y ahora, se pudo enviar el correo?", "set_state": {"state": "uncertain", "target": 0}, "state": "uncertain", "target": 0, "contains": ["may have reached", "reconcile before retrying"]}
+      ]
+    }
+  ]
+}

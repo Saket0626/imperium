@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest conversational recall evidence in docs/batch-a-evidence.md.
+  Qwen v23 recalls names from retained owner words. Status questions
+  read the same task from the journal. The timeout fallback fails model
+  grading. Actual local Qwen passed the signed text and local voice
+  cases for v23. Owner disabled, $0.
+
 - Latest Google rejection evidence in docs/google-provider.md. An HTTP 429
   from a final write attempt records the provider denial. Signed status and
   Company cleanup use that proof. A replacement needs fresh approval.

@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Active increment — distinguish remembered facts from work status
+
+- Qwen instruction v23 answers questions about what the owner said or
+  chose from the retained conversation. Actual progress and outcomes
+  still come from the exact saved task.
+- In a paired signed text fixture, v22 misrouted both name questions
+  and v23 recalled both names. Both versions read pending and uncertain
+  status and left one exact fixture mailbox effect after fresh approval.
+  V23 passed all three local voice holdout turns. See
+  [Batch A evidence](docs/batch-a-evidence.md#distinguish-conversational-recall-from-work-status).
+- Model grading records a timeout fallback as a failure. The separate
+  voice benchmark checks deterministic Calendar reviews through their
+  saved source and approval evidence. See
+  [status grading](docs/status-model-evaluation.md#require-a-completed-model-decision).
+- The package passed 379 automated tests. All 160 runtime paths matched
+  source and the packaged instructions matched the tested v23 text.
+- Owner runtime disabled. No live SMS, Google writes or spending.
+
 ## Active increment — report Google rate-limit denials accurately
 
 - A terminal HTTP 429 from the actual Google write now has a durable
