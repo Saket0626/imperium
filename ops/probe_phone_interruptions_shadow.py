@@ -31,6 +31,7 @@ class ShadowCapture:
 
     def __init__(self):
         self.start = None
+        self.playback_binding: tuple[int, int, int] | None = None
         self.raw = bytearray()
         self.residual = bytearray()
 
@@ -58,15 +59,15 @@ class ShadowCapture:
 def shadow_capture(capture):
     """Tap incoming audio while the original reply has unsent packets."""
     receive, reduce = bandwidth_speech_host._Call.receive, PhoneEcho.reduce
-    generation = None
     enabled = False
 
     def receive_frame(call, frame):
-        nonlocal generation, enabled
+        nonlocal enabled
         if capture.start is not None and call.playback and call.playback_started_at is not None:
-            if generation is None:
-                generation = call.generation
-            enabled = generation == call.generation
+            binding = (call.generation, call.carrier_generation, call.context)
+            if capture.playback_binding is None:
+                capture.playback_binding = binding
+            enabled = capture.playback_binding == binding
         try:
             receive(call, frame)
         finally:

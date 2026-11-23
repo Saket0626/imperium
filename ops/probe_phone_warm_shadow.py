@@ -85,6 +85,13 @@ class WarmShadow(ShadowCapture):
         if kind == "clear":
             self.retire()
 
+    def current_wait(self):
+        with self.condition:
+            if self.closed or not self.matched:
+                return None
+            step = self.steps[-1]
+            return step["ready_at"] if step["command"] == "wait" else None
+
     def begin(self, pcmu_start):
         self.clock.begin(pcmu_start)
         super().begin(pcmu_start)

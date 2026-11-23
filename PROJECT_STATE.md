@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — measure a reversible phone hold on an early wait cue
+
+- The experimental hold stopped submitting new original audio earlier
+  while the existing interruption gate still owned clears. Four matched
+  local Friday replays brought the last original signal forward by
+  29–108 ms. It went quiet 466–536 ms from caller onset.
+- Seven controls completed playback in the wider replay. Two injected
+  false cues expired after roughly 0.5 seconds, sending the full original
+  reply in order with no clear or extra caller turn. All 77 related tests
+  passed.
+- The hold stays in the lab. Actual handset timing and the 300 ms target
+  remain open. Owner runtime disabled, $0. See [measured hold evidence](docs/process-audio-stop.md#measure-a-reversible-hold-on-an-early-wait-cue).
+
 ## Active increment — run an early interruption observer beside signed phone audio
 
 - The warmed decoder heard `wait` in the two overlapping Friday fixtures

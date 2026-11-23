@@ -178,6 +178,25 @@ def calibrate(packets, *, reset):
     return render_evidence(receiver, [p for p in packets if started <= p[0] < ended])
 
 
+def calibration_evidence(packets):
+    drained = calibrate(packets, reset=False)
+    cleared = calibrate(packets, reset=True)
+    results = {"drained": drained, "cleared": cleared}
+    passed = (
+        drained["signal_packets"][0] > 0
+        and drained["signal_packets"][1] == 0
+        and drained["last_original_upper_from_caller_ms"] >= 200
+        and cleared["original_precedes_replacement"]
+        and cleared["pending_buffers_at_clear"] > 0
+        and cleared["last_original_upper_from_clear_ms"] <= 100
+        and all(
+            not row["capture_timestamp_errors"] and not row["capture_discontinuities"]
+            for row in results.values()
+        )
+    )
+    return results, passed
+
+
 def exercise(model, synthesize, opening, case, stimulus, packets, *, jitter):
     started = clock_ms()
     after_backchannel = case["case"].startswith("backchannel-then-")
@@ -247,21 +266,7 @@ def main():
     try:
         if not ready.wait(8) or "started_ms" not in capture:
             raise RuntimeError(str(capture.get("error", "process-scoped capture did not start")))
-        drained = calibrate(capture["packets"], reset=False)
-        cleared = calibrate(capture["packets"], reset=True)
-        calibration = {"drained": drained, "cleared": cleared}
-        calibrated = (
-            drained["signal_packets"][0] > 0
-            and drained["signal_packets"][1] == 0
-            and drained["last_original_upper_from_caller_ms"] >= 200
-            and cleared["original_precedes_replacement"]
-            and cleared["pending_buffers_at_clear"] > 0
-            and cleared["last_original_upper_from_clear_ms"] <= 100
-            and all(
-                not row["capture_timestamp_errors"] and not row["capture_discontinuities"]
-                for row in calibration.values()
-            )
-        )
+        calibration, calibrated = calibration_evidence(capture["packets"])
         if not calibrated:
             raise RuntimeError("digital render capture did not distinguish queue reset from drain")
         with WindowsPhoneSynthesizer() as synthesize:

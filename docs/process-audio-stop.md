@@ -1,5 +1,62 @@
 # Local render timing for manual and spoken interruptions
 
+## Measure a reversible hold on an early wait cue
+
+`ops/probe_phone_warm_hold.py` runs the warmed decoder in both arms of
+the signed synthetic phone replay. In the hold arm, a `wait` result
+from the current playback generation can hold the remaining ordinary
+reply for up to 500 ms. The cue must be fresh and the caller capture
+active. Playback already submitted to the receiver can finish draining.
+The host retains the unsent bytes and the existing recognizer still
+owns the clear, transcript admission and any approval changes. The
+harness excludes status and work-progress audio from the hold.
+
+The receiver uses the same calibrated Windows digital render as the
+earlier comparisons. It compares the end of the last original-channel
+signal above 8 RMS and the receipt of the regular streaming clear.
+The two pilot replays held at 376 and 415 ms after the start of the
+caller fixture. The receiver's last original signal came at 497 and
+513 ms, 85 and 49 ms earlier than its paired shadow-only results.
+Both arms returned a complete repeat prompt for each correction.
+
+The wider replay ran all ten cases in both arms. In the repeat of the
+two Friday cases, the holds advanced the last original signal by 108
+and 29 ms. Across the four paired corrections, held audio ended at
+466–536 ms from fixture onset. The receiver still rendered the original
+for 94–121 ms after the host stopped submitting it. The host's local
+queue estimate at the hold ranged from 6 to 17 ms. The quiet request
+used the normal repeat path. All seven controls kept the full original
+reply and the candidate caused no holds on them.
+
+In a separate two-acknowledgment control, the harness injected one
+false cue. Submission resumed 509 ms after the hold began and 510 ms
+in the verification repeat. The
+receiver got all 50,472 original samples in order, with matching
+hashes between arms and no clear or extra caller turn. The measured
+render span increased by 480 ms in that paired replay.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$wheel = (Get-Item .vance/wheels/phone-backchannel-evidence/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+$probe = @('--model','.vance/assets/vosk-model-small-en-us-0.15','--waveforms','.vance/interruption-baseline-waveforms.json')
+& $python ops/probe_phone_warm_hold.py @probe --case friday-correction-with-aside --case friday-correction-with-equal-overlap --output .vance/NEW-phone-warm-hold-focus.jsonl
+& $python ops/probe_phone_warm_hold.py @probe --case two-acknowledgments --inject --output .vance/NEW-phone-warm-hold-injected.jsonl
+& $python ops/probe_phone_warm_hold.py @probe --output .vance/NEW-phone-warm-hold-all.jsonl
+& $python -m unittest -q test_pilot_voice_interruption test_pilot_phone_echo test_pilot_render_grade test_pilot_voice_timing test_pilot_recognition_worker test_pilot_bandwidth_voice.BandwidthVoiceTests.test_streamed_correction_clears_playback_and_keeps_exact_calendar_approval test_pilot_bandwidth_voice.BandwidthVoiceTests.test_streamed_correction_after_backchannel_keeps_exact_calendar_approval
+```
+
+All 77 related packaged checks passed, including the two signed tests
+for exact Calendar approval after a correction. Ruff, formatting,
+targeted typing, compilation and dependency checks passed. The raw
+timings and hashes are in `.vance/phone-warm-hold-*.jsonl`.
+
+The measurements cover local digital render and signed loopback media.
+The 300 ms sustained stop target, natural-speaker comfort and real
+handset verification remain open. The owner runtime stayed disabled
+and spending was $0.
+
 ## Compare 20 and 40 ms outgoing phone packets
 
 The same Windows receiver compared the shipped 40 ms `playAudio`

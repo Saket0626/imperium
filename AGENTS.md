@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest early wait hold evidence in docs/process-audio-stop.md.
+  Keep the reversible hold in the lab and voice authority with the
+  streaming gate. Grade the receiver's render in addition to the clear.
+  Owner disabled, $0.
+
 - Latest signed phone shadow evidence in docs/streaming-recognizer-comparison.md.
   The warmed worker stays in the lab. Retire pending prefixes on the
   existing clear and keep the streaming gate responsible for effects.
