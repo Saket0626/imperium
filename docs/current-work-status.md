@@ -1,5 +1,76 @@
 # Current work status across text and voice
 
+## Lead with the saved Gmail result in voice
+
+An authenticated spoken status reply for a verified Gmail send or reply
+leads with the result in the current wording profile. It immediately says
+that recipient delivery is unconfirmed, then gives the exact recipient
+and subject from the saved Gmail Sent record. It says that no fresh
+provider check took place. SMS and RCS retain the existing saved-result
+wording. Missing or mismatched evidence still produces an unverified
+result. An uncertain attempt still calls for reconciliation.
+
+The render uses the existing receipt, with the same task selection and
+final freshness checks. It needs no further Google request or model
+response. Connector fixtures checked the exact send and reply payloads
+and all three voice profiles. The browser fixture compared the same
+result in voice and SMS and checked the fallback for a mismatched
+recipient. The earlier [spoken status timing comparison](#answer-a-short-spoken-follow-up-from-saved-work)
+left the verified opening unrecognized in both builds.
+
+The matched replay sent the same synthetic questions through the local
+signed phone socket in both builds. Vosk recognized each question and
+independently graded the opening of the received 8 kHz μ-law reply from
+Windows SAPI. The verified cases exercised each profile with David on a
+send and Zira on a reply. The two uncertainty controls kept identical
+text and byte-identical audio across builds. All trials made zero model
+calls and zero connector requests and kept the original fixture task.
+
+Times are from the end of the synthetic speech signal to the receive
+boundary. The p95 uses nearest rank. Word timing samples include only
+openings that the independent decoder matched.
+
+| Verified status | Opening matches | First packet median / p95 | First matched word median / p95 |
+| --- | ---: | ---: | ---: |
+| Prior | 3/6 | 849 / 915 ms | 1,220 / 1,267 ms (n=3) |
+| Updated | 6/6 | 872 / 915 ms | 1,142 / 1,212 ms (n=6) |
+
+Both uncertainty openings matched in both builds. The verified opening
+was recognizable more often in this small local replay. The first
+matched word still took over one second in every verified trial.
+A second decode of the identical updated audio matched “recipient
+delivery is unconfirmed” in all six verified trials. Human listening
+and actual carrier playback are still open.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/gmail-spoken-status
+$prior = (Get-Item .vance/wheels/voice-bound-followup/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/gmail-spoken-status/*.whl).FullName
+foreach ($arm in @('prior','updated')) {
+    $build = if ($arm -eq 'prior') { $prior } else { $wheel }
+    $env:PYTHONPATH = "$build;prototype/tests;ops"
+    & $python -u .vance/probe-gmail-spoken-status.py ".vance/NEW-gmail-spoken-$arm.json" $arm
+}
+$env:PYTHONPATH = "$wheel;ops"
+& $python .vance/grade-gmail-delivery-caveat.py .vance/NEW-gmail-spoken-updated.json .vance/NEW-gmail-spoken-delivery-caveat.json
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_receipts test_pilot_reply_evidence test_pilot_voice_service test_pilot_status_benchmark test_pilot_revisions test_pilot_local_voice test_pilot_voice_intake_time test_pilot_voice_worker_storage test_pilot_profile_threads
+& $python -m unittest -q test_pilot_service test_pilot_bandwidth_integration test_pilot_rbm_runtime test_pilot_context_handoff test_pilot_privacy test_pilot_presence test_pilot_google test_pilot_google_review
+& $python -m unittest -q test_pilot_bandwidth_voice
+& $python ops/probe_recovery_handoff.py --runs 2 --output .vance/NEW-gmail-spoken-recovery.json
+```
+
+The final wheel passed 825 related tests, including all 210 Bandwidth
+voice tests. Six focused cases passed three additional packaged runs.
+The crash-recovery probe passed six cases against an isolated mailbox.
+Lint, formatting, targeted typing, compilation and dependency checks
+passed. All 160 wheel runtime files matched source. The private record
+is `.vance/gmail-spoken-status-evidence.json`. Owner runtime disabled,
+$0. The next physical check is hearing the result and delivery caveat
+during an approved end-to-end owner call.
+
 ## Answer a short spoken follow-up from saved work
 
 Browser voice, signed phone callbacks and streaming calls now bind short

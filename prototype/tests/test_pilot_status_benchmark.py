@@ -128,7 +128,7 @@ class StatusBenchmarkTests(unittest.TestCase):
             [row["response"]["evidence"]["state"] for row in rows], ["proposed", "uncertain", "verified"]
         )
         self.assertEqual(len(set(row["response"]["evidence"]["task_id"] for row in rows)), 1)
-        self.assertIn("recipient delivery is unconfirmed", rows[-1]["response"]["text"])
+        self.assertIn("Recipient delivery is unconfirmed.", rows[-1]["response"]["text"])
 
     def test_calendar_paraphrases_follow_verified_uncertain_and_restored_receipt(self):
         suite = json.loads(

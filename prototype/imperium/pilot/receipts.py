@@ -248,7 +248,7 @@ def _address(value):
     return value
 
 
-def _mail_write(capability, data, args, evidence, profile):
+def _mail_write(capability, data, args, evidence, profile, *, spoken_status):
     if data.get("status") != "verified-in-sent-mailbox" or not evidence.external_id:
         raise ValueError()
     recipient, subject = _address(data["to"]), _text(data["subject"], 200, empty=True)
@@ -257,6 +257,12 @@ def _mail_write(capability, data, args, evidence, profile):
     _text(data["message_id"], 512)
     _text(data["thread_id"], 64)
     noun = "reply" if capability == "gmail.reply" else "email"
+    if spoken_status:
+        lead = _voice(profile, "Your email was sent", "The email was sent", "I sent the email")
+        return (
+            f"{lead}. Recipient delivery is unconfirmed. "
+            f"Gmail's Sent folder shows the {noun} to {recipient} with the subject {_quote(subject, 200)}."
+        )
     lead = _voice(profile, f"Your {noun} was sent", f"Sent {noun}", f"I sent your {noun}")
     return (
         f"{lead} to {recipient}. Subject: {_quote(subject, 200)}. "
@@ -548,7 +554,7 @@ def render_receipt(
         zone = ZoneInfo(timezone)
         data = evidence.data
         if capability in ("gmail.send", "gmail.reply"):
-            return _mail_write(capability, data, args, evidence, profile)
+            return _mail_write(capability, data, args, evidence, profile, spoken_status=spoken_status)
         if capability == "gmail.search":
             return _mail_search(data, args, profile)
         if capability == "gmail.read":

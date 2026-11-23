@@ -10,7 +10,8 @@
     {"id": "journal-changes-behind-history", "seeds": ["mail-proposed"], "turns": [
       {"text": "Where did we leave the note for Alex?", "state": "proposed", "target": 0},
       {"text": "Is that still the latest status of the note?", "set_state": {"target": 0, "state": "uncertain"}, "state": "uncertain", "target": 0, "contains": ["may have reached", "reconcile before retrying"]},
-      {"text": "¿Y ahora, se llegó a enviar?", "set_state": {"target": 0, "state": "verified"}, "state": "verified", "target": 0, "contains": ["alex@example.test", "recipient delivery is unconfirmed", "No new provider check"]}
+      {"text": "¿Y ahora, se llegó a enviar?", "set_state": {"target": 0, "state": "verified"}, "state": "verified", "target": 0, "contains": ["alex@example.test", "recipient delivery is unconfirmed", "No new provider check"],
+        "contains_by_channel": {"voice": ["alex@example.test", "Recipient delivery is unconfirmed.", "No new provider check"]}}
     ]},
     {"id": "ordinary-science-holdout", "seeds": [], "turns": [
       {"text": "How can a cloud hold so much water without falling all at once?", "mode": "chat"}

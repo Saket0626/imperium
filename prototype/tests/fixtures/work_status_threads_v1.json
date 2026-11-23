@@ -7,7 +7,8 @@
       {"text": "さっきのメールはどうなった？", "state": "proposed", "target": 0}
     ]},
     {"id": "verified-mail", "seeds": ["mail-verified"], "turns": [
-      {"text": "Did that email get delivered?", "state": "verified", "target": 0, "contains": ["alex@example.test", "recipient delivery is unconfirmed", "No new provider check"]},
+      {"text": "Did that email get delivered?", "state": "verified", "target": 0, "contains": ["alex@example.test", "recipient delivery is unconfirmed", "No new provider check"],
+        "contains_by_channel": {"voice": ["alex@example.test", "Recipient delivery is unconfirmed.", "No new provider check"]}},
       {"text": "Et le mail précédent, où en est-il ?", "state": "verified", "target": 0}
     ]},
     {"id": "uncertain-mail", "seeds": ["mail-uncertain"], "turns": [

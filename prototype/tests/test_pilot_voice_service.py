@@ -1246,7 +1246,7 @@ class VoiceServiceTests(unittest.TestCase):
         self.turn("Is that done?")
         self.assertEqual(self.wait_turn(), "ready")
         _, body = self.request(f"/voice/result?call={CALL}&turn=1")
-        self.assertIn("recipient delivery is unconfirmed", body)
+        self.assertIn("Recipient delivery is unconfirmed.", body)
         self.assertIn("crew@example.test", body)
         self.assertEqual(self.model.contexts, [])
         with self.store.db() as db:

@@ -360,8 +360,15 @@ class ReplyEvidenceTests(unittest.TestCase):
                 else self.sms("Did you send the email?")["result"]
             )
             text = result.get("text", result.get("reply"))
+            opening = (
+                "I sent the email. Recipient delivery is unconfirmed."
+                if channel == "voice"
+                else "Last saved result: I sent your email to "
+            )
+            self.assertTrue(text.startswith(opening))
             self.assertIn(PAYLOAD["to"], text)
-            self.assertIn("recipient delivery is unconfirmed", text)
+            self.assertIn(PAYLOAD["subject"], text)
+            self.assertIn("recipient delivery is unconfirmed", text.lower())
             self.assertIn("No new provider check", text)
         self.assertEqual(http.send_count, 1)
         self.assertEqual(len(http.calls), before)
@@ -379,7 +386,8 @@ class ReplyEvidenceTests(unittest.TestCase):
         self.change(task_id, result=encode(receipt))
         result = self.voice("status " + task_id)
         self.assertNotIn("wrong@example.test", result["text"])
-        self.assertIn("couldn't verify", result["text"])
+        self.assertTrue(result["text"].startswith("I couldn't verify"))
+        self.assertIn("No new provider check", result["text"])
 
     def test_future_missing_and_old_receipt_freshness_are_explicit(self):
         task_id = self.proposal()
@@ -592,7 +600,7 @@ class ReplyEvidenceTests(unittest.TestCase):
                     result = self.voice(phrase) if channel == "voice" else self.sms(phrase)["result"]
                     text = result.get("text", result.get("reply"))
                     self.assertIn(PAYLOAD["to"], text)
-                    self.assertIn("recipient delivery is unconfirmed", text)
+                    self.assertIn("recipient delivery is unconfirmed", text.lower())
                     self.assertNotIn("wrong@example.test", text)
                     self.assertEqual(self.model.calls, calls + 1)
                     self.assertEqual(self.model.contexts[-1]["wording_profile"], profile)

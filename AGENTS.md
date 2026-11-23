@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest Gmail voice receipt evidence in docs/current-work-status.md.
+  The saved send or reply leads with the result and the delivery caveat.
+  Signed local audio matched six of six updated openings. Physical
+  listening remains open. Owner disabled, $0.
+
 - Latest spoken status evidence in docs/current-work-status.md.
   Short voice follow-ups use the saved task from the speech-onset boundary
   without inference. Recheck the same task before playback. Matched local

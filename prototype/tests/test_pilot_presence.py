@@ -1185,8 +1185,7 @@ os._exit(23)
             self.assertEqual(self.store.task(original)["result"], receipt)
             after = len(mailbox.calls)
             played = voice.prepare_playback(generation, voice.request_id)
-            self.assertIn("Confirmed in Gmail's Sent folder", played["text"])
-            self.assertIn("recipient delivery is unconfirmed", played["text"])
+            self.assertTrue(played["text"].startswith("I sent the email. Recipient delivery is unconfirmed."))
             self.assertEqual(played["timing"]["work_status"]["task_id"], original)
             self.assertIsNone(played["action_id"])
             unmatched = self.sms("Did the note to somebody-else@example.test get sent?")["result"]
@@ -1194,8 +1193,17 @@ os._exit(23)
             self.assertNotIn(PAYLOAD["to"], unmatched["reply"])
             self.assertNotIn("task_id", unmatched["presentation"]["work_status"])
             verified = self.sms(status)["result"]
-            self.assertEqual(verified["reply"], played["text"])
-            self.assertNotIn(PAYLOAD["body"], verified["reply"])
+            self.assertTrue(verified["reply"].startswith("Last saved result:"))
+            for field in ("task_id", "state", "receipt_retrieved_at"):
+                self.assertEqual(
+                    verified["presentation"]["work_status"][field], played["timing"]["work_status"][field]
+                )
+            for reply in (verified["reply"], played["text"]):
+                self.assertIn("Gmail's Sent folder", reply)
+                self.assertIn("recipient delivery is unconfirmed", reply.lower())
+                self.assertIn(PAYLOAD["to"], reply)
+                self.assertIn('"' + PAYLOAD["subject"] + '"', reply)
+                self.assertNotIn(PAYLOAD["body"], reply)
             self.assertIsNone(verified["action"])
             with self.store.db() as db:
                 db.execute(

@@ -179,7 +179,7 @@ def run_case(directory, profile, correction):
             "one_fixture_model_call": model.calls == 1,
             "no_replacement_action": repair["action_id"] is None,
             "saved_receipt_status": after["timing"]["work_status"]["state"] == "verified"
-            and "recipient delivery is unconfirmed" in after["text"],
+            and "Recipient delivery is unconfirmed." in after["text"],
         }
         # An authenticated-transport-equivalent core callback may beat local
         # acceptance persistence. No provider/handset callback is claimed here.

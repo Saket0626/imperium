@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — lead with the saved Gmail result in voice
+
+- Saved voice status gives the send result and unknown recipient delivery
+  before the exact Gmail recipient and subject. The same evidence and
+  final checks govern playback. Text still uses the existing receipt.
+- All six updated verified openings matched the independent decoder on
+  the local phone socket. Three of six prior openings matched. Median
+  first recognized word was 1.142 seconds for the updated verified cases.
+  Both uncertainty controls kept identical audio.
+- The wheel passed 825 related tests. Physical carrier listening is
+  open. Owner runtime disabled, $0.
+  See [Gmail voice status evidence](docs/current-work-status.md#lead-with-the-saved-gmail-result-in-voice).
+
 ## Active increment — read saved work on a short voice follow-up
 
 - Voice binds a recent task inside authenticated intake and keeps the

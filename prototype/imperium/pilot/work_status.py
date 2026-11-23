@@ -245,6 +245,7 @@ def _render(db, task, account, now, channel):
                 "calendar.create",
                 "calendar.update",
             }
+            spoken_mail = channel == "voice" and name in {"gmail.send", "gmail.reply"}
             # Keep a saved slow voice setting without asking the same synth to fit
             # a three-item preview into its normal utterance budget.
             spoken_preview_limit = 3
@@ -258,7 +259,7 @@ def _render(db, task, account, now, channel):
                 task["args"]["arguments"],
                 profile=effective_profile(preferences, channel),
                 timezone=account["timezone"],
-                spoken_status=spoken_calendar,
+                spoken_status=spoken_calendar or spoken_mail,
                 spoken_preview_limit=spoken_preview_limit,
             )
             evidence["receipt_retrieved_at"] = retrieved.astimezone(timezone.utc).isoformat()
@@ -272,7 +273,8 @@ def _render(db, task, account, now, channel):
                 evidence["resolution"] = "calendar-window-unrecorded"
             if spoken_calendar:
                 return reply + correction, evidence
-            return "Last saved result: " + reply + " No new provider check was made." + correction, evidence
+            prefix = "" if spoken_mail else "Last saved result: "
+            return prefix + reply + " No new provider check was made." + correction, evidence
         except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             pass
     if (
