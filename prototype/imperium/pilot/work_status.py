@@ -35,7 +35,7 @@ _EXPLICIT = re.compile(
 _RECHECK = re.compile(r"(?:recheck|check again)\s+([a-f0-9]{32})", re.IGNORECASE)
 _RECHECK_FOLLOWUP = re.compile(
     r"(?:(?:can|could|would)\s+you\s+|please\s+)?"
-    r"(?:recheck\s+google|check\s+google\s+again)(?:,?\s+please)?",
+    r"(?:recheck\s+(?:google|gmail)|check\s+(?:google|gmail)\s+again)(?:,?\s+please)?",
     re.IGNORECASE,
 )
 _GOOGLE_WRITES = {name for name, capability in GOOGLE_CAPABILITIES.items() if capability["mutation"]}
@@ -767,8 +767,15 @@ def capture_recheck(store, db, account, event_id, *, channel, provider_time=None
     return {}
 
 
-def capture_spoken_status(store, db, account, event_id, text):
+def capture_spoken_status(store, db, account, event_id, text, *, home_status_focus=None):
+    if draft_id := home_recheck_id(text):
+        return {"home_draft_id": draft_id} | capture_home_recheck(
+            db, account, event_id, draft_id, None, channel="voice"
+        )
     if is_recheck_followup(text):
+        if home_status_focus is not None:
+            if focused := _spoken_home_followup(db, account, event_id, home_status_focus):
+                return focused
         return capture_recheck(store, db, account, event_id, channel="voice")
     if is_followup(text):
         return capture_followup(store, db, account, event_id)
@@ -810,7 +817,8 @@ def _home_reference(text):
 def _home_status(db, account, turn, draft_id, now, channel):
     from .presence import home_review_context_current
 
-    reference = _home_reference(turn["content"])
+    spoken_recheck = channel == "voice" and draft_id is not None and is_recheck_followup(turn["content"])
+    reference = (draft_id, None, None) if spoken_recheck else _home_reference(turn["content"])
     evidence = {"version": VERSION, "as_of": utc(now)}
     ambiguous = (
         "Which home draft do you mean? Give me its exact recipient address, quoted subject, or draft ID.",
@@ -864,7 +872,12 @@ def _home_status(db, account, turn, draft_id, now, channel):
             evidence | {"home_draft_id": draft_id, "task_id": task["id"], "state": "review-required"},
         )
     reply, evidence = _render(
-        db, task, account, now, channel, rechecked=home_recheck_id(turn["content"]) is not None
+        db,
+        task,
+        account,
+        now,
+        channel,
+        rechecked=spoken_recheck or home_recheck_id(turn["content"]) is not None,
     )
     return reply, evidence | {"home_draft_id": draft_id}
 
@@ -920,21 +933,60 @@ def _home_recheck_draft(db, account, source, draft_id):
     ).fetchone()
 
 
-def capture_home_recheck(db, account, event_id, draft_id, provider_time):
+def capture_home_recheck(db, account, event_id, draft_id, provider_time, *, channel="sms"):
     """Pin an issued home send to a fresh authenticated check after reconnect."""
     try:
         source = _owner_turn(db, account, event_id, include_company=True)
     except ProviderError:
         return {}
-    if not fresh_provider_time(provider_time, source["created"]):
-        return {}
-    sent_at = min(source["created"], provider_time)
+    sent_at = source["created"]
+    if channel == "sms":
+        if not fresh_provider_time(provider_time, sent_at):
+            return {}
+        sent_at = min(sent_at, provider_time)
     draft = _home_recheck_draft(db, account, source, draft_id)
     if draft is not None and sent_at > draft["link_since"]:
         task = _home_review_task(db, account, draft)
         if _recheckable(task) and task["created"] <= sent_at:
             return {"recheck_target": task["id"]}
     return {}
+
+
+def _spoken_home_followup(db, account, event_id, focus):
+    from .presence import current_db
+
+    try:
+        source = _owner_turn(db, account, event_id, include_company=True)
+    except ProviderError:
+        return {}
+    prior = _prior_work_turn(db, account["id"], source)
+    if (
+        source["company_context"] is None
+        or focus.played_at is None
+        or focus.played_at > source["created"]
+        or prior is None
+        or prior["event_id"] != focus.event_id
+        or prior["created"] < source["created"] - _RECENT_WORK_SECONDS
+        or not current_db(db, account["id"], focus.event_id)
+        or not db.execute(
+            "SELECT 1 FROM local_voice_turns v JOIN local_voice_turns n ON n.session_id=v.session_id "
+            "AND n.account_id=v.account_id JOIN home_drafts d ON d.account_id=v.account_id "
+            "WHERE v.account_id=? AND v.event_id=? AND n.event_id=? AND v.state='played' "
+            "AND d.id=? AND d.review_id=? AND d.epoch=? AND d.context=?",
+            (
+                account["id"],
+                focus.event_id,
+                event_id,
+                focus.draft_id,
+                focus.task_id,
+                account["epoch"],
+                source["company_context"],
+            ),
+        ).fetchone()
+    ):
+        return {}
+    captured = capture_home_recheck(db, account, event_id, focus.draft_id, None, channel="voice")
+    return {"home_draft_id": focus.draft_id} | captured
 
 
 def _recheckable(task):
@@ -1035,7 +1087,16 @@ def recheck_wait_current(store, db, notice):
 
 def recheck_spoken(pilot, account, event_id, intake, current):
     """Use the same read-only recovery under the active voice turn fence."""
-    result = _recheck(pilot, account, event_id, None, intake, lambda _: current(), channel="voice")
+    result = _recheck(
+        pilot,
+        account,
+        event_id,
+        None,
+        intake,
+        lambda _: current(),
+        channel="voice",
+        home_draft=intake.get("home_draft_id"),
+    )
     if result is None:
         raise ProviderError("voice-turn-interrupted")
     return result
@@ -1047,14 +1108,15 @@ def queue_spoken_recheck(pilot, account, event_id, intake, current):
 
     store, tokens = pilot.store, pilot.local_token_store
     account_id, target = account["id"], intake.get("recheck_target")
+    home_draft = intake.get("home_draft_id")
     with store.db() as db:
         db.execute("BEGIN IMMEDIATE")
         if not current():
             raise ProviderError("voice-turn-interrupted")
         source = _owner_turn(db, account, event_id, include_company=True)
-        if not is_recheck_followup(source["content"]):
+        if not _matches_recheck(source["content"], None, home_draft, "voice"):
             raise ProviderError("work-status-source-changed")
-        task = _visible_task(db, account, target) if source["company_context"] is None else None
+        task = _scoped_recheck_task(db, account, source, target, home_draft)
         if (
             _recheckable(task)
             and account.get("sms_provider") != "local"
@@ -1073,16 +1135,20 @@ def queue_spoken_recheck(pilot, account, event_id, intake, current):
                 "AND m.event_id=json_extract(t.args,'$.event_id') AND m.role='user' "
                 "WHERE t.account_id=? AND t.epoch=? AND t.parent=? AND t.kind='google_recheck' "
                 "AND t.state IN ('waiting','running') AND t.expires>? "
-                "AND json_extract(t.args,'$.subject_digest')=?",
-                (account_id, account["epoch"], target, now, subject_digest),
+                "AND json_extract(t.args,'$.subject_digest')=? "
+                "AND json_extract(t.args,'$.home_draft_id') IS ?",
+                (account_id, account["epoch"], target, now, subject_digest, home_draft),
             ).fetchall()
             job = next((row["id"] for row in rows if current_db(db, account_id, row["event_id"])), None)
             if job is None:
+                args = {"event_id": event_id, "recheck_target": target, "subject_digest": subject_digest}
+                if home_draft is not None:
+                    args["home_draft_id"] = home_draft
                 job = store._enqueue(
                     db,
                     account_id,
                     "google_recheck",
-                    {"event_id": event_id, "recheck_target": target, "subject_digest": subject_digest},
+                    args,
                     event_id,
                     parent=target,
                     expires=now + GOOGLE_RECHECK_TTL,
@@ -1097,8 +1163,13 @@ def queue_spoken_recheck(pilot, account, event_id, intake, current):
                 reply = render_event(
                     "google_recheck_queued", preferences=account["preferences"], channel="voice"
                 )
-                return reply, None, {"job": job, "target": target}
-        reply, status = _recheck_reply(store, db, account, source, event_id, target, intake, "voice")
+                watch = {"job": job, "target": target}
+                if home_draft is not None:
+                    watch["home_draft_id"] = home_draft
+                return reply, None, watch
+        reply, status = _recheck_reply(
+            store, db, account, source, event_id, target, intake, "voice", home_draft=home_draft
+        )
         return reply, status, None
 
 
@@ -1129,6 +1200,7 @@ def run_spoken_recheck(pilot, job):
             channel="voice",
             finish=finish,
             subject_digest=args["subject_digest"],
+            home_draft=args.get("home_draft_id"),
         )
         is None
     ):
@@ -1147,6 +1219,23 @@ def _recheck_reply(store, db, account, source, event_id, target, intake, channel
         "resolution": intake.get("recheck_followup", "unavailable"),
         "as_of": utc(store.clock()),
     }
+
+
+def _matches_recheck(text, explicit, home_draft, channel):
+    if home_draft is not None:
+        return home_recheck_id(text) == home_draft or (channel == "voice" and is_recheck_followup(text))
+    return is_recheck_followup(text) if explicit is None else recheck_task_id(text) == explicit
+
+
+def _scoped_recheck_task(db, account, source, target, home_draft):
+    if source is None or target is None or account.get("sms_provider") == "local":
+        return None
+    if home_draft is not None:
+        draft = _home_recheck_draft(db, account, source, home_draft)
+        if draft is not None and draft["review_id"] == target:
+            return _home_review_task(db, account, draft)
+        return None
+    return _visible_task(db, account, target) if source["company_context"] is None else None
 
 
 def _recheck(
@@ -1169,7 +1258,6 @@ def _recheck(
     store, tokens = pilot.store, pilot.local_token_store
     account_id = account["id"]
     target = explicit if explicit is not None else intake.get("recheck_target")
-    local_profile = account.get("sms_provider") == "local"
 
     def authorized_turn(db):
         if not live(db):
@@ -1178,30 +1266,13 @@ def _recheck(
             source = _owner_turn(db, account, event_id, include_company=True)
         except ProviderError:
             return None
-        content = source["content"]
-        if home_draft is not None:
-            matches = home_recheck_id(content) == home_draft
-        else:
-            matches = (
-                is_recheck_followup(content) if explicit is None else recheck_task_id(content) == explicit
-            )
-        return source if matches else None
-
-    def selected_task(db, source):
-        if source is None or local_profile:
-            return None
-        if home_draft is not None:
-            draft = _home_recheck_draft(db, account, source, home_draft)
-            if draft is not None and draft["review_id"] == target:
-                return _home_review_task(db, account, draft)
-            return None
-        return _visible_task(db, account, target) if source["company_context"] is None else None
+        return source if _matches_recheck(source["content"], explicit, home_draft, channel) else None
 
     with store.db() as db:
         source = authorized_turn(db)
         if source is None:
             return
-        original = selected_task(db, source)
+        original = _scoped_recheck_task(db, account, source, target, home_draft)
 
     subject = None
     if _recheckable(original) and tokens is not None and pilot.connector is not None:
@@ -1218,7 +1289,7 @@ def _recheck(
             or store.google_connection_change(account_id, _db=db) is not None
         ):
             return False
-        if selected_task(db, source) != original:
+        if _scoped_recheck_task(db, account, source, target, home_draft) != original:
             return False
         if home_draft is None and explicit is None and latest_target(db, account_id, target) != target:
             return False
@@ -1385,24 +1456,32 @@ def _foreground_calendar_result(db, task, account, current, now):
     return ForegroundWorkResult(message, utc(retrieved_at), fingerprint)
 
 
-def _recheck_progress(store, db, account, current, task, job_id, *, include_result):
+def _recheck_progress(store, db, account, event_id, task_id, job_id, *, include_result):
     from .revisions import latest_target
 
     account_id, now = account["id"], store.clock()
     row = db.execute(
         "SELECT args,state,lease,lease_until,expires,result FROM tasks WHERE id=? AND account_id=? "
         "AND epoch=? AND parent=? AND kind='google_recheck'",
-        (job_id, account_id, account["epoch"], task["id"]),
+        (job_id, account_id, account["epoch"], task_id),
     ).fetchone()
+    if row is None:
+        return False, None
+    args = json.loads(row["args"])
+    home_draft = args.get("home_draft_id")
+    current = _owner_turn(db, account, event_id, include_company=home_draft is not None)
+    task = _scoped_recheck_task(db, account, current, task_id, home_draft)
     if (
-        row is None
+        task is None
         or task["held_for_revision"]
-        or latest_target(db, account_id, task["id"]) != task["id"]
+        or latest_target(db, account_id, task_id) != task_id
         or store.google_connection_change(account_id, _db=db) is not None
     ):
         return False, None
-    origin = _owner_turn(db, account, json.loads(row["args"])["event_id"])
-    if not is_recheck_followup(origin["content"]):
+    origin = _owner_turn(db, account, args["event_id"], include_company=home_draft is not None)
+    if current["company_context"] != origin["company_context"] or not _matches_recheck(
+        origin["content"], None, home_draft, "voice"
+    ):
         return False, None
     state = row["state"]
     if state == "running" and row["lease"] and now < min(row["lease_until"], row["expires"]):
@@ -1412,7 +1491,10 @@ def _recheck_progress(store, db, account, current, task, job_id, *, include_resu
         return True, None
     if not include_result or state not in {"verified", "uncertain", "failed"}:
         return False, None
-    reply, status = _render_bound(db, task, account, current, now, "voice")
+    if home_draft is not None:
+        reply, status = _home_status(db, account, origin, home_draft, now, "voice")
+    else:
+        reply, status = _render_bound(db, task, account, current, now, "voice")
     result = json.loads(row["result"] or "null") or {}
     reported_at = status.get("receipt_retrieved_at") or result.get("finished_at") or utc(row["expires"])
     proof = sha256(
@@ -1426,13 +1508,13 @@ def _recheck_progress(store, db, account, current, task, job_id, *, include_resu
 def foreground_progress(
     store, db, account, event_id, task_id, *, earlier=False, include_result=False, recheck_id=None
 ):
-    """Observe one exact normal-context action without changing its lifecycle."""
+    """Observe the exact work allowed in the current voice scope."""
+    if recheck_id is not None:
+        return _recheck_progress(
+            store, db, account, event_id, task_id, recheck_id, include_result=include_result
+        )
     current = _owner_turn(db, account, event_id)
     task = _visible_task(db, account, task_id)
-    if recheck_id is not None:
-        if task is None:
-            return False, None
-        return _recheck_progress(store, db, account, current, task, recheck_id, include_result=include_result)
     now = store.clock()
     if include_result and task is not None and task["state"] == "verified":
         result = _foreground_calendar_result(db, task, account, current, now)

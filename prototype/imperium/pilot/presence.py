@@ -908,10 +908,10 @@ def respond(
             "For local content erasure, send Company erase by authenticated SMS or use local account controls. Nothing was erased by voice.",
             None,
         )
-    from .work_status import HOME_STATUS, HOME_STATUS_TOOL, HOME_UNAVAILABLE, home_recheck_id, refresh
+    from .work_status import HOME_STATUS, HOME_STATUS_TOOL, HOME_UNAVAILABLE, refresh
 
     home_status = HOME_STATUS.fullmatch(text.strip())
-    home_recheck = home_recheck_id(text) is not None or text.strip().upper() == "HOME RECHECK"
+    home_recheck = text.strip().upper() == "HOME RECHECK"
     guide = _GUIDE_COMMAND.fullmatch(text.strip().casefold().rstrip(".!? "))
     binding = turn(store, account_id, event_id)
     if not binding:
@@ -983,7 +983,7 @@ def respond(
         if local_profile:
             return "This profile can read saved drafts here with HOME STATUS.", None
         return (
-            "Text HOME RECHECK and the draft ID from this private context once the simulated link is online.",
+            "In this private context, say HOME RECHECK and the draft ID once the simulated link is online.",
             None,
         )
     context = binding["context"]

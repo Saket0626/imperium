@@ -2244,6 +2244,57 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
         self.assertEqual(self.payloads, [])
 
+    def test_private_home_voice_recheck_uses_exact_draft_through_signed_gather(self):
+        from imperium.pilot import presence
+
+        http = self.calendar_fixture()
+        self.pilot.capabilities.update(CAPABILITIES)
+
+        def text(event_id, body):
+            first = len(self.payloads)
+            self.now += 1
+            self.sms(body, event_id)
+            self.drain()
+            self.deliver(first)
+            return self.store.task(identity("owner", "conversation", event_id))["result"]
+
+        text("home-call-context", "Company on habitat")
+        text("home-call-link", "Company online")
+        text(
+            "home-call-draft",
+            'HOME QUEUE {"to":"home@example.test","subject":"Radio check","body":"All clear."}',
+        )
+        [draft] = presence.inspect(self.store, "owner", "habitat")["drafts"]
+        action = text("home-call-review", "HOME REVIEW " + draft["id"])["action"]
+        http.fail_send = "after"
+        text("home-call-approve", "APPROVE " + action)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(http.send_count, 1)
+        text("home-call-loss", "Company offline")
+        text("home-call-reconnect", "Company online")
+        self.now += 1
+
+        entry = self.authenticate()
+        calls, model_calls = len(http.calls), len(self.model.contexts)
+        status, pending = self.follow(entry, text="HOME RECHECK " + draft["id"])
+        self.assertEqual(status, "200 OK")
+        self.wait(1)
+        poll = ET.fromstring(pending).find("Redirect")
+        status, reply = self.follow(poll)
+        self.assertEqual(status, "200 OK")
+        speech = " ".join(ET.fromstring(reply).itertext())
+        self.assertIn("Sent folder", speech)
+        self.assertIn("delivery is unconfirmed", speech)
+        self.assertEqual(self.follow(poll), (status, reply))
+        self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET", "GET"])
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual((http.send_count, len(self.model.contexts)), (1, model_calls))
+        [sent] = http.messages
+        message = http.parsed(sent)
+        self.assertEqual(str(message["To"]), "home@example.test")
+        self.assertEqual(str(message["Subject"]), "Radio check")
+        self.assertEqual(message.get_content().strip(), "All clear.")
+
     def test_spoken_owner_recheck_keeps_a_signed_stream_responsive(self):
         http, texts, action, _ = self.uncertain_calendar_from_rcs()
         calls, model_calls = len(http.calls), len(self.model.contexts)

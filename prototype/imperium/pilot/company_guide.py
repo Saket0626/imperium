@@ -1,6 +1,6 @@
 """Bundled procedures for the local habitat and dry-crew rehearsals."""
 
-VERSION = "vance-crew-guide-v2"
+VERSION = "vance-crew-guide-v3"
 TOOL = "company.guide"
 TOPICS = {
     "link": (
@@ -11,7 +11,8 @@ TOPICS = {
     "messages home": (
         "Save a draft in Home drafts, or check an existing draft with HOME STATUS followed by its ID. "
         "In a sending-enabled profile, use HOME REVIEW with that ID and approve the exact message before sending. "
-        "If a send is unconfirmed, confirm the simulated link, then text HOME RECHECK with the draft ID to check Gmail.",
+        "If a send is unconfirmed, confirm the simulated link, then use HOME RECHECK with the draft ID to check Gmail. "
+        "In browser voice, after hearing the unconfirmed status, you can say Check Gmail again.",
         "docs/company-offline-analogs.md#text-commands",
     ),
     "privacy": (

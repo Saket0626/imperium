@@ -1,5 +1,60 @@
 # Messages home across link loss
 
+## Recheck an uncertain home send from private voice
+
+After confirming the simulated link, an authenticated browser voice session
+can check the original send with “Check Gmail again” immediately after VANCE
+reads its unconfirmed status. The browser must acknowledge complete playback
+in that same private session. Explicit `HOME RECHECK <draft ID>` also works
+when the authenticated voice transcript includes the exact ID. The bundled
+`vance-crew-guide-v3` explains both ways to check.
+
+The worker reads the original Gmail operation and its matching Sent item.
+The browser can continue talking while that worker runs. The result stays
+bound to the original draft and the current private context. Priority mute,
+leaving the context or loss of the link can retire the check or its playback.
+A verified Sent item confirms Gmail's record. Recipient delivery can still be
+unconfirmed.
+
+In an authenticated loopback WebSocket rehearsal, the browser acknowledged
+the home status. VANCE queued the exact recheck and answered a short game
+request while the first Gmail read was held. The result stayed tied to the
+earlier action with a second draft present. A playback request for the previous turn
+generation could not release the result. A separate case refused partial
+playback and a transcript captured before full playback. The priority-mute
+case ended at the first GET and left the original send uncertain.
+
+The previous package told the caller to text the command in the signed
+Bandwidth Gather fixture. The updated package verified the exact recipient,
+subject and body through two GETs after the original send timed out. The
+duplicate poll returned the same response. The browser success and signed
+call fixtures each recorded one original fixture send and zero replays.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/private-home-voice-recheck
+$wheel = (Get-Item .vance/wheels/private-home-voice-recheck/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k private_home_voice_recheck test_pilot_bandwidth_integration.BandwidthIntegrationTests test_pilot_bandwidth_voice.BandwidthVoiceTests
+& $python -m unittest -q test_pilot_presence test_pilot_company_controls test_pilot_privacy test_pilot_context_handoff test_pilot_local_voice test_pilot_voice_worker_storage test_pilot_voice_contention
+& $python -m unittest -q test_pilot_bandwidth_integration test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_google_review
+& $python -m unittest -q test_pilot_google test_pilot_reply_evidence test_pilot_status_benchmark test_pilot_revisions test_pilot_voice_service
+& $python -m unittest -q -k company -k home -k recheck -k handoff test_pilot_bandwidth_voice.BandwidthVoiceTests
+```
+
+All 765 targeted packaged tests passed, including 56 signed phone cases.
+The four focused tests passed three repeated runs. Ruff, formatting,
+targeted typing, compilation and dependencies passed. All 160 packaged
+runtime files matched source. The owner task stayed disabled and spending
+was $0. The protected configuration and owner journal hashes matched.
+
+Evidence comes from an authenticated local browser socket with simulated
+playback acknowledgments and signed local carrier callbacks. After a real
+link interruption, a staffed rehearsal still needs someone to confirm the
+link, hear the status and request the follow-up. Live reception on the owner
+handset remains gated on [provider access](bandwidth-provider.md).
+
 ## Check an uncertain home send after reconnect
 
 After confirming the simulated link, text `HOME RECHECK <draft ID>` from

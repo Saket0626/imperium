@@ -1786,7 +1786,9 @@ os._exit(23)
                 self.assertNotIn(draft["id"], read["reply"])
                 self.assertIsNone(read["action"])
                 guide = presence.inspect(self.store, "owner", "habitat")["knowledge"]["guide"]
-                self.assertEqual(guide["version"], "vance-crew-guide-v2")
+                self.assertEqual(guide["version"], "vance-crew-guide-v3")
+                if topic == "messages home":
+                    self.assertIn("Check Gmail again", read["reply"])
                 self.assertEqual(
                     read["presentation"]["company_guide"],
                     {"version": guide["version"], "topic": topic, "source": guide["sources"][topic]},
@@ -2026,7 +2028,7 @@ os._exit(23)
                     self.assertIn("link is offline", reply("Company offline")["text"])
                     guide = reply("Company guide human channel")
                     self.assertIn("independent human channel first", guide["text"])
-                    self.assertEqual(guide["timing"]["company_guide"]["version"], "vance-crew-guide-v2")
+                    self.assertEqual(guide["timing"]["company_guide"]["version"], "vance-crew-guide-v3")
                     self.assertIsNone(guide["action_id"])
                     self.assertEqual(
                         self.store.receive("owner", "sms-private-switch", "Company on drycrew"), "accepted"

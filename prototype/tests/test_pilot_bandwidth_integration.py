@@ -2438,6 +2438,178 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(self.store.task(action)["state"], "uncertain")
         self.assertEqual(mailbox.send_count, 1)
 
+    def test_private_home_voice_recheck_requires_a_fully_played_status_and_uses_exact_send(self):
+        from imperium.pilot.local_voice import LocalVoiceSession, _WorkProgress
+
+        mailbox, text, draft, action, _ = self.home_recheck_fixture()
+        text("home-confirm-voice-link", "Company online")
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        status = "HOME STATUS " + draft
+        check = "Check Gmail again."
+        start = len(mailbox.calls)
+
+        partial = voice.generate(status, *voice.begin(status))
+        self.assertTrue(voice.acknowledge(partial["generation"], 4))
+        unbound = voice.generate(check, *voice.begin(check), background_recheck=True)
+        self.assertNotIn("work_recheck", unbound["timing"])
+        self.assertEqual(len(mailbox.calls), start)
+
+        pending = voice.generate(status, *voice.begin(status))
+        before_playback = self.now
+        self.now += 1
+        self.assertTrue(voice.acknowledge(pending["generation"], len(pending["text"]), complete=True))
+        earlier = voice.begin(check, received_at=before_playback)
+        self.assertNotIn("work_recheck", voice.generate(check, *earlier, background_recheck=True)["timing"])
+
+        watched = voice.generate(status, *voice.begin(status))
+        self.assertTrue(voice.acknowledge(watched["generation"], len(watched["text"]), complete=True))
+        turn = voice.begin(check)
+        queued = voice.generate(check, *turn, background_recheck=True)
+        proof = queued["timing"]["work_recheck"]
+        self.assertEqual(proof["target"], action)
+        self.assertIsNone(queued["action_id"])
+        self.assertEqual(len(mailbox.calls), start)
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual([method for method, *_ in mailbox.calls[start:]], ["GET", "GET"])
+        self.assertEqual(mailbox.send_count, 1)
+        watching, confirmed = voice.work_progress(
+            _WorkProgress(turn[0], None, turn[1], action, recheck_id=proof["job"]), include_result=True
+        )
+        self.assertTrue(watching)
+        self.assertIn("Gmail's Sent folder", confirmed.message)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+
+    def test_private_home_voice_recheck_keeps_browser_responsive_during_gmail_read(self):
+        from threading import Thread
+        from websockets.sync.client import connect
+        from websockets.sync.server import serve
+        from imperium.pilot.local_voice import (
+            BrowserVoiceLab,
+            PLAYBACK_PROTOCOL,
+            WORK_PROGRESS_PROTOCOL,
+            WORK_RESULT_PROTOCOL,
+        )
+
+        mailbox, text, draft, action, _ = self.home_recheck_fixture()
+        text("home-confirm-browser-link", "Company online")
+        text(
+            "home-second-browser-draft",
+            'HOME QUEUE {"to":"crew@example.test","subject":"Another note","body":"Hi."}',
+        )
+        start = len(mailbox.calls)
+        reading, release, stop_worker = Event(), Event(), Event()
+
+        def hold_read():
+            reading.set()
+            if not release.wait(10):
+                raise TimeoutError("Fixture Gmail read was not released")
+
+        mailbox.before = hold_read
+        lab = BrowserVoiceLab(self.pilot, "owner", port=0)
+        with (
+            patch("imperium.pilot.local_voice.WORK_PROGRESS_SECONDS", 0),
+            serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server,
+            ThreadPoolExecutor(1) as pool,
+        ):
+            lab.port = server.socket.getsockname()[1]
+            lab.origin = f"http://127.0.0.1:{lab.port}"
+            serving = Thread(target=server.serve_forever)
+            serving.start()
+            worker = None
+            try:
+                with connect(f"ws://127.0.0.1:{lab.port}/session", origin=lab.origin, proxy=None) as wire:
+
+                    def send(**frame):
+                        wire.send(json.dumps(frame))
+
+                    def receive(kind):
+                        frame = json.loads(wire.recv(timeout=4))
+                        self.assertEqual(frame["type"], kind, frame)
+                        return frame
+
+                    def turn(utterance, request, *, deferred=False):
+                        send(type="text", text=utterance, request=request)
+                        receive("turn")
+                        if deferred:
+                            offer = receive("playback-pending")
+                            send(type="prepare-playback", generation=offer["generation"], request=request)
+                        return receive("reply")
+
+                    send(
+                        token=lab.token,
+                        playback_protocol=PLAYBACK_PROTOCOL,
+                        work_progress_protocol=WORK_PROGRESS_PROTOCOL,
+                        work_result_protocol=WORK_RESULT_PROTOCOL,
+                    )
+                    receive("ready")
+                    status = turn("HOME STATUS " + draft, "1" * 24, deferred=True)
+                    send(
+                        type="played",
+                        generation=status["generation"],
+                        heard=len(status["text"]),
+                        complete=True,
+                    )
+                    first = turn("Please check Gmail again.", "2" * 24)
+                    self.assertEqual(first["work_action_id"], action)
+                    self.assertIsNone(first["action_id"])
+                    worker = pool.submit(self.pilot.run_worker, stop_worker)
+                    self.assertTrue(reading.wait(3))
+                    self.assertEqual(receive("work-progress")["action_id"], action)
+                    side = turn("Short game", "3" * 24)
+                    self.assertIn("word chain", side["text"])
+                    self.assertEqual(side["work_action_id"], action)
+                    self.assertEqual(self.store.task(action)["state"], "uncertain")
+
+                    release.set()
+                    result = receive("work-result")
+                    self.assertEqual((result["request"], result["action_id"]), (side["request"], action))
+                    self.assertIn("Gmail's Sent folder", result["message"])
+                    binding = {key: result[key] for key in ("generation", "request", "action_id")}
+                    send(type="prepare-work-result", **(binding | {"generation": first["generation"]}))
+                    send(type="prepare-work-result", **binding)
+                    self.assertEqual(receive("work-result-playback")["message"], result["message"])
+            finally:
+                release.set()
+                stop_worker.set()
+                if worker is not None:
+                    worker.result(timeout=4)
+                server.shutdown()
+                serving.join(3)
+                self.assertTrue(lab.idle.wait(3))
+        self.assertEqual([method for method, *_ in mailbox.calls[start:]], ["GET", "GET"])
+        self.assertEqual(mailbox.send_count, 1)
+
+    def test_private_home_voice_recheck_with_explicit_draft_stops_on_priority_mute(self):
+        from imperium.pilot.local_voice import LocalVoiceSession, _WorkProgress
+
+        mailbox, text, draft, action, _ = self.home_recheck_fixture()
+        text("home-confirm-mute-link", "Company online")
+        voice = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(voice.close)
+        check = "HOME RECHECK " + draft
+        turn = voice.begin(check)
+        queued = voice.generate(check, *turn, background_recheck=True)
+        job = queued["timing"]["work_recheck"]["job"]
+        start = len(mailbox.calls)
+
+        def mute():
+            self.now += 1
+            self.assertEqual(self.post([self.event("Priority mute", "home-mute-during-recheck")]), "200 OK")
+
+        mailbox.before = mute
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(job)["state"], "cancelled")
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(
+            voice.work_progress(
+                _WorkProgress(turn[0], None, turn[1], action, recheck_id=job), include_result=True
+            ),
+            (False, None),
+        )
+        self.assertEqual([method for method, *_ in mailbox.calls[start:]], ["GET"])
+        self.assertEqual(mailbox.send_count, 1)
+
     def test_home_review_requires_fresh_delivery_after_leaving_its_private_context(self):
         from imperium.pilot import presence
 

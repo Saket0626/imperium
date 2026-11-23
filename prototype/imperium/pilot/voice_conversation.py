@@ -165,9 +165,9 @@ def respond(
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
         if normalized in _QUIET_CONTROLS or is_ending(text):
             timings["suppress_work_progress"] = True
-    from .work_status import is_recheck_followup, queue_spoken_recheck, recheck_spoken
+    from .work_status import home_recheck_id, is_recheck_followup, queue_spoken_recheck, recheck_spoken
 
-    if is_recheck_followup(text):
+    if is_recheck_followup(text) or home_recheck_id(text) is not None:
         began = time.perf_counter()
         if background_recheck:
             reply, evidence, work = queue_spoken_recheck(

@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest private voice recheck in docs/home-link-recovery.md. Bind a
+  natural follow-up to the fully acknowledged status in the same private
+  session. Keep progress tied to the original draft. Owner disabled, $0.
+
 - Latest home recheck evidence in docs/home-link-recovery.md. A timed
   authenticated check after link confirmation can reconcile the exact
   original Gmail send inside its private Company context. No replay.

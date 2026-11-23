@@ -112,6 +112,7 @@ class _WorkProgress:
     speech_checked: bool = False
     browser_delivery: tuple[int, str | None] | None = None
     company_scope: int | None = None
+    private_recheck: bool = False
     result_offer: ForegroundWorkResult | None = None
     result_checked: bool = False
 
@@ -141,6 +142,14 @@ class _PlayedPrefix:
     journal_reply: bool
 
 
+@dataclass
+class _HomeStatusFocus:
+    event_id: str
+    draft_id: str
+    task_id: str
+    played_at: float | None = None
+
+
 class LocalVoiceSession:
     """One owner, one active generation; bounded and independently cancellable."""
 
@@ -165,6 +174,7 @@ class LocalVoiceSession:
         self._pending_prefix: _PlayedPrefix | None = None
         self.playback_offer: tuple[str, dict[str, Any]] | None = None
         self.browser_status: _BrowserStatus | None = None
+        self._home_status_focus: _HomeStatusFocus | None = None
         self.status_intake: tuple[str, dict[str, str]] | None = None
         self.request_id = None
         self.listening_context: int | None = None
@@ -428,7 +438,15 @@ class LocalVoiceSession:
                         )
                         account = {"id": self.account_id, "epoch": self.epoch}
                         status_intake = (
-                            capture_spoken_status(self.store, db, account, self.event_id, text) or {}
+                            capture_spoken_status(
+                                self.store,
+                                db,
+                                account,
+                                self.event_id,
+                                text,
+                                home_status_focus=self._home_status_focus,
+                            )
+                            or {}
                         ) | (
                             contacts.capture_voice_answer(
                                 db, self.account_id, self.event_id, text, self.store.clock()
@@ -443,6 +461,7 @@ class LocalVoiceSession:
                 if isinstance(error, sqlite3.OperationalError) and _sqlite_busy(error):
                     raise ProviderError("voice-journal-busy", retryable=True) from None
                 raise
+            self._home_status_focus = None
             if pending_prefix is not None:
                 self.history_persisted = prefix_saved
                 self._pending_prefix = None
@@ -557,6 +576,7 @@ class LocalVoiceSession:
                     value.update(analysis_delivery(communication))
                 # The carrier cannot acknowledge playback and owns its transient audio.
                 self.reply = reply if self._carrier_live is None else None
+                self._remember_home_status(event_id, status)
                 return value | {"text": reply}
         except Exception:
             self.reply = None
@@ -594,6 +614,17 @@ class LocalVoiceSession:
         """Read saved evidence and the pending disconnect marker without waiting on writers."""
         return self._read_status(generation, event_id, target, timeout=0)
 
+    def _remember_home_status(self, event_id, evidence):
+        if (
+            self._carrier_live is None
+            and evidence.get("home_draft_id")
+            and evidence.get("task_id")
+            and (evidence.get("state") == "uncertain" or evidence.get("resolution") == "outcome-unconfirmed")
+        ):
+            self._home_status_focus = _HomeStatusFocus(
+                event_id, evidence["home_draft_id"], evidence["task_id"]
+            )
+
     def prepare_playback(self, generation, request_id, *, include_binding=False, monitor_browser=False):
         """Release a status once, using the latest saved state of its selected task."""
         with self.lock:
@@ -622,6 +653,7 @@ class LocalVoiceSession:
                 return None
             self.playback_offer = None
             self.reply = reply if self._carrier_live is None else None
+            self._remember_home_status(event_id, evidence)
             communication = validate_communication(preferences.get("communication", {}))
             value = offer[1] | {
                 "text": reply,
@@ -792,6 +824,9 @@ class LocalVoiceSession:
                 self._pending_prefix = None
             self.history_persisted = True
             if complete:
+                focus = self._home_status_focus
+                if focus is not None and focus.event_id == self.event_id:
+                    focus.played_at = self.store.clock()
                 self.reply = None
                 self.browser_status = None
             return True
@@ -804,6 +839,7 @@ class LocalVoiceSession:
             self.reply = None
             self.playback_offer = None
             self.browser_status = None
+            self._home_status_focus = None
             self.event_id = self.request_id = None
             self.generation += 1
             self.close_persisted = False
@@ -1320,7 +1356,17 @@ class BrowserVoiceLab:
                     status = timing.get("work_status", {})
                     recheck = timing.get("work_recheck", {})
                     watch_target = recheck.get("target", reply["action_id"])
-                    if timing.get("suppress_work_progress") or company["active"] or company.get("muted"):
+                    private_recheck = bool(recheck.get("home_draft_id"))
+                    same_private_watch = bool(
+                        foreground_work
+                        and foreground_work.private_recheck
+                        and scope == foreground_work.company_scope
+                    )
+                    if (
+                        timing.get("suppress_work_progress")
+                        or company.get("muted")
+                        or (company["active"] and not (private_recheck or same_private_watch))
+                    ):
                         foreground_work = None
                     elif watch_target:
                         foreground_work = _WorkProgress(
@@ -1330,6 +1376,7 @@ class BrowserVoiceLab:
                             watch_target,
                             recheck_id=recheck.get("job"),
                             company_scope=scope,
+                            private_recheck=private_recheck,
                         )
                     elif foreground_work is not None and scope != foreground_work.company_scope:
                         foreground_work = None

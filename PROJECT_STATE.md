@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — recheck an uncertain home send from private voice
+
+- After the simulated link is confirmed, “Check Gmail again” can check
+  the exact home send after the browser acknowledges its full status
+  playback. An exact `HOME RECHECK <draft ID>` also works through an
+  authenticated voice transcript. The crew guide describes both.
+- The authenticated browser handled another turn while the Gmail read
+  waited. The signed phone and browser fixtures verified the original
+  Sent item with two reads each and no replay. Priority mute stopped a
+  held check and retired its result.
+- All 765 targeted packaged tests passed. Owner runtime disabled, $0.
+  Staffed loss-of-link and live handset verification remain open.
+  See [private voice recheck evidence](docs/home-link-recovery.md#recheck-an-uncertain-home-send-from-private-voice).
+
 ## Active increment — recheck an uncertain home send from the private thread
 
 - After the simulated link is confirmed, `HOME RECHECK <draft ID>`
