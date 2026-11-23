@@ -169,9 +169,50 @@ class ReceiptTests(unittest.TestCase):
                     "calendar.availability", evidence, WINDOW, profile=profile, foreground_availability=True
                 )
                 self.assertTrue(output.startswith(opening), output)
-                self.assertIn("from 8 a.m. to 12 p.m. Central Standard Time", output)
+                self.assertIn("from 8 AM to noon Central Standard Time", output)
                 self.assertIn("That's 1 of 2 busy periods. The rest are in activity.", output)
                 self.assertNotIn("free", output)
+
+    def test_spoken_availability_names_exact_noon_and_midnight_in_the_display_zone(self):
+        for start, end, expected in (
+            ("2026-11-17T14:00:00Z", "2026-11-17T18:00:00Z", "from 8 AM to noon"),
+            ("2026-11-17T18:00:00Z", "2026-11-17T19:15:00Z", "from noon to 1:15 PM"),
+            ("2026-11-17T06:00:00Z", "2026-11-17T06:30:00Z", "from midnight to 12:30 AM"),
+            (
+                "2026-11-18T05:45:00Z",
+                "2026-11-18T06:00:00Z",
+                "from 11:45 PM to Wednesday, November 18th, 2026 at midnight",
+            ),
+            (
+                "2026-11-17T11:59:59-06:00",
+                "2026-11-17T12:00:01-06:00",
+                "from 11:59:59 a.m. to 12:00:01 p.m.",
+            ),
+            (
+                "2026-11-17T23:59:59.975-06:00",
+                "2026-11-18T00:00:00.025-06:00",
+                "from 11:59:59.975000 p.m. to Wednesday, November 18th, 2026 at 12:00:00.025000 a.m.",
+            ),
+        ):
+            with self.subTest(start=start, end=end):
+                window = {"time_min": start, "time_max": end}
+                evidence = Evidence(
+                    "google",
+                    "calendar.availability",
+                    None,
+                    "2026-11-16T18:00:00Z",
+                    {
+                        **window,
+                        "provider_window": window.copy(),
+                        "calendars": {"primary": {"busy": []}},
+                        "coverage": "selected-calendars-only",
+                    },
+                )
+                spoken = render_receipt("calendar.availability", evidence, window, spoken_status=True)
+                sms = render_receipt("calendar.availability", evidence, window)
+                self.assertIn(f"{expected} Central Standard Time", spoken)
+                self.assertNotIn("noon", sms)
+                self.assertNotIn("midnight", sms)
 
     def test_busy_overlaps_merge_and_empty_result_requires_full_window(self):
         evidence = self.execute("calendar.availability", WINDOW)

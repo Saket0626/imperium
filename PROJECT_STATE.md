@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — say noon and midnight in verified Calendar speech
+
+- Verified Calendar speech names exact noon and midnight in the account
+  timezone and preserves the date on cross-day endpoints. Any unnamed
+  endpoint in the range keeps its explicit AM or PM.
+- Two 8 kHz signed local call replays recovered both the busy period and
+  the checked window. The exact approved read matched the follow-up
+  fixture SMS. Across three profiles, all 24 SMS receipt comparisons
+  were unchanged. See docs/recognition-interruption.md.
+- The final wheel passed 386 tests. Cross-midnight recognition misses,
+  an actual heard call and the Bandwidth outbound 403 remain open.
+  Owner runtime disabled, $0.
+
 ## Active increment — speak the saved Calendar result on streaming calls
 
 - After the caller asks a side question, VANCE finishes the reply before

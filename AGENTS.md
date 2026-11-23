@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest spoken Calendar boundary evidence in docs/recognition-interruption.md.
+  Calendar speech names exact local noon and midnight. Two phone audio
+  replays recovered the checked window and matching fixture result.
+  SMS receipts kept their exact text. Live call acceptance remains open.
+  Owner disabled, $0.
+
 - Latest streaming Calendar completion evidence in docs/recognition-interruption.md.
   The same saved availability result can follow the current phone reply.
   Changed receipts withdraw audio, and interruption silences a started

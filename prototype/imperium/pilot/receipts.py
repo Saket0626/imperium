@@ -151,6 +151,13 @@ def _spoken_context(low, high, zone):
 
 
 def _spoken_range(low, high, zone, *, reference=None):
+    def boundary(value):
+        if value.minute or value.second or value.microsecond:
+            return None
+        return {0: "midnight", 12: "noon"}.get(value.hour)
+
+    first_boundary, last_boundary = boundary(low), boundary(high)
+
     def clock(value, *, meridiem=True):
         hour = str(value.hour % 12 or 12)
         if value.minute or value.second or value.microsecond:
@@ -161,6 +168,8 @@ def _spoken_range(low, high, zone, *, reference=None):
             hour += f".{value.microsecond:06d}"
         if not meridiem:
             return hour
+        if first_boundary or last_boundary:
+            return hour + (" AM" if value.hour < 12 else " PM")
         return hour + (" a.m." if value.hour < 12 else " p.m.")
 
     first_zone, last_zone = (timezone_label(value, zone.key) for value in (low, high))
@@ -171,10 +180,12 @@ def _spoken_range(low, high, zone, *, reference=None):
     if first_zone == last_zone and not same_offset:
         first_zone += f" (UTC{low:%z})"
         last_zone += f" (UTC{high:%z})"
-    first = clock(low, meridiem=not shared_meridiem)
+    first = first_boundary or clock(low, meridiem=not shared_meridiem or last_boundary is not None)
     if not shared_zone:
         first += f" {first_zone}"
-    last = clock(high) if same_day else f"{_spoken_day(high)} at {clock(high)}"
+    last = last_boundary or clock(high)
+    if not same_day:
+        last = f"{_spoken_day(high)} at {last}"
     if (
         reference is not None
         and same_day

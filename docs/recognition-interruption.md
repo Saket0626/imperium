@@ -1,5 +1,55 @@
 # Recognition-confirmed local interruption
 
+## Say noon and midnight in verified Calendar speech
+
+Calendar replies say “noon” and “midnight” when a verified endpoint lands
+exactly there in the account's display zone. Any unnamed endpoint in
+that range has an explicit AM or PM. Midnight at the end of a cross-day
+range keeps its date. Fractional times and both sides of a repeated daylight-saving hour
+keep their exact clock and zone labels. The rendering happens after
+receipt validation, so provider arguments and SMS time formatting are
+independent of the spoken wording.
+
+The fixture on `03f7978` used “8 a.m. to 12 p.m.” A Vosk replay of the
+David voice recovered the busy period but lost the start of the checked
+window. An isolated comparison used eight ranges with David and Zira
+at 8 kHz μ-law and compared the previous wording, spelled-out day parts,
+and explicit AM/PM. “8 AM to noon” recovered the window start and end
+with both voices. Other recognition misses remained in the corpus,
+including a time-zone word and part of a date on cross-midnight clips.
+These are machine-decoded waveforms.
+
+In two signed local call replays, the current wording recovered both
+“busy from nine to ten a.m.” and “eight a.m. to noon Central Standard
+Time.” The same synthetic input and Google/SMS fixtures were used
+for both replays. The output voice changed. Each verified one exact
+Calendar read with the matching follow-up text. From releasing the fixture
+provider to receiving the first result packet, including the side answer,
+the median was 3.97 s and the nearest-rank p95 was 4.17 s (n = 2).
+
+The final wheel passed 22 streaming checks and 364 related tests. Six
+exact clock cases covered noon, midnight, cross-day and fractional
+boundaries. All 24 SMS receipt comparisons across three wording profiles
+were byte-for-byte matches to the prior build. All 160 packaged runtime
+files matched source. Ruff and targeted typing passed.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/spoken-calendar-boundaries
+$wheel = (Get-Item .vance/wheels/spoken-calendar-boundaries/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q test_pilot_receipts test_pilot_calendar_plan test_pilot_google test_pilot_local_voice test_pilot_reply_evidence test_pilot_voice_service test_pilot_revisions test_pilot_status_benchmark test_pilot_voice_intake_time
+& $python -m unittest -q -k streamed_calendar_result -k streamed_progress -k streamed_correction -k streamed_status -k spoken_calendar -k available_clock test_pilot_bandwidth_voice
+& $python -u .vance/probe-spoken-calendar-boundaries.py
+& $python -u .vance/compare-calendar-range-pronunciation.py
+& $python -u .vance/compare-calendar-range-uppercase.py
+```
+
+The private evidence index is `.vance/spoken-calendar-boundaries-evidence.json`.
+The owner runtime stayed disabled and spending was $0. A call heard on
+the owner's handset and the outbound Bandwidth 403 remain open.
+
 ## Speak the saved Calendar result after a side answer
 
 On a PIN-authenticated streaming call, the active availability check
