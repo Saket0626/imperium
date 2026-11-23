@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Active increment — ask for a repeat on a weak quiet-time correction
+
+- The streaming phone path checks aligned recognition confidence on
+  explicit corrections after playback ends. A weak correction remains
+  outside owner history and leaves the earlier request intact.
+- The signed Calendar fixture now prepares a Friday review only after
+  clean restatement, then verifies one exact booking after fresh RCS
+  approval. See [phone correction evidence](docs/recognition-interruption.md#ask-for-fresh-words-on-a-weak-correction-after-playback).
+- Two paired Vosk and Windows synthesis replays per build reproduced
+  the Saturday review on baseline and verified Friday with the guard.
+  The package passed 425 tests and all 160 runtime paths matched source.
+- Real handset and physical playback evidence remain open. Owner
+  runtime disabled, $0.
+
 ## Active increment — recover rejected home sends after task-journal damage
 
 - A committed Google mutation rejection survives loss of the local

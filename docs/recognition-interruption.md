@@ -1,5 +1,66 @@
 # Recognition-confirmed local interruption
 
+## Ask for fresh words on a weak correction after playback
+
+The streaming phone path checks aligned recognition scores on an
+explicit correction even after the previous reply finishes playing.
+It recognizes the same revision cues as authenticated intake. A weak
+correction gets the existing restatement prompt before it can enter
+the conversation or alter the saved request. A positive acknowledgment
+alone leaves the request waiting. The guard also preserves normal
+control phrases such as “actually, talk slower.”
+
+The signed loopback fixture finishes playback, admits a quiet-time
+correction and then supplies a restatement. The previous build prepared
+a Saturday review from the initial weak transcript. The new build
+keeps the original Thursday request intact until a clear Friday
+correction. It then retires Thursday, prepares one exact Friday review
+and verifies the fixture appointment after fresh RCS approval. The
+follow-up text matches the verified result. The weak and acknowledgment
+turns create no work or owner transcript entry.
+
+The local audio replay uses the same 8 kHz μ-law inputs in both arms.
+Windows synthesis generated the synthetic caller and Vance audio.
+Vosk supplied the final words and aligned confidence through the actual
+signed socket. The first screened waveform's score rose above the
+threshold in the socket replay. The subsequent comparison used the
+same selected waveform across both builds. The recorded scores are
+decoder observations and the test measures the local digital path.
+
+Both baseline replays produced a Saturday proposal with zero write
+attempts. Both updated replays held the weak input, kept the bare
+acknowledgment out of history and verified one Friday appointment
+after fresh review and approval. The minimum aligned score in the
+initial transcript was about 0.52 across the four replays.
+
+The package passed 425 tests, including 55 streaming cases. Both
+focused checks passed three additional runs. All 160 runtime paths
+matched source. Ruff, targeted typing, compilation and dependency
+checks passed. Evidence is indexed in `.vance/phone-quiet-correction-evidence.json`.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$previous = (Get-Item .vance/wheels/home-rate-limit-restart/*.whl).FullName
+$env:PYTHONPATH = "$previous;$parser;prototype/tests;ops"
+& $python -m unittest -v -k uninterrupted_weak_correction test_pilot_bandwidth_voice
+
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/phone-quiet-correction
+$current = (Get-Item .vance/wheels/phone-quiet-correction/*.whl).FullName
+foreach ($condition in @('baseline-a','current-a','current-b','baseline-b')) {
+    $arm = ($condition -split '-')[0]
+    $wheel = if ($arm -eq 'baseline') { $previous } else { $current }
+    $env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+    & $python -u .vance/probe-quiet-correction.py $arm "FRESH-$condition"
+}
+$env:PYTHONPATH = "$current;$parser;prototype/tests;ops"
+& $python -m unittest -q -k correction -k restatement -k readback -k handoff -k mounted_keypad test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_voice_interruption test_pilot_voice_capture test_pilot_voice_endpoint test_pilot_recognition_worker test_pilot_phone_echo test_pilot_local_voice test_pilot_voice_service test_pilot_revisions test_pilot_calendar_plan test_pilot_context_handoff test_pilot_profiles
+```
+
+Physical playback and a carrier call heard by the owner remain open.
+The owner service stayed disabled and spending was $0.
+
 ## Say noon and midnight in verified Calendar speech
 
 Calendar replies say “noon” and “midnight” when a verified endpoint lands

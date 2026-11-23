@@ -27,6 +27,7 @@ from .local_voice import (
 from .phone_echo import PhoneEcho
 from .profiles import render_event, validate_communication
 from .recognition import RecognitionError, RecognitionWorker
+from .revisions import spoken_correction
 from .sqlite_reads import scoped_readers
 from .store import (
     VOICE_HANDOFF_DELIVERED_WITHOUT_QUESTION,
@@ -810,9 +811,9 @@ class _Call:
                     or (capture.playback_mixed and capture.opening.unstable)
                 )
                 short_reply = capture.awaiting_restatement and tuple(tokens) in _READBACK_SHORT_REPLIES
-                low_confidence = (capture.watch or capture.awaiting_restatement) and uncertain_transcript(
-                    tokens, word_confidences
-                )
+                low_confidence = (
+                    capture.watch or capture.awaiting_restatement or spoken_correction(text)
+                ) and uncertain_transcript(tokens, word_confidences)
                 readback = short_reply or low_confidence or (capture.watch and echo_uncertain)
                 compare = (
                     self.compare_readback_opening

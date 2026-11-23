@@ -143,6 +143,13 @@ def control_text(text, *, channel="sms"):
     return repair[1].strip() if repair and control_name(repair[1]) in CONTROLS else text
 
 
+def spoken_correction(text):
+    """Detect the same spoken correction cues used at authenticated intake."""
+    wording = text.strip()
+    repair = REPAIR.fullmatch(_VOICE_ACKNOWLEDGMENT.sub("", wording, count=1))
+    return bool(EXPLICIT.fullmatch(wording) or (repair and control_name(repair[1]) not in CONTROLS))
+
+
 def out_of_order_text_correction(db, account_id, text, sent_at):
     """A timed correction cannot use owner context written after it was sent."""
     wording = text.strip()

@@ -713,6 +713,9 @@ class BandwidthVoiceTests(unittest.TestCase):
     def test_generic_readback_requires_fresh_words_before_pending_calendar_review(self):
         self.stream_pending_restatement()
 
+    def test_uninterrupted_weak_correction_reads_back_before_revising(self):
+        self.stream_pending_restatement(quiet_first=True)
+
     def test_spoken_period_requires_the_exact_text_clarification_delivery_before_intake(self):
         for delivery in ("before", "missing", "during"):
             with self.subTest(delivery=delivery):
@@ -1633,7 +1636,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(self.actions(), [])
         self.assertEqual(len(calls), 2 if new_speech else 1)
 
-    def stream_pending_restatement(self, native=None, *, readback_decoder=None):
+    def stream_pending_restatement(self, native=None, *, readback_decoder=None, quiet_first=False):
         texts = self.rcs_review_route()
         http = self.calendar_fixture()
         opening = "Preview style Butler."
@@ -1679,7 +1682,9 @@ class BandwidthVoiceTests(unittest.TestCase):
             token.check()
             spoken.append(reply["text"])
             audio = (
-                native.synthesize(reply, token) if native else b"\x08" * (16000 if len(spoken) == 1 else 320)
+                native.synthesize(reply, token)
+                if native
+                else b"\x08" * (16000 if len(spoken) == 1 and not quiet_first else 320)
             )
             rendered.append(audio)
             return audio
@@ -1694,9 +1699,9 @@ class BandwidthVoiceTests(unittest.TestCase):
                     clears += 1
                     continue
                 packet = base64.b64decode(message["media"]["payload"], validate=True)
-                if index == 0 or (index == 1 and not clears):
+                if index == 0 or (index == 1 and not quiet_first and not clears):
                     preview_received.extend(packet)
-                if index == 1 and not clears:
+                if index == 1 and not quiet_first and not clears:
                     continue
                 chunks.extend(packet)
                 if (not done and len(chunks) >= minimum_samples) or (
@@ -1739,7 +1744,12 @@ class BandwidthVoiceTests(unittest.TestCase):
                 send(prelude + audio + b"\xff" * (-len(audio) % 160))
 
             say(b"\xa0")
-            receive(client, 0, done=False, minimum_samples=5120 if returned_preview is not None else 0)
+            receive(
+                client,
+                0,
+                done=quiet_first,
+                minimum_samples=5120 if returned_preview is not None else 0,
+            )
             self.assertEqual(spoken[0], preview_profile("butler"))
             self.rcs_text("pending-before-repeat", pending)
             with self.store.db() as db:
@@ -1755,8 +1765,8 @@ class BandwidthVoiceTests(unittest.TestCase):
             review_index = None
             readbacks = 0
             for index, code in enumerate(repeat_inputs, start=1):
-                say(code, quiet=index > 1)
-                self.assertEqual(receive(client, index), int(index == 1), host.report)
+                say(code, quiet=quiet_first or index > 1)
+                self.assertEqual(receive(client, index), int(index == 1 and not quiet_first), host.report)
                 if index == 1 and returned_preview is not None and spoken[index] != repeat:
                     self.assertIn("The corrected Calendar request is ready for review", spoken[index])
                     review_index = index
@@ -1838,7 +1848,10 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.rcs_review_delivery(texts, 1)
         self.assertEqual(self.payloads, [])
         self.assertTrue(rendered[0].startswith(preview_received))
-        self.assertLess(len(preview_received), len(rendered[0]))
+        if quiet_first:
+            self.assertEqual(preview_received, rendered[0])
+        else:
+            self.assertLess(len(preview_received), len(rendered[0]))
         return host.report | {
             "received_samples": received,
             "fixture_calendar_writes": http.create_count,
@@ -3177,6 +3190,9 @@ class BandwidthVoiceTests(unittest.TestCase):
             (True, False, ("move it", (1.0, 1.0)), ("to Friday", (1.0, 0.51)), None),
             (True, False, ("move-it .", (0.51, 1.0)), ("to Friday", (1.0, 1.0)), "move-it . to Friday"),
             (False, False, ("how are you", (0.51, 1.0, 1.0)), ("", ()), "how are you"),
+            (False, False, ("mmm actually Friday", (1.0, 1.0, 0.51)), ("", ()), None),
+            (False, False, ("Actually Friday", (1.0, 1.0)), ("", ()), "Actually Friday"),
+            (False, False, ("Actually talk slower", (1.0, 1.0, 0.51)), ("", ()), "Actually talk slower"),
         ):
             with self.subTest(watch=watch, mixed=mixed, first=first, more=more):
                 call = object.__new__(_Call)

@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Latest quiet-time correction evidence in docs/recognition-interruption.md.
+  The phone host asks for fresh words on a weak explicit correction
+  before conversation admission, even when playback has finished.
+  Exact review and approval govern the new Calendar action. Owner
+  disabled, $0.
+
 - Latest Home restart evidence in docs/home-link-recovery.md. The worker
   can recover a committed 429 after a torn task update. Missing or newer
   reserved evidence leaves the attempt unresolved. A new review requires
