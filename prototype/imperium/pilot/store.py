@@ -23,6 +23,7 @@ from .sqlite_reads import read_connection
 
 
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
+EXACT_REVIEW_COMMAND = re.compile(r"(approve|cancel)\s+([a-f0-9]{32})", re.IGNORECASE)
 HOME_DRAFT_REFERENCE = (
     "An earlier owner turn stored a home draft. Its payload stays in the private draft view."
 )
@@ -153,6 +154,10 @@ def _action_digest(account_id, task_id, arguments):
     return hashlib.sha256(encode((account_id, task_id, arguments)).encode()).hexdigest()
 
 
+def _review_footer(action_id):
+    return f"\nReply APPROVE {action_id} for this exact action, or CANCEL {action_id}."
+
+
 def _has_recipient_revision(args):
     proof = args.get("mail_literal")
     return isinstance(proof, dict) and isinstance(proof.get("recipient_revision_id"), str)
@@ -201,7 +206,7 @@ def review_text(
         exact += "\nRequested by " + source + "."
     if review_destination:
         exact += "\nCheck the exact destination before approving."
-    exact += f"\nReply APPROVE {action_id} for this exact action, or CANCEL {action_id}."
+    exact += _review_footer(action_id)
     return render_event("proposed", exact, preferences=preferences)
 
 
@@ -1088,7 +1093,7 @@ class Store:
         return {"preference_update": update, "preference_timezone": timezone}
 
     def history(self, account_id, limit=24, *, event_id=None, for_reasoning=False):
-        """Project status and style previews for the model while preserving the transcript."""
+        """Project reviews, status and style previews for the model without changing the transcript."""
         from .work_status import is_overview
 
         with self.db() as db:
@@ -1116,7 +1121,11 @@ class Store:
                 "(SELECT source.content FROM messages source WHERE source.account_id=m.account_id "
                 "AND source.event_id=m.event_id AND source.role='user'),"
                 "(SELECT json_extract(t.args,'$.text') FROM tasks t WHERE t.account_id=m.account_id "
-                "AND t.id=m.event_id AND t.kind='conversation' AND json_valid(t.args))) END AS source_text "
+                "AND t.id=m.event_id AND t.kind='conversation' AND json_valid(t.args))) END AS source_text,"
+                "CASE WHEN ? AND m.role='assistant' THEN (SELECT json_extract(t.result,'$.action') "
+                "FROM tasks t WHERE t.account_id=m.account_id AND t.id=m.event_id AND t.kind='conversation' "
+                "AND t.state='verified' AND json_valid(t.result) "
+                "AND json_extract(t.result,'$.reply')=m.content) END AS review_action "
                 "FROM messages m LEFT JOIN company_turns c "
                 "ON c.account_id=m.account_id AND c.event_id=m.event_id WHERE m.account_id=? "
                 "AND COALESCE(c.context,'')=? AND NOT EXISTS(SELECT 1 FROM company_recall_exclusions x "
@@ -1133,6 +1142,7 @@ class Store:
                     for_reasoning,
                     HOME_STATUS_REFERENCE,
                     JOURNAL_REFERENCE,
+                    for_reasoning,
                     for_reasoning,
                     account_id,
                     (current["context"] or "") if current else "",
@@ -1173,6 +1183,15 @@ class Store:
                 content = HOME_STATUS_REFERENCE if current and current["context"] else JOURNAL_REFERENCE
             elif is_style_preview_reply(row["source_text"], content):
                 content = STYLE_PREVIEW_REFERENCE
+            elif (
+                for_reasoning
+                and row["role"] == "user"
+                and (command := EXACT_REVIEW_COMMAND.fullmatch(content.strip()))
+            ):
+                content = f"I asked Vance to {command[1].lower()} a reviewed action."
+            elif for_reasoning and isinstance(row["review_action"], str):
+                # Drop only the footer this exact saved review actually carried.
+                content = content.removesuffix(_review_footer(row["review_action"]))
             history.append({"role": row["role"], "content": content, "created": row["created"]})
         if current:
             history.append({k: current[k] for k in ("role", "content", "created")})

@@ -1,5 +1,9 @@
 # VANCE working agreement
 
+- Latest post-approval model evidence in docs/batch-a-evidence.md. Give the
+  model prior draft fields without its transport commands. Keep exact
+  reviews in the transcript and outcomes in the journal. Owner disabled, $0.
+
 - Latest named recipient evidence in docs/mail-recipient-review.md. Run
   the existing contact check for ordinary drafting and purpose phrases.
   Preserve quoted fields and keep draft approval separate from selection.

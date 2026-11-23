@@ -1,5 +1,67 @@
 # Batch A implementation and acceptance evidence
 
+## Keep approval codes out of later model turns
+
+A saved review still shows its full text and exact approval and cancellation
+commands on the messaging channel and in the transcript. Later reasoning
+keeps the original reviewed fields and drops the command footer only when
+the saved conversation result matches the review text. An earlier exact
+approval or cancellation command is represented as the owner's request.
+The current turn remains exact. The model must use saved work status to
+check whether an operation actually ran.
+
+The earlier signed RCS trace after recipient clarification spent about
+28 seconds processing the prompt and under four seconds generating a
+16-token reply. The matched comparison uses the same two successful
+recipient clarification, review and Gmail fixture send exchanges in both
+builds. It then asks a general question, recalls the draft's subject and
+checks the saved send result. Each report separates reply time, prompt
+processing, generation, and cached and evaluated tokens.
+
+| First ordinary question after approval | Original evaluated / cached prompt tokens | Updated evaluated / cached prompt tokens | Original / updated reply time |
+| --- | ---: | ---: | ---: |
+| Friend | 555 / 3,935 | 468 / 3,935 | 16.33 / 19.52 s |
+| Butler | 709 / 3,794 | 622 / 3,794 | 25.75 / 26.28 s |
+
+Both runs used the pinned CPU Qwen3-4B, instruction v23 and the same
+restored startup snapshot. The updated request evaluated 87 fewer prompt
+tokens in each profile. Both wall-clock times increased in this sample.
+Later turns reused the shorter history and evaluated the same number of new
+tokens as the original. Both builds answered the factual and draft-subject
+questions and used the saved status tool for the sent result. The exact
+fixture recipient, subject and body matched after one approval in each
+thread. Later turns created no additional work or provider writes. Both
+native listeners closed. The private traces are in
+`.vance/post-review-context-original` and `.vance/post-review-context-compact`.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/post-review-model-context
+$prior = (Get-Item .vance/wheels/natural-mail-recipient/*.whl).FullName
+$wheel = (Get-Item .vance/wheels/post-review-model-context/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$prior;$parser;prototype/tests;ops"
+& $python -m unittest -q -k ambiguous_mail_recipient_in_natural test_pilot_rbm.RbmTests
+& $python -u .vance/probe-post-review-model-context.py .vance/NEW-post-review-original
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -u .vance/probe-post-review-model-context.py .vance/NEW-post-review-compact
+& $python -m unittest -q test_pilot_rbm test_pilot_rbm_runtime test_pilot_messages test_pilot_bandwidth_integration test_pilot_sms_parts
+& $python -m unittest -q test_pilot_draft_review test_pilot_policy test_pilot_service test_pilot_revisions test_pilot_reply_evidence test_pilot_status_benchmark
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_local_voice test_pilot_voice_service test_pilot_context_handoff test_pilot_privacy
+& $python -m unittest -q -k mail -k recipient -k exact_review -k status test_pilot_bandwidth_voice.BandwidthVoiceTests
+```
+
+All 746 targeted packaged tests passed, including 22 signed phone cases.
+The exact draft and history test passed three repeated runs. Lint,
+formatting, store typing, compilation and dependencies passed. The engine
+retains its prior `isinstance` type diagnostic. All 160 runtime files in
+the package matched source. Protected files and the owner journal matched
+their hashes. Owner runtime disabled, $0.
+
+The next speed comparison can use these same threads on the existing
+pinned [Intel Vulkan runtime](local-model-device.md). Live handset
+acceptance still depends on [provider send access](bandwidth-provider.md).
+
 ## Recheck the original dialogue cases with the current model instructions
 
 The packaged `dc768a5` reasoner ran the preserved twelve Friend cases twice

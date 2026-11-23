@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Active increment — keep approval commands out of later model turns
+
+- Later conversation keeps the prior reviewed fields and omits the exact
+  transport commands. The full review and reply are saved in the
+  transcript. Work status still reads the durable journal.
+- Two matched pinned Qwen threads retained the same replies, exact Gmail
+  fixture payload and write counts. The first question after approval
+  evaluated 87 fewer tokens in each profile. Both elapsed times rose in
+  this sample, from 16.33 to 19.52 s and from 25.75 to 26.28 s.
+- All 746 targeted packaged tests passed. Owner runtime disabled, $0.
+  Local inference latency and live handset delivery remain open.
+  See [post-approval evidence](docs/batch-a-evidence.md#keep-approval-codes-out-of-later-model-turns).
+
 ## Active increment — clarify names in ordinary email drafting requests
 
 - “Write Alex an email” and “Email Alex to ask” now use the existing

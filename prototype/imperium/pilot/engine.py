@@ -12,7 +12,14 @@ import time
 from .contracts import Evidence, ProviderError
 from .google import GoogleWriteRateLimited
 from .messages import approval_matches_review
-from .store import ACTION_EXPIRED_BEFORE_DISPATCH, REVIEW_CONTACT_STALE, encode, identity, utc
+from .store import (
+    ACTION_EXPIRED_BEFORE_DISPATCH,
+    EXACT_REVIEW_COMMAND,
+    REVIEW_CONTACT_STALE,
+    encode,
+    identity,
+    utc,
+)
 from .policy import (
     briefing_categories,
     calendar_briefing_source,
@@ -452,7 +459,7 @@ class Pilot:
                 task,
                 "I'll leave that topic here. To cancel pending work, use CANCEL followed by its task ID.",
             )
-        match = re.fullmatch(r"(?i)(approve|cancel)\s+([a-f0-9]{32})", text)
+        match = EXACT_REVIEW_COMMAND.fullmatch(text)
         if match:
             command, target = match[1].lower(), match[2]
             if command == "approve":

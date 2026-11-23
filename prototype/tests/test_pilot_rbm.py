@@ -540,6 +540,33 @@ class RbmTests(unittest.TestCase):
         self.assertEqual(str(message["Subject"]), "Arrival")
         self.assertEqual(message.get_content().strip(), "Ten minutes late.")
 
+        # The real review remains usable on the channel and accessible in history.
+        # Later model turns keep the draft fields, without the transport commands.
+        reply = self.store.task(review)["args"]["body"]
+        transcript = [row["content"] for row in self.store.history("owner")]
+        context = [row["content"] for row in self.store.history("owner", for_reasoning=True)]
+        self.assertIn(reply, transcript)
+        self.assertIn(command, transcript)
+        self.assertIn(f"Reply APPROVE {action}", reply)
+        rendered_draft = next(content for content in context if 'Subject: "Arrival"' in content)
+        self.assertIn(f'To: "{second}"', rendered_draft)
+        self.assertIn('Message: "Ten minutes late."', rendered_draft)
+        self.assertFalse(any(action in content for content in context))
+
+        question = "What subject did you put on that email draft?"
+        self.plan = {"action": None, "reply": "Arrival."}
+        self.now += 1
+        self.assertEqual(self.incoming("recall-draft", question), "accepted")
+        self.drain()
+        [request] = self.model_inputs
+        reasoning_history = [row["content"] for row in request["history"]]
+        self.assertEqual(reasoning_history[-1], question)
+        self.assertIn(rendered_draft, reasoning_history)
+        self.assertIn("I asked Vance to approve a reviewed action.", reasoning_history)
+        self.assertFalse(any(action in content for content in reasoning_history))
+        self.assertEqual(self.requests[-1][1], "Arrival.")
+        self.assertEqual(self.http.send_count, 1)
+
     def test_short_mail_recipient_answer_binds_the_delivered_request_and_exact_review(self):
         first, second = "alex.chen@example.test", "alex.rivera@example.test"
         contacts.save(self.store, "owner", "Alex Chen", first)
