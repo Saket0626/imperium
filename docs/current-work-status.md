@@ -1,5 +1,68 @@
 # Current work status across text and voice
 
+## Recheck a text-started Google action by voice
+
+Say “Check Google again” when the conversation identifies one prior
+Gmail or Calendar write. The authenticated voice turn captures the same
+action reference as text. Streaming uses the history boundary at speech
+onset. A later message cannot redirect the check. The existing read-only
+reconciliation uses the original operation and exact payload. Current
+session, account context, correction state and Google identity govern
+whether that result can be saved. A public or private Company session
+has no access to this normal work, and multiple matches ask for the task ID.
+
+The browser session, signed Gather callback and signed streaming replays
+each recovered one existing RCS-started Calendar event. Each made one GET,
+with no repeat write and no model call on the check. The signed Gather
+poll retry made no extra GET. The already pending RCS follow-up refreshed
+from the verified receipt and delivered the same result. The interruption
+test discarded a GET result after the voice turn was cancelled. A later
+fresh request recovered the event. Ambiguity and Company separation both
+made zero Google requests.
+
+Voice keeps any original, unsent text notice eligible for the normal
+delivery policy and final receipt check. This preserves a fallback if
+the caller leaves before hearing the result. The worker creates no new
+outbound notice from the voice request alone. Spoken receipt playback
+uses the existing last-moment evidence checks.
+
+All three main scenarios failed on the prior wheel. In two prior
+signed audio replays, local Vosk recognized the request and the model
+fixture returned “I left your calendar alone.” The event already
+existed in the fixture. Four updated replays used the same two Windows
+speech inputs and the same Vosk model. Each confirmed the event with
+one fixture GET and received the complete synthesized reply over the
+local socket. Estimated speech-end to first packet submission was 871 ms
+median and 910 ms p95 (n=4). The local check path took 42 ms median and
+47 ms p95, including journal reads. These are synthetic-audio loopback
+results. Live provider latency, first intelligible audio and handset
+playback still need separate evidence. The check currently waits for its
+bounded Google read before speaking. The existing text notice remains
+available on its original schedule.
+
+```powershell
+$python = './.vance/activity-env/Scripts/python.exe'
+$prior = (Get-Item .vance/wheels/owner-text-bound-recheck/*.whl).FullName
+$env:PYTHONPATH = "$prior;prototype/tests;ops"
+& $python -m unittest -q -k spoken_owner_recheck_uses_bound -k spoken_owner_recheck_reconciles test_pilot_bandwidth_voice
+
+./.venv/Scripts/python.exe -m pip wheel . --no-deps --wheel-dir .vance/wheels/spoken-google-recheck
+$wheel = (Get-Item .vance/wheels/spoken-google-recheck/*.whl).FullName
+$parser = (Get-Item .vance/mac-typedstream/*.whl).FullName
+$env:PYTHONPATH = "$wheel;$parser;prototype/tests;ops"
+& $python -m unittest -q -k owner_recheck test_pilot_bandwidth_integration test_pilot_bandwidth_voice
+& $python -m unittest -q test_pilot_bandwidth_voice test_pilot_voice_service test_pilot_local_voice test_pilot_voice_intake_time test_pilot_voice_worker_storage
+& $python -m unittest -q test_pilot_google test_pilot_google_review test_pilot_revisions test_pilot_receipts test_pilot_reply_evidence test_pilot_privacy test_pilot_presence test_pilot_status_benchmark test_pilot_bandwidth_integration test_pilot_service test_pilot_rbm_runtime test_pilot_messages test_pilot_mac_messages test_pilot_context_handoff test_pilot_sms_parts
+```
+
+The wheel passed 905 distinct targeted tests across the voice and work
+groups. Twelve focused cases passed three repeated runs. All 160
+packaged runtime files matched source. Ruff, formatting, compilation,
+dependency checks and typing for the four changed runtime modules passed.
+The private audio runner and matched input hashes are indexed in
+`.vance/spoken-google-recheck-evidence.json`. The protected owner journal
+digests matched. The owner runtime stayed disabled and spending was $0.
+
 ## Keep a short Google recheck tied to the original request
 
 Text “Check Google again” to recheck an uncertain action when the

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Latest spoken Google recheck evidence in docs/current-work-status.md.
+  Authenticated voice recovers the exact saved effect through the same
+  read-only provider path. An existing text notice can use the updated
+  receipt. Owner disabled, $0.
+
 - Latest short recheck evidence in docs/current-work-status.md.
   Signed text saves the selected Google action at intake. Ambiguous or
   delayed input does not pick new work. Owner disabled, $0.

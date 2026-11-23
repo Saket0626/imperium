@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Active increment — recheck text-started Google work by voice
+
+- An authenticated spoken recheck binds the original Gmail or Calendar
+  action at intake and shares the text path's exact read-only recovery.
+- Browser, signed Gather and streaming fixtures recovered the existing
+  Calendar event with one read and no new write. A pending RCS follow-up
+  used the updated receipt. An interrupted recheck withheld the result.
+- The wheel passed 905 targeted tests. The four updated Vosk and Windows
+  speech replays verified the event and returned the complete reply.
+- Live carrier calls and the handset round trip remain open. Owner
+  runtime disabled, $0. See [spoken recheck evidence](docs/current-work-status.md#recheck-a-text-started-google-action-by-voice).
+
 ## Active increment — keep a short Google recheck tied to the original work
 
 - A short explicit request to check Google uses the one action named by

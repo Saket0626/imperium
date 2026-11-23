@@ -44,7 +44,7 @@ from .voice_capture import CAPTURE_ID, PROTOCOL, CaptureError, CaptureStream
 from .voice_interruption import InterruptionGate, VERSION as INTERRUPTION_VERSION
 from .voice_activity import SpeechActivity, SileroActivity, VERSION as ACTIVITY_VERSION
 from .voice_endpoint import EndpointPolicy, VERSION as ENDPOINT_VERSION
-from .work_status import ForegroundCalendarResult, capture_followup, is_followup
+from .work_status import ForegroundCalendarResult, capture_spoken_status
 
 
 SCHEMA = """
@@ -368,9 +368,8 @@ class LocalVoiceSession:
                         prepare_revision(
                             self.store, db, self.account_id, self.event_id, text, channel="voice"
                         )
-                        if is_followup(text):
-                            account = {"id": self.account_id, "epoch": self.epoch}
-                            status_intake = capture_followup(self.store, db, account, self.event_id)
+                        account = {"id": self.account_id, "epoch": self.epoch}
+                        status_intake = capture_spoken_status(self.store, db, account, self.event_id, text)
             except Exception as error:
                 self.event_id = self.request_id = None
                 self.reply = None

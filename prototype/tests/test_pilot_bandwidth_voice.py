@@ -1985,7 +1985,7 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(self.payloads, [])
         self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 1, 1))
 
-    def test_rcs_owner_recheck_recovers_one_calendar_event_after_restart(self):
+    def uncertain_calendar_from_rcs(self):
         http, request = self.calendar_guest_voice_request()
         texts = self.rcs_review_route()
         arguments = self.model.plan["action"]["arguments"]
@@ -2004,6 +2004,10 @@ class BandwidthVoiceTests(unittest.TestCase):
         with self.store.db() as db:
             db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now + 1200, notice))
         self.now += 1
+        return http, texts, action, notice
+
+    def test_rcs_owner_recheck_recovers_one_calendar_event_after_restart(self):
+        http, texts, action, notice = self.uncertain_calendar_from_rcs()
         self.rcs_text("native-calendar-recheck", "Please check Google again.")
         with self.store.read_db() as db:
             queued_id = db.execute(
@@ -2027,6 +2031,139 @@ class BandwidthVoiceTests(unittest.TestCase):
         self.assertEqual(self.store.task(reply["tag"])["state"], "delivered")
         self.assertEqual(self.payloads, [])
         self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
+
+    def test_spoken_owner_recheck_uses_bound_rcs_action(self):
+        http, texts, action, notice = self.uncertain_calendar_from_rcs()
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        request = "Could you check Google again?"
+        turn = session.begin(request)
+        session.request_id = "spoken-recheck"
+        # Later requests may enter the shared history while the voice job runs.
+        self.rcs_text("newer-rcs-activity", "What time is it?")
+        text_count = len(texts)
+        calls, model_calls = len(http.calls), len(self.model.contexts)
+        self.assertEqual(
+            session.generate(request, *turn, defer_status_playback=True)["type"], "playback-pending"
+        )
+        reply = session.prepare_playback(turn[0], "spoken-recheck", include_binding=True)
+        self.assertEqual(reply["status_target"], action)
+        self.assertIn("Google Calendar last confirmed", reply["text"])
+        self.assertIn("Thursday", reply["text"])
+        self.assertEqual(reply["timing"]["work_status"]["state"], "verified")
+        self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET"])
+        self.assertEqual(len(self.model.contexts), model_calls)
+        self.assertEqual(self.store.task(notice)["state"], "waiting")
+        self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
+        self.assertEqual(len(texts), text_count)
+        self.assertEqual(self.payloads, [])
+
+    def test_spoken_owner_recheck_reconciles_through_signed_gather(self):
+        http, texts, action, notice = self.uncertain_calendar_from_rcs()
+        entry = self.authenticate()
+        text_count = len(texts)
+        calls, model_calls = len(http.calls), len(self.model.contexts)
+        status, pending = self.follow(entry, text="Please check Google again.")
+        self.assertEqual(status, "200 OK")
+        self.wait(1)
+        poll = ET.fromstring(pending).find("Redirect")
+        status, reply = self.follow(poll)
+        self.assertEqual(status, "200 OK")
+        self.assertIn("Google Calendar last confirmed", " ".join(ET.fromstring(reply).itertext()))
+        self.assertEqual(self.follow(poll), (status, reply))
+        self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET"])
+        self.assertEqual(len(self.model.contexts), model_calls)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual(len(texts), text_count)
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET due=? WHERE id=?", (self.now, notice))
+        self.drain()
+        [result_text] = texts[text_count:]
+        self.assertIn("Confirmed in Google Calendar", result_text["text"])
+        self.rcs_review_delivery(texts, text_count)
+        self.assertEqual(self.store.task(result_text["tag"])["state"], "delivered")
+        self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET"])
+        self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
+        self.assertEqual(self.payloads, [])
+
+    def test_spoken_owner_recheck_reconciles_through_signed_stream(self):
+        http, texts, action, _ = self.uncertain_calendar_from_rcs()
+        calls, model_calls = len(http.calls), len(self.model.contexts)
+        text_count = len(texts)
+        speech = []
+
+        def synthesize(reply, token):
+            token.check()
+            speech.append(reply["text"])
+            return b"\x92" * 960
+
+        with self.stream_speech(
+            lambda: SpeechFixture({b"\xa0": "Check Google again."}), synthesize, simulated_source=True
+        ) as (host, client):
+            with paced_carrier(client) as (speak, stop):
+                speak(b"\xa0" * 160 * 14)
+                self.assertEqual(json.loads(client.recv(timeout=4))["eventType"], "playAudio")
+                stop()
+            client.send(json.dumps(stream_event("stop")))
+            self.assertTrue(host.done.wait(3))
+        self.assertEqual(len(speech), 1)
+        self.assertIn("Google Calendar last confirmed", speech[0])
+        self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET"])
+        self.assertEqual(len(self.model.contexts), model_calls)
+        self.assertEqual(self.store.task(action)["state"], "verified")
+        self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
+        self.assertEqual(len(texts), text_count)
+        self.assertEqual(self.payloads, [])
+
+    def test_spoken_owner_recheck_drops_a_result_after_interruption(self):
+        http, _, action, notice = self.uncertain_calendar_from_rcs()
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        request = "Please recheck Google."
+        turn = session.begin(request)
+        http.before = session.interrupt
+        calls, model_calls = len(http.calls), len(self.model.contexts)
+        with self.assertRaisesRegex(ProviderError, "voice-turn-interrupted"):
+            session.generate(request, *turn)
+        self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET"])
+        self.assertEqual(len(self.model.contexts), model_calls)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assertEqual(self.store.task(notice)["state"], "waiting")
+        reply = session.generate(request, *session.begin(request))
+        self.assertEqual(reply["timing"]["work_status"]["state"], "verified")
+        self.assertEqual([method for method, *_ in http.calls[calls:]], ["GET", "GET"])
+        self.assertEqual((http.create_count, http.patch_count, len(http.events)), (1, 0, 1))
+
+    def test_spoken_owner_recheck_clarifies_multiple_targets(self):
+        http, _, action, _ = self.uncertain_calendar_from_rcs()
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        first = "Recheck Google."
+        contender = self.native_voice_search()["action_id"]
+        self.assertIsNotNone(contender)
+        turn = session.begin(first)
+        self.assertTrue(self.store.cancel("owner", contender))
+        calls, model_calls = len(http.calls), len(self.model.contexts)
+        reply = session.generate(first, *turn)
+        self.assertIn("Which Google action", reply["text"])
+        self.assertEqual(reply["timing"]["work_status"]["resolution"], "ambiguous")
+        self.assertEqual(len(http.calls), calls)
+        self.assertEqual(len(self.model.contexts), model_calls)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+
+    def test_spoken_owner_recheck_keeps_normal_work_out_of_company(self):
+        http, _, action, _ = self.uncertain_calendar_from_rcs()
+        self.sms("Company on habitat", "separate-voice-context")
+        session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(session.close)
+        request = "Check Google again."
+        calls, model_calls = len(http.calls), len(self.model.contexts)
+        reply = session.generate(request, *session.begin(request))
+        self.assertEqual(reply["timing"]["work_status"]["resolution"], "unavailable")
+        self.assertNotIn("Radio practice", reply["text"])
+        self.assertEqual(len(http.calls), calls)
+        self.assertEqual(len(self.model.contexts), model_calls)
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
 
     def native_voice_search(self):
         self.model.plan = {

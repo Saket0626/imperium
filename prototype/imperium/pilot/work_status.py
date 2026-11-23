@@ -589,8 +589,8 @@ def _render_bound(db, task, account, current, now, channel):
     target = task["id"]
     if target not in _owner_ids(current) and latest_target(db, account["id"], target) != target:
         return _selection_changed(now, target)
-    rechecked = channel == "sms" and (
-        recheck_task_id(current["content"]) == target or is_recheck_followup(current["content"])
+    rechecked = is_recheck_followup(current["content"]) or (
+        channel == "sms" and recheck_task_id(current["content"]) == target
     )
     return _render(db, task, account, now, channel, rechecked=rechecked)
 
@@ -675,6 +675,14 @@ def capture_recheck(db, account, event_id, provider_time):
     if candidates and _in_family(candidates[0], _GOOGLE_WRITES):
         return {"recheck_target": candidates[0]["id"]}
     return {}
+
+
+def capture_spoken_status(store, db, account, event_id, text):
+    if is_recheck_followup(text):
+        return capture_recheck(db, account, event_id, provider_time=None)
+    if is_followup(text):
+        return capture_followup(store, db, account, event_id)
+    return None
 
 
 def _home_reference(text):
@@ -803,18 +811,46 @@ def _recheckable(task):
 
 
 def recheck(pilot, turn, account, target, route_current):
-    """Recover an existing write through the connector's read-only boundary."""
+    """Verify the saved effect and commit the text reply with its receipt."""
+    store = pilot.store
+
+    def live(db):
+        return turn["expires"] > store.clock() and store.current(turn, _db=db) and route_current()
+
+    def finish(db, reply, status):
+        if not store.finish(
+            turn,
+            "verified",
+            result={"reply": reply, "presentation": {"work_status": status}},
+            reply=reply,
+            _db=db,
+        ):
+            raise ProviderError("work-status-context-changed")
+
+    _recheck(
+        pilot, account, turn["args"]["event_id"], target, turn["args"], live, channel="sms", finish=finish
+    )
+
+
+def recheck_spoken(pilot, account, event_id, intake, current):
+    """Use the same read-only recovery under the active voice turn fence."""
+    result = _recheck(pilot, account, event_id, None, intake, lambda _: current(), channel="voice")
+    if result is None:
+        raise ProviderError("voice-turn-interrupted")
+    return result
+
+
+def _recheck(pilot, account, event_id, explicit, intake, live, *, channel, finish=None):
     from .google import GoogleConnector
     from .revisions import latest_target, receipt_matches
 
     store, tokens = pilot.store, pilot.local_token_store
-    account_id, event_id = account["id"], turn["args"]["event_id"]
-    explicit = target
-    if explicit is None:
-        target = turn["args"].get("recheck_target")
+    account_id = account["id"]
+    target = explicit if explicit is not None else intake.get("recheck_target")
+    local_profile = account.get("sms_provider") == "local"
 
     def authorized_turn(db):
-        if turn["expires"] <= store.clock() or not store.current(turn, _db=db) or not route_current():
+        if not live(db):
             return None
         try:
             source = _owner_turn(db, account, event_id, include_company=True)
@@ -828,14 +864,18 @@ def recheck(pilot, turn, account, target, route_current):
         source = authorized_turn(db)
         if source is None:
             return
-        original = _visible_task(db, account, target) if source["company_context"] is None else None
+        original = (
+            _visible_task(db, account, target)
+            if source["company_context"] is None and not local_profile
+            else None
+        )
 
     subject = None
     if _recheckable(original) and tokens is not None and pilot.connector is not None:
         subject = tokens.status(account_id).get("subject")
 
     def can_read(db, source):
-        if source is None or source["company_context"] is not None:
+        if source is None or source["company_context"] is not None or local_profile:
             return False
         if (
             tokens is None
@@ -884,28 +924,37 @@ def recheck(pilot, turn, account, target, route_current):
                 )
                 db.execute(
                     "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'verified',?,?)",
-                    (account_id, target, encode({"reconciled": True, "source": "owner-text"}), store.clock()),
+                    (
+                        account_id,
+                        target,
+                        encode(
+                            {
+                                "reconciled": True,
+                                "source": "owner-voice" if channel == "voice" else "owner-text",
+                            }
+                        ),
+                        store.clock(),
+                    ),
                 )
-                store.retire_unsubmitted_action_notice(db, account_id, target)
-        if source["company_context"] is None and target is not None:
-            reply, status = refresh(store, db, account, event_id, target, channel="sms")
-        elif source["company_context"] is None:
-            resolution = turn["args"].get("recheck_followup", "unavailable")
-            reply = "Which Google action should I recheck? Text RECHECK and the task ID."
-            status = {"version": VERSION, "resolution": resolution, "as_of": utc(store.clock())}
-        else:
+                if channel == "sms":
+                    store.retire_unsubmitted_action_notice(db, account_id, target)
+        if source["company_context"] is not None or local_profile:
             reply, status = (
                 UNAVAILABLE,
                 {"version": VERSION, "resolution": "unavailable", "as_of": utc(store.clock())},
             )
-        if not store.finish(
-            turn,
-            "verified",
-            result={"reply": reply, "presentation": {"work_status": status}},
-            reply=reply,
-            _db=db,
-        ):
-            raise ProviderError("work-status-context-changed")
+        elif target is not None:
+            reply, status = refresh(store, db, account, event_id, target, channel=channel)
+        else:
+            reply = "Which Google action should I recheck? Text RECHECK and the task ID."
+            status = {
+                "version": VERSION,
+                "resolution": intake.get("recheck_followup", "unavailable"),
+                "as_of": utc(store.clock()),
+            }
+        if finish is not None:
+            finish(db, reply, status)
+        return reply, status
 
 
 def _saved_briefing(store, db, account, current, now, *, target_id=None):

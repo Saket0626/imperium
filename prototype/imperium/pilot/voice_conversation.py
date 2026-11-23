@@ -1,4 +1,4 @@
-"""Shared voice presentation and durable intake; never dispatches external work."""
+"""Shared voice presentation and durable intake; never dispatches external writes."""
 
 import re
 import time
@@ -160,6 +160,18 @@ def respond(
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
         if normalized in _QUIET_CONTROLS or is_ending(text):
             timings["suppress_work_progress"] = True
+    from .work_status import is_recheck_followup, recheck_spoken
+
+    if is_recheck_followup(text):
+        began = time.perf_counter()
+        reply, evidence = recheck_spoken(pilot, account, event_id, status_intake or {}, current)
+        if timings is not None:
+            timings.update(
+                work_status=evidence,
+                tool_ms=(time.perf_counter() - began) * 1000,
+                tool_state="google-outcome-recheck",
+            )
+        return reply, None
     from .presence import respond as company_respond
 
     company = company_respond(
