@@ -16,6 +16,11 @@
   Start the live run with a new greeting. Match acceptance, delivery
   and handset receipt before exercising Google.
   [Current rehearsal](docs/batch-a-evidence.md#launch-rehearsal-on-the-current-package).
+- The local turn journal now collects the related action and outbound
+  parts from one inbound receipt ID. The signed rehearsal distinguishes
+  an uncertain action from a verified Google receipt. Handset delivery
+  still needs independent observation.
+  [Turn journal](docs/bandwidth-provider.md#read-one-handset-turn-and-its-related-sms-parts).
 
 ## Active increment — grow toward 100+ connected apps
 

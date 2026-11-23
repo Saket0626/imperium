@@ -326,6 +326,77 @@ def _bandwidth_sms_journal(db, account_id, task_id, row):
     return report
 
 
+def _bandwidth_turn_journal(db, account_id, epoch, event_id):
+    """Read one recorded Bandwidth turn and the notices belonging to it."""
+    from .bandwidth import valid_message_id
+    from .provider_time import parse_provider_time
+    from .privacy import blocked
+    from .store import identity, utc
+
+    if not valid_message_id(event_id):
+        raise ValueError("bandwidth-inbound-event-invalid")
+    turn_id = identity(account_id, "conversation", event_id)
+    scope = {"account": account_id, "epoch": epoch, "event": event_id, "turn": turn_id}
+    source = db.execute(
+        "SELECT r.created,t.state FROM receipts r JOIN tasks t ON t.account_id=r.account_id "
+        "WHERE r.account_id=:account AND r.event_id=:event AND t.id=:turn AND t.epoch=:epoch "
+        "AND t.kind='conversation' AND json_extract(t.args,'$.event_id')=r.event_id "
+        "AND json_type(t.args,'$.messages_binding') IS NULL",
+        scope,
+    ).fetchone()
+    if source is None:
+        raise ValueError("bandwidth-inbound-turn-missing")
+
+    actions = db.execute(
+        "SELECT id,state,json_extract(args,'$.name') AS operation,"
+        "CASE WHEN state='verified' AND json_extract(result,'$.provider')='google' "
+        "AND json_extract(result,'$.operation')=json_extract(args,'$.name') "
+        "AND json_type(result,'$.verified')='true' "
+        "THEN json_extract(result,'$.retrieved_at') END AS google_observed_at FROM tasks "
+        "WHERE account_id=:account AND epoch=:epoch AND kind='action' AND parent=:turn LIMIT 2",
+        scope,
+    ).fetchall()
+    if len(actions) > 1:
+        raise ValueError("bandwidth-inbound-action-ambiguous")
+    action = actions[0] if actions else None
+    parts = db.execute(
+        "SELECT id,parent,state,stage,attempts,error,"
+        "json_extract(result,'$.external_id') AS message_id,"
+        "json_extract(result,'$.bandwidth_error_code') AS bandwidth_error_code "
+        "FROM tasks WHERE account_id=:account AND epoch=:epoch AND kind='sms' "
+        "AND (parent=:turn OR parent=:action) AND json_type(args,'$.messages_binding') IS NULL "
+        "ORDER BY created,rowid LIMIT 257",
+        scope | {"action": action["id"] if action else None},
+    ).fetchall()
+    if len(parts) > 256:
+        raise ValueError("bandwidth-inbound-turn-too-many-parts")
+    has_privacy_items = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='privacy_items'"
+    ).fetchone()
+    item_ids = [event_id, turn_id, *(row["id"] for row in actions + parts)]
+    if has_privacy_items and any(blocked(db, account_id, item) for item in item_ids):
+        raise ValueError("bandwidth-inbound-turn-missing")
+    google_receipt = None
+    if action is not None and parse_provider_time(action["google_observed_at"]) is not None:
+        google_receipt = {"verified": True, "retrieved_at": action["google_observed_at"]}
+    return {
+        "evidence": "local-bandwidth-turn-journal",
+        "inbound": {"receipt_id": event_id, "recorded_at": utc(source["created"]), "state": source["state"]},
+        "action": (
+            {"task_id": action["id"], "operation": action["operation"], "state": action["state"]}
+            if action is not None
+            else None
+        ),
+        "google_receipt": google_receipt,
+        "outbound": [
+            {"task_id": row["id"], "parent_task_id": row["parent"]}
+            | _bandwidth_sms_journal(db, account_id, row["id"], row)
+            for row in parts
+        ],
+        "handset_verified": False,
+    }
+
+
 def _bandwidth_check(args, config, database):
     from contextlib import closing
     import sqlite3
@@ -333,7 +404,11 @@ def _bandwidth_check(args, config, database):
     from .bandwidth import BandwidthClient, sms_callback_path, valid_callback_origin, valid_message_id
     from .provider_time import parse_provider_time
 
-    if args.command == "bandwidth-sms-check" and args.journal_only and not args.outbound_task:
+    if (
+        args.command == "bandwidth-sms-check"
+        and args.journal_only
+        and not (args.outbound_task or args.inbound_event)
+    ):
         raise ValueError("bandwidth-journal-requires-outbound-task")
 
     probe = None
@@ -358,6 +433,8 @@ def _bandwidth_check(args, config, database):
         provider = config.get("bandwidth", {}).get(args.account)
         if not route or not provider or provider.get("account_id") != route["provider_account"]:
             raise ValueError("provider-account-mismatch")
+        if args.command == "bandwidth-sms-check" and args.inbound_event is not None:
+            return _bandwidth_turn_journal(db, args.account, route["epoch"], args.inbound_event)
         if args.command == "bandwidth-sms-access-check" or (
             args.command == "bandwidth-sms-check" and args.verified_inbound
         ):
@@ -523,11 +600,12 @@ def parser():
         "--verified-inbound", action="store_true", help="Use the saved number challenge receipt"
     )
     message.add_argument("--outbound-task", help="Use a saved outbound SMS task ID")
+    message.add_argument("--inbound-event", help="Read one recorded inbound turn and its related SMS journal")
     message.add_argument("--probe-journal", type=Path, help="Inspect the window of a private legacy probe")
     bandwidth_sms.add_argument(
         "--journal-only",
         action="store_true",
-        help="Read the outbound task's local evidence without provider access",
+        help="Read local journal evidence without provider access",
     )
     preferences = sub.add_parser("preferences")
     preferences.add_argument("account")

@@ -1,5 +1,10 @@
 # VANCE working agreement
 
+- Use the read-only Bandwidth turn journal to collect pilot evidence
+  from the exact inbound receipt. Preserve handset observation as a
+  separate item. Current epoch and erasure checks apply to the report.
+  See docs/bandwidth-provider.md.
+
 - Track 100+ supported apps alongside handset acceptance. The current
   planner probe in docs/integration-catalog.md shows why the full
   inventory belongs outside individual model turns. Preserve per-app

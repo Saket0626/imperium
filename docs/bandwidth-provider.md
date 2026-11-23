@@ -910,6 +910,37 @@ number and the minimum grant for its existing free Build trial.
 [Build trial requirements](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
 · [Messaging HTTP errors](https://dev.bandwidth.com/docs/messaging/errors/).
 
+### Read one handset turn and its related SMS parts
+
+Use the saved Bandwidth receipt ID for the original inbound request
+or correction. The report includes its local processing state, any
+action it created, and the local journal for each outbound part tied
+to the turn or that action. A verified Google receipt is reported
+separately with its retrieval time. A later approval can update the
+action and its result parts in this same report. The option reads a
+single local database snapshot without contacting a provider or
+opening the writable store.
+
+```powershell
+$env:PYTHONPATH = 'prototype'
+./.venv/Scripts/python.exe -m imperium.pilot.cli --config pilot.local.json bandwidth-sms-check aarav --inbound-event $receiptId
+```
+
+The report omits message and receipt content, phone numbers and
+recipient addresses. It checks the current account epoch and withholds
+the trace if a related record is marked for erasure. Record handset
+observation separately from a signed delivery callback.
+
+The signed handset fixture reported every part of the corrected Gmail
+request, its authenticated delivery callback and the verified Google
+receipt. A separate uncertain action showed no Google verification.
+The check refused an unauthenticated event, an action marked for
+erasure and a turn from a retired Google connection epoch. The fixture
+verified no provider client or writable store was opened. All 189
+packaged Bandwidth, number-verification and SMS-part checks passed.
+Lint, targeted typing, dependency checks and all 160 runtime file
+comparisons passed. Owner runtime disabled, $0.
+
 ## Compare the provider callbacks with the configured VANCE routes
 
 `bandwidth-sms-access-check` compares the application's inbound and

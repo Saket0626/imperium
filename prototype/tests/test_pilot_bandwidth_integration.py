@@ -293,6 +293,30 @@ class BandwidthIntegrationTests(unittest.TestCase):
             text = "".join(chunks)
             return json.loads('"' + text + '"') if escaped else text
 
+        audit_config = self.bandwidth_check_config()
+
+        def audit_turn(event, expected_status=0):
+            command = [
+                "--config",
+                str(audit_config),
+                "bandwidth-sms-check",
+                "owner",
+                "--inbound-event",
+                event,
+            ]
+            before = self.path.read_bytes()
+            with (
+                patch("imperium.pilot.bandwidth.BandwidthClient") as client,
+                patch("imperium.pilot.cli.Store") as store,
+                redirect_stdout(StringIO()) as stdout,
+                redirect_stderr(StringIO()),
+            ):
+                self.assertEqual(main(command), expected_status)
+                client.assert_not_called()
+                store.assert_not_called()
+            self.assertEqual(self.path.read_bytes(), before)
+            return stdout.getvalue()
+
         self.store.set_provisioned("owner", verified=False)
         link = self.event(self.store.begin_number_verification("owner"), "handset-link")
         self.assertEqual(self.post([link], auth=False), "403 Forbidden")
@@ -446,6 +470,9 @@ class BandwidthIntegrationTests(unittest.TestCase):
         self.assertEqual(str(provider.parsed("sent2")["To"]), followup["to"])
         self.assertEqual(str(provider.parsed("sent2")["Subject"]), followup["subject"])
         self.assertEqual(provider.parsed("sent2").get_body().get_content().rstrip(), followup["body"])
+        unverified_trace = json.loads(audit_turn("handset-followup"))
+        self.assertEqual(unverified_trace["action"]["state"], "uncertain")
+        self.assertIsNone(unverified_trace["google_receipt"])
         intake("handset-repeat-approval", f"APPROVE {uncertain_id}")
         self.assertEqual(provider.send_count, 2)
         before_recheck = len(provider.calls)
@@ -492,6 +519,40 @@ class BandwidthIntegrationTests(unittest.TestCase):
                 json.loads(boundary["detail"])["correlations"],
                 {"x-request-id": "fixture-request-" + native_ids[operation]},
             )
+        snapshot = audit_turn("handset-correct")
+        trace = json.loads(snapshot)
+        self.assertEqual(trace["inbound"]["receipt_id"], "handset-correct")
+        self.assertEqual(
+            trace["action"], {"task_id": corrected_id, "operation": "gmail.send", "state": "verified"}
+        )
+        self.assertTrue(trace["google_receipt"]["verified"])
+        self.assertFalse(trace["handset_verified"])
+        self.assertNotIn(payload["to"], snapshot)
+        self.assertNotIn(literal, snapshot)
+        expected = [
+            outgoing["tag"]
+            for outgoing in self.payloads
+            if self.store.task(outgoing["tag"])["parent"] in {corrected["id"], corrected_id}
+        ]
+        self.assertGreater(len(expected), 2)
+        self.assertEqual([item["task_id"] for item in trace["outbound"]], expected)
+        for item in trace["outbound"]:
+            self.assertEqual(item["submission"]["http_status"], 202)
+            self.assertEqual(item["callback"]["stage"], "applied")
+            self.assertEqual(item["provider_message_id"], native_ids[item["task_id"]])
+        self.assertEqual(audit_turn("handset-unsigned-recheck", expected_status=2), "")
+        with self.store.db() as db:
+            db.execute(
+                "INSERT INTO privacy_jobs VALUES('fixture-erase','owner','fixture','running',?,'{}')",
+                (self.now,),
+            )
+            db.execute(
+                "INSERT INTO privacy_items VALUES('fixture-erase','owner',?,'action')",
+                (corrected_id,),
+            )
+        self.assertEqual(audit_turn("handset-correct", expected_status=2), "")
+        self.store.revoke("owner", "google")
+        self.assertEqual(audit_turn("handset-lookup", expected_status=2), "")
 
     def test_bad_auth_or_late_bad_event_has_no_partial_effect(self):
         challenge = self.store.begin_link("owner")
