@@ -324,8 +324,69 @@ def run(chrome, output):
                         )
                     )
                     assert js("document.getElementById('studio-action-region').hidden")
+                    # A new authenticated session must not reconstruct old
+                    # approval authority. Its activity can inspect the exact
+                    # saved evidence only when the current context permits it.
+                    assert lab.idle.wait(5)
+                    next_lab = BrowserVoiceLab(
+                        fixture.pilot, "owner", port=0, lifetime=120, local_reviews=True
+                    )
+                    with serve(
+                        next_lab.handle, "127.0.0.1", 0, process_request=next_lab.request, close_timeout=0.2
+                    ) as next_server:
+                        next_lab.port = next_server.socket.getsockname()[1]
+                        next_lab.origin = f"http://127.0.0.1:{next_lab.port}"
+                        next_thread = threading.Thread(target=next_server.serve_forever, daemon=True)
+                        next_thread.start()
+                        try:
+                            rpc("Page.navigate", url=f"{next_lab.origin}/#{next_lab.token}")
+                            until(
+                                lambda: js(
+                                    "document.getElementById('studio-header-state')?.textContent==='Private local session'"
+                                )
+                            )
+                            click("#setup-skip")
+                            until(lambda: js("!document.getElementById('send').disabled"))
+                            assert js("document.getElementById('studio-action-region').hidden")
+                            task_row = f"Array.from(document.querySelectorAll('#studio-tasks li')).find(i=>i.textContent.includes('{action}'))"
+                            until(lambda: js(f"Boolean(({task_row})?.querySelector('.task-detail-toggle'))"))
+                            previous_requests = len(fixture.http.calls)
+                            js(f"({task_row}).querySelector('.task-detail-toggle').click()")
+                            until(
+                                lambda: js(
+                                    "document.querySelector('.task-detail .activity-receipt')?.textContent.includes('second@example.test')"
+                                )
+                            )
+                            assert js(
+                                "document.querySelector('.task-detail').innerText.includes('Read-only saved activity')"
+                            )
+                            assert js(
+                                "document.querySelector('.task-detail').innerText.includes('Meet Friday at noon. Bring the <checklist>.')"
+                            )
+                            assert js("!document.querySelector('.task-detail button')")
+                            assert js("document.getElementById('studio-action-region').hidden")
+                            screenshot("rejoined-read-only-activity")
+                            assert (
+                                len(fixture.http.calls) == previous_requests and fixture.http.send_count == 1
+                            )
+                            send_turn("Company on habitat")
+                            until(
+                                lambda: js(
+                                    "!document.querySelector('.task-detail')&&!document.getElementById('studio-tasks').innerText.includes('second@example.test')"
+                                )
+                            )
+                            assert len(fixture.http.calls) == previous_requests
+                            click("#leave")
+                            until(
+                                lambda: js(
+                                    "document.getElementById('studio-header-state').textContent==='Session ended'"
+                                )
+                            )
+                        finally:
+                            next_server.shutdown()
+                            next_thread.join(3)
                     print(
-                        "Real Studio workflow passed: authenticated review, stale review retirement, exact one-message fixture effect, verified receipt and refresh without replay. No live provider calls."
+                        "Real Studio workflow passed: authenticated review, stale review retirement, exact one-message fixture effect, verified receipt, read-only rejoin and refresh without replay. No live provider calls."
                     )
             finally:
                 server.shutdown()

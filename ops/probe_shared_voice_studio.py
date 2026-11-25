@@ -61,6 +61,15 @@ class CDP:
     def screenshot(self, path):
         path.write_bytes(base64.b64decode(self.rpc("Page.captureScreenshot")["data"]))
 
+    def click(self, selector):
+        rect = self.evaluate(
+            "(()=>{const e=document.querySelector("
+            + json.dumps(selector)
+            + ");e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()"
+        )
+        for event in ("mousePressed", "mouseReleased"):
+            self.rpc("Input.dispatchMouseEvent", type=event, button="left", clickCount=1, **rect)
+
 
 def prepare_audio(source, destination):
     with wave.open(str(source), "rb") as wav:
@@ -70,6 +79,134 @@ def prepare_audio(source, destination):
     with wave.open(str(destination), "wb") as wav:
         wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
         wav.writeframes(bytes(16000) + audio + bytes(48000))
+
+
+def run_streaming_mixed(cdp, proof, output, fake):
+    """Actual Vosk -> exact spoken arithmetic -> model context correction."""
+    evaluate = cdp.evaluate
+
+    def current_sample():
+        return evaluate("JSON.parse(document.querySelector('#metrics').textContent).at(-1)")
+
+    def wait_reply(pattern):
+        return wait_for(
+            lambda: evaluate(
+                "Array.from(document.querySelectorAll('#thread .entry')).map(x=>x.textContent).find(x=>new RegExp("
+                + json.dumps(pattern)
+                + ",'i').test(x))"
+            ),
+            85,
+            "Expected shared assistant reply",
+        )
+
+    def submit(text=None):
+        if text is not None:
+            evaluate(f"document.querySelector('#text').value={json.dumps(text)};true")
+        cdp.click("#send")
+
+    def wait_full(previous):
+        wait_for(
+            lambda: evaluate(
+                f"qa.finished>{previous['finished']} && qa.signal>{previous['signal']} && document.querySelector('#status').textContent==='Ready.'"
+            ),
+            35,
+            "Streaming playback did not finish",
+        )
+        wait_for(lambda: evaluate("qa.closedSockets===qa.mediaSockets"), 8, "Streaming socket not closed")
+        result = evaluate("qa")
+        sample = current_sample()
+        if result["speechWav"] or result["installed"] or sample["stream_first_rendered_signal_ms"] is None:
+            raise RuntimeError("Unexpected nonstreaming renderer")
+        return result, sample
+
+    # Microphone capture itself activates the real streaming audio context;
+    # no test-only prepare call or synthetic playback acknowledgment.
+    cdp.click("#mic")
+    wait_for(lambda: evaluate("!document.querySelector('#finish').disabled"), 20, "Microphone not started")
+    capture_start = time.monotonic()
+    with wave.open(str(fake), "rb") as fixture:
+        time.sleep(fixture.getnframes() / fixture.getframerate() + 0.75)
+    proof["partial_transcript"] = evaluate("document.querySelector('#partial').textContent")
+    cdp.click("#finish")
+    transcript = wait_for(
+        lambda: evaluate(
+            "document.querySelector('#status').textContent.includes('Review the transcript') && document.querySelector('#text').value"
+        ),
+        15,
+        "Vosk final transcript",
+    )
+    proof["recognized_text"] = transcript
+    proof["capture_to_review_ms"] = round((time.monotonic() - capture_start) * 1000)
+    cdp.screenshot(output / "spoken-arithmetic-review.png")
+    if transcript.strip().lower().rstrip(".") != "eight plus three":
+        raise RuntimeError("Known synthetic arithmetic phrase was not recognized exactly")
+    proof["arithmetic_recognized_exactly"] = True
+    previous = evaluate("qa")
+    submit()
+    proof["arithmetic_reply"] = wait_reply(r"VANCE.*(?:11|eleven)")
+    after_math, arithmetic = wait_full(previous)
+    proof["arithmetic_timing"] = arithmetic
+    proof["arithmetic_audio"] = after_math
+    # Host timing distinguishes a true no-model deterministic path from a
+    # model-generated fast response. Some hosts omit the field for no work.
+    if arithmetic.get("model_ms") not in (None, 0):
+        raise RuntimeError("Arithmetic unexpectedly called the local model")
+    proof["arithmetic_zero_model_call_timing"] = True
+    cdp.screenshot(output / "spoken-arithmetic-reply.png")
+
+    submit("What is the capital of France?")
+    proof["actual_model_reply"] = wait_reply(r"VANCE.*Paris")
+    after_question, question = wait_full(after_math)
+    proof["question_timing"] = question
+    proof["question_audio"] = after_question
+    if not question.get("model_ms"):
+        raise RuntimeError("Ordinary question did not expose actual model timing")
+    cdp.screenshot(output / "model-question-reply.png")
+
+    submit("I meant Italy instead. What is its capital?")
+    proof["actual_model_corrected_reply"] = wait_reply(r"VANCE.*Rome")
+    wait_for(
+        lambda: evaluate(
+            f"qa.signal>{after_question['signal']} && qa.playing>{after_question['playing']} && neuralStream!==null"
+        ),
+        30,
+        "Corrected reply never rendered PCM",
+    )
+    proof["correction_stop"] = evaluate(
+        """(()=>{const before={...qa},started=performance.now();document.querySelector('#stop').click();return {before,after:{...qa},command_ms:performance.now()-started,retired:neuralStream===null};})()"""
+    )
+    stopped = proof["correction_stop"]
+    if (
+        not stopped["retired"]
+        or stopped["after"]["workletDisconnects"] <= stopped["before"]["workletDisconnects"]
+        or stopped["after"]["stopMessages"] <= stopped["before"]["stopMessages"]
+    ):
+        raise RuntimeError("Active streaming renderer was not disconnected synchronously")
+    wait_for(lambda: evaluate("qa.closedSockets===qa.mediaSockets"), 8, "Interrupted stream did not close")
+    time.sleep(0.5)
+    proof["after_stop"] = evaluate("qa")
+    if proof["after_stop"]["finished"] != after_question["finished"]:
+        raise RuntimeError("Interrupted stream incorrectly finished")
+    correction = current_sample()
+    proof["correction_timing"] = correction
+    if (
+        not correction.get("model_ms")
+        or correction.get("stream_first_rendered_signal_ms") is None
+        or not correction.get("interrupted")
+    ):
+        raise RuntimeError("Correction lacks actual model and interruption timings")
+    proof["browser_timings"] = evaluate("JSON.parse(document.querySelector('#metrics').textContent)")
+    proof["evidence"] = (
+        "Actual Vosk and Qwen, real Pocket PCM WebSocket and muted Chromium AudioWorklet; first rendered signal and synchronous disconnect, not intelligibility or acoustic stop."
+    )
+    cdp.screenshot(output / "model-correction-stopped.png")
+    cdp.click("#leave")
+    wait_for(
+        lambda: evaluate("document.querySelector('#studio-header-state').textContent==='Session ended'"),
+        8,
+        "Private session did not end",
+    )
+    proof["session_ended"] = True
 
 
 def run(args):
@@ -136,8 +273,13 @@ def run(args):
                 cdp.rpc(
                     "Page.addScriptToEvaluateOnNewDocument",
                     source="""
-                    window.qa={speech:0,speechWav:0,mediaPlaying:0,mediaEnded:0,mediaPaused:0};
+                    window.qa={speech:0,speechWav:0,mediaPlaying:0,mediaEnded:0,mediaPaused:0,mediaSockets:0,closedSockets:0,pcmFrames:0,playing:0,signal:0,finished:0,workletDisconnects:0,stopMessages:0,installed:0};
                     window.qaPlayers=[];
+                    const OriginalSocket=WebSocket;
+                    window.WebSocket=class extends OriginalSocket {constructor(url,...args){super(url,...args);if(String(url).endsWith('/speech-stream')){qa.mediaSockets++;this.addEventListener('close',()=>qa.closedSockets++);this.addEventListener('message',e=>{if(e.data instanceof ArrayBuffer)qa.pcmFrames++;});}}};
+                    const OriginalNode=AudioWorkletNode;
+                    window.AudioWorkletNode=class extends OriginalNode {constructor(context,name,options){super(context,name,options);this.qaSpeech=name==='vance-pcm-speech';if(this.qaSpeech){this.port.addEventListener('message',({data})=>{if(['playing','signal','finished'].includes(data.type))qa[data.type]++;});this.port.start();const post=this.port.postMessage.bind(this.port);this.port.postMessage=(...args)=>{if(args[0]?.type==='stop')qa.stopMessages++;return post(...args);};}} disconnect(...args){if(this.qaSpeech)qa.workletDisconnects++;return super.disconnect(...args);}};
+                    const originalSpeak=speechSynthesis.speak.bind(speechSynthesis);speechSynthesis.speak=(...args)=>{qa.installed++;return originalSpeak(...args);};
                     const originalFetch=window.fetch;
                     window.fetch=async function(url,...args){const speech=String(url).startsWith('/speech?');if(speech)qa.speech++;const response=await originalFetch.call(this,url,...args);if(speech&&response.ok&&response.headers.get('Content-Type')==='audio/wav')qa.speechWav++;return response};
                     const play=HTMLMediaElement.prototype.play;
@@ -206,6 +348,9 @@ def run(args):
                     deviceScaleFactor=1,
                     mobile=False,
                 )
+                if args.scenario == "mixed-streaming":
+                    run_streaming_mixed(cdp, proof, output, fake)
+                    return proof
                 started = time.monotonic()
                 evaluate(
                     "document.querySelector('#text').value='What is eight plus three? Answer in one short sentence.';document.querySelector('#send').click();true"
@@ -221,14 +366,14 @@ def run(args):
                 proof["text_reply_ms"] = round((time.monotonic() - started) * 1000)
                 wait_for(
                     lambda: evaluate(
-                        "qa.mediaEnded>0 && document.querySelector('#status').textContent==='Ready.'"
+                        "(qa.mediaEnded>0 || qa.finished>0) && document.querySelector('#status').textContent==='Ready.'"
                     ),
                     35,
                     "Expressive speech did not finish",
                 )
                 proof["text_audio"] = evaluate("qa")
-                if proof["text_audio"]["speechWav"] < 1:
-                    raise RuntimeError("Pocket WAV was not observed")
+                if proof["text_audio"]["speechWav"] < 1 and proof["text_audio"]["finished"] < 1:
+                    raise RuntimeError("Pocket media was not observed")
                 cdp.screenshot(output / "text-reply.png")
                 # A synthetic device exercises the actual capture and Vosk path.
                 evaluate("document.querySelector('#mic').click();true")
@@ -275,19 +420,37 @@ def run(args):
                 proof["real_model_voice"] = spoken
                 proof["voice_review_to_reply_ms"] = round((time.monotonic() - started) * 1000)
                 wait_for(
-                    lambda: evaluate("qa.mediaPlaying>" + str(proof["text_audio"]["mediaPlaying"])),
+                    lambda: evaluate(
+                        f"qa.mediaPlaying>{proof['text_audio']['mediaPlaying']} || qa.signal>{proof['text_audio']['signal']}"
+                    ),
                     30,
                     "Voice playback did not start",
                 )
-                proof["voice_stop"] = evaluate(
-                    """(()=>{const p=qaPlayers.at(-1);const before={paused:p.paused,position:p.currentTime,duration:p.duration};const started=performance.now();document.querySelector('#stop').click();return {before,after:{paused:p.paused,srcPresent:p.hasAttribute('src')},command_ms:performance.now()-started};})()"""
-                )
-                if (
-                    proof["voice_stop"]["before"]["paused"]
-                    or not proof["voice_stop"]["after"]["paused"]
-                    or proof["voice_stop"]["after"]["srcPresent"]
-                ):
-                    raise RuntimeError("Active media was not stopped and detached")
+                if evaluate("typeof neuralStream!=='undefined' && neuralStream!==null"):
+                    proof["voice_stop"] = evaluate(
+                        """(()=>{const before={...qa},started=performance.now();document.querySelector('#stop').click();return {before,after:{...qa},command_ms:performance.now()-started,retired:neuralStream===null};})()"""
+                    )
+                    observed = proof["voice_stop"]
+                    if (
+                        not observed["retired"]
+                        or observed["after"]["workletDisconnects"] <= observed["before"]["workletDisconnects"]
+                    ):
+                        raise RuntimeError("Active streaming renderer was not disconnected")
+                    wait_for(
+                        lambda: evaluate("qa.closedSockets===qa.mediaSockets"),
+                        8,
+                        "Streaming socket not closed",
+                    )
+                else:
+                    proof["voice_stop"] = evaluate(
+                        """(()=>{const p=qaPlayers.at(-1);const before={paused:p.paused,position:p.currentTime,duration:p.duration};const started=performance.now();document.querySelector('#stop').click();return {before,after:{paused:p.paused,srcPresent:p.hasAttribute('src')},command_ms:performance.now()-started};})()"""
+                    )
+                    if (
+                        proof["voice_stop"]["before"]["paused"]
+                        or not proof["voice_stop"]["after"]["paused"]
+                        or proof["voice_stop"]["after"]["srcPresent"]
+                    ):
+                        raise RuntimeError("Active media was not stopped and detached")
                 time.sleep(0.5)
                 cdp.screenshot(output / "voice-interrupted.png")
                 proof["after_stop"] = evaluate("qa")
@@ -309,4 +472,5 @@ if __name__ == "__main__":
     cli.add_argument("--url-file", type=Path, required=True)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--input", type=Path, default=PRIVATE / "smart-turn/fixtures/complete.wav")
+    cli.add_argument("--scenario", choices=("buffered-review", "mixed-streaming"), default="buffered-review")
     print(json.dumps(run(cli.parse_args()), indent=2))

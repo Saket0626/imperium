@@ -50,16 +50,23 @@ def twilio_client(config):
 class Adapters:
     requires_bandwidth_request_authorization = True
 
-    def __init__(self, store, config, *, local_token_store=None):
+    def __init__(self, store, config, *, local_token_store=None, canvas_manager=None):
         self.store, self.config, self.cache = store, config, {}
         self.clients = []
         self.local_token_store = local_token_store
+        self.canvas_manager = canvas_manager
 
     def _check_sms_submission(self, account_id, operation):
         task = self.store.task(operation)
         if task["account_id"] != account_id or task["kind"] != "sms" or task["stage"] != "issuing":
             raise ProviderError("contact-revoked")
-        privacy.require_sms_submission(self.store, self.local_token_store, task, bandwidth_request=True)
+        privacy.require_sms_submission(
+            self.store,
+            self.local_token_store,
+            task,
+            bandwidth_request=True,
+            canvas_manager=self.canvas_manager,
+        )
 
     def handoff_available(self, account):
         """Check local route configuration without opening a connection."""
@@ -203,6 +210,59 @@ def configured_provider_capabilities(config):
     return {}
 
 
+def configured_canvas_capabilities(config):
+    """Explicit opt-in profile; not a claim of a connected account."""
+    profile = config.get("canvas", {})
+    if type(profile) is not dict:
+        raise ValueError("invalid-canvas-profile")
+    if profile.get("enabled") is not True:
+        return {}
+    from .canvas_provider import CAPABILITIES
+
+    operations = profile.get("operations")
+    if (
+        type(operations) is not list
+        or not operations
+        or any(type(name) is not str or name not in CAPABILITIES for name in operations)
+        or len(operations) != len(set(operations))
+        or not profile.get("encryption_key_env")
+    ):
+        raise ValueError("invalid-canvas-profile")
+    if "rbm" in config:
+        raise ValueError("canvas-rbm-profile-not-supported")
+    return {name: CAPABILITIES[name] for name in operations}
+
+
+def build_canvas_services(config, store):
+    """Build optional Canvas services with the same owner's durable journal.
+
+    No account is activated, grant published or provider request made here.
+    """
+    capabilities = configured_canvas_capabilities(config)
+    if not capabilities:
+        return None, None, {}
+    from .canvas_connection import CanvasConnectionStore
+    from .canvas_provider import CanvasConnector
+
+    state = Path(config["state_directory"]).resolve()
+    if Path(store.path).resolve() != state / "pilot.sqlite3":
+        raise ValueError("canvas-store-mismatch")
+    manager = CanvasConnectionStore(
+        state / "canvas",
+        secret(config["canvas"], "encryption_key_env"),
+        current_epoch=store.canvas_owner_epoch,
+        on_change=store.apply_canvas_connection_change,
+        clock=store.clock,
+    )
+
+    def connector(account_id, grant):
+        return CanvasConnector(
+            account_id, grant.origin, grant.canvas_user_id, manager.load, clock=store.clock
+        )
+
+    return manager, connector, capabilities
+
+
 def build(config, *, with_reasoning=True, rbm_role=None):
     """Build runtime services or an explicit management-only instance.
 
@@ -262,10 +322,14 @@ def build(config, *, with_reasoning=True, rbm_role=None):
         from .rbm_runtime import channels
 
         messages = channels(store, config, rbm_role, local_token_store=token_store)
+    canvas_manager, canvas_connector, canvas_capabilities = (
+        build_canvas_services(config, store) if rbm_role != "ingress" else (None, None, {})
+    )
+
     return Pilot(
         store,
         reasoner=reasoner,
-        sms_adapter=Adapters(store, config, local_token_store=token_store),
+        sms_adapter=Adapters(store, config, local_token_store=token_store, canvas_manager=canvas_manager),
         connector=connector,
         capabilities=capabilities,
         daily_model_calls=int(reasoning.get("daily_call_limit", 0)) if with_reasoning else 0,
@@ -273,6 +337,9 @@ def build(config, *, with_reasoning=True, rbm_role=None):
         messages=messages,
         stable_model_catalog=readiness is not None,
         model_slot_idle=slot_idle,
+        canvas_manager=canvas_manager,
+        canvas_connector=canvas_connector,
+        canvas_capabilities=canvas_capabilities,
     )
 
 

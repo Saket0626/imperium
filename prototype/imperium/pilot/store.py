@@ -24,6 +24,7 @@ from .sqlite_reads import read_connection
 
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
 _GOOGLE_READ_NOTICES = {"gmail.read", "gmail.search", "calendar.list", "calendar.availability"}
+_CANVAS_READ_NOTICES = {"canvas.courses.list", "canvas.assignments.list"}
 EXACT_REVIEW_COMMAND = re.compile(r"(approve|cancel)\s+([a-f0-9]{32})", re.IGNORECASE)
 HOME_DRAFT_REFERENCE = (
     "An earlier owner turn stored a home draft. Its payload stays in the private draft view."
@@ -196,6 +197,8 @@ def review_text(
         "calendar.list": "List calendar events",
         "calendar.create": "Create a calendar event",
         "calendar.update": "Update a calendar event",
+        "canvas.courses.list": "List Canvas courses",
+        "canvas.assignments.list": "List Canvas assignments",
         "reminder.create": "Create a reminder",
         "briefing.schedule": "Schedule a briefing",
     }.get(name, name)
@@ -1409,6 +1412,127 @@ class Store:
                     )
             return True
 
+    def canvas_owner_epoch(self, account_id):
+        with self.read_db() as db:
+            row = db.execute(
+                "SELECT epoch FROM accounts WHERE id=? AND enabled=1 AND provisioned=1 AND sms_provider!='local'",
+                (account_id,),
+            ).fetchone()
+            return row[0] if row else None
+
+    def apply_canvas_connection_change(self, account_id, expected_epoch, revision, event):
+        """Idempotent connection-manager callback; stage is already fenced externally."""
+        from .privacy import clear_canvas_context
+
+        if (
+            type(expected_epoch) is not int
+            or type(revision) is not int
+            or revision <= 0
+            or event not in {"connected", "revoked"}
+        ):
+            return None
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            account = db.execute(
+                "SELECT epoch FROM accounts WHERE id=? AND enabled=1 AND provisioned=1 AND sms_provider!='local'",
+                (account_id,),
+            ).fetchone()
+            if account is None:
+                return None
+            old = db.execute(
+                "SELECT revision,epoch,event FROM canvas_connections WHERE account_id=?", (account_id,)
+            ).fetchone()
+            if old and old["revision"] == revision:
+                return (
+                    old["epoch"]
+                    if old["event"] == event and old["epoch"] == account["epoch"] == expected_epoch + 1
+                    else None
+                )
+            previous = old["revision"] if old else 0
+            if (
+                account["epoch"] != expected_epoch
+                or revision <= previous
+                or (event == "connected" and revision != previous + 1)
+            ):
+                return None
+            epoch = expected_epoch + 1
+            db.execute(
+                "UPDATE accounts SET epoch=?,number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
+                (epoch, account_id),
+            )
+            # A different Canvas identity/revision is never covered by an old grant.
+            db.execute("DELETE FROM grants WHERE account_id=? AND capability LIKE 'canvas.%'", (account_id,))
+            clear_canvas_context(db, account_id)
+            db.execute(
+                "INSERT OR REPLACE INTO canvas_connections(account_id,revision,epoch,event) VALUES(?,?,?,?)",
+                (account_id, revision, epoch, event),
+            )
+            return epoch
+
+    def retire_canvas_context(self, account_id, revision, expected_epoch):
+        """Retire expired or epoch-invalid working copies, without deleting a credential."""
+        from .privacy import clear_canvas_context
+
+        if type(revision) is not int or type(expected_epoch) is not int:
+            return False
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT c.revision,c.event,a.epoch FROM canvas_connections c JOIN accounts a ON a.id=c.account_id "
+                "WHERE c.account_id=? AND a.enabled=1",
+                (account_id,),
+            ).fetchone()
+            if (
+                not row
+                or row["revision"] != revision
+                or row["event"] != "connected"
+                or row["epoch"] != expected_epoch
+            ):
+                return False
+            db.execute(
+                "UPDATE accounts SET epoch=epoch+1,number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
+                (account_id,),
+            )
+            db.execute("DELETE FROM grants WHERE account_id=? AND capability LIKE 'canvas.%'", (account_id,))
+            clear_canvas_context(db, account_id)
+            db.execute(
+                "UPDATE canvas_connections SET event='retired',epoch=? WHERE account_id=?",
+                (expected_epoch + 1, account_id),
+            )
+            return True
+
+    @staticmethod
+    def canvas_action_current(db, account_id, arguments):
+        name, revision = arguments.get("name"), arguments.get("canvas_revision")
+        if not isinstance(name, str) or not name.startswith("canvas."):
+            return "canvas_revision" not in arguments
+        return (
+            name in _CANVAS_READ_NOTICES
+            and type(revision) is int
+            and revision > 0
+            and db.execute(
+                "SELECT 1 FROM canvas_connections c JOIN accounts a ON a.id=c.account_id "
+                "WHERE c.account_id=? AND c.revision=? AND c.event='connected' AND c.epoch=a.epoch "
+                "AND a.enabled=1 AND a.provisioned=1 AND a.sms_provider!='local'",
+                (account_id, revision),
+            ).fetchone()
+            is not None
+        )
+
+    @staticmethod
+    def canvas_source_current(db, account_id, task_id, arguments):
+        if arguments.get("name") not in _CANVAS_READ_NOTICES:
+            return True
+        from .presence import current_db, private_action
+
+        return not private_action(db, account_id, task_id) and any(
+            current_db(db, account_id, event_id)
+            for (event_id,) in db.execute(
+                "SELECT event_id FROM owner_action_links WHERE account_id=? AND action_id=?",
+                (account_id, task_id),
+            )
+        )
+
     def permitted(self, account_id, capability, args, *, _db=None):
         with self.db() if _db is None else nullcontext(_db) as db:
             row = db.execute(
@@ -1494,6 +1618,10 @@ class Store:
             if not approval_matches_review(arguments, source_messages_binding):
                 return "unavailable"
             if self._google_change_blocks(db, account_id, arguments.get("name")):
+                return "unavailable"
+            if not self.canvas_action_current(db, account_id, arguments) or not self.canvas_source_current(
+                db, account_id, task_id, arguments
+            ):
                 return "unavailable"
             from .contacts import current as contact_current
             from .calendar_plan import invitees_current
@@ -1909,6 +2037,7 @@ class Store:
         mail_repair=False,
         mail_recipient_answer=None,
         local_review=False,
+        canvas_revision=None,
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
@@ -1923,6 +2052,9 @@ class Store:
             if blocked(db, account_id, event_id):
                 return None
             if not account or not account[0] or not current():
+                return None
+            canvas_binding = {"canvas_revision": canvas_revision} if canvas_revision is not None else {}
+            if not self.canvas_action_current(db, account_id, {"name": name, **canvas_binding}):
                 return None
             from .contacts import bind, bind_answer
             from .google import validate_mail_destination
@@ -1988,6 +2120,7 @@ class Store:
                     "name": name,
                     "arguments": args,
                     "approval_required": True,
+                    **canvas_binding,
                     **({"local_review": review_binding} if review_binding is not None else {}),
                     **contact,
                     **mail_literal,
@@ -2322,6 +2455,7 @@ class Store:
         mail_contact=None,
         require_review=False,
         mail_repair=False,
+        canvas_revision=None,
     ):
         """Commit the exact action, review text and conversation result as one transaction."""
         if len(name + encode(args)) > 1000:
@@ -2334,6 +2468,9 @@ class Store:
                 (task["id"], task["lease"], self.clock()),
             ).fetchone()
             if not active or (source_current is not None and not source_current()):
+                return False
+            canvas_binding = {"canvas_revision": canvas_revision} if canvas_revision is not None else {}
+            if not self.canvas_action_current(db, task["account_id"], {"name": name, **canvas_binding}):
                 return False
             from .contacts import bind, bind_answer, short_contact
             from .google import validate_mail_destination
@@ -2403,6 +2540,7 @@ class Store:
                 {
                     "name": name,
                     "arguments": args,
+                    **canvas_binding,
                     **contact,
                     **mail_literal,
                     **({"approval_required": True} if needs_review else {}),
@@ -2627,6 +2765,8 @@ class Store:
 
                 if (
                     ("local_review" in task["args"] and not dispatch_approved(db, task, self.clock()))
+                    or not self.canvas_action_current(db, task["account_id"], task["args"])
+                    or not self.canvas_source_current(db, task["account_id"], task["id"], task["args"])
                     or self._google_change_blocks(db, task["account_id"], task["args"].get("name"))
                     or not home_review_online(db, task["account_id"], task["id"])
                     or not contact_current(db, task["account_id"], task["args"], self.clock())
@@ -3274,7 +3414,8 @@ class Store:
             "WHERE t.id=? AND t.account_id=? AND t.kind='action' AND t.epoch=? "
             "AND json_extract(t.args,'$.name') IN "
             "('gmail.send','gmail.reply','calendar.create','calendar.update',"
-            "'gmail.read','gmail.search','calendar.list','calendar.availability') "
+            "'gmail.read','gmail.search','calendar.list','calendar.availability',"
+            "'canvas.courses.list','canvas.assignments.list') "
             "AND EXISTS(SELECT 1 FROM activity a WHERE a.task_id=t.id AND a.account_id=t.account_id "
             "AND a.event='verified')",
             (action_id, account_id, task["epoch"]),
@@ -3309,7 +3450,17 @@ class Store:
             != task["args"].get("messages_binding")
         ):
             return missing
-        read = args["name"] in _GOOGLE_READ_NOTICES
+        read = args["name"] in (_GOOGLE_READ_NOTICES | _CANVAS_READ_NOTICES)
+        if args["name"] in _CANVAS_READ_NOTICES and (
+            not self.canvas_action_current(db, account_id, args)
+            or not isinstance(receipt, dict)
+            or receipt.get("provider") != "canvas"
+            or not isinstance(receipt.get("data"), dict)
+            or receipt["data"].get("connection_revision") != args.get("canvas_revision")
+            or receipt["data"].get("account_id") != account_id
+            or receipt["data"].get("account_epoch") != task["epoch"]
+        ):
+            return missing
         received = parse_provider_time(receipt.get("retrieved_at")) if isinstance(receipt, dict) else None
         if (
             received is None
@@ -3514,6 +3665,23 @@ class Store:
                     (task["id"], task["lease"]),
                 )
                 return False
+            if (
+                task["kind"] == "action"
+                and task["args"].get("name") in _CANVAS_READ_NOTICES
+                and state == "verified"
+            ):
+                if (
+                    not self.canvas_action_current(db, task["account_id"], task["args"])
+                    or type(result) is not dict
+                    or result.get("provider") != "canvas"
+                    or result.get("verified") is not True
+                    or result.get("operation") != task["args"]["name"]
+                    or type(result.get("data")) is not dict
+                    or result["data"].get("connection_revision") != task["args"].get("canvas_revision")
+                    or result["data"].get("account_id") != task["account_id"]
+                    or result["data"].get("account_epoch") != task["epoch"]
+                ):
+                    return False
             pending = (
                 self._bandwidth_pending(
                     db, task["account_id"], task["id"], task["attempts"], (result or {}).get("external_id")
@@ -3621,7 +3789,14 @@ class Store:
                         and state == "verified"
                         and (result or {}).get("provider") == "google"
                     )
-                    if verified_google_reply and task["args"].get("name") in _GOOGLE_READ_NOTICES:
+                    verified_canvas_reply = (
+                        task["kind"] == "action"
+                        and state == "verified"
+                        and (result or {}).get("provider") == "canvas"
+                    )
+                    if (
+                        verified_google_reply and task["args"].get("name") in _GOOGLE_READ_NOTICES
+                    ) or verified_canvas_reply:
                         metadata["read_receipt_digest"] = _reply_digest(encode(result))
                     self._enqueue_reply(
                         db,
@@ -3630,7 +3805,7 @@ class Store:
                         task["id"] + ":reply",
                         metadata=metadata,
                         expires=reply_expires,
-                        literal_sms=verified_google_reply,
+                        literal_sms=verified_google_reply or verified_canvas_reply,
                     )
             return True
 

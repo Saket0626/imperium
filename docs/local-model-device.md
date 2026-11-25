@@ -1,5 +1,44 @@
 # Qwen3-4B on CPU and Intel Vulkan
 
+## Shared Studio opt-in replay — November 25
+
+The actual shared Studio launcher now accepts `--device vulkan` using the
+same pinned model, installed/verified executable, Vulkan library and Intel
+driver. CPU remains the default; the user can select Vulkan without changing
+the owner service or provider configuration. Four real model-required turns
+per device (question, correction, recall, new task), plus a separately
+calculated arithmetic turn, all passed on the same crew profile scenario.
+
+| Metric | CPU | Vulkan |
+| --- | ---: | ---: |
+| Cold-process validated startup | 59.172 s | 51.156 s |
+| Transport startup | 7.312 s | 21.719 s |
+| Startup synthetic model probe | 51.860 s | 29.437 s |
+| Warm model turn median, n=4 | 9.008 s | 5.602 s |
+| Warm model turn sample p95 | 11.687 s | 6.688 s |
+| Exact arithmetic (no model) | 47 ms | 47 ms |
+
+The median real model latency decreased 37.8%; matched cached prompt token
+counts were 1850/2056/2080/2107 and prefill remained the dominant delay. GPU
+shared sample 3.586 GB and model working set 3.730 GB overlap, not additive
+system memory. CPU working set 5.024 GB. Small paired sample, not cold-disk
+or production throughput evidence. A separate full actual Vulkan browser
+run reached reviewed arithmetic render 609.6 ms (not ASR-to-hearing), Paris
+and corrected Rome at 11.078/7.415 s to render, and retired active worklet
+in 0.9 ms at browser boundary. No real provider, owner audio, or physical
+listening. See [Studio streaming](local-voice-lab.md#incremental-exact-speech-local-activity-recovery-and-a-second-provider).
+
+```powershell
+& .vance/activity-env/Scripts/python.exe ops/run_shared_voice_studio.py --device vulkan --context-size 4096 --minutes 30
+```
+
+Private evidence `.vance/studio-device-comparison-1/comparison.json`,
+`.vance/studio-vulkan-browser-1/report.json`. $0; all listeners/children
+closed. CPU baseline remains the supported default; no active owner
+supervisor changed.
+
+## Earlier device evidence
+
 The same Qwen3-4B weights returned work drafts faster on the existing Intel
 UHD GPU. The first reply still took over 40 seconds on both Vulkan starts.
 This is local reasoning evidence for Batch B. The owner continues using the

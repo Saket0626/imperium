@@ -1,0 +1,495 @@
+"""Metadata-only integration contracts and deterministic, account-scoped selection.
+
+The catalog does not connect, authorize, execute, reconcile, or consume provider
+content. Callers supply only authenticated owner text and independently resolved
+access information. The executor remains authoritative for arguments, approvals,
+connection revisions, and receipts. Candidate and fixture registrations are not
+claims of production connectivity.
+"""
+
+from copy import deepcopy
+from dataclasses import dataclass
+import json
+import re
+import unicodedata
+
+from .calendar_plan import model_capabilities
+from .canvas_provider import CAPABILITIES as CANVAS_CAPABILITIES
+from .google import CAPABILITIES
+from .policy import unquoted_instructions
+
+_ID = re.compile(r"[a-z][a-z0-9_-]{0,63}\Z")
+_OPERATION = re.compile(r"[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+\Z")
+_MAX_QUERY = 4096
+_MAX_CHOICES = 8
+
+
+def _words(value):
+    return tuple(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", value).casefold()))
+
+
+def _contains(words, alias):
+    target = _words(alias)
+    size = len(target)
+    return bool(size and any(words[index : index + size] == target for index in range(len(words) - size + 1)))
+
+
+def _aliases(values):
+    if (
+        type(values) is not tuple
+        or not values
+        or any(type(value) is not str or not _words(value) or len(value) > 120 for value in values)
+    ):
+        raise ValueError("invalid-catalog-aliases")
+    return values
+
+
+@dataclass(frozen=True)
+class AppContract:
+    app_id: str
+    provider: str
+    label: str
+    aliases: tuple[str, ...]
+
+    def __post_init__(self):
+        if not _ID.fullmatch(self.app_id) or not _ID.fullmatch(self.provider):
+            raise ValueError("invalid-catalog-app")
+        _aliases((self.label,))
+        _aliases(self.aliases)
+
+
+@dataclass(frozen=True)
+class ReceiptContract:
+    """Descriptive contract for the existing verification boundary, not proof."""
+
+    data_fields: tuple[str, ...]
+    verification: str
+    external_id_required: bool = False
+
+
+@dataclass(frozen=True)
+class OperationContract:
+    name: str
+    app_id: str
+    provider: str
+    description: str
+    parameters_json: str
+    scopes: frozenset[str]
+    permission: str
+    receipt: ReceiptContract
+    aliases: tuple[str, ...]
+    implementation: str = "pilot"
+
+    def __post_init__(self):
+        if not _OPERATION.fullmatch(self.name) or not self.name.startswith(self.app_id + "."):
+            raise ValueError("invalid-catalog-operation")
+        if self.permission not in {"read", "exact-review"} or self.implementation not in {
+            "pilot",
+            "candidate",
+            "fixture",
+        }:
+            raise ValueError("invalid-catalog-classification")
+        _aliases(self.aliases)
+        schema = json.loads(self.parameters_json)
+        if (
+            type(schema) is not dict
+            or schema.get("type") != "object"
+            or schema.get("additionalProperties") is not False
+            or type(schema.get("properties")) is not dict
+            or type(schema.get("required")) is not list
+            or not set(schema["required"]) <= schema["properties"].keys()
+        ):
+            raise ValueError("catalog-open-arguments")
+        if not self.description or not self.receipt.verification or not self.receipt.data_fields:
+            raise ValueError("catalog-incomplete-contract")
+
+    @classmethod
+    def from_capability(cls, name, app, capability, receipt, aliases, *, implementation="pilot"):
+        if type(capability.get("mutation")) is not bool:
+            raise ValueError("invalid-catalog-mutation")
+        return cls(
+            name,
+            app.app_id,
+            app.provider,
+            capability["description"],
+            json.dumps(capability["parameters"], sort_keys=True, separators=(",", ":"), allow_nan=False),
+            frozenset(capability.get("scopes", ())),
+            "exact-review" if capability["mutation"] else "read",
+            receipt,
+            aliases,
+            implementation,
+        )
+
+    def capability(self):
+        """Return a fresh schema. No account reference or permissions enter the prompt."""
+        return {
+            "description": self.description,
+            "parameters": json.loads(self.parameters_json),
+            "scopes": sorted(self.scopes),
+            "mutation": self.permission == "exact-review",
+        }
+
+
+@dataclass(frozen=True)
+class AccountAccess:
+    """Host-provided snapshot; never derive scopes, identity or permission from text."""
+
+    owner_id: str
+    provider: str
+    account_ref: str
+    label: str
+    aliases: tuple[str, ...]
+    scopes: frozenset[str]
+    operations: frozenset[str]
+    connected: bool
+    revision: int
+
+    def __post_init__(self):
+        if not self.owner_id or not self.account_ref or not _ID.fullmatch(self.provider):
+            raise ValueError("invalid-catalog-account")
+        _aliases((self.label,))
+        _aliases(self.aliases)
+        if (
+            type(self.connected) is not bool
+            or type(self.operations) is not frozenset
+            or type(self.scopes) is not frozenset
+            or type(self.revision) is not int
+            or self.revision < 0
+        ):
+            raise ValueError("invalid-catalog-access")
+
+
+@dataclass(frozen=True)
+class SelectionContext:
+    owner_id: str
+    accounts: tuple[AccountAccess, ...]
+    allowed_operations: frozenset[str]
+    preferred_app: str | None = None
+    preferred_account: str | None = None
+
+    def __post_init__(self):
+        if (
+            not self.owner_id
+            or type(self.accounts) is not tuple
+            or type(self.allowed_operations) is not frozenset
+        ):
+            raise ValueError("invalid-catalog-context")
+        refs = [
+            (account.provider, account.account_ref)
+            for account in self.accounts
+            if account.owner_id == self.owner_id
+        ]
+        if len(refs) != len(set(refs)):
+            raise ValueError("duplicate-catalog-account")
+        if self.preferred_account is not None and self.preferred_app is None:
+            raise ValueError("account-context-requires-app")
+
+
+@dataclass(frozen=True)
+class Availability:
+    operation: str
+    implementation: str
+    state: str
+    account_refs: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Selection:
+    status: str
+    reason: str
+    app_id: str | None = None
+    account_ref: str | None = None
+    operation: OperationContract | None = None
+    choices: tuple[str, ...] = ()
+    connection_revision: int | None = None
+
+    def matches_operation(self, name, account_ref, connection_revision):
+        """Route consistency check after host compilation, not authorization."""
+        return (
+            self.status == "selected"
+            and self.operation is not None
+            and self.operation.name == name
+            and self.account_ref == account_ref
+            and type(connection_revision) is int
+            and self.connection_revision == connection_revision
+        )
+
+    def model_context(self):
+        """Only the selected exact contract and corresponding reference slice.
+
+        Calendar actions retain the established calendar.plan compiler schema.
+        Non-selected results return no external operations. The caller may
+        still include its independently scoped internal conversation tools.
+        """
+        raw = (
+            {self.operation.name: self.operation.capability()}
+            if self.status == "selected" and self.operation is not None
+            else {}
+        )
+        capabilities = model_capabilities(raw)
+        return {"capabilities": capabilities, "catalog_capabilities": deepcopy(capabilities)}
+
+
+class IntegrationCatalog:
+    def __init__(self, apps, operations, *, allow_fixtures=False):
+        apps, operations = tuple(apps), tuple(operations)
+        self._apps = {app.app_id: app for app in apps}
+        self._operations = {operation.name: operation for operation in operations}
+        if len(self._apps) != len(apps) or len(self._operations) != len(operations):
+            raise ValueError("duplicate-catalog-contract")
+        for operation in self._operations.values():
+            app = self._apps.get(operation.app_id)
+            if app is None or app.provider != operation.provider:
+                raise ValueError("catalog-provider-mismatch")
+        self._allow_fixtures = allow_fixtures is True
+
+    @property
+    def apps(self):
+        return tuple(self._apps[name] for name in sorted(self._apps))
+
+    @property
+    def operations(self):
+        return tuple(self._operations[name] for name in sorted(self._operations))
+
+    def _implemented(self, operation):
+        return operation.implementation == "pilot" or (
+            self._allow_fixtures and operation.implementation == "fixture"
+        )
+
+    def _accounts(self, app, context):
+        return [
+            account
+            for account in context.accounts
+            if account.owner_id == context.owner_id and account.provider == app.provider
+        ]
+
+    def _eligible(self, operation, account, context):
+        return (
+            self._implemented(operation)
+            and account.connected is True
+            and operation.name in context.allowed_operations
+            and operation.name in account.operations
+            and operation.scopes <= account.scopes
+        )
+
+    def availability(self, operation_name, context):
+        operation = self._operations[operation_name]
+        if not self._implemented(operation):
+            return Availability(operation_name, operation.implementation, "not-implemented")
+        if operation_name not in context.allowed_operations:
+            return Availability(operation_name, operation.implementation, "outside-context")
+        accounts = self._accounts(self._apps[operation.app_id], context)
+        if context.preferred_app == operation.app_id and context.preferred_account is not None:
+            accounts = [account for account in accounts if account.account_ref == context.preferred_account]
+        refs = tuple(
+            sorted(account.account_ref for account in accounts if self._eligible(operation, account, context))
+        )
+        return Availability(
+            operation_name, operation.implementation, "available" if refs else "unavailable", refs
+        )
+
+    def select(self, owner_text, context):
+        if type(owner_text) is not str or len(owner_text) > _MAX_QUERY:
+            return Selection("no-match", "unrecognized-request")
+        # Literal message/subject/title data is not a request to open another
+        # app. Discovery must not repurpose an outgoing payload as instructions.
+        words = _words(unquoted_instructions(owner_text))
+        if not words:
+            return Selection("no-match", "unrecognized-request")
+        explicit = [
+            app for app in self.apps if any(_contains(words, alias) for alias in (*app.aliases, app.label))
+        ]
+        if len(explicit) > 1:
+            return Selection(
+                "clarify", "multiple-apps", choices=tuple(app.label for app in explicit[:_MAX_CHOICES])
+            )
+        if explicit:
+            app = explicit[0]
+        elif context.preferred_app in self._apps:
+            app = self._apps[context.preferred_app]
+        else:
+            return Selection("no-match", "no-app-selected")
+        operations = [operation for operation in self.operations if operation.app_id == app.app_id]
+        matches = [
+            operation
+            for operation in operations
+            if any(_contains(words, alias) for alias in operation.aliases)
+        ]
+        if not matches:
+            if not explicit:
+                return Selection("no-match", "no-operation-selected")
+            return Selection(
+                "clarify",
+                "operation-needed",
+                app.app_id,
+                choices=tuple(operation.name for operation in operations[:_MAX_CHOICES]),
+            )
+        if len(matches) > 1:
+            return Selection(
+                "clarify",
+                "multiple-operations",
+                app.app_id,
+                choices=tuple(operation.name for operation in matches[:_MAX_CHOICES]),
+            )
+        operation = matches[0]
+        # Detect explicit account mentions before filtering availability: never
+        # silently substitute a working account for the disconnected one named.
+        accounts = self._accounts(app, context)
+        named = [
+            account
+            for account in accounts
+            if any(_contains(words, alias) for alias in (*account.aliases, account.label))
+        ]
+        if len(named) > 1:
+            return Selection(
+                "clarify",
+                "multiple-accounts",
+                app.app_id,
+                choices=tuple(sorted(account.label for account in named)[:_MAX_CHOICES]),
+            )
+        if named:
+            accounts = named
+        elif context.preferred_app == app.app_id and context.preferred_account is not None:
+            accounts = [account for account in accounts if account.account_ref == context.preferred_account]
+        if not self._implemented(operation):
+            return Selection("unavailable", "operation-not-implemented", app.app_id)
+        if operation.name not in context.allowed_operations:
+            return Selection("unavailable", "operation-outside-context", app.app_id)
+        if len(accounts) > 1:
+            return Selection(
+                "clarify",
+                "account-needed",
+                app.app_id,
+                choices=tuple(sorted(account.label for account in accounts)[:_MAX_CHOICES]),
+            )
+        eligible = [account for account in accounts if self._eligible(operation, account, context)]
+        if not eligible:
+            return Selection("unavailable", "account-access-unavailable", app.app_id)
+        return Selection(
+            "selected",
+            "exact-contract",
+            app.app_id,
+            eligible[0].account_ref,
+            operation,
+            connection_revision=eligible[0].revision,
+        )
+
+
+GMAIL = AppContract("gmail", "google", "Gmail", ("gmail", "email", "emails", "inbox"))
+CALENDAR = AppContract("calendar", "google", "Google Calendar", ("calendar", "schedule", "am i free"))
+CANVAS = AppContract("canvas", "canvas", "Canvas LMS", ("canvas", "canvas lms"))
+
+_EVENT_RECEIPT = ReceiptContract(
+    (
+        "calendar_id",
+        "event_id",
+        "etag",
+        "summary",
+        "start",
+        "end",
+        "attendees",
+        "status",
+        "invitation_delivery",
+    ),
+    "Read back exact event fields and ETag; invitation delivery remains unknown.",
+    True,
+)
+_MAIL_RECEIPT = ReceiptContract(
+    ("to", "subject", "thread_id", "message_id", "status", "recipient_delivery"),
+    "Verify exact recipient, subject and message in Sent mailbox; recipient delivery remains unknown.",
+    True,
+)
+_GOOGLE_CONTRACTS = {
+    "gmail.search": (
+        GMAIL,
+        ("search", "find", "look for", "check inbox", "check my inbox"),
+        ReceiptContract(
+            ("messages", "complete", "query", "untrusted_content", "bodies_retrieved"),
+            "Verify bounded search headers, exact query and completeness; retrieved content remains untrusted.",
+        ),
+    ),
+    "gmail.read": (
+        GMAIL,
+        ("read", "open", "show message"),
+        ReceiptContract(
+            ("message", "untrusted_content", "coverage", "attachments_retrieved"),
+            "Read one exact message and report content coverage; content remains untrusted.",
+            True,
+        ),
+    ),
+    "gmail.send": (GMAIL, ("send", "compose", "draft", "write"), _MAIL_RECEIPT),
+    "gmail.reply": (GMAIL, ("reply", "respond"), _MAIL_RECEIPT),
+    "calendar.availability": (
+        CALENDAR,
+        ("am i free", "available", "availability", "free time", "busy"),
+        ReceiptContract(
+            ("calendars", "time_min", "time_max", "provider_window", "coverage"),
+            "Verify selected calendars, exact requested and provider windows, and busy intervals.",
+        ),
+    ),
+    "calendar.list": (
+        CALENDAR,
+        ("list", "upcoming", "what is on", "what's on"),
+        ReceiptContract(
+            ("events", "complete", "coverage", "untrusted_content", "calendar_timezone"),
+            "Verify bounded owned-calendar page and completeness; event text remains untrusted.",
+            True,
+        ),
+    ),
+    "calendar.create": (CALENDAR, ("create", "schedule", "book", "add"), _EVENT_RECEIPT),
+    "calendar.update": (CALENDAR, ("update", "move", "reschedule", "change"), _EVENT_RECEIPT),
+}
+_GOOGLE_OPERATIONS = tuple(
+    OperationContract.from_capability(name, app, CAPABILITIES[name], receipt, aliases)
+    for name, (app, aliases, receipt) in _GOOGLE_CONTRACTS.items()
+)
+CANVAS_COURSES = OperationContract.from_capability(
+    "canvas.courses.list",
+    CANVAS,
+    CANVAS_CAPABILITIES["canvas.courses.list"],
+    ReceiptContract(
+        (
+            "items",
+            "pages",
+            "coverage_complete",
+            "count",
+            "collection",
+            "institution",
+            "canvas_user_id",
+            "account_id",
+            "connection_revision",
+            "account_epoch",
+            "source",
+        ),
+        "Bind institution/account/consent and bounded enrolled courses to retrieval time; report pagination, coverage and untrusted content. Not wired into owner pilot.",
+    ),
+    ("courses", "classes", "enrollments"),
+    implementation="candidate",
+)
+CANVAS_ASSIGNMENTS = OperationContract.from_capability(
+    "canvas.assignments.list",
+    CANVAS,
+    CANVAS_CAPABILITIES["canvas.assignments.list"],
+    ReceiptContract(
+        (
+            *CANVAS_COURSES.receipt.data_fields,
+            "course",
+            "course_enrollment_pages",
+            "course_enrollment_coverage_complete",
+            "date_authority",
+        ),
+        "Verify exact enrolled course/account and bounded assignments; preserve reported due-date authority and coverage; do not claim grades or submissions. Not wired into owner pilot.",
+    ),
+    ("assignments", "homework", "due dates"),
+    implementation="candidate",
+)
+
+
+def default_catalog(*, canvas_enabled=False):
+    """Only a configured pilot executor can promote the candidate contracts."""
+    from dataclasses import replace
+
+    canvas = (CANVAS_COURSES, CANVAS_ASSIGNMENTS)
+    if canvas_enabled is True:
+        canvas = tuple(replace(operation, implementation="pilot") for operation in canvas)
+    return IntegrationCatalog((GMAIL, CALENDAR, CANVAS), (*_GOOGLE_OPERATIONS, *canvas))

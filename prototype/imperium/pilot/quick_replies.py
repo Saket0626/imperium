@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from .profiles import effective_profile, timezone_label
 
 
-VERSION = "vance-quick-replies-v1"
+VERSION = "vance-quick-replies-v2"
 _UNSIGNED_NUMBER = r"(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?"
 _NUMBER = rf"-?{_UNSIGNED_NUMBER}"
 _MATH = re.compile(
@@ -31,6 +31,12 @@ _WORD_VALUES = {word: value for value, word in enumerate(_SMALL_NUMBERS)} | dict
     zip(_TENS, range(20, 100, 10))
 )
 _SINGLE_DIGIT = "|".join(_SMALL_NUMBERS[1:10])
+_WORD_NUMBER = rf"(?:{'|'.join(_SMALL_NUMBERS)}|(?:{'|'.join(_TENS)})(?:[- ](?:{_SINGLE_DIGIT}))?)"
+_SPOKEN_OPERAND = rf"(?:{_NUMBER}|(?:negative |minus )?{_WORD_NUMBER})"
+_SPOKEN_MATH = re.compile(
+    rf"(?:(?:what is|what's|calculate)\s+)?({_SPOKEN_OPERAND})\s+"
+    rf"(plus|minus|times|multiplied by|divided by)\s+({_SPOKEN_OPERAND})"
+)
 _COUNT = rf"(?:{_UNSIGNED_NUMBER}|an?|{'|'.join(_SMALL_NUMBERS)}|(?:{'|'.join(_TENS)})(?:[- ](?:{_SINGLE_DIGIT}))?)"
 _FRACTIONS = {"half": Fraction(1, 2), "a quarter": Fraction(1, 4), "three quarters": Fraction(3, 4)}
 _QUANTITY = rf"(?:{_COUNT}(?: and a half)?|(?:{'|'.join(_FRACTIONS)})(?: of)?(?: an?)?)"
@@ -84,6 +90,15 @@ def _number(value: Fraction) -> str:
     scaled = abs(value.numerator) * (10**places // value.denominator)
     digits = str(scaled).zfill(places + 1)
     return ("-" if value < 0 else "") + digits[:-places] + "." + digits[-places:]
+
+
+def _spoken_operand(text):
+    if re.fullmatch(_NUMBER, text):
+        return Fraction(text)
+    negative = text.startswith(("negative ", "minus "))
+    value = text.removeprefix("negative ").removeprefix("minus ")
+    exact = sum(_WORD_VALUES[word] for word in value.replace("-", " ").split())
+    return Fraction(-exact if negative else exact)
 
 
 def _parse_duration(text: str) -> list[tuple[Fraction, str]] | None:
@@ -186,6 +201,8 @@ def answer(text, preferences, *, channel, now, timezone_name):
         }
         return QuickReply(text, "local-time", (source,))
     match = _MATH.fullmatch(normalized)
+    spoken_match = _SPOKEN_MATH.fullmatch(normalized) if match is None else None
+    match = match or spoken_match
     if match is None:
         return _duration_answer(normalized)
     left, operation, right = match.groups()
@@ -193,7 +210,9 @@ def answer(text, preferences, *, channel, now, timezone_name):
     explicit = normalized.startswith(("what is ", "what's ", "calculate "))
     if operation in {"/", "-"} and not explicit and f" {operation} " not in normalized:
         return None
-    a, b = Fraction(left), Fraction(right)
+    a, b = (
+        (_spoken_operand(left), _spoken_operand(right)) if spoken_match else (Fraction(left), Fraction(right))
+    )
     if operation in {"+", "plus"}:
         result, symbol = a + b, "+"
     elif operation in {"-", "minus"}:
@@ -204,7 +223,12 @@ def answer(text, preferences, *, channel, now, timezone_name):
         return QuickReply("Division by zero is undefined.", "arithmetic")
     else:
         result, symbol = a / b, "÷"
-    return QuickReply(f"{_number(a)} {symbol} {_number(b)} = {_number(result)}.", "arithmetic")
+    expression = (
+        f"{_number(a)} {operation} {_number(b)} is {_number(result)}."
+        if spoken_match
+        else f"{_number(a)} {symbol} {_number(b)} = {_number(result)}."
+    )
+    return QuickReply(expression, "arithmetic")
 
 
 def record_timing(timings, reply):

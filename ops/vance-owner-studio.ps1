@@ -3,10 +3,11 @@
 .SYNOPSIS
 Start the private shared VANCE Studio with exact owner-local Google reviews.
 .DESCRIPTION
-Unlocks only the existing CurrentUser-protected Google encryption key. Does
-not initialize a key, enable an account, load carrier secrets, run a provider
-worker or approve an external action. The private local link is shown by the
-launcher; keep it private. Close the session using its displayed stop file.
+Unlocks the existing CurrentUser-protected Google encryption key when configured.
+An optional expressly configured Canvas profile uses its own already-provided
+protected encryption-key environment. Does not initialize keys or grants, enable
+an account, load carrier secrets, run a provider worker or approve external work.
+Keep the private local link private; use the displayed stop file to close it.
 #>
 [CmdletBinding()]
 param(
@@ -15,6 +16,7 @@ param(
     [ValidateRange(1,30)] [int]$Minutes = 30,
     [ValidateRange(1,16)] [int]$Threads = 6,
     [ValidateSet(2048,4096,8192)] [int]$ContextSize = 4096,
+    [ValidateSet('cpu','vulkan')] [string]$Device = 'cpu',
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')] [string]$KeyName = 'google-token-key',
     [string]$ReportFile,
     [string]$UrlFile,
@@ -35,16 +37,26 @@ try {
     $vanceRepo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
     $vanceConfigPath = [IO.Path]::GetFullPath($Config, $vanceRepo)
     $vanceConfig = Get-Content -LiteralPath $vanceConfigPath -Raw | ConvertFrom-Json -AsHashtable
-    if ($vanceConfig.version -ne 1 -or $vanceConfig['google'] -isnot [Collections.IDictionary]) {
-        throw 'Owner Google configuration required'
+    if ($vanceConfig.version -ne 1) { throw 'Owner configuration required' }
+    $vanceGoogleConfigured = $vanceConfig['google'] -is [Collections.IDictionary] -and $vanceConfig['google'].Count -gt 0
+    $vanceCanvasConfigured = $vanceConfig['canvas'] -is [Collections.IDictionary] -and $vanceConfig['canvas']['enabled'] -eq $true
+    if (-not $vanceGoogleConfigured -and -not $vanceCanvasConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceCanvasConfigured) {
+        $vanceCanvasEnv = $vanceConfig['canvas']['encryption_key_env']
+        if ($vanceCanvasEnv -cnotmatch '^VANCE_CANVAS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Canvas key reference' }
+        $vanceFailure = 'existing-protected-canvas-key-unavailable'
+        if ([Environment]::GetEnvironmentVariable($vanceCanvasEnv, 'Process') -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Canvas key required' }
     }
-    $vanceKeyEnv = $vanceConfig['google']['encryption_key_env']
-    if ($vanceKeyEnv -cnotmatch '^VANCE_GOOGLE_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid key reference' }
+    if ($vanceGoogleConfigured) {
+        $vanceKeyEnv = $vanceConfig['google']['encryption_key_env']
+        if ($vanceKeyEnv -cnotmatch '^VANCE_GOOGLE_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid key reference' }
+    }
     $vancePython = Join-Path $vanceRepo '.vance\activity-env\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $vancePython -PathType Leaf)) { throw 'Voice environment missing' }
-    $vanceFailure = 'existing-protected-google-key-unavailable'
-    $vanceKey = [Environment]::GetEnvironmentVariable($vanceKeyEnv, 'Process')
-    if (-not $vanceKey) {
+    if ($vanceGoogleConfigured) {
+      $vanceFailure = 'existing-protected-google-key-unavailable'
+      $vanceKey = [Environment]::GetEnvironmentVariable($vanceKeyEnv, 'Process')
+      if (-not $vanceKey) {
         $vanceRoot = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'Vance\secrets'
         $vanceInfo = Get-Item -LiteralPath (Join-Path $vanceRoot ($KeyName + '.dpapi')) -Force
         if ($vanceInfo.PSIsContainer -or $vanceInfo.Length -lt 1 -or $vanceInfo.Length -gt 16384) { throw 'Invalid key file' }
@@ -59,7 +71,8 @@ try {
             [Security.Cryptography.DataProtectionScope]::CurrentUser)
         if ($vanceKeyBytes.Length -ne 32) { throw 'Invalid key length' }
         $vanceKey = [Convert]::ToBase64String($vanceKeyBytes).Replace('+', '-').Replace('/', '_')
-    } elseif ($vanceKey -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Invalid encryption key' }
+      } elseif ($vanceKey -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Invalid encryption key' }
+    }
     $vanceFailure = 'owner-studio-launch-failed'
     $vanceStart = [Diagnostics.ProcessStartInfo]::new($vancePython)
     $vanceStart.UseShellExecute = $false
@@ -67,12 +80,12 @@ try {
     $vanceStart.WorkingDirectory = $vanceRepo
     $vanceArguments = @('ops/run_shared_voice_studio.py','--owner-config',$vanceConfigPath,
         '--owner-account',$Account,'--owner-local-review','--minutes',[string]$Minutes,
-        '--threads',[string]$Threads,'--context-size',[string]$ContextSize)
+        '--threads',[string]$Threads,'--context-size',[string]$ContextSize,'--device',$Device)
     if ($ReportFile) { $vanceArguments += @('--report-file',$ReportFile) }
     if ($UrlFile) { $vanceArguments += @('--url-file',$UrlFile) }
     if ($StopFile) { $vanceArguments += @('--stop-file',$StopFile) }
     foreach ($vanceArgument in $vanceArguments) { $vanceStart.ArgumentList.Add($vanceArgument) }
-    $vanceStart.Environment[$vanceKeyEnv] = $vanceKey
+    if ($vanceKeyEnv) { $vanceStart.Environment[$vanceKeyEnv] = $vanceKey }
     $vanceProcess = [Diagnostics.Process]::Start($vanceStart)
     $vanceProcess.WaitForExit()
     $vanceExitCode = $vanceProcess.ExitCode

@@ -13,8 +13,9 @@
     ['rhythm','CONVERSATION TIMING','03'],
   ];
   let currentStep = 0, ready = false, ended = false, muted = false;
-  let refresh = null, sendText = null, reviewRequest = null, mediaIdle = null;
+  let refresh = null, sendText = null, reviewRequest = null, mediaIdle = null, detailRequest = null;
   let refreshTimer = null, currentReview = null, reviewPending = false, localReview = false;
+  let activityTasks = [], detailSelection = null;
   let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
   let speakerContext = null, speakerEpoch = 0;
   let lastProfile = null, latestScope = -1;
@@ -187,7 +188,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -199,15 +200,18 @@
   function clearSummary(message='Account details unavailable.'){
     text('studio-account-note',message);
     for(const id of ['studio-profile','studio-zone','studio-google','studio-channel']){text(id,'Unavailable');$(id).dataset.good='false';}
+    $('studio-canvas')?.parentElement?.remove();
     text('studio-connection-note','');
     text('studio-execution','Action availability depends on the authenticated session.');
     text('studio-task-note','Task history unavailable.');$('studio-tasks').replaceChildren();
+    activityTasks=[];detailSelection=null;
     lastProfile=null;
   }
   function renderSummary(studio){
     if(!studio||typeof studio!=='object'||ended||muted){clearSummary();return;}
     const scope=studio.scope??studio.context_generation;
     if(Number.isSafeInteger(scope)&&scope<latestScope)return;
+    if(scope!==latestScope)detailSelection=null;
     if(Number.isSafeInteger(scope))latestScope=Math.max(latestScope,scope);
     const account=studio.account_kind==='owner'?'Owner':studio.account_kind==='local'?'Local profile':'Session';
     text('studio-account-note',`${account}${studio.enabled===false?' · disabled':studio.enabled===true?' · enabled':''}${studio.provisioned===true?' · provisioned':''}`);
@@ -219,18 +223,27 @@
     const google=studio.google?.state;
     text('studio-google',googleLabels[google]||'Unavailable');
     $('studio-google').dataset.good=String(google==='connected');
+    if(studio.canvas){
+      if(!$('studio-canvas')){const row=node('div');const value=node('dd');value.id='studio-canvas';row.append(node('dt','','Canvas'),value);$('studio-google').parentElement.after(row);}
+      text('studio-canvas',googleLabels[studio.canvas.state]||'Unavailable');$('studio-canvas').dataset.good=String(studio.canvas.state==='connected');
+    }else $('studio-canvas')?.parentElement?.remove();
     const channel=studio.channel;
     const channels={sms:'SMS',rcs:'RCS',imessage:'iMessage',bandwidth:'Bandwidth',twilio:'Twilio',local:'Local',local_only:'Local only',local_profile:'Local profile'};
     text('studio-channel',channel?.bound===true?`${channels[channel.kind]||'Channel'} · bound`:channel?.bound===false?`${channels[channel.kind]||'Messaging'} · not bound`:'Unavailable');
     $('studio-channel').dataset.good=String(channel?.bound===true);
     const reason=typeof studio.google?.reason==='string'?studio.google.reason:'';
-    text('studio-connection-note',[reason,channel?.available===false?'No messaging transport is available to this session.':''].filter(Boolean).join(' '));
+    text('studio-connection-note',[reason,typeof studio.canvas?.reason==='string'?studio.canvas.reason:'',channel?.available===false?'No messaging transport is available to this session.':''].filter(Boolean).join(' '));
     const review=localReview?'Exact in-app review available.':'Actions require a configured review channel.';
     text('studio-execution',`${studio.external_execution===true?'External execution available.':studio.external_execution===false?'No external execution in this session.':'Execution availability unverified.'} ${review}`);
-    const list=$('studio-tasks');list.replaceChildren();
-    if(!Array.isArray(studio.tasks)){text('studio-task-note','Task history unavailable.');return;}
+    if(!Array.isArray(studio.tasks)){text('studio-task-note','Task history unavailable.');activityTasks=[];detailSelection=null;renderTasks();return;}
     text('studio-task-note',studio.tasks.length?'Current session scope. Refresh to check the latest recorded status.':'No work recorded in the current scope.');
-    for(const task of studio.tasks.slice(0,15)){
+    activityTasks=studio.tasks.slice(0,15).filter(task=>task&&typeof task.id==='string');
+    if(detailSelection&&!activityTasks.some(task=>task.id===detailSelection.id&&task.details_available===true&&task.updated_at===detailSelection.updated&&task.state===detailSelection.state))detailSelection=null;
+    renderTasks();
+  }
+  function renderTasks(){
+    const list=$('studio-tasks');list.replaceChildren();
+    for(const task of activityTasks){
       if(!task||typeof task.id!=='string')continue;
       const item=node('li'),line=node('div','task-line');
       line.append(node('span','task-name',operationLabel(task.operation)));
@@ -240,8 +253,48 @@
       const phase=task.stage&&task.stage!==task.state&&!['verified','cancelled'].includes(task.state)?
         `${['failed','uncertain'].includes(task.state)?'Last phase: ':''}${stateLabel(task.stage)}`:'';
       meta.textContent=[changed,phase,task.approval_required===true?'Review required':''].filter(Boolean).join(' · ');
-      item.append(line,meta,node('code','task-id',task.id));list.append(item);
+      item.append(line,meta,node('code','task-id',task.id));
+      if(task.details_available===true&&localReview&&typeof detailRequest==='function'&&ready&&!muted&&!ended){
+        const selected=detailSelection?.id===task.id;
+        const control=node('button','task-detail-toggle',selected?'Close details':'View details');
+        control.type='button';control.setAttribute('aria-expanded',String(selected));
+        control.onclick=()=>{
+          if(!ready||muted||ended||!activityTasks.includes(task))return;
+          if(detailSelection?.id===task.id){detailSelection=null;renderTasks();return;}
+          detailSelection={id:task.id,scope:latestScope,state:task.state,updated:task.updated_at,value:null,pending:true};
+          if(detailRequest({action_id:task.id,scope:latestScope})===false)detailSelection.pending=false;
+          renderTasks();
+        };
+        item.append(control);
+        if(selected){
+          const details=node('section','task-detail');details.setAttribute('aria-label','Saved activity detail');
+          const value=detailSelection.value;
+          if(detailSelection.pending)details.append(node('p','note','Checking saved activity…'));
+          else if(!value)details.append(node('p','note','Saved details are unavailable in this context.'));
+          else{
+            details.append(node('p','note',`${stateLabel(value.state)} · Read-only saved activity`));
+            details.append(node('p','note','This is not a fresh review or provider check. No action is authorized here.'));
+            details.append(exactPayload(value.arguments));
+            if(value.receipt)details.append(node('p','activity-receipt',value.receipt));
+            if(value.error)details.append(node('p','note',`Recorded error: ${value.error}`));
+            if(value.structured_result_withheld)details.append(node('p','note','Structured result withheld because it exceeds this view’s size limit.'));
+            if(value.result!==null&&value.result!==undefined){
+              const output=node('details','action-result');output.append(node('summary','','Structured result'),node('pre','',JSON.stringify(value.result,null,2)));details.append(output);
+            }
+            details.append(node('code','task-id',`Payload digest: ${value.digest}`));
+          }
+          item.append(details);
+        }
+      }
+      list.append(item);
     }
+  }
+  function readDetail(value){
+    if(!detailSelection||!localReview||!ready||muted||ended||value.action_id!==detailSelection.id||value.scope!==latestScope||value.scope!==detailSelection.scope)return;
+    const payload=value.detail;
+    detailSelection.pending=false;
+    detailSelection.value=payload&&payload.read_only===true&&payload.action_id===value.action_id&&payload.scope===value.scope&&typeof payload.digest==='string'?payload:null;
+    renderTasks();
   }
   function scheduleRefresh(){
     if(!ready||ended||muted||typeof refresh!=='function'||refreshTimer!==null)return;
@@ -377,6 +430,7 @@
     setRefresh(callback){refresh=callback;syncControls();},
     setSend(callback){sendText=callback;syncControls();},
     setReview(callback){reviewRequest=callback;renderReview();},
+    setDetail(callback){detailRequest=callback;renderTasks();},
     setMediaIdle(callback){mediaIdle=callback;syncControls();},
     onMessage(value){
       if(!value||typeof value.type!=='string')return;
@@ -398,6 +452,7 @@
         if(currentReview?.state==='proposed')clearReview();
       }else if(value.type==='local-review'){readReview(value);}
       else if(value.type==='local-review-result'){reviewResult(value);}
+      else if(value.type==='studio-action-detail'){readDetail(value);}
       else if(value.type==='reply'||value.type==='work-result'||value.type==='work-progress'){
         if(value.company?.muted===true){muted=true;clearReview();clearSummary('Session muted.');stopChecks();}
         else if(value.company?.muted===false&&muted){muted=false;}

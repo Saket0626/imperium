@@ -1,5 +1,55 @@
 # Expanding the VANCE integration catalog
 
+## Bounded operation registry and first independent provider
+
+November 25: a metadata-only registry now declares app/provider identity,
+closed operation schema, granted scopes, permission classification and
+receipt contract. Account access/aliases, connection revision, allowed
+operations and the selection boundary remain host-only. The model sees a
+small selected operation schema (or narrowed Calendar plan branch); app,
+account and operation ambiguity returns a focused clarification. Literal
+quoted mail data is not repurposed as an instruction to open another app.
+The catalog itself never grants, dispatches or reconciles work.
+
+The actual serializer benchmark selected one operation from a synthetic
+one-app/four-operation inventory and a 120-app/480-operation inventory:
+both requests were byte-identical at **11,945 bytes**, with one operation
+plus null in the allowed action schema. This is a fixture inventory, not
+120 connected apps or an inference benchmark. The ordinary Google prompt
+is unchanged; the optional Canvas turn is deliberately scoped.
+
+`canvas.courses.list` and `canvas.assignments.list` now have an opt-in
+portable separate GET-only connector, encrypted per-owner grant store,
+shared permission/epoch/revision fences and receipt renderer. Actual signed
+SMS intake and fixture carrier review, actual disposable HTTP and actual
+local Chrome Studio review both reached verified evidence. No course ID
+may be guessed; exact confirmed ID and fresh membership read are required
+for assignments. Disconnect/regrant/expiry clears old Canvas results and
+ordinary-context caches, prevents queued and in-flight publication/replay,
+retains explicit owner memories and independent verified Google grants/
+outcomes. Old normal context is conservatively retired (legacy paraphrases
+lack provider provenance). Existing full-runtime Canvas + native RBM is
+not enabled until the native egress fence is integrated. Live school consent,
+principal verification and protected existing grant remain required.
+
+Use `default_catalog(canvas_enabled=True)` only with configured portable
+Canvas runtime services. The actual config profile is explicit; merely listing
+the provider as a candidate or giving it nominal scopes does not connect it.
+Canvas is fixture-verified, not live owner-connected. Gmail and Calendar have
+historical live evidence; the November 25 refresh needs fresh Google consent.
+See [Canvas workflow and limits](canvas-portable-read.md),
+[Studio](local-voice-lab.md#incremental-exact-speech-local-activity-recovery-and-a-second-provider).
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests;ops'
+& .vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_integration_catalog test_pilot_canvas_provider test_pilot_canvas_connection test_pilot_canvas_workflow test_pilot_canvas_studio
+```
+
+The original scale probe below describes the baseline; further providers must
+pass the same explicit operation, identity, consent, effect and deletion gates.
+Next value: Drive/Docs read workflows without expanding existing consent until
+the owner authorizes it. Do not count catalog entries or fictional integrations.
+
 The portable pilot uses a single provider factory. Production routes
 Gmail and Calendar through the Google connector and shared OAuth grant.
 It already has closed action schemas, permissions, durable execution

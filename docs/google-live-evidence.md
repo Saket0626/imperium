@@ -5,6 +5,15 @@ invoked by the private setup runner. They do not establish the complete live
 SMS → reasoning → authorized action → phone reply path. No placeholder phone
 account or standing runtime grant was created to perform them.
 
+**November 25 reachability update:** the saved protected grant still
+unlocked for the owner-local Studio startup, but an isolated read-only
+attempt to refresh it for the already submitted Bandwidth support thread
+returned `google-reconnect-required`. This is not a successful new read,
+and the prior live checks remain historical evidence. The actual token
+database was not changed by the isolated attempt. The next live owner
+check requires fresh consent with the existing `google-connect` command;
+do not display the saved authorization as a guarantee of reachability.
+
 The [November 22 rehearsal](batch-a-evidence.md#rehearse-authenticated-sms-against-live-calendar-availability)
 also reached live Calendar from an authenticated SMS fixture and matched
 the saved result to Google's response. That run used a read-only Calendar

@@ -77,7 +77,7 @@ def validate_arguments(schema, args):
         raise ProviderError("invalid-action-arguments")
     if not set(schema.get("required", [])) <= set(args):
         raise ProviderError("missing-action-arguments")
-    types = {
+    types: dict[str, type | tuple[type, ...]] = {
         "string": str,
         "object": dict,
         "array": list,
@@ -134,10 +134,32 @@ class Pilot:
         messages=None,
         stable_model_catalog=False,
         model_slot_idle=None,
+        canvas_manager=None,
+        canvas_connector=None,
+        canvas_capabilities=None,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
         self.connector = connector
-        self.capabilities = dict(capabilities or {}) | LOCAL_CAPABILITIES | INTERNAL_READ_CAPABILITIES
+        self.canvas_manager, self.canvas_connector = canvas_manager, canvas_connector
+        self.canvas_capabilities = dict(canvas_capabilities or {})
+        if self.canvas_capabilities:
+            from .canvas_provider import CAPABILITIES as CANVAS_CAPABILITIES
+
+            if (
+                canvas_manager is None
+                or canvas_connector is None
+                or any(
+                    name not in CANVAS_CAPABILITIES or contract != CANVAS_CAPABILITIES[name]
+                    for name, contract in self.canvas_capabilities.items()
+                )
+            ):
+                raise ValueError("invalid-canvas-profile")
+        self.capabilities = (
+            dict(capabilities or {})
+            | self.canvas_capabilities
+            | LOCAL_CAPABILITIES
+            | INTERNAL_READ_CAPABILITIES
+        )
         self.daily_model_calls = daily_model_calls
         self.local_token_store = local_token_store
         self.stable_model_catalog = stable_model_catalog
@@ -157,19 +179,24 @@ class Pilot:
                 recover_google_connection(self.store, self.local_token_store, account_id)
 
     def google_reply_current(self, account_id, db):
-        return privacy.google_reply_current(db, self.local_token_store, account_id)
+        return privacy.google_reply_current(
+            db, self.local_token_store, account_id
+        ) and privacy.canvas_reply_current(db, self.canvas_manager, account_id)
 
     def model_capabilities(self, account_id):
+        # The established Google and ordinary chat prompt never expands to the
+        # entire external catalog. Canvas gets an explicit scoped turn below.
+        capabilities = {key: val for key, val in self.capabilities.items() if not key.startswith("canvas.")}
         if self.local_token_store is not None and (
             self.store.google_connection_change(account_id) is not None
             or not self.local_token_store.status(account_id).get("connected")
         ):
             return {
                 key: value
-                for key, value in self.capabilities.items()
+                for key, value in capabilities.items()
                 if not key.startswith(("gmail.", "calendar."))
             }
-        return self.capabilities
+        return capabilities
 
     def close(self):
         for resource in (self.reasoner, self.sms_adapter, *self.messages.values()):
@@ -187,7 +214,9 @@ class Pilot:
         context = {"capabilities": model_capabilities(revisions.model_capabilities(revision, connected))}
         if self.stable_model_catalog:
             # Match the managed startup prefix, including when an account disconnects.
-            context["catalog_capabilities"] = model_capabilities(self.capabilities)
+            context["catalog_capabilities"] = model_capabilities(
+                {key: val for key, val in self.capabilities.items() if not key.startswith("canvas.")}
+            )
         elif revision:
             context["catalog_capabilities"] = model_capabilities(connected)
         if revision is None and event_id is not None and text is not None and NAME in context["capabilities"]:
@@ -195,6 +224,83 @@ class Pilot:
             if reference is not None:
                 context["calendar_reference"] = reference
         return context
+
+    def sync_canvas_connection(self, account_id):
+        if self.canvas_manager is not None:
+            status = self.canvas_manager.status(account_id)
+            if status.get("reason") in {"pending-connect", "pending-revoke"}:
+                self.canvas_manager.recover(account_id)
+            elif status.get("reason") in {"expired", "owner-epoch-changed"}:
+                self.store.retire_canvas_context(
+                    account_id, status.get("revision"), self.store.canvas_owner_epoch(account_id)
+                )
+
+    def canvas_selection(self, account, text):
+        """Bounded external operation scope; None preserves the normal product path."""
+        if not self.canvas_capabilities or account.get("sms_provider") == "local":
+            return None
+        from .integration_catalog import AccountAccess, SelectionContext, default_catalog
+
+        owner_id = account["id"]
+        status = self.canvas_manager.status(owner_id)
+        bindings: tuple[AccountAccess, ...] = ()
+        if status.get("connected") is True and type(status.get("revision")) is int:
+            bindings = (
+                AccountAccess(
+                    owner_id,
+                    "canvas",
+                    owner_id,
+                    "Connected Canvas account",
+                    ("school canvas account",),
+                    frozenset(status.get("scopes", [])),
+                    frozenset(self.canvas_capabilities),
+                    True,
+                    status["revision"],
+                ),
+            )
+        scope = SelectionContext(owner_id, bindings, frozenset(self.canvas_capabilities))
+        selection = default_catalog(canvas_enabled=True).select(text, scope)
+        return selection if selection.app_id == "canvas" or "Canvas LMS" in selection.choices else None
+
+    def canvas_binding_current(self, account_id, revision):
+        if self.canvas_manager is None or type(revision) is not int:
+            return False
+        grant = self.canvas_manager.load(account_id)
+        return grant is not None and grant.account_id == account_id and grant.revision == revision
+
+    @staticmethod
+    def canvas_selection_reply(selection):
+        if selection.reason == "multiple-apps":
+            return "Which app should I check first: Canvas or the other app you mentioned?"
+        if selection.status == "clarify":
+            return "Would you like me to list your Canvas courses or the assignments for one course?"
+        return "That Canvas read isn't available for the connected account. Review the connection and permissions in settings."
+
+    @staticmethod
+    def canvas_course_ids(text):
+        from .policy import unquoted_instructions
+
+        text = unquoted_instructions(text)
+        prefix = r"\bcourse\s+(?:id\s*)?[:#]?\s*"
+        flags = re.IGNORECASE | re.ASCII
+        if re.search(prefix + r"[0-9]+\s*(?:,|and\b|or\b|/)\s*[0-9]+", text, flags):
+            return ()
+        ids = tuple(dict.fromkeys(re.findall(prefix + r"([1-9][0-9]{0,18})\b(?![./-][0-9])", text, flags)))
+        return ids if all(int(value) <= 2**63 - 1 for value in ids) else ()
+
+    def check_canvas_action(self, selection, account_id, text, action):
+        """Recheck exact selected operation; never derive a course ID from model guesses."""
+        if not isinstance(action, dict) or set(action) != {"name", "arguments"}:
+            raise ProviderError("canvas-proposal-unverified")
+        name, args = action["name"], action["arguments"]
+        if not selection.matches_operation(name, account_id, selection.connection_revision):
+            raise ProviderError("canvas-proposal-unverified")
+        validate_arguments(self.canvas_capabilities[name]["parameters"], args)
+        if name == "canvas.assignments.list":
+            ids = self.canvas_course_ids(text)
+            if len(ids) != 1 or args["course_id"] != ids[0]:
+                raise ProviderError("canvas-course-id-unconfirmed")
+        return name, args
 
     @contextmanager
     def connected(self, account_id):
@@ -211,6 +317,7 @@ class Pilot:
         event = self.sms_adapter(account_id).verify_inbound(request)
         if event is None:
             return "refused"
+        self.sync_canvas_connection(account_id)
         return self.store.receive(account_id, event["receipt"], event["body"])
 
     def ingest_messages(self, account_id, ingress, *, expected_channel=None):
@@ -335,8 +442,11 @@ class Pilot:
 
     def _conversation(self, task):
         self.sync_google_disconnect(task["account_id"])
+        self.sync_canvas_connection(task["account_id"])
         if not self.store.current(task):
             return
+        with self.store.read_db() as db:
+            privacy.require_canvas_reply_current(db, self.canvas_manager, task["account_id"])
         account_id, text = task["account_id"], task["args"]["text"].strip()
         messages_binding = task["args"].get("messages_binding")
         messages = self.messages.get(account_id)
@@ -513,6 +623,8 @@ class Pilot:
                 "Removed that memory and cleared the conversation context. Retained audit records and backups follow their retention policy.",
             )
         revision = revisions.for_turn(self.store, account_id, task["args"]["event_id"])
+        if revision is None and (canvas := self.canvas_selection(account, text)) is not None:
+            return self._canvas_conversation(task, account, text, canvas, messages_current)
         mail_repair = revisions.preproposal_mail_action(
             self, account_id, task["args"]["event_id"], revision, text
         )
@@ -789,6 +901,8 @@ class Pilot:
             question = record_calendar_question(self.store, account, task["args"]["event_id"], action, error)
             return self._reply(task, question or clarification(error, preferences=account["preferences"]))
         name, args = action["name"], action["arguments"]
+        if name.startswith("canvas."):
+            raise ProviderError("canvas-scope-not-selected")
         if name not in self.capabilities:
             raise ProviderError("unknown-capability")
         if name == LATEST_BRIEFING_TOOL:
@@ -861,6 +975,70 @@ class Pilot:
                 raise
             return self._reply(task, contacts.CONFIRMATION_REPLY)
 
+    def _canvas_conversation(self, task, account, text, selection, messages_current):
+        """Use the existing planner/usage/review path with one external read schema."""
+        account_id = account["id"]
+        if selection.status != "selected":
+            return self._reply(task, self.canvas_selection_reply(selection))
+        if selection.operation.name == "canvas.assignments.list" and len(self.canvas_course_ids(text)) != 1:
+            return self._reply(task, "Which Canvas course ID should I use? I can list your courses first.")
+        from .model_readiness import available
+
+        if not available(self.reasoner):
+            return self.store.defer_reasoning(task)
+        if not self.store.reserve_reasoning(account_id, task["id"], self.daily_model_calls):
+            raise ProviderError("reasoning-usage-limit")
+        started = time.monotonic()
+        plan, usage = self.reasoner.respond(
+            history=[{"role": "user", "content": text, "created": task["created"]}],
+            memories=[],
+            **selection.model_context(),
+            now=utc(self.store.clock()),
+            timezone=account["timezone"],
+            wording_profile=effective_profile(account["preferences"], "sms"),
+            channel="sms",
+        )
+        self.store.record_usage(
+            task,
+            "reasoning-tokens",
+            units=usage.get("total_tokens"),
+            unit="token",
+            latency_ms=(time.monotonic() - started) * 1000,
+            outcome="completed",
+        )
+        if not self.store.current(task) or not self.canvas_binding_current(
+            account_id, selection.connection_revision
+        ):
+            raise ProviderError("canvas-connection-changed")
+        if not messages_current():
+            raise ProviderError("text-authority-changed")
+        action = plan.get("action")
+        if action is None:
+            return self._reply(
+                task,
+                "I couldn't prepare the exact Canvas read. Please confirm the course or ask me to list your courses.",
+            )
+        try:
+            name, args = self.check_canvas_action(selection, account_id, text, action)
+        except ProviderError as error:
+            if error.code == "canvas-course-id-unconfirmed":
+                return self._reply(
+                    task, "Please confirm the exact Canvas course ID before I check assignments."
+                )
+            raise
+        if not self.store.propose(
+            task,
+            name,
+            args,
+            self.store.permitted(account_id, name, args),
+            canvas_revision=selection.connection_revision,
+            source_current=lambda: (
+                messages_current() and self.canvas_binding_current(account_id, selection.connection_revision)
+            ),
+            require_review=plan.get("host_context_reduced") is True,
+        ):
+            raise ProviderError("canvas-connection-changed")
+
     def _action_authorized(self, task):
         from .calendar_plan import validate_dispatch
 
@@ -869,6 +1047,11 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
+        if args.get("name", "").startswith("canvas.") and (
+            args["name"] not in self.canvas_capabilities
+            or not self.canvas_binding_current(task["account_id"], args.get("canvas_revision"))
+        ):
+            return False
         approval_binding = task.get("approval_binding")
         if task["approved_until"] is not None and not approval_matches_review(args, approval_binding):
             return False
@@ -908,6 +1091,8 @@ class Pilot:
         validate_mail_destination(name, args)
         if name in LOCAL_CAPABILITIES:
             return self._local_action(task, name, args)
+        if name.startswith("canvas."):
+            return self._canvas_action(task, name, args)
         if self.connector is None:
             raise ProviderError("connection-not-configured")
 
@@ -952,6 +1137,67 @@ class Pilot:
             timezone=account["timezone"],
         )
         self.store.finish(task, "verified", result=evidence.as_dict(), reply=reply)
+
+    def _canvas_action(self, task, name, args):
+        """Read-only connector; preserve exact owner/revision through publication."""
+        account_id = task["account_id"]
+        revision = task["args"]["canvas_revision"]
+        grant = self.canvas_manager.load(account_id) if self.canvas_manager is not None else None
+        if (
+            self.canvas_connector is None
+            or grant is None
+            or grant.revision != revision
+            or grant.epoch != task["epoch"]
+        ):
+            raise ProviderError("canvas-connection-changed")
+        started = time.monotonic()
+        connector = self.canvas_connector(account_id, grant)
+        from .canvas_provider import CanvasConnector
+
+        if not isinstance(connector, CanvasConnector):
+            raise ProviderError("canvas-connector-not-configured")
+        try:
+            evidence = connector.execute(name, args, task["id"], lambda: self._action_authorized(task))
+        finally:
+            connector.close()
+        if (
+            not isinstance(evidence, Evidence)
+            or not evidence.verified
+            or evidence.provider != "canvas"
+            or evidence.operation != name
+            or evidence.data.get("account_id") != account_id
+            or evidence.data.get("connection_revision") != revision
+            or evidence.data.get("account_epoch") != task["epoch"]
+            or evidence.data.get("institution") != grant.origin
+            or evidence.data.get("canvas_user_id") != grant.canvas_user_id
+        ):
+            raise ProviderError("canvas-result-unverified")
+        account = self.store.account(account_id)
+        reply = render_receipt(
+            name,
+            evidence,
+            args,
+            profile=effective_profile(
+                account["preferences"], "voice" if "local_review" in task["args"] else "sms"
+            ),
+            timezone=account["timezone"],
+            allow_fallback=False,
+        )
+        if not reply:
+            raise ProviderError("canvas-result-unverified")
+        with self.store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self.store.current(task, _db=db) or not self.canvas_binding_current(account_id, revision):
+                raise ProviderError("canvas-connection-changed")
+            if not (
+                task["approved_until"] is not None and task["approved_until"] > self.store.clock()
+            ) and not self.store.permitted(account_id, name, args, _db=db):
+                raise ProviderError("permission-missing-or-revoked")
+            if not self.store.finish(task, "verified", result=evidence.as_dict(), reply=reply, _db=db):
+                raise ProviderError("canvas-connection-changed")
+        self.store.record_usage(
+            task, "canvas", units=1, latency_ms=(time.monotonic() - started) * 1000, outcome="verified"
+        )
 
     def _local_action(self, task, name, args):
         if name == "reminder.create":
@@ -1141,6 +1387,7 @@ class Pilot:
 
     def _sms(self, task):
         self.sync_google_disconnect(task["account_id"])
+        self.sync_canvas_connection(task["account_id"])
         if "messages_binding" in task["args"]:
             return self._send_message(task)
         account = self.store.account(task["account_id"])
@@ -1169,7 +1416,9 @@ class Pilot:
             self.store.record_usage(task, "twilio-attempt", units=1, unit="attempt", outcome="requested")
         try:
             adapter = self.sms_adapter(task["account_id"])
-            privacy.require_sms_submission(self.store, self.local_token_store, task)
+            privacy.require_sms_submission(
+                self.store, self.local_token_store, task, canvas_manager=self.canvas_manager
+            )
             receipt = adapter.submit(
                 account=account["provider_account"],
                 sender=account["number"],
@@ -1201,6 +1450,11 @@ class Pilot:
 
         def authorize():
             nonlocal decision
+
+            def check_reply(db):
+                privacy.require_google_reply_current(db, self.local_token_store, task["account_id"])
+                privacy.require_canvas_reply_current(db, self.canvas_manager, task["account_id"])
+
             decision = self.store.prepare_sms(
                 task,
                 source_current=lambda: channel.current(binding),
@@ -1208,9 +1462,7 @@ class Pilot:
                 native_message_id=provider_message_id,
                 imessage_native_required=require_native_receipt,
                 require_rcs_submission=getattr(channel, "require_rcs_submission", False),
-                check_reply=lambda db: privacy.require_google_reply_current(
-                    db, self.local_token_store, task["account_id"]
-                ),
+                check_reply=check_reply,
             )
             return decision["allowed"]
 
@@ -1358,6 +1610,7 @@ class Pilot:
 
     def _run_task(self, task, *, status_only=False):
         try:
+            self.sync_canvas_connection(task["account_id"])
             if status_only and task["kind"] not in {"conversation", "sms"}:
                 raise ProviderError("not-a-status-task")
             if (

@@ -20,6 +20,7 @@ from pathlib import Path
 import secrets
 import socket
 import sqlite3
+import struct
 import threading
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -29,7 +30,15 @@ from .audio import TurnBinding
 from . import contacts
 from .contracts import ProviderError
 from .engine import Pilot
-from .local_speech import LocalSpeechError, MAX_TEXT, PocketSpeech
+from .local_speech import (
+    LocalSpeechError,
+    MAX_SECONDS as MAX_SPEECH_SECONDS,
+    MAX_TEXT,
+    PCM_FRAME_BYTES,
+    SAMPLE_RATE as SPEECH_SAMPLE_RATE,
+    STREAM_PROTOCOL as SPEECH_STREAM_PROTOCOL,
+    PocketSpeech,
+)
 from .studio_state import PROTOCOL as STUDIO_PROTOCOL, snapshot as studio_snapshot
 from .model_readiness import available, guard as model_readiness_guard
 from .presence import _COMPANY_ON, _conversation_reasoner, bind_turn
@@ -183,6 +192,7 @@ class LocalVoiceSession:
         self.listening_context: int | None = None
         self.local_review_enabled = False
         self.pilot.sync_google_disconnect(account_id)
+        self.pilot.sync_canvas_connection(account_id)
         account = self.store.account(account_id)
         self.crew_profile = account["sms_provider"] == "local"
         if (
@@ -644,6 +654,7 @@ class LocalVoiceSession:
                 return None
         started = time.perf_counter()
         self.pilot.sync_google_disconnect(self.account_id)
+        self.pilot.sync_canvas_connection(self.account_id)
         try:
             snapshot = self._read_status(generation, event_id, offer[0], timeout=CONTROL_WRITE_TIMEOUT)
         except sqlite3.OperationalError as error:
@@ -1004,7 +1015,7 @@ class BrowserVoiceLab:
         self.expires = clock() + lifetime
         self.slot = threading.Lock()
         self._launch_claimed = False
-        self.session = None
+        self.session: LocalVoiceSession | None = None
         self.worker = None
         self.recognition = None
         self.recognition_stats = None
@@ -1025,10 +1036,157 @@ class BrowserVoiceLab:
         self.speech_renderer = speech_renderer
         # A separately configured owner connector is required; do not turn the
         # ordinary private/no-provider voice harness into a provider worker.
-        self.local_reviews = bool(local_reviews and pilot.connector is not None)
+        self.local_reviews = bool(
+            local_reviews
+            and (pilot.connector is not None or getattr(pilot, "canvas_connector", None) is not None)
+        )
         self.local_review_worker = None
         self.speech_key = secrets.token_urlsafe(32) if speech_renderer is not None else None
         self.speech_slot = threading.Lock()
+        self.speech_media_lock = threading.Lock()
+        self.speech_media = None
+
+    def _stream_speech(self, connection):
+        """Media-only socket, authorized against the current exact reply.
+
+        A browser socket can only nominate a bounded range of the already
+        selected text. It has no route into conversation, tools or approvals.
+        """
+        from websockets.exceptions import ConnectionClosed
+        from websockets.protocol import State
+
+        stream = getattr(self.speech_renderer, "stream", None)
+        acquired = False
+
+        def error(reason):
+            connection.send(json.dumps({"type": "speech-error", "reason": reason}))
+
+        try:
+            try:
+                raw = connection.recv(timeout=3)
+                if type(raw) is not str or len(raw) > 1024:
+                    raise ValueError
+                auth = json.loads(raw)
+                if (
+                    type(auth) is not dict
+                    or set(auth) != {"type", "protocol", "key", "generation", "start", "end"}
+                    or auth["type"] != "render"
+                    or auth["protocol"] != SPEECH_STREAM_PROTOCOL
+                    or type(auth["key"]) is not str
+                    or not auth["key"].isascii()
+                    or self.speech_key is None
+                    or not secrets.compare_digest(auth["key"], self.speech_key)
+                    or not callable(stream)
+                    or any(type(auth[name]) is not int for name in ("generation", "start", "end"))
+                    or not 0 <= auth["generation"] < 1_000_000_000
+                    or not 0 <= auth["start"] < auth["end"]
+                    or auth["end"] - auth["start"] > MAX_TEXT
+                ):
+                    raise ValueError
+            except (ValueError, TimeoutError):
+                connection.close(1008, "Unauthorized media request")
+                return
+            session = self.session
+            generation, start, end = auth["generation"], auth["start"], auth["end"]
+            if session is None:
+                error("stale")
+                return
+            with session.lock:
+                reply = session.reply
+                if not session.current(generation) or reply is None or end > len(reply):
+                    error("stale")
+                    return
+
+            def current():
+                assert session is not None
+                with self.speech_media_lock:
+                    owned = self.speech_media is connection
+                with session.lock:
+                    return (
+                        owned
+                        and connection.state is State.OPEN
+                        and self.clock() < self.expires
+                        and self.session is session
+                        and session.reply == reply
+                        and session.current(generation)
+                    )
+
+            acquired = self.speech_slot.acquire(blocking=False)
+            if not acquired:
+                error("busy")
+                return
+            with self.speech_media_lock:
+                self.speech_media = connection
+            if not current():
+                error("stale")
+                return
+            connection.send(
+                json.dumps(
+                    {
+                        "type": "speech-start",
+                        "protocol": SPEECH_STREAM_PROTOCOL,
+                        "generation": generation,
+                        "start": start,
+                        "end": end,
+                        "sample_rate": SPEECH_SAMPLE_RATE,
+                        "format": "pcm16le",
+                    }
+                )
+            )
+            count, samples = 0, 0
+            from contextlib import closing
+
+            try:
+                with closing(stream(reply[start:end], current=current)) as chunks:
+                    for chunk in chunks:
+                        if not current():
+                            error("stale")
+                            return
+                        if (
+                            type(chunk) is not bytes
+                            or not 0 < len(chunk) <= PCM_FRAME_BYTES
+                            or len(chunk) % 2
+                        ):
+                            raise LocalSpeechError("invalid-local-pcm-frame")
+                        samples += len(chunk) // 2
+                        if samples > SPEECH_SAMPLE_RATE * MAX_SPEECH_SECONDS:
+                            raise LocalSpeechError("local-pcm-limit")
+                        connection.send(struct.pack("!I", count) + chunk)
+                        count += 1
+                if not current():
+                    error("stale")
+                elif not samples:
+                    error("unavailable")
+                else:
+                    connection.send(json.dumps({"type": "speech-end", "frames": count, "samples": samples}))
+                    # Synthesis is done, but seconds of valid PCM may still
+                    # be queued for playback. Release the renderer while
+                    # retaining the current-scope fence until the browser
+                    # closes the media-only connection on drain or stop.
+                    self.speech_slot.release()
+                    acquired = False
+                    deadline = time.monotonic() + MAX_SPEECH_SECONDS + 5
+                    while connection.state is State.OPEN:
+                        if not current() or time.monotonic() >= deadline:
+                            error("stale")
+                            break
+                        try:
+                            connection.recv(timeout=0.1)
+                        except TimeoutError:
+                            continue
+                        # No second inbound message exists in this protocol.
+                        connection.close(1008, "Unexpected media command")
+                        break
+            except LocalSpeechError:
+                error("unavailable" if current() else "stale")
+        except ConnectionClosed:
+            pass
+        finally:
+            with self.speech_media_lock:
+                if self.speech_media is connection:
+                    self.speech_media = None
+            if acquired:
+                self.speech_slot.release()
 
     def _speech_request(self, connection, request):
         # The URL contains offsets only, never the text, shared session token,
@@ -1067,6 +1225,7 @@ class BrowserVoiceLab:
                 return connection.respond(HTTPStatus.CONFLICT, "Reply changed")
 
         def current():
+            assert session is not None
             with session.lock:
                 return (
                     self.clock() < self.expires
@@ -1103,7 +1262,10 @@ class BrowserVoiceLab:
         if host != f"127.0.0.1:{self.port}" or self.clock() >= self.expires:
             return connection.respond(HTTPStatus.FORBIDDEN, "Unavailable")
         if request.headers.get("Upgrade", "").lower() == "websocket":
-            if request.path != "/session" or request.headers.get("Origin") != self.origin:
+            paths = {"/session"}
+            if callable(getattr(self.speech_renderer, "stream", None)):
+                paths.add("/speech-stream")
+            if request.path not in paths or request.headers.get("Origin") != self.origin:
                 return connection.respond(HTTPStatus.FORBIDDEN, "Unavailable")
             return None
         if urlsplit(request.path).path == "/speech":
@@ -1114,6 +1276,8 @@ class BrowserVoiceLab:
             "/capture.js": ("capture.js", "text/javascript; charset=utf-8"),
             "/studio.css": ("studio.css", "text/css; charset=utf-8"),
             "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
+            "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
+            "/speech-worklet.js": ("speech-worklet.js", "text/javascript; charset=utf-8"),
             "/assets/assistant-workspace.jpg": ("assets/assistant-workspace.jpg", "image/jpeg"),
             "/assets/sound-study.jpg": ("assets/sound-study.jpg", "image/jpeg"),
             "/assets/rhythm-study.jpg": ("assets/rhythm-study.jpg", "image/jpeg"),
@@ -1140,6 +1304,9 @@ class BrowserVoiceLab:
         return response
 
     def handle(self, connection):
+        if connection.request.path == "/speech-stream":
+            self._stream_speech(connection)
+            return
         from websockets.exceptions import ConnectionClosed
         from websockets.protocol import State
 
@@ -1984,6 +2151,11 @@ class BrowserVoiceLab:
                     **({"priority_pending": priority_id} if priority_id != saved_priority else {}),
                     **({"local_speech_key": self.speech_key} if self.speech_renderer is not None else {}),
                     **(
+                        {"local_speech_stream": SPEECH_STREAM_PROTOCOL}
+                        if callable(getattr(self.speech_renderer, "stream", None))
+                        else {}
+                    ),
+                    **(
                         {
                             "studio": studio_snapshot(
                                 session, external_execution=session.local_review_enabled
@@ -2146,6 +2318,33 @@ class BrowserVoiceLab:
                             "studio": studio_snapshot(
                                 session, external_execution=session.local_review_enabled
                             ),
+                        }
+                    )
+                elif kind == "studio-action-detail" and studio and session.local_review_enabled:
+                    from . import studio_activity
+
+                    action_id, scope = value.get("action_id"), value.get("scope")
+                    if (
+                        set(value) != {"type", "action_id", "scope"}
+                        or type(action_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{32}", action_id)
+                        or type(scope) is not int
+                        or scope < 0
+                    ):
+                        continue
+                    detail = None
+                    try:
+                        if scope == session.context_generation():
+                            studio_activity.recover(self.pilot, self.account_id, action_id=action_id)
+                            detail = studio_activity.detail(session, action_id, scope)
+                    except (sqlite3.Error, ProviderError, OSError):
+                        pass
+                    send(
+                        {
+                            "type": "studio-action-detail",
+                            "action_id": action_id,
+                            "scope": scope,
+                            "detail": detail,
                         }
                     )
                 elif (
@@ -2746,7 +2945,7 @@ def main(argv=None):
     parser.add_argument(
         "--owner-local-review",
         action="store_true",
-        help="Explicitly enable exact local review for a configured, protected Google owner account; no carrier worker",
+        help="Explicitly enable exact local review for a configured owner with protected provider authorization; no carrier worker",
     )
     parser.add_argument("--stop-file", type=Path)
     parser.add_argument(
@@ -2798,13 +2997,17 @@ def main(argv=None):
     daily_calls = 0 if args.no_model else int(reasoning.get("daily_call_limit", 0))
     if args.owner_local_review:
         from .studio_owner import build_owner_pilot
+        from . import studio_activity
 
         try:
             pilot = build_owner_pilot(config, store, reasoner, args.account, daily_model_calls=daily_calls)
         except (ValueError, ProviderError, OSError):
             parser.error(
-                "Explicit owner review requires an enabled/provisioned owner and saved protected Google authorization"
+                "Explicit owner review requires an enabled/provisioned owner and saved protected provider authorization"
             )
+        # Journal recovery only: it never submits, retries, or contacts a provider.
+        with suppress(sqlite3.Error, ProviderError, OSError):
+            studio_activity.recover(pilot, args.account)
     else:
         # Never config.build(): no provider credentials, external executor, or carrier worker by default.
         pilot = Pilot(

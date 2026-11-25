@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
 from pathlib import Path
+import struct
 from tempfile import TemporaryDirectory
 import threading
 import unittest
@@ -71,6 +72,55 @@ class PocketTests(unittest.TestCase):
             with self.assertRaises(LocalSpeechError):
                 renderer.render("x" * 181, current=lambda: True)
         self.assertEqual(len(requests), 1)
+
+    def test_terminal_framing_and_truncated_stream(self):
+        exact = wav()
+        placeholder = bytearray(exact)
+        struct.pack_into("<I", placeholder, 4, 0xFFFFFFFF)
+        struct.pack_into("<I", placeholder, 40, 0xFFFFFFFF)
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+            mode = "chunked"
+
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Connection", "close")
+                if self.mode.startswith("chunked"):
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.end_headers()
+                    payload = bytes(placeholder if self.mode == "chunked" else placeholder[:100])
+                    self.wfile.write(f"{len(payload):x}\r\n".encode() + payload + b"\r\n")
+                    if self.mode == "chunked":
+                        self.wfile.write(b"0\r\n\r\n")
+                else:
+                    if self.mode == "content-length-truncated":
+                        self.send_header("Content-Length", str(len(exact)))
+                    self.end_headers()
+                    self.wfile.write(bytes(placeholder) if self.mode == "unframed" else exact[:100])
+                self.close_connection = True
+
+        with loopback(Handler) as port:
+            renderer = PocketSpeech(port)
+            self.assertEqual(b"".join(renderer.stream("Ready.", current=lambda: True)), exact[44:])
+            for mode in ("chunked-truncated", "content-length-truncated", "close-truncated", "unframed"):
+                Handler.mode = mode
+                pcm = bytearray()
+                with self.subTest(mode=mode), self.assertRaises(LocalSpeechError):
+                    for frame in renderer.stream("Ready.", current=lambda: True):
+                        pcm.extend(frame)
+                if mode == "unframed":
+                    self.assertEqual(pcm, b"")
+                else:
+                    self.assertGreater(len(pcm), 0)
+                # Error path releases both the reader slot and transport.
+                self.assertTrue(renderer._reader_slot.acquire(timeout=1))
+                renderer._reader_slot.release()
 
 
 class Reasoner:

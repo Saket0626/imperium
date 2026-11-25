@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS google_disconnects (
  account_id TEXT PRIMARY KEY REFERENCES accounts(id), revision INTEGER NOT NULL,
  cached_reads_cleared INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS canvas_connections (
+ account_id TEXT PRIMARY KEY REFERENCES accounts(id), revision INTEGER NOT NULL,
+ epoch INTEGER NOT NULL, event TEXT NOT NULL CHECK(event IN ('connected','revoked','retired'))
+);
 """
 
 # The existing cached_reads_cleared integer stores the cleanup version.
@@ -442,7 +446,36 @@ def require_google_reply_current(db, tokens, account_id):
         raise ProviderError("google-reply-pending", retryable=True)
 
 
-def reserved_sms_retired(db, store, tokens, task):
+def canvas_reply_current(db, manager, account_id):
+    """Fence stale and staged grants before connected text leaves the journal."""
+    saved = db.execute(
+        "SELECT c.revision,c.event,c.epoch,a.epoch AS live_epoch FROM canvas_connections c "
+        "JOIN accounts a ON a.id=c.account_id WHERE c.account_id=?",
+        (account_id,),
+    ).fetchone()
+    try:
+        if manager is None:
+            return saved is None or saved["event"] in {"revoked", "retired"}
+        status = manager.status(account_id)
+        if saved is None:
+            return status.get("revision") == 0 and status.get("connected") is False
+        if status.get("revision") != saved["revision"]:
+            return False
+        if saved["event"] in {"revoked", "retired"}:
+            return status.get("connected") is False
+        return (
+            status.get("connected") is True and status.get("epoch") == saved["epoch"] == saved["live_epoch"]
+        )
+    except (ProviderError, sqlite3.Error, OSError, ValueError, TypeError):
+        return False
+
+
+def require_canvas_reply_current(db, manager, account_id):
+    if not canvas_reply_current(db, manager, account_id):
+        raise ProviderError("canvas-reply-pending", retryable=True)
+
+
+def reserved_sms_retired(db, store, tokens, task, *, canvas_manager=None):
     """Recheck contact and work state in the transaction for a reserved text."""
     from .policy import contact_decision
     from .presence import current_db
@@ -478,6 +511,7 @@ def reserved_sms_retired(db, store, tokens, task):
     if not decision["allowed"]:
         raise ProviderError("contact-policy-changed")
     require_google_reply_current(db, tokens, task["account_id"])
+    require_canvas_reply_current(db, canvas_manager, task["account_id"])
     if problem := store.review_notice_problem(db, task, row["sms_review_action"]):
         raise ProviderError(problem, retryable=problem == "review-held-for-correction")
     if not store.work_notice_current(db, task):
@@ -489,14 +523,14 @@ def reserved_sms_retired(db, store, tokens, task):
     return None
 
 
-def require_sms_submission(store, tokens, task, *, bandwidth_request=False):
+def require_sms_submission(store, tokens, task, *, bandwidth_request=False, canvas_manager=None):
     """Recheck an already reserved SMS before giving its payload to a transport."""
     try:
         with store.db(timeout=0.5) as db:
             db.execute("BEGIN IMMEDIATE")
             if not store.current(task, _db=db):
                 raise ProviderError("contact-revoked")
-            retired = reserved_sms_retired(db, store, tokens, task)
+            retired = reserved_sms_retired(db, store, tokens, task, canvas_manager=canvas_manager)
             if bandwidth_request and not retired and not store.authorize_bandwidth_request(db, task):
                 retired = "bandwidth-pacing-deferred"
     except sqlite3.OperationalError:
@@ -635,6 +669,70 @@ def disconnect_in_db(store, db, account_id):
         for lead_id in imported:
             db.execute("DELETE FROM lead_actions WHERE account_id=? AND lead_id=?", (account_id, lead_id))
             db.execute("DELETE FROM lead_records WHERE account_id=? AND id=?", (account_id, lead_id))
+    if _table(db, "local_voice_sessions"):
+        db.execute("UPDATE local_voice_sessions SET expires=0 WHERE account_id=?", (account_id,))
+        db.execute("UPDATE local_voice_turns SET reply=NULL WHERE account_id=?", (account_id,))
+    if _table(db, "voice_sessions"):
+        db.execute("UPDATE voice_sessions SET expires=0 WHERE account_id=?", (account_id,))
+        db.execute("UPDATE voice_bridge_turns SET reply=NULL WHERE account_id=?", (account_id,))
+
+
+def clear_canvas_context(db, account_id):
+    """Retire Canvas working copies and fence old ordinary-context outputs.
+
+    The account epoch is advanced by the caller first. Google grants and
+    independently verified Google outcome rows remain intact; ordinary
+    conversation copies are retired because older paraphrases lack provenance.
+    """
+    from .calendar_plan import clear_handoff_questions
+
+    db.execute("PRAGMA secure_delete=ON")
+    clear_handoff_questions(db, account_id)
+    db.execute(
+        "DELETE FROM messages WHERE account_id=? AND NOT EXISTS(SELECT 1 FROM company_turns c "
+        "WHERE c.account_id=messages.account_id AND c.event_id=messages.event_id)",
+        (account_id,),
+    )
+    db.execute(
+        "DELETE FROM memories WHERE account_id=? AND (source='canvas' OR source LIKE 'canvas:%')",
+        (account_id,),
+    )
+    db.execute(
+        "DELETE FROM owner_action_links WHERE account_id=? AND action_id IN (SELECT id FROM tasks "
+        "WHERE account_id=? AND kind='action' AND json_extract(args,'$.name') LIKE 'canvas.%')",
+        (account_id, account_id),
+    )
+    db.execute("DELETE FROM revision_focus WHERE account_id=?", (account_id,))
+    db.execute(
+        "UPDATE action_revisions SET state='context-cleared' WHERE account_id=? AND state!='replacement-proposed'",
+        (account_id,),
+    )
+    db.execute(
+        "UPDATE tasks SET state=CASE WHEN stage='issuing' AND rcs_submit_phase IS NOT 'reserved' "
+        "THEN 'uncertain' ELSE 'cancelled' END,approved_until=NULL,lease=NULL,error='canvas-context-changed' "
+        "WHERE account_id=? AND state IN ('proposed','waiting','running')",
+        (account_id,),
+    )
+    # Canvas has no mutation journal to preserve: discard retired result data,
+    # course IDs and fingerprints. Retain operation/state/attempt metadata only.
+    db.execute(
+        "UPDATE tasks SET result=NULL,action_digest=NULL,args=json_remove(args,'$.arguments') "
+        "WHERE account_id=? AND kind='action' AND json_extract(args,'$.name') LIKE 'canvas.%'",
+        (account_id,),
+    )
+    db.execute(
+        """WITH retired(id) AS MATERIALIZED (
+        SELECT t.id FROM tasks t JOIN accounts a ON a.id=t.account_id
+        WHERE t.account_id=:account AND t.epoch<a.epoch AND
+        (t.kind='action' AND json_extract(t.args,'$.name') LIKE 'canvas.%'
+         OR t.kind='conversation' AND NOT EXISTS(SELECT 1 FROM company_turns c
+            WHERE c.account_id=t.account_id AND c.event_id IN(t.id,json_extract(t.args,'$.event_id')))))
+        UPDATE tasks SET args=CASE WHEN kind='sms' THEN json_remove(args,'$.body','$.read_receipt_digest') ELSE args END,
+        result=CASE WHEN kind='conversation' THEN json_remove(result,'$.reply') ELSE result END
+        WHERE account_id=:account AND (kind='conversation' AND id IN(SELECT id FROM retired)
+          OR kind='sms' AND parent IN(SELECT id FROM retired))""",
+        {"account": account_id},
+    )
     if _table(db, "local_voice_sessions"):
         db.execute("UPDATE local_voice_sessions SET expires=0 WHERE account_id=?", (account_id,))
         db.execute("UPDATE local_voice_turns SET reply=NULL WHERE account_id=?", (account_id,))

@@ -118,6 +118,27 @@ class StudioLauncherTests(unittest.TestCase):
         self.assertEqual(config["reasoning"]["endpoint"], "http://127.0.0.1:12345/v1/chat/completions")
         self.assertEqual(config["reasoning"]["api_key_env"], studio.KEY_ENV)
 
+    def test_vulkan_is_explicit_pinned_and_cpu_default_is_unchanged(self):
+        from imperium.pilot.model_runtime import read_model_runtime
+
+        self.assertEqual(studio.parser().parse_args([]).device, "cpu")
+        self.assertEqual(studio.parser().parse_args(["--device", "vulkan"]).device, "vulkan")
+        cpu = studio.model_configuration(Path("C:/private/model"), 12345, 6, 4096)
+        gpu = studio.model_configuration(Path("C:/private/model"), 12345, 6, 4096, "vulkan")
+        self.assertEqual(cpu["reasoning"]["local_runtime"]["executable"], str(studio.LLAMA))
+        self.assertNotIn("vulkan", cpu["reasoning"]["local_runtime"])
+        spec = read_model_runtime(gpu)
+        self.assertEqual(spec["executable"], str(studio.LLAMA_VULKAN))
+        self.assertEqual(spec["model_file"], str(studio.QWEN))
+        self.assertEqual(spec["model_sha256"], studio.QWEN_HASH)
+        self.assertEqual(spec["executable_sha256"], studio.LLAMA_HASH)
+        self.assertEqual(
+            spec["vulkan"], {"device": "Vulkan0", "layers": 99, "backend_sha256": studio.VULKAN_BACKEND_HASH}
+        )
+        self.assertEqual(spec["context_size"], 4096)
+        with self.assertRaisesRegex(studio.StudioError, "unsupported-local-studio-device"):
+            studio.model_configuration(Path("C:/private/model"), 12345, 6, 4096, "other")
+
     def test_owner_review_requires_explicit_owner_and_filters_credentials(self):
         with TemporaryDirectory() as raw, ExitStack() as guards:
             directory = Path(raw).resolve()
@@ -169,6 +190,45 @@ class StudioLauncherTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaisesRegex(studio.StudioError, "invalid-google-key-reference"):
+                studio.owner_review_settings(args, state, inherited=source)
+
+    def test_canvas_owner_review_key_is_independent_and_voice_only(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            config = root / "owner.json"
+            state = root / "state"
+            key = "VANCE_CANVAS_ENCRYPTION_KEY"
+            profile = {"enabled": True, "operations": ["canvas.courses.list"], "encryption_key_env": key}
+            config.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "state_directory": "state",
+                        "canvas": profile,
+                        "hume": {"api_key_env": "HUME_KEY"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            args = studio.parser().parse_args(
+                ["--owner-config", str(config), "--owner-account", "owner", "--owner-local-review"]
+            )
+            source = {
+                key: "protected-canvas-fixture",
+                "VANCE_GOOGLE_ENCRYPTION_KEY": "unrelated",
+                "HUME_KEY": "unrelated",
+            }
+            settings, environment = studio.owner_review_settings(args, state, inherited=source)
+            self.assertEqual(settings, {"canvas": profile})
+            self.assertEqual(environment, {key: "protected-canvas-fixture"})
+            self.assertNotIn(key, studio.isolated_environment(inherited=source))
+            with self.assertRaisesRegex(studio.StudioError, "canvas-key-unavailable"):
+                studio.owner_review_settings(args, state, inherited={})
+            profile["encryption_key_env"] = "VANCE_GOOGLE_ENCRYPTION_KEY"
+            config.write_text(
+                json.dumps({"version": 1, "state_directory": "state", "canvas": profile}), encoding="utf-8"
+            )
+            with self.assertRaisesRegex(studio.StudioError, "invalid-canvas-key-reference"):
                 studio.owner_review_settings(args, state, inherited=source)
 
     def test_offline_pocket_config_and_pinned_assets(self):

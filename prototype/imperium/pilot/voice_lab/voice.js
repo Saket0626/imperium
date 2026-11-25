@@ -7,7 +7,7 @@ let presentedReply=null;
 let stream=null, audio=null, node=null, transcribing=false, voicedMs=0, silenceMs=0, hadSpeech=false;
 let preroll=[], turnStart=0, endSpeech=0, lastVoice=0, samples=[], sample=null, voices=[];
 let preferredVoice=null,confirmedVoice=null;
-let neuralKey=null,neuralPending=null,neuralPlayback=null;
+let neuralKey=null,neuralPending=null,neuralPlayback=null,neuralStream=null,neuralStreaming=false;
 let studioLocalReview=false,studioActionId=null;
 let captureId=null, extraSilence=0, explicitPatience=false, savedPatience=null;
 let wireCapture=null,finishing=false,micEpoch=0,micStarting=false,awaitingTranscript=null,submittedRequest=null;
@@ -40,6 +40,7 @@ function newSample(currentGeneration){
     submit_to_turn_ms:elapsed(now,timing?.sentAt),received_reply_ms:null,turn_to_reply_ms:null,playback_request_to_reply_ms:null,
     reply_to_synthesis_request_ms:null,synthesis_start_ms:null,synthesis_request_to_start_event_ms:null,
     synthesis_start_to_first_word_event_ms:null,synthesis_request_to_end_event_ms:null,
+    stream_first_rendered_signal_ms:null,stream_underrun_ms:null,
     first_intelligible_audio_ms:null,acoustic_stop_ms:null};
   stageTimes(value,timing?.asr,['asr_feed_ms','asr_feed_calls','asr_flush_ms']);
   sampleClocks.set(value,{origin,turnAt:now,playbackAt:null,replyAt:null,requestedAt:null,startedAt:null,cancelledAt:null,cancelEvent:false});return value;
@@ -96,7 +97,7 @@ function send(value){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(va
 function entry(who,text){const p=document.createElement('div');p.className=`entry ${who==='You'?'owner':''}`;p.textContent=`${who}: ${text}`;el('thread').append(p);p.scrollIntoView({block:'nearest'});return p;}
 function metrics(){el('metrics').textContent=JSON.stringify(samples,null,2);}
 function replyIsPlaying(){
-  if(neuralPending||neuralPlayback)return true;
+  if(neuralPending||neuralPlayback||neuralStream)return true;
   const clock=sample&&sampleClocks.get(sample);
   return !!clock&&clock.requestedAt!==null&&clock.cancelledAt===null&&sample.synthesis_request_to_end_event_ms===null;
 }
@@ -244,6 +245,7 @@ function submitText(text,review=null){
   if(!crewContactCurrent())return;
   if(/^(priority mute|human channel)[.! ]*$/i.test(text)){requestPriorityMute(review);return;}
   if(!connected||!text||browserMute||priorityPending!==null)return;
+  prepareNeuralStream();
   clearTranscriptReview();
   clearWorkProgress();
   // Retire unfinished microphone setup before admitting the typed turn.
@@ -320,7 +322,11 @@ function releaseNeural(object){
   object.audio.pause();object.audio.removeAttribute('src');object.audio.load();
   URL.revokeObjectURL(object.url);
 }
+function prepareNeuralStream(){
+  if(neuralStreaming&&el('neural').checked&&el('speak').checked)window.VancePcmSpeech?.prepare();
+}
 function stopNeuralSpeech(){
+  const streaming=neuralStream;neuralStream=null;streaming?.stop();
   const pendingRequest=neuralPending;neuralPending=null;
   pendingRequest?.abort();
   const playing=neuralPlayback;neuralPlayback=null;releaseNeural(playing);
@@ -395,7 +401,38 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
     utterance.onerror=()=>{if(epoch!==playEpoch){cancelledEvent();return;}stopSpeaking();status('Local speech stopped. The reply is available as text.');};
     markRequested();speechSynthesis.speak(utterance);
   }
-  async function playNeural(chunk){
+  function playNeural(chunk){
+    // Preserve the existing speed/accent/pronunciation delivery paths. The
+    // incremental worklet has an exact 24 kHz clock and does not alter speed.
+    const streaming=neuralStreaming&&(voiceSettings.speed||1)===1&&delivery.speed_factor!==.9&&window.VancePcmSpeech?.ready();
+    if(!streaming){playBufferedNeural(chunk);return;}
+    const begin=chunk.boundaries[0],end=chunk.boundaries.at(-1),turn=generation;
+    const live=()=>epoch===playEpoch&&turn===generation&&connected&&crewContactCurrent();
+    let started=false,object;
+    markRequested();
+    object=window.VancePcmSpeech.start({key:neuralKey,generation:turn,start:begin,end,live,
+      onStart:()=>{if(live()){started=true;markStarted();}},
+      onSignal:()=>{if(live()&&clock&&turnSample.stream_first_rendered_signal_ms===null){turnSample.stream_first_rendered_signal_ms=elapsed(performance.now(),clock.origin);metrics();}},
+      onDone:underrun=>{
+        if(neuralStream!==object||!live())return;
+        neuralStream=null;
+        if(!started){stopSpeaking();return;}
+        if(clock){turnSample.stream_underrun_ms=(turnSample.stream_underrun_ms??0)+underrun;
+          if(bounded.length===0)turnSample.synthesis_request_to_end_event_ms=elapsed(performance.now(),clock.requestedAt);metrics();}
+        // The exact whole range was drained; partial audio never implies
+        // a specific character or word boundary in the saved conversation.
+        heard=end;acknowledge();next();
+      },
+      onFailure:mayFallback=>{
+        if(neuralStream!==object||!live())return;
+        neuralStream=null;
+        if(!started&&mayFallback&&voice){playInstalled(chunk);return;}
+        stopSpeaking();status('Expressive speech stopped. The reply is available as text.');
+      },
+    });
+    if(object)neuralStream=object;else if(live())playBufferedNeural(chunk);
+  }
+  async function playBufferedNeural(chunk){
     const begin=chunk.boundaries[0],end=chunk.boundaries.at(-1),turn=generation;
     const controller=new AbortController();
     neuralPending=controller;
@@ -474,6 +511,7 @@ async function shutdownMic(){
 }
 async function microphone(){
   if(!crewContactCurrent()||!connected||!recognitionAvailable||companyMuted)return;
+  prepareNeuralStream();
   if(micStarting){await shutdownMic();return;}
   if(stream){if(transcribing)releaseCapture(true);else if(!finishing)await shutdownMic();return;}
   if(pending||replyIsPlaying()||speechSynthesis.speaking)stopSpeaking(true,false,{nextTurn:true});
@@ -545,6 +583,10 @@ window.VanceStudio?.setReview?.(value=>{
   send({type:'local-review-'+value.operation,action_id:value.action_id,digest:value.digest});
   return true;
 });
+window.VanceStudio?.setDetail?.(value=>{
+  if(!studioLocalReview||!connected||closed||!value||typeof value.action_id!=='string'||!/^[a-f0-9]{32}$/.test(value.action_id)||!Number.isSafeInteger(value.scope)||value.scope<0)return false;
+  send({type:'studio-action-detail',action_id:value.action_id,scope:value.scope});return true;
+});
 window.VanceStudio?.setMediaIdle?.(()=>!pending&&!stream&&!micStarting&&!transcribing&&!finishing&&!awaitingTranscript&&!replyIsPlaying());
 function clearPrivateMedia(notify=false){
   stopSpeaking(notify);shutdownMic();clearActivity();suspendSpeech();clearTranscriptReview();
@@ -584,6 +626,7 @@ ws.onmessage=({data})=>{
   if(!crewContactCurrent())return;
   const value=JSON.parse(data);
   if(value.type==='studio-state'){if(connected)studioMessage(value);return;}
+  if(value.type==='studio-action-detail'){if(connected&&studioLocalReview&&Number.isSafeInteger(value.scope)&&value.scope>=companyScope)studioMessage(value);return;}
   if(value.type==='local-review'){
     if(connected&&studioLocalReview&&value.generation===generation&&value.action_id===studioActionId)studioMessage(value);
     return;
@@ -632,6 +675,7 @@ ws.onmessage=({data})=>{
     connected=true;
     studioLocalReview=value.local_review===true;
     neuralKey=typeof value.local_speech_key==='string'?value.local_speech_key:null;
+    neuralStreaming=!!neuralKey&&value.local_speech_stream==='vance-local-pcm-v1'&&value.local_speech_stream===window.VancePcmSpeech?.protocol;
     el('neural-option').hidden=!neuralKey;
     el('neural').checked=!!neuralKey;
     if(neuralKey){el('speak').disabled=false;el('speak').checked=speechRequested;}
@@ -788,7 +832,7 @@ ws.onmessage=({data})=>{
 function retireSession(notify=false,message='Private session ended. Open a new private session to continue.'){
   if(closed)return;
   closed=true;stopSpeaking(notify);connected=false;recognitionAvailable=false;shutdownMic();suspendSpeech();
-  studioMessage({type:'connection-ended'});studioLocalReview=false;studioActionId=null;token='';neuralKey=null;stopNeuralSpeech();reply='';presentedReply=null;heard=0;sample=null;samples=[];availability=null;clearActivity();clearTranscriptReview();metrics();companyPreference(null);
+  studioMessage({type:'connection-ended'});studioLocalReview=false;studioActionId=null;token='';neuralKey=null;neuralStreaming=false;stopNeuralSpeech();window.VancePcmSpeech?.shutdown();reply='';presentedReply=null;heard=0;sample=null;samples=[];availability=null;clearActivity();clearTranscriptReview();metrics();companyPreference(null);
   el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
   for(const id of ['send','mic','stop','text','voice','speak-work','export','priority','leave'])el(id).disabled=true;
   status(message);
@@ -818,9 +862,9 @@ el('patience').oninput=()=>{explicitPatience=true;extraSilence=0;invalidateEnd()
 el('barge').onchange=()=>{if(!el('barge').checked&&wireCapture?.watch)shutdownMic();else beginWatch();};
 el('priority').onclick=()=>requestPriorityMute();
 function disableWorkSpeech(){if(workProgressTarget)workProgressTarget.eligible=false;stopWorkSpeech();}
-el('speak').onchange=()=>{speechRequested=el('speak').checked;if(!speechRequested)disableWorkSpeech();};
+el('speak').onchange=()=>{speechRequested=el('speak').checked;if(!speechRequested){if(replyIsPlaying())stopSpeaking();disableWorkSpeech();}else prepareNeuralStream();};
 el('speak-work').onchange=()=>{if(!el('speak-work').checked)disableWorkSpeech();};
-el('neural').onchange=()=>{if(replyIsPlaying())stopSpeaking();el('speak').disabled=closed||companyMuted||(!voices.length&&!(neuralKey&&el('neural').checked));};
+el('neural').onchange=()=>{if(replyIsPlaying())stopSpeaking();el('speak').disabled=closed||companyMuted||(!voices.length&&!(neuralKey&&el('neural').checked));prepareNeuralStream();};
 el('voice').onchange=()=>{const voice=voices.find(v=>v.voiceURI===el('voice').value);if(voice&&connected)send({type:'voice-select',voice_id:voice.voiceURI,language:voice.lang});};
 el('leave').onclick=()=>{retireSession(true);ws.close();};
 window.addEventListener('pagehide',()=>{retireSession();ws.close();});

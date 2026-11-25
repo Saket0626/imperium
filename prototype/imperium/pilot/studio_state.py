@@ -8,6 +8,7 @@ import sqlite3
 
 from .contracts import ProviderError
 from .presence import current_db
+from .privacy import blocked
 from .profiles import effective_profile, validate_communication
 from .store import utc
 
@@ -34,6 +35,22 @@ def _connection(session, account, publication_pending):
         "state": "connected",
         "reason": "Saved authorization; provider reachability was not checked.",
     }
+
+
+def _canvas_connection(session):
+    manager = getattr(session.pilot, "canvas_manager", None)
+    if manager is None or session.crew_profile:
+        return None
+    try:
+        status = manager.status(session.account_id)
+    except (ProviderError, OSError, sqlite3.Error):
+        return {"state": "unavailable", "reason": "Saved Canvas authorization is unavailable."}
+    if status.get("connected") is True:
+        return {
+            "state": "connected",
+            "reason": "Saved Canvas read authorization; provider reachability was not checked.",
+        }
+    return {"state": "disconnected", "reason": "No usable saved Canvas read authorization."}
 
 
 def _context_generation(db, account_id):
@@ -69,6 +86,7 @@ def snapshot(session, *, external_execution=False):
             # project orphaned or former-company tasks into the current space.
             rows = db.execute(
                 "SELECT t.id,t.state,t.stage,t.created,json_extract(t.args,'$.name') AS operation,"
+                "json_type(t.args,'$.local_review')='object' AS local_review,"
                 "l.event_id,COALESCE((SELECT MAX(a.created) FROM activity a "
                 "WHERE a.account_id=t.account_id AND a.task_id=t.id),t.created) AS updated "
                 "FROM tasks t JOIN owner_action_links l "
@@ -79,7 +97,11 @@ def snapshot(session, *, external_execution=False):
             ).fetchall()
             tasks, seen = [], set()
             for row in rows:
-                if row["id"] in seen or not current_db(db, session.account_id, row["event_id"]):
+                if (
+                    row["id"] in seen
+                    or blocked(db, session.account_id, row["id"])
+                    or not current_db(db, session.account_id, row["event_id"])
+                ):
                     continue
                 operation = row["operation"]
                 if not isinstance(operation, str) or not _OPERATION.fullmatch(operation):
@@ -94,11 +116,18 @@ def snapshot(session, *, external_execution=False):
                         "created_at": utc(row["created"]),
                         "updated_at": utc(row["updated"]),
                         "approval_required": row["state"] == "proposed",
+                        "details_available": bool(external_execution and row["local_review"]),
                     }
                 )
                 if len(tasks) == _TASK_LIMIT:
                     break
         kind = "local" if session.crew_profile else account["sms_provider"]
+        connection_info = _connection(session, account, publication)
+        canvas_info = _canvas_connection(session)
+        for task in tasks:
+            provider_info = canvas_info if task["operation"].startswith("canvas.") else connection_info
+            if provider_info is None or provider_info["state"] != "connected":
+                task["details_available"] = False
         # A local owner lab may read an existing route mapping, but no handset
         # delivery is implied and it may not have an available channel adapter.
         status = {
@@ -111,7 +140,8 @@ def snapshot(session, *, external_execution=False):
             "time_zone": account["timezone"],
             "wording_profile": effective_profile(preferences, "voice"),
             "voice": voice,
-            "google": _connection(session, account, publication),
+            "google": connection_info,
+            **({"canvas": canvas_info} if canvas_info is not None else {}),
             "channel": {
                 "kind": kind,
                 "bound": bool(account["provisioned"]) and not session.crew_profile,

@@ -37,6 +37,7 @@ _REVIEW_FIELDS = {
     "calendar.list": {"calendar_id": "Calendar", "time_min": "From", "time_max": "Until"},
     "calendar.create": _CALENDAR_EVENT_FIELDS,
     "calendar.update": {**_CALENDAR_EVENT_FIELDS, "event_id": "Event ID", "etag": "Event version"},
+    "canvas.assignments.list": {"course_id": "Canvas course ID"},
 }
 
 
@@ -518,6 +519,95 @@ def _calendar_write(capability, data, args, evidence, zone, profile, *, spoken_s
     return reply if spoken_status else reply + " Confirmed in Google Calendar."
 
 
+def _canvas_read(capability, data, args, evidence, zone, profile):
+    """Render bounded Canvas provider facts; never infer submission or grades."""
+    items = _rows(data["items"], 40)
+    pages = _rows(data["pages"], 4)
+    if (
+        type(data.get("coverage_complete")) is not bool
+        or type(data.get("count")) is not int
+        or data["count"] != len(items)
+        or not pages
+        or data.get("source") != "authenticated Canvas GET; collection coverage only"
+        or type(data.get("connection_revision")) is not int
+        or data["connection_revision"] <= 0
+        or type(data.get("account_epoch")) is not int
+        or data["account_epoch"] < 0
+    ):
+        raise ValueError()
+    total = 0
+    for page in pages:
+        _instant(page["retrieved_at"])
+        if (
+            type(page.get("count")) is not int
+            or not 0 <= page["count"] <= 10
+            or not re.fullmatch(r"[a-f0-9]{64}", page["sha256"])
+        ):
+            raise ValueError()
+        total += page["count"]
+    if total != len(items):
+        raise ValueError()
+    courses = capability == "canvas.courses.list"
+    if courses:
+        if args or evidence.external_id is not None or data.get("collection") != "student courses":
+            raise ValueError()
+        noun, subject = "courses", ""
+    else:
+        course = data["course"]
+        if (
+            set(args) != {"course_id"}
+            or evidence.external_id != args["course_id"]
+            or course.get("id") != args["course_id"]
+            or data.get("collection") != "course assignments"
+            or data.get("date_authority")
+            != "Canvas-reported due dates, not independently verified deadlines or submission status"
+        ):
+            raise ValueError()
+        noun, subject = "assignments", " for " + _quote(_text(course["name"], 256), 55)
+    preview: list[str] = []
+    ids: set[str] = set()
+    for item in items:
+        ident = item["id"]
+        if type(ident) is not str or not re.fullmatch(r"[1-9][0-9]{0,18}", ident) or ident in ids:
+            raise ValueError()
+        ids.add(ident)
+        name = _quote(_text(item["name"] if courses else item["title"], 256), 55)
+        if courses:
+            line = name + " (ID " + ident + ")"
+        else:
+            if item.get("course_id") != args["course_id"]:
+                raise ValueError()
+            state = item["due_state"]
+            if state == "value":
+                due = _instant(item["due_at"])
+                semantics = item["due_offset_semantics"]
+                if semantics == "explicit-offset-claim" and not item["due_at"].endswith("-00:00"):
+                    local = due.astimezone(zone)
+                    clock = f"{local.strftime('%a, %b')} {local.day}, {local.year}, {local.strftime('%I:%M %p').lstrip('0')}"
+                    line = name + ": Canvas reports due " + clock + " " + timezone_label(local, zone.key)
+                elif semantics == "unknown-local-offset" and item["due_at"].endswith("-00:00"):
+                    line = name + ": due time reported, local offset unknown"
+                else:
+                    raise ValueError()
+            elif state in {"missing", "null"}:
+                line = name + ": no due date reported"
+            else:
+                raise ValueError()
+        if len(preview) < 2:
+            preview.append(line)
+    lead = _voice(profile, "I found", "Canvas returned", "Canvas lists")
+    count = len(items)
+    label = noun[:-1] if count == 1 else noun
+    reply = f"{lead} {count} {label}{subject}."
+    if preview:
+        reply += " " + "; ".join(preview) + "."
+    if count > len(preview):
+        reply += " More entries are in activity."
+    if not data["coverage_complete"]:
+        reply += " This is a partial list; more may exist."
+    return reply
+
+
 def render_receipt(
     capability,
     evidence,
@@ -544,7 +634,7 @@ def render_receipt(
         if (
             not isinstance(evidence, Evidence)
             or evidence.verified is not True
-            or evidence.provider != "google"
+            or evidence.provider != ("canvas" if capability.startswith("canvas.") else "google")
             or evidence.operation != capability
             or type(evidence.data) is not dict
             or type(args) is not dict
@@ -553,6 +643,8 @@ def render_receipt(
         _instant(evidence.retrieved_at)
         zone = ZoneInfo(timezone)
         data = evidence.data
+        if capability in {"canvas.courses.list", "canvas.assignments.list"}:
+            return _canvas_read(capability, data, args, evidence, zone, profile)
         if capability in ("gmail.send", "gmail.reply"):
             return _mail_write(capability, data, args, evidence, profile, spoken_status=spoken_status)
         if capability == "gmail.search":

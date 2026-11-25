@@ -2175,6 +2175,19 @@ technical response on trial outbound access is pending. Spending was $0.
 [Messaging API contact](https://bwdb-24875.staging.dev.bandwidth.com/apis/messaging-apis/messaging/)
 · [Bandwidth support email and chat](https://www.bandwidth.com/support/en/articles/12988357-bandwidth-s-new-support-experience-faq).
 
+November 25 read-only recheck of the **same** support thread used the
+existing encrypted isolated-copy runner allowing only token refresh and
+the exact thread GET. It returned `google-reconnect-required` before a
+successful thread read; no conclusion about newer support replies can
+be drawn. The prior acknowledgment is preserved as
+`.vance/bandwidth-support-latest-before-20261125.json`; the redacted
+current result is `.vance/bandwidth-support-latest.json`. Actual owner
+token database, SMS journal and provider configuration were not
+changed. No ticket was resent and no carrier submission/payment made.
+Next dependency: owner Google consent/reconnection or access to the
+existing Bandwidth case in the signed-in portal. The saved-key Studio
+startup is not proof of live Google reachability.
+
 November 20 read-only recheck. The existing Chrome profile redirected
 the account dashboard to Bandwidth Passport sign-in. The signed-in
 Build controls and current eligibility could not be read. Bandwidth

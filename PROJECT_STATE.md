@@ -1,5 +1,48 @@
 # VANCE project state
 
+## Stream exact audio, recover interrupted local work, route another provider
+
+- Shared Studio now streams generation-bound exact Pocket PCM to a bounded
+  AudioWorklet; scopes recheck before and during media/drain, strict HTTP
+  completion, no stale fallback or incomplete-range acknowledgment. Matched
+  local browser signal median 918.5→388.4 ms (short), 1478.5→517.3 ms
+  (Calendar); five per condition, interruption median/p95 4.8/9.6 ms on
+  worklet, zero late nonzero samples/underruns. Actual strict Pocket Studio
+  completed 90 chars then preserved 21 of a stopped turn; no extra finish.
+  No acoustic/intelligible-word claim. Current CPU default unchanged; pinned
+  Vulkan optional real Qwen warm median 9.008→5.602 s (n=4 each), all 10
+  matched scenario turns passed. Full Vulkan Chrome/Vosk/Pocket run: exact
+  speech arithmetic reviewed-submit→render 609.6 ms, zero model calls;
+  Paris/Rome correction 11.078/7.415 s to render, 0.9 ms browser stop.
+- Scoped read-only action detail across authenticated rejoin. Journal-only
+  recovery settles expired ready work without reissuing; actual abrupt
+  child exit after fixture Gmail submission ID led to uncertainty and zero
+  replay. Exact saved verified receipt restores original observation time;
+  wrong scope/revocation hide detail. Real Chrome rejoin/context change passed.
+- Registry selects a bounded operation reference; actual serialized 1-app vs
+  120-app fixture request identical 11,945 bytes, one allowed operation
+  plus null (not 100 connected apps). Independent encrypted Canvas grant,
+  protected lifecycle/epoch/revocation, course and assignment read contracts,
+  shared SMS and actual Studio fixture review/receipt verified. Exact course
+  membership then assignments: two GETs, no writes/SMS; revoke clears data.
+  Live consent and real school identity binding remain open. Google-only
+  owner path unchanged; Canvas-only fixture startup supported. Full Canvas
+  + RBM egress not activated. [Integration](docs/integration-catalog.md).
+- New read-only check of existing Bandwidth support thread returned
+  `google-reconnect-required`; no newer reply verified, old acknowledgment
+  archived. Original uncertain send/403 untouched, actual protected owner
+  store unchanged, no new requests/writes to carrier. Need owner Google
+  reconnection/consent or existing Bandwidth case access; actual saved-key
+  Studio metadata is not live provider reachability. All owned runtime
+  processes closed. $0. Batches A/B/C still open. Next independent work:
+  ASR accuracy, measurable safe model responsiveness, Drive/Docs fixture
+  adapter, broader connected work and local scheduling/recovery.
+  Final staged-source wheel: 178 runtime paths exactly matched; 824 packaged
+  regression tests passed (235.008 s). Three browser contract suites and
+  real Chromium setup/Gmail rejoin/Canvas flows passed; 19 targeted mypy
+  modules, Ruff/format, compilation, PowerShell parse and dependency checks.
+  [Voice, recovery and reproducible commands](docs/local-voice-lab.md#incremental-exact-speech-local-activity-recovery-and-a-second-provider).
+
 ## Unified VANCE Studio and local owner review
 
 - The approved onboarding now opens the actual authenticated shared

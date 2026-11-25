@@ -5,15 +5,21 @@ The caller owns authority and supplies the exact text selected for presentation.
 """
 
 from contextlib import closing
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from io import BytesIO
+from queue import Empty, Full, Queue
+from contextlib import suppress
+import socket
 import struct
+import threading
 from urllib.parse import urlencode
 import wave
 
 SAMPLE_RATE = 24000
 MAX_SECONDS = 20
 MAX_TEXT = 180
+PCM_FRAME_BYTES = 4096
+STREAM_PROTOCOL = "vance-local-pcm-v1"
 
 
 class LocalSpeechError(RuntimeError):
@@ -27,15 +33,97 @@ class PocketSpeech:
         if type(port) is not int or not 1024 <= port <= 65535:
             raise ValueError("invalid-local-speech-port")
         self.port = port
+        self._reader_slot = threading.Lock()
 
-    def render(self, text: str, *, current) -> bytes:
+    def stream(self, text: str, *, current):
+        """Yield bounded, aligned PCM without buffering a complete utterance.
+
+        A retired session or media socket stops the media queue immediately.
+        The underlying read is shut down best-effort (even when Windows has
+        detached the response socket); a single reader slot prevents old
+        stalled reads from accumulating or overlapping new local renders.
+        """
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
             raise LocalSpeechError("invalid-local-speech-text")
         if not current():
             raise LocalSpeechError("stale-local-speech")
+        if not self._reader_slot.acquire(blocking=False):
+            raise LocalSpeechError("local-speech-busy")
+        queue: Queue[bytes | LocalSpeechError | None] = Queue(maxsize=2)
+        cancelled = threading.Event()
+
+        def publish(item):
+            while not cancelled.is_set():
+                try:
+                    queue.put(item, timeout=0.05)
+                    return
+                except Full:
+                    continue
+
+        def read_pcm():
+            try:
+                with closing(self._read_pcm(text, current=lambda: not cancelled.is_set())) as chunks:
+                    for chunk in chunks:
+                        publish(chunk)
+                        if cancelled.is_set():
+                            return
+                publish(None)
+            except LocalSpeechError as error:
+                publish(error)
+            finally:
+                self._reader_slot.release()
+
+        reader = threading.Thread(target=read_pcm, name="vance-local-pcm-reader", daemon=True)
+        try:
+            reader.start()
+        except RuntimeError:
+            self._reader_slot.release()
+            raise LocalSpeechError("local-speech-unavailable") from None
+        try:
+            while current():
+                try:
+                    item = queue.get(timeout=0.05)
+                except Empty:
+                    if not reader.is_alive():
+                        raise LocalSpeechError("local-speech-unavailable") from None
+                    continue
+                if not current():
+                    break
+                if isinstance(item, LocalSpeechError):
+                    raise item
+                if item is None:
+                    return
+                yield item
+            raise LocalSpeechError("stale-local-speech")
+        finally:
+            cancelled.set()
+            reader.join(0.1)
+
+    def _read_pcm(self, text, *, current):
         form = urlencode({"text": text}).encode("ascii")
+        finished = threading.Event()
+        monitor = None
+        transport = None
         try:
             with closing(HTTPConnection("127.0.0.1", self.port, timeout=8)) as connection:
+                connection.connect()
+                # HTTPConnection may detach/close its original socket when
+                # a response is connection-close framed. Hold a separate
+                # reference so cancellation can still wake response.read1.
+                transport = connection.sock.dup() if connection.sock is not None else None
+
+                def cancel_stale():
+                    while not finished.wait(0.05):
+                        if not current():
+                            if transport is not None:
+                                with suppress(OSError):
+                                    transport.shutdown(socket.SHUT_RDWR)
+                            return
+
+                monitor = threading.Thread(target=cancel_stale, name="vance-local-pcm-stop", daemon=True)
+                monitor.start()
+                if not current():
+                    raise LocalSpeechError("stale-local-speech")
                 connection.request(
                     "POST", "/tts", form, {"Content-Type": "application/x-www-form-urlencoded"}
                 )
@@ -53,20 +141,55 @@ class PocketSpeech:
                         or header[32:40] != b"\x02\x00\x10\x00data"
                     ):
                         raise LocalSpeechError("invalid-local-speech-format")
-                    pcm = bytearray()
+                    declared = struct.unpack_from("<I", header, 40)[0]
+                    # Pocket may use placeholder WAV lengths. Chunked HTTP's
+                    # terminating chunk (or a complete Content-Length) is a
+                    # reliable transport boundary; bare connection-close is
+                    # not, unless the WAV declares an exact bounded size.
+                    exact_wav = (
+                        0 < declared <= SAMPLE_RATE * 2 * MAX_SECONDS
+                        and declared % 2 == 0
+                        and struct.unpack_from("<I", header, 4)[0] == declared + 36
+                    )
+                    framed = response.chunked or response.length is not None
+                    if not framed and not exact_wav:
+                        raise LocalSpeechError("unframed-local-speech")
+                    total, carry = 0, b""
                     while True:
                         if not current():
                             raise LocalSpeechError("stale-local-speech")
-                        data = response.read1(8192)
+                        data = response.read1(PCM_FRAME_BYTES - len(carry))
                         if not data:
                             break
-                        pcm.extend(data)
-                        if len(pcm) > SAMPLE_RATE * 2 * MAX_SECONDS:
+                        total += len(data)
+                        if total > SAMPLE_RATE * 2 * MAX_SECONDS:
                             raise LocalSpeechError("local-speech-too-long")
-        except (OSError, ValueError) as error:
+                        data = carry + data
+                        aligned = len(data) // 2 * 2
+                        carry = data[aligned:]
+                        if aligned:
+                            if not current():
+                                raise LocalSpeechError("stale-local-speech")
+                            yield data[:aligned]
+                    if (
+                        not current()
+                        or not total
+                        or carry
+                        or (exact_wav and total != declared)
+                        or (response.length is not None and response.length != 0)
+                    ):
+                        raise LocalSpeechError("incomplete-local-speech")
+        except (OSError, ValueError, HTTPException) as error:
             raise LocalSpeechError("local-speech-unavailable") from error
-        if not current() or not pcm or len(pcm) % 2:
-            raise LocalSpeechError("incomplete-local-speech")
+        finally:
+            finished.set()
+            if monitor is not None:
+                monitor.join(0.2)
+            if transport is not None:
+                transport.close()
+
+    def render(self, text: str, *, current) -> bytes:
+        pcm = b"".join(self.stream(text, current=current))
         # Pocket streams with placeholder WAV lengths. Return a closed, valid
         # container rather than trusting those header fields in the browser.
         result = BytesIO()

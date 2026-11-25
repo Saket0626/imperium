@@ -1,5 +1,17 @@
 # VANCE working agreement
 
+- Current next batch: authorized exact speech streams on the shared Studio
+  media-only socket with bounded PCM, terminal validation and complete-range
+  acknowledgment; physical hearing remains unverified. Keep CPU default,
+  optional measured Vulkan. Read-only local activity rejoin restores only
+  exact already-verified receipt, never replays accepted/uncertain action.
+  Canvas uses a separate scoped protected grant, fixture-verified GET-only
+  approval/execution and disconnect cleanup. Do not load it into native RBM
+  full worker until its egress fence exists or claim live school access.
+  Existing Bandwidth support thread recheck returned google-reconnect-required;
+  prior reply and uncertain SMS/403 journal preserved, no resend. All A/B/C
+  remain open; $0. See newest PROJECT_STATE and linked evidence.
+
 - Current shared Studio checkpoint: the actual BrowserVoiceLab serves
   the approved setup and integrated local assistant. Explicit
   `--owner-local-review` plus an enabled/provisioned existing owner

@@ -77,6 +77,22 @@ class QuickReplyTests(unittest.TestCase):
                 self.assertEqual(response["timing"]["model_ms"], 0)
         self.assertEqual(self.model.contexts, [])
 
+    def test_spoken_number_arithmetic_matches_exact_values_without_model(self):
+        for request, expected in [
+            ("Eight plus three?", "8 plus 3 is 11."),
+            ("What is seventy-two minus 7?", "72 minus 7 is 65."),
+            ("negative five times minus six", "-5 times -6 is 30."),
+            ("three divided by eight", "3 divided by 8 is 0.375."),
+            ("ten divided by zero", "Division by zero is undefined."),
+        ]:
+            with self.subTest(request=request):
+                response = self.voice(request)
+                self.assertEqual(response["text"], expected)
+                self.assertEqual(response["timing"]["model_ms"], 0)
+                self.assertIsNone(response["action_id"])
+                self.assertEqual(self.sms(request)["result"]["reply"], expected)
+        self.assertEqual(self.model.contexts, [])
+
     def test_whole_utterance_boundary_preserves_mixed_work_quotes_and_ambiguity(self):
         for text in [
             "Hi Vance, email Alex.",
@@ -94,6 +110,10 @@ class QuickReplyTests(unittest.TestCase):
             "The website says hello",
             "1/2",
             "11-17",
+            "Eight plus three and email it to Alex",
+            "one hundred plus two",
+            "twenty nineteen plus two",
+            "eight plus three minus one",
         ]:
             with self.subTest(text=text):
                 self.assertIsNone(answer(text, {}, channel="voice", now=self.now, timezone_name="UTC"))

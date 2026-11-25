@@ -11,9 +11,13 @@ import json
 import secrets
 
 from .google import CAPABILITIES
+from .canvas_provider import CAPABILITIES as CANVAS_CAPABILITIES
 from .presence import current_db, private_action
 from .privacy import blocked
 from .store import _action_digest, encode
+
+
+REVIEW_OPERATIONS = frozenset(CAPABILITIES) | frozenset(CANVAS_CAPABILITIES)
 
 
 def _marker(row):
@@ -26,7 +30,7 @@ def _marker(row):
 
 def bind_proposal(db, account_id, event_id, name, now):
     """Called only by the opt-in browser proposal path inside its transaction."""
-    if name not in CAPABILITIES or not current_db(db, account_id, event_id):
+    if name not in REVIEW_OPERATIONS or not current_db(db, account_id, event_id):
         return None
     row = db.execute(
         "SELECT t.* FROM local_voice_turns t JOIN local_voice_sessions s ON s.id=t.session_id "
@@ -68,7 +72,7 @@ def approval_source_matches(db, account_id, task_id, arguments, digest, source, 
     marker = arguments.get("local_review")
     return (
         arguments.get("approval_required") is True
-        and arguments.get("name") in CAPABILITIES
+        and arguments.get("name") in REVIEW_OPERATIONS
         and "messages_binding" not in arguments
         and type(source) is dict
         and source == {"marker": marker, "digest": digest}
@@ -105,7 +109,7 @@ def dispatch_approved(db, task, now):
     digest = task.get("action_digest")
     return (
         args.get("approval_required") is True
-        and args.get("name") in CAPABILITIES
+        and args.get("name") in REVIEW_OPERATIONS
         and task.get("approval_binding") is None
         and "messages_binding" not in args
         and task.get("approved_until") is not None
@@ -163,6 +167,10 @@ def _row(session, db, action_id, *, require_turn):
                 marker,
                 session.store.clock(),
                 require_live_turn=require_turn,
+            )
+            or (
+                args.get("name") in CANVAS_CAPABILITIES
+                and not session.pilot.canvas_binding_current(session.account_id, args.get("canvas_revision"))
             )
         ):
             return None
@@ -307,9 +315,10 @@ def run_approved(pilot, account_id, action_id):
     A ready retry stays waiting for an explicit scoped worker pass; an issuing
     interruption stays uncertain and is never automatically reissued.
     """
-    if pilot.connector is None:
+    if pilot.connector is None and getattr(pilot, "canvas_connector", None) is None:
         return False
     pilot.sync_google_disconnect(account_id)
+    pilot.sync_canvas_connection(account_id)
     task = _claim(pilot, account_id, action_id)
     if task is None:
         return False

@@ -22,6 +22,14 @@ startup. It does not substitute for a live approved owner action, actual
 phone reply or participant listening test. The bounded owner-local path
 can be tested independently of carrier availability; it starts no
 ordinary provider worker.
+The [incremental Studio follow-up](local-voice-lab.md#incremental-exact-speech-local-activity-recovery-and-a-second-provider)
+adds a real local PCM stream, interrupted complete-range evidence, optional
+measured Vulkan inference, read-only rejoin and actual abrupt fixture process
+loss after an accepted operation. [Canvas](canvas-portable-read.md) is a
+second independent fixture-verified provider, not live-connected. The
+November 25 isolated support-thread read returned `google-reconnect-required`;
+new live Google evidence needs owner reconnection. The original Bandwidth
+uncertain SMS and later 403 remain unchanged. All live gates stay open.
 [Google connector evidence](google-live-evidence.md),
 [native messaging](messaging-channels.md),
 [single-chat Mac preflight](messaging-channels.md#check-one-private-mac-imessage-route-before-enabling-a-relay),

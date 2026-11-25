@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
+from imperium.pilot import canvas_provider as canvas
+from imperium.pilot.config import build_canvas_services
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.google import CAPABILITIES, EncryptedTokenStore, SCOPES
 from imperium.pilot.local_voice import LocalVoiceSession
@@ -113,3 +115,41 @@ class StudioOwnerTests(unittest.TestCase):
         crew.register_local("crew-fixture", "America/Chicago")
         with self.assertRaisesRegex(ValueError, "local-owner-route-not-verified"):
             build_owner_pilot(dict(self.config, state_directory=str(crew_dir)), crew, None, "crew-fixture")
+
+    def test_independent_canvas_owner_mode_requires_saved_scoped_grant(self):
+        key_env = "VANCE_CANVAS_FIXTURE_ENCRYPTION_KEY"
+        config = {
+            "state_directory": str(self.path),
+            "canvas": {
+                "enabled": True,
+                "operations": [canvas.COURSES, canvas.ASSIGNMENTS],
+                "encryption_key_env": key_env,
+            },
+        }
+        with patch.dict(os.environ, {key_env: Fernet.generate_key().decode("ascii")}):
+            manager, _, _ = build_canvas_services(config, self.store)
+            with self.assertRaisesRegex(ValueError, "local-owner-provider-not-connected"):
+                build_owner_pilot(config, self.store, None, "owner")
+            manager.publish(
+                "owner",
+                expected_revision=0,
+                expected_epoch=self.store.canvas_owner_epoch("owner"),
+                origin="https://canvas.example.test",
+                canvas_user_id="42",
+                scopes=(canvas.COURSES_SCOPE, canvas.ASSIGNMENTS_SCOPE),
+                access_token="fixture-token-not-live",
+            )
+            pilot = build_owner_pilot(config, self.store, None, "owner")
+            self.addCleanup(pilot.close)
+            self.assertIsNone(pilot.connector)
+            self.assertIsNone(pilot.local_token_store)
+            self.assertIsNone(pilot.sms_adapter)
+            self.assertEqual(set(pilot.canvas_capabilities), {canvas.COURSES, canvas.ASSIGNMENTS})
+            with self.assertRaisesRegex(ProviderError, "local-owner-account-mismatch"):
+                pilot.canvas_connector("other", manager.load("owner"))
+            session = LocalVoiceSession(pilot, "owner")
+            self.addCleanup(session.close)
+            state = snapshot(session, external_execution=True)
+            self.assertEqual(state["canvas"]["state"], "connected")
+            self.assertEqual(state["google"]["state"], "unavailable")
+            self.assertNotIn("fixture-token-not-live", json.dumps(state))

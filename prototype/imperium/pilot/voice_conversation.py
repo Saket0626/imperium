@@ -151,6 +151,91 @@ def _answer_pending_clock(pilot, account, event_id, text):
     return f"{subject} {window}."
 
 
+def _canvas_voice_review(
+    pilot, account, text, event_id, selection, current, *, cancellation, timings, local_review
+):
+    """Apply the same bounded provider catalog to an authenticated voice/Studio turn."""
+    from .model_readiness import available, WAIT_REPLY
+
+    preferences = account["preferences"]
+    account_id = account["id"]
+    if selection.status != "selected":
+        return pilot.canvas_selection_reply(selection), None
+    if selection.operation.name == "canvas.assignments.list" and len(pilot.canvas_course_ids(text)) != 1:
+        return "Please confirm the exact Canvas course ID before I check assignments.", None
+    if pilot.reasoner is None or not available(pilot.reasoner):
+        return WAIT_REPLY, None
+    if not pilot.store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
+        raise ProviderError("reasoning-usage-limit")
+    if not current() or not pilot.canvas_binding_current(account_id, selection.connection_revision):
+        raise ProviderError("voice-turn-interrupted")
+    started = time.monotonic()
+    try:
+        plan, usage = pilot.reasoner.respond(
+            history=[{"role": "user", "content": text, "created": pilot.store.clock()}],
+            memories=[],
+            **selection.model_context(),
+            now=utc(pilot.store.clock()),
+            timezone=account["timezone"],
+            wording_profile=effective_profile(preferences, "voice"),
+            channel="voice",
+            **({"cancellation": cancellation} if cancellation is not None else {}),
+        )
+    except ProviderError as error:
+        if error.code not in MODEL_FAILURE_EVENTS or error.uncertain:
+            raise
+        if not current():
+            raise ProviderError("voice-turn-interrupted") from None
+        if timings is not None:
+            timings["model_error"] = error.code
+        return render_event(MODEL_FAILURE_EVENTS[error.code], preferences=preferences, channel="voice"), None
+    finally:
+        if timings is not None:
+            timings["model_ms"] = (time.monotonic() - started) * 1000
+    pilot.store.record_usage(
+        {"account_id": account_id, "id": event_id},
+        "reasoning-tokens",
+        units=usage.get("total_tokens"),
+        unit="token",
+        latency_ms=(time.monotonic() - started) * 1000,
+        outcome="completed",
+    )
+    if not current() or not pilot.canvas_binding_current(account_id, selection.connection_revision):
+        raise ProviderError("voice-turn-interrupted")
+    action = plan.get("action")
+    if action is None:
+        return (
+            "I couldn't prepare the exact Canvas read. Please confirm the course or ask me to list your courses.",
+            None,
+        )
+    try:
+        name, args = pilot.check_canvas_action(selection, account_id, text, action)
+    except ProviderError as error:
+        if error.code == "canvas-course-id-unconfirmed":
+            return "Please confirm the exact Canvas course ID before I check assignments.", None
+        raise
+    began = time.monotonic()
+    action_id, transport = _propose_review(
+        pilot,
+        account,
+        event_id,
+        name,
+        args,
+        current=lambda: current() and pilot.canvas_binding_current(account_id, selection.connection_revision),
+        local_review=local_review,
+        canvas_revision=selection.connection_revision,
+    )
+    if timings is not None:
+        timings["proposal_ms"] = (time.monotonic() - began) * 1000
+        timings["planning_path"] = "canvas-scoped-review"
+    if not action_id or transport is None:
+        return "That Canvas review is no longer available.", None
+    route = "in this window" if transport == "LOCAL" else f"in your {transport} thread"
+    return render_event(
+        "proposed", f"Review the exact Canvas request {route}. It has not run.", preferences, "voice"
+    ), action_id
+
+
 _REVIEW_ROUTE_UNAVAILABLE = "I couldn't queue a review on your text thread."
 _QUIET_CONTROLS = (revisions.CONTROLS - {"talk slower"}) | {"priority mute", "human channel"}
 
@@ -309,6 +394,22 @@ def respond(
             timings["planning_path"] = "pending-calendar-clock-question"
         return reply, None
     revision = revisions.for_turn(pilot.store, account_id, event_id)
+    if (
+        revision is None
+        and not local_profile
+        and (canvas := pilot.canvas_selection(account, text)) is not None
+    ):
+        return _canvas_voice_review(
+            pilot,
+            account,
+            text,
+            event_id,
+            canvas,
+            current,
+            cancellation=cancellation,
+            timings=timings,
+            local_review=local_review,
+        )
     mail_repair = revisions.preproposal_mail_action(pilot, account_id, event_id, revision, text)
     date_repair = None
     if mail_repair is None and revision and revision["state"] == "before-proposal":

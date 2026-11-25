@@ -38,6 +38,8 @@ SOURCE = ROOT / "prototype"
 sys.path.insert(0, str(SOURCE))
 
 LLAMA = PRIVATE / "assets/llama-b12428-win-cpu-x64/llama-server.exe"
+LLAMA_VULKAN = PRIVATE / "vulkan-probe-b12428/release/llama-server.exe"
+VULKAN_BACKEND_HASH = "aeea1d78ed3b8cb11acbfb282840c7fd931ca62dacd2fe28c2c73febfdbf1e61"
 QWEN = PRIVATE / "assets/models/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
 VOSK = PRIVATE / "assets/vosk-model-small-en-us-0.15"
 POCKET = PRIVATE / "pocket-tts-v4.0.1"
@@ -81,10 +83,16 @@ def parser():
     cli.add_argument(
         "--owner-local-review",
         action="store_true",
-        help="Enable exact local review using the specified owner's protected Google grant only",
+        help="Enable exact local review using the specified owner's independently protected provider grants",
     )
     cli.add_argument("--minutes", type=int, default=30, choices=range(1, 31))
     cli.add_argument("--threads", type=int, default=6, choices=range(1, 17))
+    cli.add_argument(
+        "--device",
+        choices=("cpu", "vulkan"),
+        default="cpu",
+        help="Use the pinned opt-in Intel Vulkan runtime; CPU remains the default and fallback",
+    )
     cli.add_argument("--context-size", type=int, default=8192, choices=(2048, 4096, 8192))
     cli.add_argument("--url-file", type=Path, help="New private URL file under .vance, removed on shutdown")
     cli.add_argument("--stop-file", type=Path, help="New path under .vance; create this file to stop")
@@ -179,8 +187,10 @@ def wait_until(check, children, stop, seconds, error_code):
     raise StudioError(error_code)
 
 
-def model_configuration(state, port, threads, context_size):
-    return {
+def model_configuration(state, port, threads, context_size, device="cpu"):
+    if device not in ("cpu", "vulkan"):
+        raise StudioError("unsupported-local-studio-device")
+    result: dict[str, Any] = {
         "version": 1,
         "state_directory": str(state),
         "reasoning": {
@@ -191,7 +201,7 @@ def model_configuration(state, port, threads, context_size):
             "timeout_seconds": 60,
             "max_tokens": 384,
             "local_runtime": {
-                "executable": str(LLAMA),
+                "executable": str(LLAMA if device == "cpu" else LLAMA_VULKAN),
                 "executable_sha256": LLAMA_HASH,
                 "model_file": str(QWEN),
                 "model_sha256": QWEN_HASH,
@@ -200,6 +210,13 @@ def model_configuration(state, port, threads, context_size):
             },
         },
     }
+    if device == "vulkan":
+        result["reasoning"]["local_runtime"]["vulkan"] = {
+            "device": "Vulkan0",
+            "layers": 99,
+            "backend_sha256": VULKAN_BACKEND_HASH,
+        }
+    return result
 
 
 def read_owner_state(path, account):
@@ -261,10 +278,10 @@ def profile_state(args, run_directory, guards):
 
 
 def owner_review_settings(args, state, *, inherited=None):
-    """Expose only an explicitly configured Google key to the voice child."""
+    """Expose only explicitly configured independent provider keys to the voice child."""
     if not args.owner_local_review:
         return {}, {}
-    from imperium.pilot.config import read_config
+    from imperium.pilot.config import configured_canvas_capabilities, read_config
 
     if not args.owner_config or not args.owner_account:
         raise StudioError("owner-review-requires-explicit-owner-config-and-account")
@@ -273,17 +290,31 @@ def owner_review_settings(args, state, *, inherited=None):
         config = read_config(args.owner_config)
         if Path(config["state_directory"]).resolve() != state.resolve():
             raise StudioError("owner-review-state-mismatch")
-        key_env = config["google"]["encryption_key_env"]
-        # Constrain the launcher to the existing protected key namespace;
-        # never let a config select an unrelated environment variable.
-        if not isinstance(key_env, str) or not re.fullmatch(
-            r"VANCE_GOOGLE_[A-Z0-9_]*ENCRYPTION_KEY", key_env
+        selected: dict[str, Any] = {}
+        keys: dict[str, str] = {}
+        for provider, enabled in (
+            ("google", bool(config.get("google"))),
+            ("canvas", bool(configured_canvas_capabilities({"canvas": config.get("canvas", {})}))),
         ):
-            raise StudioError("owner-review-invalid-google-key-reference")
-        key = inherited.get(key_env)
-        if not key:
-            raise StudioError("owner-review-protected-google-key-unavailable")
-        return {"google": {"encryption_key_env": key_env}}, {key_env: key}
+            if not enabled:
+                continue
+            key_env = config[provider]["encryption_key_env"]
+            # Constrain each independent provider to its own protected key
+            # namespace; a config cannot select an unrelated environment variable.
+            if not isinstance(key_env, str) or not re.fullmatch(
+                rf"VANCE_{provider.upper()}_[A-Z0-9_]*ENCRYPTION_KEY", key_env
+            ):
+                raise StudioError(f"owner-review-invalid-{provider}-key-reference")
+            key = inherited.get(key_env)
+            if not key:
+                raise StudioError(f"owner-review-protected-{provider}-key-unavailable")
+            selected[provider] = {"encryption_key_env": key_env}
+            if provider == "canvas":
+                selected[provider].update(enabled=True, operations=config["canvas"]["operations"])
+            keys[key_env] = key
+        if not selected:
+            raise StudioError("owner-review-provider-configuration-unavailable")
+        return selected, keys
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise StudioError("owner-review-google-configuration-unavailable") from exc
 
@@ -449,12 +480,13 @@ def launch(args, stop, report):
             external_execution=bool(args.owner_local_review),
             provider_workers_started=0,
             spend=0,
+            model_device=args.device,
             ports_closed=False,
         )
         if not all(socket_closed(port) for port in (model_port, speech_port, voice_port)):
             raise StudioError("selected-loopback-port-unavailable")
         config = model_configuration(
-            run_directory / "model-state", model_port, args.threads, args.context_size
+            run_directory / "model-state", model_port, args.threads, args.context_size, args.device
         )
         model_config = run_directory / "model.json"
         model_config.write_text(json.dumps(config), encoding="utf-8")
@@ -485,7 +517,9 @@ def launch(args, stop, report):
                 child_environment,
                 input_pipe=True,
             )
-            print("Starting pinned local Qwen runtime (no external provider access).", flush=True)
+            print(
+                f"Starting pinned local Qwen {args.device} runtime (no external provider access).", flush=True
+            )
             wait_until(
                 lambda: model_health(config, environment=environment)["ready"],
                 [model],

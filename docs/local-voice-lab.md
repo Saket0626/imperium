@@ -1,5 +1,117 @@
 # Local browser voice lab — partial Batch B evidence
 
+## Incremental exact speech, local activity recovery and a second provider
+
+Studio now streams the already-authorized, exact reply range into a
+bounded browser AudioWorklet instead of waiting for a complete WAV.
+The authenticated media grant authorizes only the current generation
+and character range, never a model prompt, supplied text, approval or
+tool. The server checks context and authorization throughout streaming
+and after terminal media while the browser drains the range. PCM is
+24 kHz signed mono, bounded and sequenced. The audio worklet starts with
+120 ms of prebuffer, and a stop disconnects the renderer and retires
+the media socket before the ordinary generation fence. Incomplete or
+stale ranges do not acknowledge history. Only fully drained ranges may
+be recorded; this is transport/render evidence, not word or hearing
+alignment. Non-default speed, accent and pronunciation paths retain
+the existing buffered/installed-voice behavior. Fallback is permitted
+only before receiving PCM and only for a current unavailable renderer.
+
+The pinned Pocket service was verified to use HTTP/1.1 chunked transfer,
+with placeholder RIFF/data lengths. Transport must terminate correctly;
+an unframed placeholder WAV, truncated length/chunked response, stale
+scope and partial stream all fail closed without a completion ack.
+Bounded queue and a single reader slot prevent accumulated stalled
+renderer workers; a stopped media session does not claim acoustic silence
+or external-action cancellation.
+
+### Measurements (November 25, local synthetic speech / muted Chromium)
+
+| Matched fixture | Buffered signal median / p95 | PCM signal median / p95 |
+| --- | ---: | ---: |
+| Short clock reply | 918.5 / 1008.6 ms | 388.4 / 553.8 ms |
+| Calendar reply | 1478.5 / 1818.8 ms | 517.3 / 540.0 ms |
+
+Five repetitions per mode/fixture plus five interruption trials per mode
+(30 trials and one recovery). Zero post-onset underruns in completed trials;
+streaming stop-to-worklet-silence acknowledgement median/p95 4.8/9.6 ms,
+including deliberately late PCM rejected on all five; no post-stop
+nonzero samples. Muted browser signals, not a listener or intelligible words.
+Production Studio replay with actual pinned Pocket completed all 90
+characters, then interrupted a second turn after exactly 21 completed
+characters; four media sockets closed, no buffered or installed fallback,
+no late completion. Final framed replay text-submit-to-render signal
+742.7/507.1 ms with fixture reasoner. Preserve the distinction between
+synthetic PCM and actual model latency.
+
+The existing pin-verified Intel Vulkan option now works in this same local
+launcher. CPU remains the default. In a matched real Qwen run (four
+model-required turns per device, five total scenarios), median response
+9.008 s CPU vs 5.602 s Vulkan, 37.8% faster; sample p95 11.687 vs 6.688 s.
+With actual Chrome/Vosk/Pocket/Vulkan, the synthetic mic recognized
+"eight plus three" exactly. A generalized exact-word arithmetic route
+answered 8 + 3 = 11 without calling Qwen (106 ms from reviewed submit,
+609.6 ms to worklet signal); reviewed capture itself took 4.844 s including
+fixture/padding/manual review. The actual model returned Paris then Rome
+after a correction; text-to-reply 10.497/6.961 s, first render 11.078/7.415 s,
+stop during the third stream disconnected in 0.9 ms at the browser boundary.
+All 3 media sockets closed, 2 completed; no WAV/installed fallback. Startup
+47.485 s, listeners/children closed. Physical/acoustic latency target remains
+open; simple deterministic routing is not evidence of faster model inference.
+
+### Durable activity across local session loss
+
+Read-only detail views show the exact stored action arguments and verified
+receipt (including retrieval time in structured data) after rejoining the
+current authentic account/context. Old details do not restore approval
+buttons, action authority or provider access. On owner-local startup and an
+explicit activity query, bounded journal-only recovery retires expired or
+abandoned ready work, leaves live leases untouched, preserves uncertainty
+after possibly dispatched work, and restores only an exact previously
+verified encrypted Google receipt for the current identity, original digest,
+past approval and current scope. No send, provider read or retry occurs.
+An actual disposable child process exited at the saved Gmail submission-ID
+boundary after one exact fixture MIME send. Rejoin marked it uncertain, with
+no new provider requests. A separate torn final-task-commit fixture restored
+the saved verified receipt with its original observation time. Revoked access,
+context transition and old approval were blocked. Real Chrome rejoined,
+viewed the read-only receipt, switched context and cleared the old detail.
+
+Canvas course and assignment reads now use the same exact Studio review and
+activity mechanism behind an independent, explicitly configured protected
+grant. Actual Chromium plus disposable Canvas HTTP executed only the two
+approved GETs for the confirmed course and assignments, rendered the verified
+assignment/due-date receipt, and removed old details on revoke. No real school
+account, scope expansion or SMS. See [Canvas evidence](canvas-portable-read.md).
+
+Reproduction using existing local assets / disposable fixtures:
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+& .vance/activity-env/Scripts/python.exe ops/probe_pocket_browser_streaming.py --out .vance/pocket-browser-streaming-replay --repeats 5
+& .vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_local_speech_stream test_pilot_studio_activity test_pilot_canvas_studio
+& .vance/activity-env/Scripts/python.exe ops/test_voice_studio_workflow.py --out .vance/studio-workflow-rejoin-proof
+& .vance/activity-env/Scripts/python.exe ops/test_voice_studio_canvas.py --out .vance/studio-canvas-workflow-proof
+& .vance/activity-env/Scripts/python.exe -u ops/run_shared_voice_studio.py --device vulkan --context-size 4096 --minutes 30
+```
+
+Private evidence: `.vance/pocket-browser-streaming-ab/analysis.json`,
+`.vance/shared-speech-stream-framing-proof/result.json`,
+`.vance/studio-device-comparison-1/comparison.json`,
+`.vance/studio-vulkan-browser-1/report.json`; review/rejoin/Canvas screenshots
+are in the two workflow proof directories. $0. The earlier saved Google grant
+startup was metadata-only; a subsequent isolated support-thread refresh
+reported `google-reconnect-required`, so fresh live owner consent is needed.
+Carrier HTTP 403, native iPhone messaging, live Hume, acoustic listening and
+always-available deployment remain unaccepted.
+
+Final staged-source wheel had 178 matching packaged runtime paths and
+824 passing regression tests (235.008 s), including the real protocol and
+the separate disposable provider boundaries. Three JavaScript browser
+contracts and real Chromium setup, Gmail correction/rejoin and Canvas
+workflows passed. Ruff/format, targeted 19-module mypy, compilation,
+PowerShell parsing, dependency and staged-diff checks passed.
+
 ## Shared VANCE Studio and exact local owner work
 
 The approved three-image onboarding now opens the same authenticated
