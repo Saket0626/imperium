@@ -39,6 +39,36 @@ session** releases the microphone and clears the visible conversation.
 Keep the terminal running while using the page. Each launch prints
 a new private link.
 
+## Artwork-led interface
+
+The previous procedural SVG and chat illustration felt generic. The
+new design imports a custom original raster art study with a tactile
+industrial design aesthetic instead of constructing decorative
+imagery in CSS. It uses bundled IBM Plex Sans (OFL), restrained
+typography and fewer boxes. The artwork is a metaphor for listening,
+not a hardware product. See the
+[asset provenance and exact prompt](../ops/native_voice_lab/assets/README.md).
+Functional controls remain HTML with keyboard focus, native form
+semantics and responsive layout. Setup remains optional.
+
+The allowlisted server now reads assets as bytes and explicitly sets
+Content-Type and Content-Length without broadening filesystem access.
+`python ops/test_native_voice_lab_assets.py`: 2 passed. Live HTTP
+verification returned byte-identical PNG and WOFF2 with correct MIME
+type and rejected an unlisted route. The idle lab was restarted for
+the new route table.
+
+November 24 evidence: Chrome 1240 x 900 and 390 x 844 loaded the
+actual image and local font, checked input and scheduled a test
+tone, released microphone tracks, persisted reply timing, and
+reloaded into the voice room. The mobile artwork crop was checked
+again after adjusting its height. A refreshed voice fixture produced
+the Paris answer (48 input frames) and interruption yielded zero late
+audio scheduling. No physical device listening was verified.
+Screenshots: ignored .vance/art-design-desktop and
+.vance/art-final-mobile. Voice: .vance/art-final-voice.
+No external provider activity or charges.
+
 ## Studio visual redesign
 
 The initial dark-card layout was replaced with a distinct studio design.

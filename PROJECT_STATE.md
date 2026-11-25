@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Artwork-led VANCE Studio
+
+- Replaced the SVG-led template with original imported editorial artwork,
+  locally bundled IBM Plex Sans, a restrained cream/ink/vermilion palette,
+  simplified numbered progression and native controls. Asset provenance
+  and generation prompt are in ops/native_voice_lab/assets/README.md.
+- Local HTTP allowlist serves exact PNG and WOFF2 bytes with correct MIME
+  type and length; unrelated files stay unavailable. Two contract tests
+  passed. Desktop and mobile browser fixtures checked actual image and
+  font load, microphone input, test-tone scheduling, cleanup, saved pace
+  and reload. Reloaded voice answered Paris; no late schedules after
+  interrupt. Physical listening remains unverified.
+- Restarted idle local lab to load new asset routes. Owner background
+  and integrations unchanged. $0; persistent goal remains paused.
+  [Evidence](docs/native-voice-lab.md#artwork-led-interface).
+
 ## VANCE Studio visual redesign
 
 - Replaced the first voice onboarding layout with an original editorial

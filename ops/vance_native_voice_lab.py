@@ -31,6 +31,8 @@ ASSETS = {
     "/capture.js": ("text/javascript; charset=utf-8", CAPTURE),
     "/voice.css": ("text/css; charset=utf-8", PAGE / "voice.css"),
     "/onboarding.js": ("text/javascript; charset=utf-8", PAGE / "onboarding.js"),
+    "/assets/listening-study.png": ("image/png", PAGE / "assets/listening-study.png"),
+    "/assets/ibm-plex-sans-latin.woff2": ("font/woff2", PAGE / "assets/ibm-plex-sans-latin.woff2"),
 }
 
 
@@ -40,7 +42,11 @@ def static(origin, connection, request):
     if request.path not in ASSETS:
         return connection.respond(HTTPStatus.NOT_FOUND, "Page unavailable.")
     content_type, path = ASSETS[request.path]
-    response = connection.respond(HTTPStatus.OK, path.read_text(encoding="utf-8"))
+    response = connection.respond(HTTPStatus.OK, "")
+    response.body = path.read_bytes()
+    del response.headers["Content-Length"]
+    del response.headers["Content-Type"]
+    response.headers["Content-Length"] = str(len(response.body))
     response.headers["Content-Type"] = content_type
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
