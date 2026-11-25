@@ -39,6 +39,26 @@ session** releases the microphone and clears the visible conversation.
 Keep the terminal running while using the page. Each launch prints
 a new private link.
 
+## Refined industrial art
+
+The owner preferred the previous cohesive industrial imagery rather
+than the photography-led version. The active three stages now use
+refined original speaker/microphone and metronome imagery and a
+matching illustrative smartphone with VANCE software on screen.
+The three generated edits were 1122 x 1402, enlarged with bicubic
+resampling to 1683 x 2103 (an enlarged export, not additional native
+resolution). See [asset provenance and prompts](../ops/native_voice_lab/assets/README.md).
+The old images and photography versions remain in source history.
+
+Chrome desktop (1240 x 900) and mobile (390 x 844) setup probes
+passed image/font load, transitions, back/next/finish/reload/revisit,
+mic check and cleanup, speaker scheduling and saved pace. The
+refreshed voice probe answered Paris (45 input frames) and stopped
+playback with zero late scheduling after interrupt. Two asset tests,
+Ruff lint and format passed. Screenshots in .vance/refined-final-desktop
+and .vance/refined-final-mobile; voice .vance/refined-final-voice.
+Physical listening unverified, $0.
+
 ## Photography-led design
 
 The generated hardware concept no longer represents the welcome

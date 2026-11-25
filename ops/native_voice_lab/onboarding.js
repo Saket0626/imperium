@@ -41,10 +41,10 @@ function rememberMicrophone(value) {
 }
 
 const artworkStages = [
-  ["welcome", "PRODUCT CONCEPT", "01"],
-  ["audio", "STUDIO PHOTOGRAPHS", "02"],
-  ["rhythm", "LONG EXPOSURE STUDY", "03"],
-  ["room", "STUDIO PHOTOGRAPHS", "02"],
+  ["welcome", "SOFTWARE CONCEPT", "01"],
+  ["audio", "SPEAKING & LISTENING", "02"],
+  ["rhythm", "CONVERSATION TIMING", "03"],
+  ["room", "LISTENING STUDY", "04"],
 ];
 
 function updateStudio(index) {
@@ -58,7 +58,6 @@ function updateStudio(index) {
   }
   setupElement("artwork-caption").textContent = `VANCE / ${caption}`;
   setupElement("artwork-figure").textContent = `FIG. ${figure}`;
-  setupElement("artwork-credit").hidden = index === 0;
 }
 
 function showStep(index) {

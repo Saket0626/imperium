@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Refined industrial VANCE artwork
+
+- Restored the earlier industrial editorial direction at owner's
+  request without changing the UI. Refined the original speaker/mic
+  and metronome images, replaced the welcome hardware concept with
+  an illustrative software conversation on a conventional smartphone.
+  Three edits generated 1122 x 1402, enlarged via bicubic export to
+  1683 x 2103. Previous assets retained, not active.
+- Desktop/mobile image loads, transitions, back/finish/revisit,
+  input and speaker tests, cleanup and saved timing passed.
+  Refreshed voice returned Paris; interruption had zero late
+  schedules. Two asset tests and lint passed. No physical or
+  provider test; $0. [Evidence](docs/native-voice-lab.md#refined-industrial-art).
+
 ## Photography-led VANCE design
 
 - Replaced three AI-generated onboarding visuals with original design
