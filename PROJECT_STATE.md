@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Photography-led VANCE design
+
+- Replaced three AI-generated onboarding visuals with original design
+  plates: an explicitly illustrative software conversation and approval
+  example, an editorial diptych of real recording-studio photographs,
+  and a real long-exposure mechanical metronome photograph. Voice room
+  uses the studio photograph plate too. Source and license credits
+  visible locally; editable vector sources and exported PNGs committed.
+- All artwork and font loads, stage transitions/back/finish/revisit,
+  microphone input, speaker scheduling, cleanup, preference and refresh
+  passed on desktop and mobile. Voice answered Paris; no late schedules
+  following interrupt. Two allowlist tests, lint/format, byte-identical
+  live PNG/credit reads and closed source route passed. $0.
+  Physical listening/unified onboarding remain open.
+  [Evidence](docs/native-voice-lab.md#photography-led-design).
+
 ## Stage-specific VANCE artwork
 
 - Three coordinated original PNG studies: transparent CAD concept,

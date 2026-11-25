@@ -40,6 +40,8 @@ body { margin: 0; }
 .artwork-image.active { opacity: 1; visibility: visible; transition: opacity .36s ease, visibility 0s; }
 .step:not([hidden]) { animation: page-arrive .24s ease-out both; }
 @keyframes page-arrive { from { transform: translateY(4px); opacity: .82; } to { transform: translateY(0); opacity: 1; } }
+.artwork-meta { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
+.artwork-meta a { color: #666158; letter-spacing: 0; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .artwork figcaption { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0 0; color: #55514a; font-size: 10px; font-weight: 500; letter-spacing: .09em; }
 .panel { min-width: 0; max-width: 570px; width: 100%; display: flex; flex-direction: column; margin: 0 auto; padding: 11px 0 0; }
 .progress-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--line); padding-bottom: 17px; }
@@ -142,8 +144,8 @@ meter::-webkit-meter-optimum-value { background: #d44d20; border-radius: 0; }
   .artwork-frame { flex: none; height: 144px; min-height: 0; }
 
   .artwork-image { object-position: 54% 65%; }
-  [data-art="welcome"] { object-position: 54% 54%; }
-  [data-art="rhythm"] { object-position: 50% 53%; }
+  [data-art="welcome"] { object-position: 50% 43%; }
+  [data-art="rhythm"] { object-position: 50% 50%; }
   [data-stage="room"] .identity { display: none; }
   .artwork figcaption { padding-top: 8px; font-size: 9px; }
   .panel { padding-top: 13px; max-width: 520px; grid-row: 3; }
@@ -177,3 +179,8 @@ meter::-webkit-meter-optimum-value { background: #d44d20; border-radius: 0; }
   .speaker-card .device-head { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+.credits-page { max-width: 740px; margin: 70px auto; padding: 0 30px 50px; }
+.credits-page h1 { font-size: 54px; }
+.credits-page h2 { margin-top: 32px; font-size: 22px; }
+.credits-page a { color: #a84019; text-underline-offset: 2px; }

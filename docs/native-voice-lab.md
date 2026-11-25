@@ -39,6 +39,31 @@ session** releases the microphone and clears the visible conversation.
 Keep the terminal running while using the page. Each launch prints
 a new private link.
 
+## Photography-led design
+
+The generated hardware concept no longer represents the welcome
+screen; the new plate illustrates the actual VANCE software direction
+with a sample calendar conversation and draft-only approval state.
+The two other studies use real licensed photography instead of
+synthetic industrial renders: a recording microphone and monitor
+speaker diptych, and a long-exposure mechanical metronome. Original
+SVG artboards and exported PNGs are available under assets/design
+and assets. The photograph source, license and modification record
+is in [assets/README.md](../ops/native_voice_lab/assets/README.md) and
+the local photo credits link. Previous illustrations remain in Git
+for design reference but are not exposed by the current lab.
+
+Desktop 1240 x 900 and mobile 390 x 844 Chrome fixture runs passed
+image/font load, stage transition, active-art and accessibility state,
+back/next/finish/reload/revisit, microphone input, speaker scheduling,
+cleanup, and timing preference. The refreshed voice fixture answered
+Paris (59 microphone frames); zero late schedules after interrupt.
+Two static asset tests passed, Ruff lint and format passed, live HTTP
+returned byte-identical PNGs, local credits and a 404 for the design
+source. Visual review screenshots: .vance/photo-final-desktop and
+.vance/photo-final-mobile. Voice: .vance/photo-final-voice.
+The sound remains physically unverified; no provider action occurred.
+
 ## Stage-specific artwork
 
 Each step now has a distinct artwork in the same editorial direction:

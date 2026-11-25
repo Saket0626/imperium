@@ -41,14 +41,14 @@ function rememberMicrophone(value) {
 }
 
 const artworkStages = [
-  ["welcome", "CONCEPT STUDY"],
-  ["audio", "SPEAKING & LISTENING"],
-  ["rhythm", "CONVERSATION TIMING"],
-  ["room", "LISTENING STUDY"],
+  ["welcome", "PRODUCT CONCEPT", "01"],
+  ["audio", "STUDIO PHOTOGRAPHS", "02"],
+  ["rhythm", "LONG EXPOSURE STUDY", "03"],
+  ["room", "STUDIO PHOTOGRAPHS", "02"],
 ];
 
 function updateStudio(index) {
-  const [stage, caption] = artworkStages[index];
+  const [stage, caption, figure] = artworkStages[index];
   document.body.dataset.stage = stage;
   for (const image of document.querySelectorAll(".artwork-image")) {
     const active = image.dataset.art === stage;
@@ -57,7 +57,8 @@ function updateStudio(index) {
     else image.setAttribute("aria-hidden", "true");
   }
   setupElement("artwork-caption").textContent = `VANCE / ${caption}`;
-  setupElement("artwork-figure").textContent = `FIG. 0${index + 1}`;
+  setupElement("artwork-figure").textContent = `FIG. ${figure}`;
+  setupElement("artwork-credit").hidden = index === 0;
 }
 
 function showStep(index) {
