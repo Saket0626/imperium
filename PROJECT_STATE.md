@@ -1,5 +1,16 @@
 # VANCE project state
 
+## VANCE welcome workspace concept
+
+- Replaced only the welcome image: transparent workspace, hand-module
+  CAD illustration, assistant feature labels and time, adjacent matching
+  mechanical hand concept. The approved sound and rhythm PNGs are
+  unchanged. Both subjects remain visible in the desktop portrait frame.
+- Desktop/mobile setup artwork, transitions, audio device checks,
+  preference, reload/revisit passed; asset unit tests and lint passed.
+  No CAD/hardware capability claim, no paid services. $0.
+  [Evidence](docs/native-voice-lab.md#welcome-workspace-concept).
+
 ## Refined industrial VANCE artwork
 
 - Restored the earlier industrial editorial direction at owner's

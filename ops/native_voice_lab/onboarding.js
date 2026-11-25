@@ -41,7 +41,7 @@ function rememberMicrophone(value) {
 }
 
 const artworkStages = [
-  ["welcome", "SOFTWARE CONCEPT", "01"],
+  ["welcome", "WORKSPACE CONCEPT", "01"],
   ["audio", "SPEAKING & LISTENING", "02"],
   ["rhythm", "CONVERSATION TIMING", "03"],
   ["room", "LISTENING STUDY", "04"],

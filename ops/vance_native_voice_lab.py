@@ -31,7 +31,7 @@ ASSETS = {
     "/capture.js": ("text/javascript; charset=utf-8", CAPTURE),
     "/voice.css": ("text/css; charset=utf-8", PAGE / "voice.css"),
     "/onboarding.js": ("text/javascript; charset=utf-8", PAGE / "onboarding.js"),
-    "/assets/assistant-study-v2.png": ("image/png", PAGE / "assets/assistant-study-v2.png"),
+    "/assets/assistant-study-v3.png": ("image/png", PAGE / "assets/assistant-study-v3.png"),
     "/assets/sound-study-v2.png": ("image/png", PAGE / "assets/sound-study-v2.png"),
     "/assets/rhythm-study-v2.png": ("image/png", PAGE / "assets/rhythm-study-v2.png"),
     "/assets/listening-study.png": ("image/png", PAGE / "assets/listening-study.png"),

@@ -144,7 +144,7 @@ meter::-webkit-meter-optimum-value { background: #d44d20; border-radius: 0; }
   .artwork-frame { flex: none; height: 144px; min-height: 0; }
 
   .artwork-image { object-position: 54% 65%; }
-  [data-art="welcome"] { object-position: 50% 61%; }
+  [data-art="welcome"] { object-position: 50% 58%; }
   [data-art="rhythm"] { object-position: 50% 53%; }
   [data-stage="room"] .identity { display: none; }
   .artwork figcaption { padding-top: 8px; font-size: 9px; }

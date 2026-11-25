@@ -39,6 +39,23 @@ session** releases the microphone and clears the visible conversation.
 Keep the terminal running while using the page. Each launch prints
 a new private link.
 
+## Welcome workspace concept
+
+Only the welcome artwork changed. It shows the envisioned transparent
+VANCE workspace with an illustrative hand-module CAD model, time, and
+assistant feature labels, with a matching mechanical hand beside it.
+The image is conceptual; CAD geometry, dimensions and hardware do
+not demonstrate an implemented feature. The existing sound and
+metronome v2 assets are unchanged. The new image is framed to retain
+both subjects. The exact prompt and export details are in the
+[asset record](../ops/native_voice_lab/assets/README.md).
+
+Desktop and mobile Chrome setup probes passed image/font load,
+artwork transitions, device checks, preference, refresh and revisit.
+Two static asset tests and Ruff lint/format passed. No fresh voice
+inference or physical listening test was necessary for the art-only
+revision; previous voice evidence is below. $0.
+
 ## Refined industrial art
 
 The owner preferred the previous cohesive industrial imagery rather
