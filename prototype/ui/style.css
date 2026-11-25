@@ -400,13 +400,37 @@ a:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
 .attachment-status { color:var(--muted,#aaa);font-size:12px;margin:0 0 8px; }
 .attachment-status:empty { display:none; }
 .attachment-review p { margin:0 0 10px;line-height:1.5; }
-#account-setup h4,#account-setup h5 { margin:0 0 5px; font-size:1em; }
-#account-setup .setup-purpose { border-top:1px solid var(--chrome-border); margin-top:10px; padding:8px 0 0; }
+#account-setup { font-family: "Segoe UI", system-ui, sans-serif; }
+#account-setup .connection-intro {
+  display:flex; align-items:center; gap:16px; width:auto; margin:0 0 14px;
+  padding:18px; background:var(--drawer); border:1px solid var(--drawer-border); border-radius:14px;
+}
+#account-setup .connection-mark {
+  display:grid; place-items:center; flex:0 0 46px; height:46px; border:1px solid var(--line);
+  border-radius:12px; color:var(--ivory); font-size:24px; font-weight:600;
+  background:color-mix(in srgb, #76bda4 22%, var(--drawer));
+}
+#account-setup .connection-intro h3 { font-size:24px; line-height:1.25; font-weight:600; letter-spacing:-.04em; margin:0 0 5px; }
+#account-setup .connection-intro p { margin:0; color:var(--secondary); }
+#account-setup .connection-nav { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:10px; margin-bottom:14px; }
+#account-setup .connection-nav p { margin:0; color:var(--secondary); flex:1 1 220px; }
+#account-setup #skip-account-setup { background:var(--action); color:var(--on-action); padding:10px 14px; font-weight:600; border-radius:9px; }
+#account-setup h4,#account-setup h5 { margin:0 0 5px; font-size:1.08em; }
+#account-setup > section, #account-setup > .setup-purpose, #account-setup > details {
+  border:1px solid var(--drawer-border); border-radius:12px; margin:10px 0; padding:14px;
+  background:var(--drawer-card);
+}
+#account-setup #setup-google-group > .setup-purpose { border-top:1px solid var(--chrome-border); margin-top:12px; padding:12px 0 0; }
+#account-setup button { min-height:34px; margin:2px 2px 2px 0; padding:7px 10px; }
+#account-setup button:not(:disabled) { background:var(--drawer); color:var(--ivory); border-color:var(--drawer-border); }
+#account-setup :is(#setup-canvas,#setup-workspace-connect,#setup-gmail,#inbox-connect,#calendar-connect,#setup-discord-connect,#skip-account-setup):not(:disabled) {
+  background:var(--action); border-color:var(--action); color:var(--on-action); font-weight:600;
+}
 #account-setup .setup-feedback { margin:6px 0 0; }
 #account-setup .setup-feedback:empty { display:none; }
 #account-setup .setup-alternatives { margin:10px 0; }
 #account-setup .setup-alternatives p { margin:6px 0; }
-#account-setup { max-height: min(45dvh, 26rem); overflow-y:auto; overscroll-behavior:contain; }
+#account-setup { max-height: min(60dvh, 38rem); overflow-y:auto; overscroll-behavior:contain; }
 .attachment-saved { display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0; }
 .attachment-saved span { flex:1;min-width:120px;overflow-wrap:anywhere;unicode-bidi:plaintext; }
 #foreground-review:not([hidden]) { align-self:flex-start;margin:0 0 8px;font-size:0.875rem; }

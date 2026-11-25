@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Guided voice onboarding and reload recovery
+
+- The voice lab now guides users through welcome, audio checks and
+  reply timing with a distinct VANCE interface. The private link
+  survives reload in the same tab, and the live room shows mic level
+  and device choice. Desktop and mobile Chrome fixtures passed.
+  Refreshed-page voice returned Paris and interrupted without late
+  playback scheduling.
+- The existing desktop account chooser has a clearer welcome and
+  connection controls. A synthetic Chrome bridge verified the
+  controls, continuing to chat and reopening the chooser. Native
+  backend execution on Windows hit the existing POSIX dependency.
+  Integrated account, voice and handset onboarding remains open.
+  $0. [Onboarding evidence](docs/native-voice-lab.md#first-run-onboarding-and-audio-recovery).
+
 ## Voice lab reply timing
 
 - The local voice lab offers **More time to speak** and **Quick replies**.

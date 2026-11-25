@@ -3,31 +3,58 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VANCE voice lab</title>
+  <title>Welcome to VANCE</title>
   <link rel="stylesheet" href="/voice.css">
+  <script src="/onboarding.js" defer></script>
   <script src="/voice.js" defer></script>
 </head>
 <body>
-  <main>
-    <header>
-      <p class="label">VANCE</p>
-      <h1>Voice lab</h1>
-      <p>Speak with an audio-native model on this computer. This lab has no connected apps.</p>
-    </header>
-    <p id="status" role="status">Microphone off</p>
-    <div class="controls">
-      <button id="start">Start conversation</button>
-      <button id="finish" disabled>Finish turn</button>
-      <button id="interrupt" disabled>Interrupt</button>
-      <button id="end" disabled>End session</button>
-    </div>
-    <label class="pace">Reply timing
-      <select id="pace">
-        <option value="patient">More time to speak</option>
-        <option value="quick">Quick replies</option>
-      </select>
-    </label>
-    <div id="thread" role="log" aria-label="VANCE replies"></div>
+  <main class="workspace">
+    <aside class="identity" aria-label="About VANCE">
+      <div class="wordmark"><span class="mark" aria-hidden="true">V</span> VANCE</div>
+      <div class="presence" aria-hidden="true"><div class="orbit"></div><div class="core"></div></div>
+      <div class="identity-copy"><h2>Your day.<br> Your pace.</h2><p>One assistant for getting things done and having someone to talk to.</p></div>
+      <div class="local-status"><span></span> Running on this computer</div>
+    </aside>
+    <section id="onboarding" class="panel" aria-label="Get started">
+      <div class="progress-row"><span id="step-label" aria-live="polite">Welcome</span><div class="progress" aria-label="Setup progress"><span class="segment current"></span><span class="segment"></span><span class="segment"></span></div></div>
+      <section class="step" data-step="Welcome">
+        <h1 tabindex="-1">Meet VANCE.</h1>
+        <p class="lead">Speak naturally, take your time, and make the conversation yours.</p>
+        <div class="feature"><span class="feature-icon" aria-hidden="true">↗</span><div><h3>Real conversation</h3><p>Talk and hear responses as they're generated.</p></div></div>
+        <div class="feature"><span class="feature-icon" aria-hidden="true">◌</span><div><h3>Space to think</h3><p>Choose how long VANCE waits before replying.</p></div></div>
+        <div class="feature"><span class="feature-icon" aria-hidden="true">◇</span><div><h3>Private by design</h3><p>This voice session stays on your computer. Connected apps are separate.</p></div></div>
+      </section>
+      <section class="step" data-step="Audio" hidden>
+        <h1 tabindex="-1">Let's hear you.</h1><p class="lead">Check your devices before we start talking.</p>
+        <div class="device-card"><h3>Microphone</h3><label for="mic-device-check">Input device</label><select id="mic-device-check"><option value="">System default</option></select>
+          <meter id="check-meter" min="0" max="1" value="0" aria-label="Microphone input level"></meter>
+          <p id="mic-check-status" role="status">Allow microphone access to check your input.</p><button id="mic-check">Test microphone</button>
+        </div>
+        <div class="device-card"><h3>Speakers</h3><p>Make sure you can hear the test sound.</p><button id="speaker-check">Play test sound</button><p id="speaker-check-status" role="status"></p></div>
+      </section>
+      <section class="step" data-step="Your pace" hidden>
+        <h1 tabindex="-1">Make it yours.</h1><p class="lead">Choose the rhythm that feels most comfortable.</p>
+        <fieldset class="choices"><legend class="sr-only">Reply timing</legend>
+          <label><input type="radio" name="setup-pace" value="patient" checked><span><strong>Relaxed conversation</strong><small>More room for pauses and thinking aloud.</small></span></label>
+          <label><input type="radio" name="setup-pace" value="quick"><span><strong>Quick replies</strong><small>A faster pace for short questions.</small></span></label>
+        </fieldset>
+        <p class="note">You can interrupt at any time and change this setting during a conversation.</p>
+      </section>
+      <footer class="step-nav"><button id="setup-back" class="secondary" hidden>Back</button><button id="setup-skip" class="text-button">Skip to voice</button><button id="setup-next" class="primary">Get started →</button></footer>
+    </section>
+    <section id="room" class="panel" aria-label="Voice conversation" hidden>
+      <div class="progress-row"><span>Voice</span><button id="setup-again" class="text-button">Audio setup</button></div>
+      <h1>Let's talk.</h1><p class="lead">Your conversation with VANCE.</p>
+      <div class="live-card">
+        <p id="status" role="status">Microphone off</p>
+        <meter id="live-meter" min="0" max="1" value="0" aria-label="Live microphone input"></meter>
+        <button id="enable-audio" hidden>Enable audio</button>
+        <div class="controls"><button id="start" class="primary">Start conversation</button><button id="finish" disabled>Finish turn</button><button id="interrupt" disabled>Interrupt</button><button id="end" disabled>End session</button></div>
+      </div>
+      <div class="settings"><label>Microphone<select id="mic-device"><option value="">System default</option></select></label><label>Reply timing<select id="pace"><option value="patient">More time to speak</option><option value="quick">Quick replies</option></select></label></div>
+      <div id="thread" role="log" aria-label="VANCE replies"></div><p class="note">Voice preview on this computer. App connections are available through the assistant's separate setup.</p>
+    </section>
   </main>
 </body>
 </html>

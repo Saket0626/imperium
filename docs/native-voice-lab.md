@@ -39,6 +39,51 @@ session** releases the microphone and clears the visible conversation.
 Keep the terminal running while using the page. Each launch prints
 a new private link.
 
+## First-run onboarding and audio recovery
+
+November 24 update. The browser lab presents three guided steps:
+welcome, microphone and speaker checks, and reply timing. The stage
+uses VANCE's own typography, colors and orbital presence indicator.
+The guide takes inspiration from the progressive setup, live
+companion stage and optional permissions of
+[Roamies](https://github.com/KenKaiii/Roamies/tree/main/showcase/onboarding).
+The voice lab has its own local implementation and visual assets.
+
+- The microphone check displays real input level, lets the user
+  choose a device and releases all microphone tracks when leaving
+  setup. The speaker check schedules a quiet test tone.
+- Reply timing persists in browser-local settings. The private
+  connection token and microphone selection can survive refresh in
+  the same tab via session storage. The token is removed from the
+  address bar after it is saved. A newly launched lab still has
+  a new private link.
+- The voice room displays microphone level, audio recovery and
+  the active conversation. Reopening setup ends the current session.
+
+One desktop-sized and two mobile-sized Chrome fixture runs
+exercised setup, detected synthetic microphone input, scheduled the
+test tone and confirmed response-timing persistence after reload.
+Two separate refreshed-page voice runs produced the spoken Paris
+answer and stopped playback with zero additional scheduled audio
+over the following 750 ms. The headless browser output was muted.
+Actual sound from the user's physical devices remains unverified.
+Windows reported the microphone array and speakers present.
+
+The existing desktop account chooser also has a VANCE-branded
+intro and clearer action hierarchy. Its actual HTML, CSS and app
+script were exercised in Chrome with a synthetic native bridge.
+Canvas, Gmail inbox and sending, and Calendar connect controls
+were present. Continuing to chat and reopening the chooser passed.
+The native desktop backend imports POSIX `fcntl` and could not
+start on Windows. Actual native installation and a single
+first-run voice, account and handset setup remain open.
+
+Screenshots are in the ignored directories
+`.vance/onboarding-desktop`, `.vance/onboarding-final-mobile`,
+`.vance/onboarding-final-refresh` and the desktop chooser preview.
+All 80 existing voice synthesis, interruption, render and endpoint
+tests passed. Ruff, formatting and compilation passed. Spending $0.
+
 ## Give mid-sentence pauses more room
 
 **More time to speak** waits for about 1.4 seconds of measured

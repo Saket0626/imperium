@@ -1,9 +1,20 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
-const status = (message) => { byId("status").textContent = message; };
-const token = location.hash.slice(1);
-history.replaceState(null, "", location.pathname);
+const status = (message) => {
+  byId("status").textContent = message;
+  document.body.dataset.voice = message.startsWith("Listening") ? "listening" :
+    message === "VANCE is speaking" ? "speaking" : "idle";
+};
+const linkToken = location.hash.slice(1);
+let token = linkToken;
+try {
+  if (linkToken) sessionStorage.setItem("vance-voice-link", linkToken);
+  else token = sessionStorage.getItem("vance-voice-link") || "";
+  history.replaceState(null, "", location.pathname);
+} catch {
+  // If browser storage is disabled, retain the original link for refresh.
+}
 
 let socket;
 let context;
@@ -25,6 +36,8 @@ let endCheck = null;
 let lastCheckAt = 0;
 let checkSequence = 0;
 let flushing = false;
+let micFrames = 0;
+let micWatch;
 const historyFrames = [];
 const playing = new Set();
 
@@ -33,6 +46,7 @@ function controls() {
   byId("finish").disabled = !utterance || flushing;
   byId("interrupt").disabled = !((busy && !discard) || playing.size);
   byId("end").disabled = !socket;
+  byId("mic-device").disabled = Boolean(socket);
 }
 
 function stopPlayback() {
@@ -54,6 +68,10 @@ function release() {
   epoch += 1;
   stopPlayback();
   microphone?.getTracks().forEach((track) => track.stop());
+  clearTimeout(micWatch);
+  micFrames = 0;
+  byId("live-meter").value = 0;
+  byId("enable-audio").hidden = true;
   capture?.disconnect();
   if (context) context.close().catch(() => {});
   if (socket) {
@@ -111,6 +129,8 @@ function onPcm(pcm) {
   for (const sample of samples) power += sample * sample;
   const threshold = playing.size ? 1050 : 450;
   const speech = Math.sqrt(power / samples.length) >= threshold;
+  micFrames += 1;
+  byId("live-meter").value = Math.min(1, Math.sqrt(power / samples.length) / 3500);
 
   if (!utterance) {
     historyFrames.push(pcm);
@@ -122,7 +142,7 @@ function onPcm(pcm) {
     utterance = true;
     for (const previous of historyFrames) sendInput(previous);
     historyFrames.length = 0;
-    status("Listening…");
+    status("Listening to you");
     controls();
     return;
   }
@@ -188,14 +208,25 @@ function responseEnded() {
 }
 
 async function openMic(current) {
+  const device = byId("mic-device").value;
   const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true},
+    audio: {
+      channelCount: 1, echoCancellation: true, noiseSuppression: true,
+      ...(device ? {deviceId: {exact: device}} : {}),
+    },
   });
   if (epoch !== current) {
     stream.getTracks().forEach((track) => track.stop());
     return;
   }
   microphone = stream;
+  for (const track of stream.getAudioTracks()) {
+    track.addEventListener("ended", () => {
+      if (epoch !== current) return;
+      release();
+      status("Microphone disconnected. Start again.");
+    });
+  }
   await context.audioWorklet.addModule("/capture.js");
   if (epoch !== current) return;
   const input = context.createMediaStreamSource(stream);
@@ -213,6 +244,12 @@ async function openMic(current) {
     }
   };
   status("Listening…");
+  micWatch = setTimeout(() => {
+    if (epoch === current && micFrames === 0) {
+      status("No microphone audio received. Check the microphone or enable audio.");
+      byId("enable-audio").hidden = false;
+    }
+  }, 3000);
 }
 
 function start() {
@@ -222,7 +259,9 @@ function start() {
   }
   const current = ++epoch;
   context = new AudioContext();
-  context.resume().catch(() => {});
+  context.resume().catch(() => {
+    if (epoch === current) byId("enable-audio").hidden = false;
+  });
   socket = new WebSocket(`ws://${location.host}/session`);
   socket.binaryType = "arraybuffer";
   socket.onopen = () => socket.send(token);
@@ -272,9 +311,21 @@ byId("interrupt").onclick = interrupt;
 byId("pace").onchange = () => {
   endCheck = null;
   lastCheckAt = 0;
+  try { localStorage.setItem("vance-voice-setup", byId("pace").value); } catch {}
 };
 byId("end").onclick = () => {
   release();
   status("Microphone off");
+};
+byId("enable-audio").onclick = async () => {
+  if (context) {
+    try {
+      await context.resume();
+      byId("enable-audio").hidden = true;
+      status("Listening…");
+    } catch {
+      status("Audio is still blocked by the browser.");
+    }
+  }
 };
 window.addEventListener("pagehide", release);

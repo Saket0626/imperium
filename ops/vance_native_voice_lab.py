@@ -30,6 +30,7 @@ ASSETS = {
     "/voice.js": ("text/javascript; charset=utf-8", PAGE / "voice.js"),
     "/capture.js": ("text/javascript; charset=utf-8", CAPTURE),
     "/voice.css": ("text/css; charset=utf-8", PAGE / "voice.css"),
+    "/onboarding.js": ("text/javascript; charset=utf-8", PAGE / "onboarding.js"),
 }
 
 
@@ -125,7 +126,7 @@ def session(port, key, token, slot, detector, client):
     if not isinstance(presented, str) or not secrets.compare_digest(presented, token):
         client.close(code=1008)
         return
-    if not slot.acquire(blocking=False):
+    if not slot.acquire(timeout=1.5):
         send(client, "busy")
         return
     try:
