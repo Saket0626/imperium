@@ -1,5 +1,39 @@
 # VANCE project state
 
+## Unified VANCE Studio and local owner review
+
+- The approved onboarding now opens the actual authenticated shared
+  browser assistant: mic/text, wording and voice settings, context,
+  saved connection state, scoped activity and exact in-window review.
+  Real Chrome desktop/mobile and fixture workflow proof passed.
+  One-turn complete quoted Gmail correction retires the old payload,
+  creates a fresh digest, and still requires a distinct explicit click;
+  one fixture MIME submission and Sent-folder readback, no SMS. Calendar
+  window, wrong/duplicate/stale approvals, context change, cancellation,
+  revoked access and uncertain dispatch exercised. Natural foreground
+  receipt/playback offers recheck the journal without new model calls.
+- Actual Qwen/Pocket/Vosk crew Studio: two correct replies after
+  15.109/7.875 s, browser audio start after 16.036/8.492 s, active
+  playback stop at browser boundary 1.7 ms. Vosk misheard France as
+  friends; reviewed correction recovered the question. No physical
+  listening, carrier or live action acceptance. Existing owner saved
+  protected grant startup/metadata handshake passed (74.0 s), no real
+  owner utterance or provider request. Owner enabled/provisioned;
+  scheduled worker Disabled, pending work/SMS 0, SMS allowance 0, no
+  origin; all transient processes/ports closed. $0.
+- Run local profile with `ops/run_shared_voice_studio.py` or explicit
+  protected owner mode with `ops/vance-owner-studio.ps1 -Account YOUR_ACCOUNT_ID`.
+  Bounded local session; next live step is owner testing one exact
+  approved Google action and local listening. Next independent work:
+  bounded connector catalog/second provider, streamed first PCM and
+  ASR/latency, exact local-review reconciliation after interruption;
+  Bandwidth 403, iMessage/RCS, live Hume and all A/B/C remain open.
+  Final wheel: 172 runtime paths matched source; 699 packaged
+  regression tests passed (221.945 s), eight launcher tests rechecked
+  after type cleanup, both browser contracts, Ruff, targeted mypy,
+  compilation and dependency checks passed.
+  [Commands and evidence](docs/local-voice-lab.md#shared-vance-studio-and-exact-local-owner-work).
+
 ## Expressive speech in the shared assistant
 
 - The authenticated shared browser lab can now render the actual

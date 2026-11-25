@@ -1,0 +1,133 @@
+"""Read-only Studio snapshot. No provider requests, grants, or action authority."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+
+from .contracts import ProviderError
+from .presence import current_db
+from .profiles import effective_profile, validate_communication
+from .store import utc
+
+PROTOCOL = "vance-studio-v1"
+_TASK_LIMIT = 12
+_OPERATION = re.compile(r"[a-z][a-z0-9_.-]{0,79}")
+
+
+def _connection(session, account, publication_pending):
+    if session.crew_profile:
+        return {"state": "not-configured", "reason": "Local profile; no Google connection is used."}
+    token_store = session.pilot.local_token_store
+    if publication_pending:
+        return {"state": "unavailable", "reason": "Google authorization is changing."}
+    if token_store is None:
+        return {"state": "unavailable", "reason": "Authorization is not verified in this session."}
+    try:
+        status = token_store.status(account["id"], timeout=0.05)
+    except (ProviderError, OSError, sqlite3.Error):
+        return {"state": "unavailable", "reason": "Saved authorization is unavailable."}
+    if not status.get("connected"):
+        return {"state": "disconnected", "reason": "No usable saved authorization."}
+    return {
+        "state": "connected",
+        "reason": "Saved authorization; provider reachability was not checked.",
+    }
+
+
+def _context_generation(db, account_id):
+    row = db.execute("SELECT generation FROM company_state WHERE account_id=?", (account_id,)).fetchone()
+    return row[0] if row else 0
+
+
+def snapshot(session, *, external_execution=False):
+    """Return bounded, context-scoped metadata for the authenticated browser.
+
+    The evidence is local journal state, not a new check of Google or carrier
+    availability. Action arguments and personal content intentionally stay out
+    of this general status projection.
+    """
+    try:
+        with session.store.read_db(timeout=0.05) as db:
+            if session._active_session(db) is None:
+                return None
+            account_row = db.execute(
+                "SELECT id,timezone,enabled,provisioned,epoch,preferences,sms_provider "
+                "FROM accounts WHERE id=? AND epoch=? AND enabled=1",
+                (session.account_id, session.epoch),
+            ).fetchone()
+            if account_row is None:
+                return None
+            account = dict(account_row)
+            context_generation = _context_generation(db, session.account_id)
+            preferences = json.loads(account["preferences"])
+            communication = validate_communication(preferences.get("communication", {}))
+            voice = {key: val for key, val in communication["voice"].items() if key != "pronunciations"}
+            publication = session.store.google_connection_change(session.account_id, _db=db)
+            # Link each task to the authenticated user's original turn. Do not
+            # project orphaned or former-company tasks into the current space.
+            rows = db.execute(
+                "SELECT t.id,t.state,t.stage,t.created,json_extract(t.args,'$.name') AS operation,"
+                "l.event_id,COALESCE((SELECT MAX(a.created) FROM activity a "
+                "WHERE a.account_id=t.account_id AND a.task_id=t.id),t.created) AS updated "
+                "FROM tasks t JOIN owner_action_links l "
+                "ON l.account_id=t.account_id AND l.action_id=t.id "
+                "WHERE t.account_id=? AND t.epoch=? AND t.kind='action' "
+                "ORDER BY updated DESC,t.created DESC LIMIT 100",
+                (session.account_id, session.epoch),
+            ).fetchall()
+            tasks, seen = [], set()
+            for row in rows:
+                if row["id"] in seen or not current_db(db, session.account_id, row["event_id"]):
+                    continue
+                operation = row["operation"]
+                if not isinstance(operation, str) or not _OPERATION.fullmatch(operation):
+                    continue
+                seen.add(row["id"])
+                tasks.append(
+                    {
+                        "id": row["id"],
+                        "operation": operation,
+                        "state": row["state"],
+                        "stage": row["stage"],
+                        "created_at": utc(row["created"]),
+                        "updated_at": utc(row["updated"]),
+                        "approval_required": row["state"] == "proposed",
+                    }
+                )
+                if len(tasks) == _TASK_LIMIT:
+                    break
+        kind = "local" if session.crew_profile else account["sms_provider"]
+        # A local owner lab may read an existing route mapping, but no handset
+        # delivery is implied and it may not have an available channel adapter.
+        status = {
+            "protocol": PROTOCOL,
+            "context_generation": context_generation,
+            "scope": context_generation,
+            "account_kind": "local" if session.crew_profile else "owner",
+            "enabled": bool(account["enabled"]),
+            "provisioned": bool(account["provisioned"]),
+            "time_zone": account["timezone"],
+            "wording_profile": effective_profile(preferences, "voice"),
+            "voice": voice,
+            "google": _connection(session, account, publication),
+            "channel": {
+                "kind": kind,
+                "bound": bool(account["provisioned"]) and not session.crew_profile,
+                "available": not session.crew_profile and session.pilot.sms_adapter is not None,
+            },
+            "tasks": tasks,
+            "external_execution": bool(external_execution and not session.crew_profile),
+        }
+        # The token store is separate from SQLite. Recheck the live session
+        # after reading it, so a concurrent epoch change cannot return old data.
+        with session.store.read_db(timeout=0.05) as db:
+            if (
+                session._active_session(db) is None
+                or _context_generation(db, session.account_id) != context_generation
+            ):
+                return None
+        return status
+    except (ProviderError, sqlite3.Error, ValueError, KeyError, OSError):
+        return None

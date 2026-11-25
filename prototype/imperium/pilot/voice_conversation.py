@@ -45,6 +45,13 @@ def control_reply(text, account, clock):
 
 
 def revision_reply(preferences, transport, revision):
+    if transport == "LOCAL":
+        return render_event(
+            "proposed",
+            "The corrected action needs a new exact review in this window. The old approval does not apply. It has not run.",
+            preferences,
+            "voice",
+        )
     if revision["state"] == "effect-verified" and revision["original"]["args"]["name"] in {
         "calendar.create",
         "calendar.update",
@@ -63,8 +70,21 @@ def revision_reply(preferences, transport, revision):
     )
 
 
-def _propose_review(pilot, account, event_id, name, arguments, current, *, question_binding=None, **details):
-    route = pilot.voice_text_route(account)
+def _propose_review(
+    pilot,
+    account,
+    event_id,
+    name,
+    arguments,
+    current,
+    *,
+    question_binding=None,
+    local_review=False,
+    **details,
+):
+    # Browser-only review never queues an outbound message. Explicit opt-in is
+    # supplied by the authenticated browser session, not a model/transcript.
+    route = ("LOCAL", None) if local_review else pilot.voice_text_route(account)
     if route is None:
         return None, None
     transport, binding = route
@@ -85,9 +105,12 @@ def _propose_review(pilot, account, event_id, name, arguments, current, *, quest
         current=authorized,
         source="voice",
         messages_binding=binding,
+        local_review=local_review,
         **details,
     )
-    if action is None and not pilot.messages_binding_current(account_id, binding):
+    if action is None and (
+        (local_review and current()) or not pilot.messages_binding_current(account_id, binding)
+    ):
         return None, None
     return action, transport
 
@@ -147,6 +170,7 @@ def respond(
     carrier_provider=None,
     status_intake=None,
     background_recheck=False,
+    local_review=False,
 ):
     """Return verified presentation or an exact saved proposal, not model claims.
 
@@ -161,6 +185,7 @@ def respond(
     text = revisions.control_text(text, channel="voice")
     preferences = account["preferences"]
     local_profile = account.get("sms_provider") == "local"
+    local_review = local_review is True and not carrier_provider and not local_profile
     normalized = revisions.control_name(text)
     if timings is not None:
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
@@ -308,16 +333,24 @@ def respond(
             path, subject = "calendar-date-correction", "Calendar request"
         began = time.monotonic()
         action_id, transport = _propose_review(
-            pilot, account, event_id, name, arguments, current=current, **details
+            pilot, account, event_id, name, arguments, current=current, local_review=local_review, **details
         )
         if transport is None:
-            return _REVIEW_ROUTE_UNAVAILABLE, None
+            return (
+                "The action is not available for local review." if local_review else _REVIEW_ROUTE_UNAVAILABLE
+            ), None
         if not action_id:
             raise ProviderError("voice-turn-interrupted")
         if timings is not None:
             timings["proposal_ms"] = (time.monotonic() - began) * 1000
             timings["planning_path"] = path
-        review_route = "by SMS" if transport == "SMS" else f"in your {transport} thread"
+        review_route = (
+            "in this window"
+            if transport == "LOCAL"
+            else "by SMS"
+            if transport == "SMS"
+            else f"in your {transport} thread"
+        )
         return render_event(
             "proposed", f"The corrected {subject} is ready for review {review_route}.", preferences, "voice"
         ), action_id
@@ -343,7 +376,9 @@ def respond(
         if quick is not None:
             record_timing(timings, quick)
             return quick.text, None
-    recipient_plan = revisions.recipient_only_plan(revision, text)
+    recipient_plan = revisions.exact_mail_replacement_plan(revision, text) or revisions.recipient_only_plan(
+        revision, text
+    )
     try:
         fast_plan = recipient_plan or revisions.date_only_plan(revision, text)
     except ProviderError as error:
@@ -372,9 +407,12 @@ def respond(
             action["arguments"],
             current=current,
             revision_id=revision["id"],
+            local_review=local_review,
         )
         if transport is None:
-            return _REVIEW_ROUTE_UNAVAILABLE, None
+            return (
+                "The action is not available for local review." if local_review else _REVIEW_ROUTE_UNAVAILABLE
+            ), None
         if not action_id:
             raise ProviderError("voice-turn-interrupted")
         if timings is not None:
@@ -661,6 +699,7 @@ def respond(
             mail_contact=mail_contact,
             mail_recipient_answer=captured_answer,
             question_binding=recipient.question_binding if recipient else None,
+            local_review=local_review,
         )
     except contacts.RecipientAmbiguity as question:
         if not current():
@@ -687,18 +726,30 @@ def respond(
             raise
         return contacts.CONFIRMATION_REPLY, None
     if transport is None:
-        return _REVIEW_ROUTE_UNAVAILABLE, None
+        return (
+            "The action is not available for local review." if local_review else _REVIEW_ROUTE_UNAVAILABLE
+        ), None
     if action_id is None:
         raise ProviderError("voice-turn-interrupted")
     if timings is not None:
         timings["proposal_ms"] = (time.monotonic() - proposal_started) * 1000
     if revision:
         return revision_reply(preferences, transport, revision), action_id
-    review_route = "by SMS" if transport == "SMS" else f"in your {transport} thread"
+    review_route = (
+        "in this window"
+        if transport == "LOCAL"
+        else "by SMS"
+        if transport == "SMS"
+        else f"in your {transport} thread"
+    )
     return (
         render_event(
             "review_ready" if transport == "SMS" else "review_ready_native",
-            f"It has not run. Approve the exact action {review_route}. The review follows your contact preferences.",
+            (
+                "It has not run. Approve the exact action in this window."
+                if transport == "LOCAL"
+                else f"It has not run. Approve the exact action {review_route}. The review follows your contact preferences."
+            ),
             preferences,
             "voice",
         ),

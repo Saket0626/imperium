@@ -1,62 +1,163 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>VANCE · Local voice lab</title>
-<style>
-body{font:17px/1.5 system-ui,sans-serif;max-width:850px;margin:40px auto;padding:0 22px;background:#101820;color:#edf3f5}
-h1{font-size:30px;margin-bottom:0}p{color:#bdcbd1}button,input,select{font:inherit;padding:10px;border:1px solid #66818c;border-radius:7px;background:#192b36;color:#edf3f5}
-button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #80dbda}
-#stop{background:#603d38}form{display:flex;gap:8px}#text{flex:1;min-width:0}.controls{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}
-#thread{min-height:120px;max-height:360px;overflow:auto;border-block:1px solid #405761;padding:15px 0;white-space:pre-wrap}.entry{margin:12px 0}.owner{color:#9ce0dc}
-#status,#work-progress{color:#9ce0dc}label{display:inline-block;margin:7px 8px 7px 0}small{color:#bdcbd1}#metrics{white-space:pre-wrap;font:13px/1.6 ui-monospace,monospace}select{max-width:100%}
-#home-drafts{margin:18px 0;border-block:1px solid #405761;padding:12px 0}
-#home-drafts summary{cursor:pointer}#home-form{display:grid;gap:6px}
-#home-form label{display:grid;gap:4px;margin:0}#home-form textarea{font:inherit;color:inherit;background:#192b36;border:1px solid #66818c;border-radius:7px;padding:10px;resize:vertical}
-#home-actions{display:flex;flex-wrap:wrap;gap:8px}#home-list{max-width:min(100%,420px)}#home-status{overflow-wrap:anywhere}
-</style></head><body>
-<h1>VANCE <small>Local voice lab</small></h1>
-<p>Microphone audio stays on this computer. Hume is off. Actions become proposals for exact SMS review; this lab does not run them.</p>
-<div id="status" role="status">Connecting…</div>
-<p id="company-availability" role="status" hidden></p>
-<p id="work-progress" role="status" hidden></p>
-<p id="analysis-state">Vocal analysis is off. No audio is uploaded.</p>
-<p id="activity-state">Optional local speech timing is observational. Playback stops still require recognized words or your controls.</p>
-<label>Voice <select id="voice" aria-label="Installed local voice"></select></label>
-<label><input type="checkbox" id="speak" checked> Speak replies</label>
-<label id="neural-option" hidden><input type="checkbox" id="neural"> Expressive local voice (Pocket TTS, English)</label>
-<label><input type="checkbox" id="speak-work" disabled> Speak work updates</label>
-<details><summary>Company preferences</summary>
-<p id="company-state">Company is off. Start with Company on personal.</p>
-<label>Recall <select id="recall"><option value="on">Thread and saved facts</option><option value="facts">Saved facts only</option><option value="off">Current message only</option></select></label>
-<button id="apply-recall" disabled>Apply recall</button><button id="checkin-preview" disabled>Preview check-in</button><button id="checkin-off" disabled>Pause all check-ins</button>
-<p><small>Check-ins are optional. Set a daily or weekly time by authenticated text or local account controls. Turning recall off stops retrieval; saved copies remain until removed separately.</small></p>
-</details>
-<label><input type="checkbox" id="auto"> Automatic end of turn (experimental)</label>
-<label><input type="checkbox" id="barge"> Keep mic open for interruption (experimental)</label>
-<p><small>Interruption waits for local speech recognition and may respond late. It cannot identify who is speaking and may ignore words that repeat the reply. Use Stop speaking or text while testing. Audio stays on this computer.</small></p>
-<label>Silence before finishing (ms) <input id="patience" type="number" min="500" max="2500" value="1100" step="100"></label>
-<p><small>Automatic finish may wait longer through an unfinished phrase. Changing the silence time overrides that extra wait. Finish my turn ends capture immediately.</small></p>
-<label>Minimum speech for automatic end of turn (ms) <input id="sustain" type="number" min="150" max="600" value="240" step="30"></label>
-<div class="controls"><button id="mic" disabled>Start microphone</button><button id="finish" disabled>Finish my turn</button><button id="stop" disabled>Stop speaking</button><button id="priority">Human channel · mute</button><button id="leave">End private session</button></div>
-<p id="partial" aria-live="polite"></p>
-<div id="thread" aria-label="This session’s conversation"></div>
-<form id="form"><input id="text" maxlength="2000" autocomplete="off" placeholder="Or type here. Try: hello, style butler, talk slower" aria-label="Message"><button id="send" disabled>Send</button></form>
-<details id="home-drafts" hidden>
-<summary>Home drafts</summary>
-<div class="controls">
-<select id="home-list" aria-label="Saved home drafts"></select>
-<button id="home-open" type="button">Open draft</button>
-<button id="home-prev" type="button" disabled>Previous</button>
-<button id="home-next" type="button" disabled>Next</button>
-</div>
-<form id="home-form" autocomplete="off">
-<label>Recipient email <input id="home-to" type="email" maxlength="900" required spellcheck="false"></label>
-<label>Subject <input id="home-subject" maxlength="900" required spellcheck="false"></label>
-<label>Message <textarea id="home-body" rows="5" maxlength="900" required spellcheck="false"></textarea></label>
-<div id="home-actions"><button id="home-save">Save draft</button><button id="home-new" type="button">New draft</button></div>
-</form>
-<p id="home-status" role="status">Drafts stay in this Company context.</p>
-</details>
-<p><small>Stop speaking clears playback. It does not cancel external work. Words enter shared assistant history only after playback is acknowledged. Without word-boundary support, history retains completed speech chunks only. Use text to correct a transcript or continue by SMS.</small></p>
-<details><summary>Optional company</summary><p>Type Company on personal (or another context name) for a separate conversation. Company off returns to normal assistant tasks. Check-ins are off. Try Short routine, Short game, or Just listen. Company clear removes recalled facts, conversation and local drafts. Company erase also removes scoped task/outbox content and cancels undispatched work; uncertain external outcomes require reconciliation before full erasure. Backups and external copies remain separate. Human channel mutes speech and stops the microphone immediately; turn them back on explicitly when ready.</p></details>
-<details><summary>Lab timings</summary><p>No recording or automatic upload. These timings are browser observations, not proof of handset delivery or human listening.</p><div id="metrics"></div><button id="export">Export timing samples</button></details>
-<script src="/voice.js" defer></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>VANCE — Your assistant</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/studio.js" defer></script>
+  <script src="/voice.js" defer></script>
+</head>
+<body data-stage="welcome">
+  <main class="workspace">
+    <header class="app-header">
+      <a class="wordmark" href="#studio-main" aria-label="VANCE, main content"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 5h8l6 15L22 5h8L18 28h-4z" fill="currentColor"/><circle cx="27" cy="27" r="3" fill="#e94b16"/></svg> VANCE</a>
+      <span class="header-center">Personal assistant / workspace</span>
+      <span class="local-status"><i id="studio-ready-dot" aria-hidden="true"></i><span id="studio-header-state">Connecting…</span></span>
+    </header>
+    <div id="studio-main" tabindex="-1" class="sr-only">VANCE workspace</div>
+    <aside id="studio-art" class="identity" aria-label="VANCE design studies">
+      <figure class="artwork">
+        <div class="artwork-frame">
+          <img class="artwork-image active" data-art="welcome" src="/assets/assistant-workspace.jpg" alt="Illustrative VANCE workspace: transparent display with a hand-module CAD model and a matching articulated mechanical hand prototype." fetchpriority="high">
+          <img class="artwork-image" data-art="audio" src="/assets/sound-study.jpg" alt="Editorial illustration of a brushed-metal microphone beside a vermilion loudspeaker." aria-hidden="true">
+          <img class="artwork-image" data-art="rhythm" src="/assets/rhythm-study.jpg" alt="Editorial illustration of a mechanical metronome in motion." aria-hidden="true">
+        </div>
+        <figcaption><span id="artwork-caption">VANCE / WORKSPACE CONCEPT</span><span id="artwork-figure">FIG. 01</span></figcaption>
+      </figure>
+    </aside>
+
+    <section id="studio-onboarding" class="panel" aria-label="Get started">
+      <div class="progress-row">
+        <div class="progress" aria-label="Setup progress">
+          <span class="segment current" aria-current="step"><b>01</b><span>Welcome</span></span>
+          <span class="segment"><b>02</b><span>Audio</span></span>
+          <span class="segment"><b>03</b><span>Rhythm</span></span>
+        </div>
+        <span id="step-label" class="sr-only" aria-live="polite">Welcome</span>
+        <button id="setup-skip" class="text-button" type="button">Skip setup <span aria-hidden="true">↗</span></button>
+      </div>
+      <div class="step-content">
+        <section class="step" data-step="Welcome">
+          <p class="eyebrow">INTRODUCTION</p>
+          <h1 tabindex="-1">Meet Vance<span class="accent">.</span></h1>
+          <p class="lead">Your personal assistant, with a voice of its own. Let's get you ready for a conversation.</p>
+          <div class="setup-summary">
+            <div><span class="summary-number">01</span><div><h3>Check your sound</h3><p>Make sure your microphone and speakers work.</p></div></div>
+            <div><span class="summary-number">02</span><div><h3>Set your rhythm</h3><p>Choose how much time VANCE leaves for you to speak.</p></div></div>
+          </div>
+          <p class="privacy-line">Voice runs here on your computer. Connected work and review requirements appear in your workspace when the session authorizes them. The artwork illustrates a future concept.</p>
+        </section>
+        <section class="step" data-step="Audio" hidden>
+          <p class="eyebrow">AUDIO SETUP</p>
+          <h1 tabindex="-1">Check your sound<span class="accent">.</span></h1>
+          <p class="lead">A quick sound check so we can hear each other clearly.</p>
+          <div class="device-card">
+            <div class="device-head"><span class="device-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0014 0v-1M12 19v3M8 22h8"/></svg></span><div><h3>Microphone</h3><p>Your browser's default input device</p></div></div>
+            <div class="level-row"><span>INPUT</span><meter id="check-meter" min="0" max="1" value="0" aria-label="Microphone input level"></meter></div>
+            <div class="device-action"><p id="mic-check-status" role="status">Test to enable microphone access.</p><button id="mic-check" type="button">Test microphone</button></div>
+          </div>
+          <div class="device-card speaker-card">
+            <div class="device-head"><span class="device-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 010 6m3-9a8 8 0 010 12"/></svg></span><div><h3>Speakers</h3><p>Check your sound output.</p></div><button id="speaker-check" type="button">Play test sound</button></div>
+            <p id="speaker-check-status" role="status"></p>
+          </div>
+          <p class="note">The microphone test measures local signal level only. It makes no recording, transcript or upload, and stops when you leave this step.</p>
+        </section>
+        <section class="step" data-step="Rhythm" hidden>
+          <p class="eyebrow">REPLY TIMING</p>
+          <h1 tabindex="-1">Choose your pace<span class="accent">.</span></h1>
+          <p class="lead">How much room should VANCE leave between your words?</p>
+          <fieldset class="choices"><legend class="sr-only">Reply timing</legend>
+            <label><input type="radio" name="setup-pace" value="current" checked><span class="rhythm-icon"><svg viewBox="0 0 48 32" aria-hidden="true"><path d="M3 16h42"/></svg></span><span class="choice-copy"><strong>Keep current timing</strong><small>Retain the setting already supplied to this session.</small></span><span class="choice-check" aria-hidden="true"></span></label>
+            <label><input type="radio" name="setup-pace" value="patient"><span class="rhythm-icon"><svg viewBox="0 0 48 32" aria-hidden="true"><path d="M2 16h8l4-8 4 16 4-8h8l4-8 4 16 4-8h4"/></svg></span><span class="choice-copy"><strong>Relaxed conversation</strong><small>More time for thinking aloud and natural pauses.</small></span><span class="choice-check" aria-hidden="true"></span></label>
+            <label><input type="radio" name="setup-pace" value="quick"><span class="rhythm-icon"><svg viewBox="0 0 48 32" aria-hidden="true"><path d="M2 16h4l4-9 4 18 4-9 4-9 4 18 4-9 4-9 4 18 4-9h4"/></svg></span><span class="choice-copy"><strong>Quick replies</strong><small>Less waiting for short questions and quick tasks.</small></span><span class="choice-check" aria-hidden="true"></span></label>
+          </fieldset>
+          <p class="note">Timing changes in this setup apply to this browser session when automatic ending is enabled. Manual Finish my turn is always available. You can adjust the settings later.</p>
+        </section>
+      </div>
+      <p id="setup-status" class="setup-status" role="status">Connecting to your private session…</p>
+      <footer class="step-nav"><button id="setup-back" class="secondary" type="button" hidden>← Back</button><span class="step-count" id="step-count">1 of 3</span><button id="setup-next" type="button" class="primary">Get started →</button></footer>
+      <button id="setup-exit" type="button" class="text-button setup-exit">End private session</button>
+    </section>
+
+    <section id="studio-room" class="studio-room" aria-label="Assistant workspace" hidden>
+      <div class="room-top">
+        <div><p class="eyebrow">YOUR ASSISTANT</p><h1>Let's talk<span class="accent">.</span></h1><p class="room-intro">Type a message or speak naturally. Your conversation and work status share this same session.</p></div>
+        <div class="room-nav"><button id="setup-again" type="button">Revisit setup ↗</button><button id="leave" type="button" class="text-button danger-text">End private session</button></div>
+      </div>
+      <div class="room-grid">
+        <section class="conversation" aria-label="Conversation and voice">
+          <div class="conversation-head">
+            <div class="status-block"><span class="eyebrow">SESSION</span><div id="status" role="status">Connecting…</div></div>
+            <button id="priority" type="button" class="outline-danger">Human channel · mute</button>
+          </div>
+          <p id="company-availability" class="availability" role="status" hidden></p>
+          <div id="thread" role="log" aria-label="This session’s conversation" aria-live="polite" tabindex="0"></div>
+          <div class="conversation-foot">
+            <p id="work-progress" role="status" class="work-progress" hidden></p>
+            <section id="studio-action-region" class="action-region" aria-label="Action review" hidden></section>
+            <p id="partial" aria-live="polite" class="transcript"></p>
+            <form id="form" class="composer"><input id="text" maxlength="2000" autocomplete="off" placeholder="Ask VANCE anything…" aria-label="Message"><button id="send" type="submit" class="primary" disabled>Send <span aria-hidden="true">↗</span></button></form>
+            <div class="voice-controls"><button id="mic" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0014 0v-1M12 19v3M8 22h8"/></svg>Start microphone</button><button id="finish" type="button" disabled>Finish my turn</button><button id="stop" type="button" class="outline-danger" disabled>Stop speaking</button></div>
+            <p class="note">Stop speaking interrupts playback, not external work. Check or correct a transcript before authorizing actions.</p>
+          </div>
+          <details id="home-drafts" class="room-detail" hidden>
+            <summary>Home drafts</summary>
+            <div class="controls"><select id="home-list" aria-label="Saved home drafts"></select><button id="home-open" type="button">Open draft</button><button id="home-prev" type="button" disabled>Previous</button><button id="home-next" type="button" disabled>Next</button></div>
+            <form id="home-form" autocomplete="off">
+              <label>Recipient email <input id="home-to" type="email" maxlength="900" required spellcheck="false"></label>
+              <label>Subject <input id="home-subject" maxlength="900" required spellcheck="false"></label>
+              <label>Message <textarea id="home-body" rows="5" maxlength="900" required spellcheck="false"></textarea></label>
+              <div id="home-actions"><button id="home-save" type="submit" class="primary">Save draft</button><button id="home-new" type="button">New draft</button></div>
+            </form>
+            <p id="home-status" role="status">Drafts stay in this Company context.</p>
+          </details>
+        </section>
+        <aside class="room-sidebar" aria-label="Session settings, connections and work">
+          <section class="side-panel" aria-labelledby="studio-account-heading">
+            <div class="side-heading"><div><p class="eyebrow">ACCOUNT</p><h2 id="studio-account-heading">Your session</h2></div><button id="studio-refresh" class="text-button" type="button" disabled>Refresh</button></div>
+            <p id="studio-account-note" class="note" role="status">Waiting for account details.</p>
+            <dl class="state-list"><div><dt>Profile</dt><dd id="studio-profile">Unavailable</dd></div><div><dt>Time zone</dt><dd id="studio-zone">Unavailable</dd></div><div><dt>Google</dt><dd id="studio-google">Unavailable</dd></div><div><dt>Messaging</dt><dd id="studio-channel">Unavailable</dd></div></dl>
+            <p id="studio-connection-note" class="note"></p>
+            <p id="studio-execution" class="note">Action availability depends on the authenticated session.</p>
+          </section>
+          <section class="side-panel" aria-labelledby="studio-work-heading">
+            <p class="eyebrow">ACTIVITY</p><h2 id="studio-work-heading">Recent work</h2>
+            <p id="studio-task-note" class="note">Task history has not been supplied by the session.</p>
+            <ul id="studio-tasks" class="task-list" aria-live="polite"></ul>
+          </section>
+                    <section class="side-panel" aria-labelledby="studio-wording-heading">
+            <p class="eyebrow">PERSONALITY</p><h2 id="studio-wording-heading">Your assistant's style</h2>
+            <p class="note">Wording style and spoken voice are independent preferences. Preview a style before applying it.</p>
+            <label class="stacked-label">Wording profile <select id="studio-wording"><option value="butler">Butler</option><option value="robotic">Robotic</option><option value="friend">Friend</option></select></label>
+            <div class="controls"><button id="studio-style-preview" type="button" disabled>Preview</button><button id="studio-style-apply" type="button" disabled>Apply style</button><button id="studio-style-reset" type="button" disabled>Reset style</button></div>
+          </section>
+          <details class="side-panel settings-panel" open>
+            <summary>Voice</summary>
+            <label class="stacked-label">Installed voice <select id="voice" aria-label="Installed local voice"></select></label>
+            <label class="toggle"><input type="checkbox" id="speak" checked><span>Speak replies</span></label>
+            <label class="toggle" id="neural-option" hidden><input type="checkbox" id="neural"><span>Expressive local voice <small>Pocket TTS · English</small></span></label>
+            <label class="toggle"><input type="checkbox" id="speak-work" disabled><span>Speak work updates</span></label>
+            <label class="toggle"><input type="checkbox" id="auto"><span>Automatic end of turn <small>Experimental</small></span></label>
+            <label class="toggle"><input type="checkbox" id="barge"><span>Keep mic open for interruption <small>Experimental</small></span></label>
+            <label class="number-label"><span>Silence before finishing (ms)</span><input id="patience" type="number" min="500" max="2500" value="1100" step="100"></label>
+            <label class="number-label"><span>Minimum speech (ms)</span><input id="sustain" type="number" min="150" max="600" value="240" step="30"></label>
+            <p id="analysis-state" class="note">Vocal analysis is off. No audio is uploaded.</p>
+            <p id="activity-state" class="note">Optional local speech timing is observational. Playback stops still require recognized words or your controls.</p>
+            <p class="note">Interruption uses local speech recognition and may respond late. Use Stop speaking or text when needed. Automatic finishing can allow extra time for an unfinished phrase.</p>
+          </details>
+          <details class="side-panel settings-panel"><summary>Company &amp; memory</summary>
+            <p id="company-state" class="note">Company is off. Start with Company on personal.</p>
+            <label class="stacked-label">Recall <select id="recall"><option value="on">Thread and saved facts</option><option value="facts">Saved facts only</option><option value="off">Current message only</option></select></label>
+            <div class="controls"><button id="apply-recall" type="button" disabled>Apply recall</button><button id="checkin-preview" type="button" disabled>Preview check-in</button><button id="checkin-off" type="button" disabled>Pause all check-ins</button></div>
+            <p class="note">Check-ins are optional. Set a daily or weekly time by authenticated text or local account controls. Turning recall off stops retrieval; saved copies remain until removed separately.</p>
+            <p class="note">Type Company on personal (or another context name) for a separate conversation, Company off to return to normal assistant tasks, Company clear to remove recalled facts, conversation and local drafts, or Company erase for scoped task/outbox content and cancellation of undispatched work. Uncertain external outcomes require reconciliation. Backups and external copies remain separate.</p>
+          </details>
+          <details class="side-panel settings-panel"><summary>Timing evidence</summary><p class="note">No recording or automatic upload. These timings are browser observations, not proof of handset delivery or human listening.</p><pre id="metrics"></pre><button id="export" type="button">Export timing samples</button></details>
+        </aside>
+      </div>
+      <footer class="room-footer"><p>Private workspace · Microphone audio stays on this computer. History retains acknowledged playback, not imagined or unplayed words.</p><p>VANCE / LOCAL STUDIO</p></footer>
+    </section>
+  </main>
+</body>
+</html>

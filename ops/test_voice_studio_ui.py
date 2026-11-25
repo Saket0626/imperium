@@ -1,0 +1,283 @@
+"""Exercise the shared Studio's presentation and controls in Chromium.
+
+The fixture serves the production HTML/CSS/studio.js and substitutes only the
+one authenticated controller's callback seam. No provider or actual review is
+invoked; real BrowserVoiceLab authorization/playback is tested separately.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+from contextlib import suppress
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import threading
+import time
+from urllib.request import urlopen
+
+from websockets.sync.client import connect
+
+
+ROOT = Path(__file__).resolve().parents[1]
+UI = ROOT / "prototype/imperium/pilot/voice_lab"
+FIXTURE = """'use strict';
+window.calls=[];window.media=[];window.idle=true;
+const e=id=>document.getElementById(id);
+const studio=window.VanceStudio;
+const original=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+navigator.mediaDevices.getUserMedia=async options=>{const stream=await original(options);window.media.push(stream);return stream;};
+studio.setRefresh(()=>calls.push(['refresh']));studio.setSend(value=>calls.push(['text',value]));
+studio.setReview(value=>calls.push(['review',value]));studio.setMediaIdle(()=>window.idle);
+e('send').disabled=false;e('mic').disabled=false;e('stop').disabled=false;e('status').textContent='Ready. Microphone is off.';
+window.summary={account_kind:'owner',enabled:true,provisioned:true,wording_profile:'friend',time_zone:'America/Chicago',google:{state:'unavailable'},channel:{kind:'sms',bound:false},external_execution:false,scope:0,tasks:[{id:'1'.repeat(32),operation:'calendar.create',state:'accepted',approval_required:false,updated_at:'2026-11-25T01:00:00Z'},{id:'2'.repeat(32),operation:'calendar.availability',state:'verified',approval_required:false,updated_at:'2026-11-25T01:00:00Z'}]};
+studio.onMessage({type:'ready',studio:window.summary,local_review:true,company:{scope:0,muted:false}});
+e('patience').oninput=()=>calls.push(['pace',e('patience').value]);e('leave').onclick=()=>studio.onMessage({type:'connection-ended'});
+"""
+FILES = {
+    "/": (UI / "index.html", "text/html"),
+    "/studio.js": (UI / "studio.js", "text/javascript"),
+    "/studio.css": (UI / "studio.css", "text/css"),
+    "/assets/assistant-workspace.jpg": (UI / "assets/assistant-workspace.jpg", "image/jpeg"),
+    "/assets/sound-study.jpg": (UI / "assets/sound-study.jpg", "image/jpeg"),
+    "/assets/rhythm-study.jpg": (UI / "assets/rhythm-study.jpg", "image/jpeg"),
+    "/assets/ibm-plex-sans-latin.woff2": (UI / "assets/ibm-plex-sans-latin.woff2", "font/woff2"),
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/voice.js":
+            content, kind = FIXTURE.encode(), "text/javascript"
+        elif self.path in FILES:
+            path, kind = FILES[self.path]
+            content = path.read_bytes()
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'")
+        self.end_headers()
+        self.wfile.write(content)
+
+    def log_message(self, *_):
+        pass
+
+
+def until(callback, seconds=8):
+    finish = time.monotonic() + seconds
+    while time.monotonic() < finish:
+        result = callback()
+        if result:
+            return result
+        time.sleep(0.1)
+    raise TimeoutError("studio browser fixture deadline")
+
+
+def run(chrome: Path, output: Path):
+    output.mkdir(parents=True, exist_ok=True)
+    with (
+        ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server,
+        TemporaryDirectory(prefix="vance-shared-studio-chrome-", ignore_cleanup_errors=True) as profile,
+    ):
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        command = [
+            str(chrome),
+            "--headless=new",
+            "--no-first-run",
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--use-fake-ui-for-media-stream",
+            "--use-fake-device-for-media-stream",
+            "--mute-audio",
+            "--remote-debugging-port=0",
+            f"--user-data-dir={profile}",
+            "about:blank",
+        ]
+        process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603
+        try:
+            port_file = Path(profile) / "DevToolsActivePort"
+            until(port_file.exists)
+            port = int(port_file.read_text(encoding="utf-8").splitlines()[0])
+            with urlopen(f"http://127.0.0.1:{port}/json/list", timeout=4) as page_list:
+                websocket = next(
+                    page["webSocketDebuggerUrl"] for page in json.load(page_list) if page["type"] == "page"
+                )
+            errors = []
+            with connect(websocket, proxy=None, max_size=8 * 1024 * 1024) as client:
+                serial = 0
+
+                def rpc(method, **parameters):
+                    nonlocal serial
+                    serial += 1
+                    request = serial
+                    client.send(json.dumps({"id": request, "method": method, "params": parameters}))
+                    while True:
+                        response = json.loads(client.recv(timeout=12))
+                        if response.get("method") == "Runtime.exceptionThrown":
+                            errors.append(response["params"]["exceptionDetails"])
+                        if response.get("id") == request:
+                            assert "error" not in response, response
+                            return response["result"]
+
+                def js(expression):
+                    result = rpc(
+                        "Runtime.evaluate", expression=expression, returnByValue=True, awaitPromise=True
+                    )
+                    assert "exceptionDetails" not in result, result
+                    return result["result"].get("value")
+
+                def click(identity):
+                    assert js(f"!document.getElementById('{identity}').disabled"), identity
+                    js(f"document.getElementById('{identity}').click()")
+
+                def screenshot(name):
+                    data = rpc("Page.captureScreenshot", format="png")["data"]
+                    (output / f"{name}.png").write_bytes(base64.b64decode(data))
+
+                rpc("Page.enable")
+                rpc("Runtime.enable")
+                rpc(
+                    "Emulation.setDeviceMetricsOverride",
+                    width=1240,
+                    height=900,
+                    deviceScaleFactor=1,
+                    mobile=False,
+                )
+                rpc("Page.navigate", url=f"http://127.0.0.1:{server.server_port}/")
+                until(
+                    lambda: js(
+                        "Boolean(window.summary)&&document.fonts.status==='loaded'&&Array.from(document.images).every(i=>i.complete&&i.naturalWidth>0)"
+                    )
+                )
+                assert js(
+                    "document.body.dataset.stage==='welcome'&&!document.getElementById('studio-onboarding').hidden"
+                )
+                screenshot("welcome")
+                click("setup-next")
+                assert js("document.body.dataset.stage==='audio'")
+                click("mic-check")
+                until(lambda: js("window.media.some(s=>s.getTracks().some(t=>t.readyState==='live'))"))
+                until(
+                    lambda: js("document.getElementById('mic-check-status').textContent.includes('detected')")
+                )
+                click("speaker-check")
+                until(
+                    lambda: js(
+                        "document.getElementById('speaker-check-status').textContent.includes('generated')"
+                    )
+                )
+                screenshot("sound")
+                click("setup-next")
+                assert js("window.media.every(s=>s.getTracks().every(t=>t.readyState==='ended'))")
+                js("document.querySelector('[value=quick][name=setup-pace]').click()")
+                screenshot("rhythm")
+                click("setup-next")
+                assert js(
+                    "document.body.dataset.stage==='room'&&!document.getElementById('studio-room').hidden"
+                )
+                assert js(
+                    "document.getElementById('patience').value==='800'&&calls.some(x=>x[0]==='pace'&&x[1]==='800')"
+                )
+                assert js("document.getElementById('studio-google').textContent==='Verification unavailable'")
+                assert js("document.getElementById('studio-profile').textContent==='Friend'")
+                assert js(
+                    "Array.from(document.querySelectorAll('.task-state')).map(x=>x.textContent).join(',')==='Accepted,Verified'"
+                )
+                js("document.getElementById('studio-wording').value='butler'")
+                click("studio-style-preview")
+                click("studio-style-apply")
+                click("studio-style-reset")
+                assert js(
+                    "JSON.stringify(calls.filter(x=>x[0]==='text'))===JSON.stringify([['text','preview style butler'],['text','style butler'],['text','style reset']])"
+                )
+                screenshot("workspace")
+                js("window.idle=false;VanceStudio.setMediaIdle(()=>window.idle)")
+                assert js("document.getElementById('setup-again').disabled")
+                js("window.idle=true;VanceStudio.setMediaIdle(()=>window.idle)")
+                click("setup-again")
+                click("setup-skip")
+                assert js("document.getElementById('patience').value==='800'")
+                long_body = "Long exact body. " * 30 + "END SENTINEL"
+                review = {
+                    "action_id": "3" * 32,
+                    "digest": "a" * 64,
+                    "operation": "gmail.send",
+                    "arguments": {
+                        "recipient": "fixture@example.invalid",
+                        "body": long_body,
+                        "subject": "<exact text>",
+                    },
+                    "state": "proposed",
+                    "expires_at": time.time() + 600,
+                }
+                js(f"VanceStudio.onMessage({json.dumps({'type': 'local-review', 'review': review})})")
+                assert js(
+                    "document.getElementById('studio-action-region').textContent.includes('END SENTINEL')&&document.getElementById('studio-action-region').textContent.includes('fixture@example.invalid')&&document.getElementById('studio-action-region').textContent.includes('<exact text>')"
+                )
+                js("document.querySelector('.action-controls button.primary').click()")
+                sent = js("calls.filter(x=>x[0]==='review').at(-1)[1]")
+                assert sent == {
+                    "operation": "approve",
+                    "action_id": review["action_id"],
+                    "digest": review["digest"],
+                }
+                assert js(
+                    "Array.from(document.querySelectorAll('.action-controls button')).every(b=>b.disabled)"
+                )
+                js(
+                    "VanceStudio.onMessage({type:'context-changed',company:{scope:1,muted:false}});VanceStudio.onMessage({type:'studio-state',studio:window.summary});"
+                )
+                assert js(
+                    "document.getElementById('studio-action-region').hidden&&!document.getElementById('studio-action-region').textContent.includes('END SENTINEL')"
+                )
+                assert js("document.getElementById('studio-tasks').children.length===0")
+                js("VanceStudio.onMessage({type:'studio-state',studio:{...window.summary,scope:1,tasks:[]}})")
+                assert js(
+                    "document.getElementById('studio-task-note').textContent.includes('No work recorded')"
+                )
+                rpc(
+                    "Emulation.setDeviceMetricsOverride",
+                    width=390,
+                    height=844,
+                    deviceScaleFactor=1,
+                    mobile=True,
+                )
+                time.sleep(0.2)
+                assert js("document.documentElement.scrollWidth<=innerWidth")
+                screenshot("mobile-workspace")
+                click("setup-again")
+                assert js("document.documentElement.scrollWidth<=innerWidth")
+                screenshot("mobile-welcome")
+                click("setup-skip")
+                click("leave")
+                assert js("document.getElementById('studio-header-state').textContent==='Session ended'")
+                assert not errors, errors
+                print(
+                    "Studio UI: setup/audio cleanup, pace, authenticated state presentation, profile commands, exact review binding, context retirement, revisit and mobile layout passed. Fixture controller only."
+                )
+        finally:
+            process.terminate()
+            with suppress(subprocess.TimeoutExpired):
+                process.wait(4)
+            if process.poll() is None:
+                process.kill()
+                process.wait(3)
+            server.shutdown()
+            thread.join(3)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--chrome", type=Path, default=Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+    )
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    run(args.chrome, args.out)

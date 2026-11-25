@@ -1,0 +1,225 @@
+"""Launcher boundary tests: no live provider credentials or requests."""
+
+from contextlib import ExitStack, closing
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+import threading
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import run_shared_voice_studio as studio
+
+
+class StudioLauncherTests(unittest.TestCase):
+    def test_isolated_environment_rejects_provider_keys_and_proxy_routing(self):
+        source = {
+            "Path": "test-path",
+            "SYSTEMROOT": "test-system",
+            "GOOGLE_API_KEY": "private",
+            "TWILIO_AUTH_TOKEN": "private",
+            "HTTP_PROXY": "proxy",
+            "PYTHONPATH": "bad-source",
+            "VANCE_LOCAL_MODEL_KEY": "old-key",
+            "LLAMA_API_KEY": "old-native",
+            "HUME_API_KEY": "private",
+        }
+        env = studio.isolated_environment("owned-model-key", inherited=source)
+        self.assertEqual(env[studio.KEY_ENV], "owned-model-key")
+        self.assertEqual(env["Path"], "test-path")
+        self.assertEqual(env["PYTHONPATH"], str(studio.SOURCE))
+        self.assertEqual(env["HF_HUB_OFFLINE"], "1")
+        self.assertTrue(set(source) & set(env) <= {"Path", "SYSTEMROOT", "PYTHONPATH", studio.KEY_ENV})
+        pocket = studio.isolated_environment(inherited=source)
+        self.assertNotIn(studio.KEY_ENV, pocket)
+
+    def test_private_url_and_output_location(self):
+        with TemporaryDirectory() as raw:
+            directory = Path(raw)
+            path = studio.private_file(directory / "link", base=directory)
+            self.assertIsNone(studio.private_url(path, 12345))
+            path.write_text("", encoding="utf-8")
+            self.assertIsNone(studio.private_url(path, 12345))
+            with self.assertRaises(studio.StudioError):
+                studio.private_file(path, base=directory)
+            key = "a" * 32
+            path.write_text(f"http://127.0.0.1:12345/#{key}", encoding="utf-8")
+            self.assertEqual(studio.private_url(path, 12345), f"http://127.0.0.1:12345/#{key}")
+            for invalid in (
+                f"http://localhost:12345/#{key}",
+                f"http://127.0.0.1:9999/#{key}",
+                "http://127.0.0.1:12345/#",
+                "http://127.0.0.1:12345/?key=bad#" + key,
+            ):
+                path.write_text(invalid, encoding="utf-8")
+                with self.assertRaises(studio.StudioError):
+                    studio.private_url(path, 12345)
+            with self.assertRaises(studio.StudioError):
+                studio.private_file(directory / "../outside", base=directory)
+
+    def test_default_local_profile_reuses_only_its_own_database(self):
+        with TemporaryDirectory() as raw, ExitStack() as guards:
+            root = Path(raw).resolve()
+            run = root / "runs/temporary"
+            args = studio.parser().parse_args([])
+            with patch.object(studio, "STUDIO", root):
+                initial = studio.profile_state(args, run, guards)
+                self.assertEqual(initial, (root / "profiles/crew-studio", "crew-studio", False))
+                sentinel = initial[0] / "profile.marker"
+                sentinel.write_text("retained", encoding="ascii")
+                self.assertEqual(studio.profile_state(args, run, guards), initial)
+                self.assertEqual(sentinel.read_text(), "retained")
+                fresh = studio.profile_state(studio.parser().parse_args(["--ephemeral"]), run, guards)
+                self.assertEqual(fresh[0], run / "ephemeral-profile")
+                with self.assertRaises(studio.StudioError):
+                    studio.profile_state(studio.parser().parse_args(["--profile", "owner"]), run, guards)
+
+    def test_owner_preview_requires_existing_verified_enabled_account_and_no_worker(self):
+        from imperium.pilot.supervision import RuntimeLock
+
+        with TemporaryDirectory() as raw:
+            directory = Path(raw).resolve()
+            state = directory / "state"
+            state.mkdir()
+            config = directory / "owner.json"
+            config.write_text(json.dumps({"version": 1, "state_directory": "state"}), encoding="utf-8")
+            database = state / "pilot.sqlite3"
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("CREATE TABLE accounts(id,sms_provider,enabled,provisioned)")
+                db.execute("INSERT INTO accounts VALUES('owner','bandwidth',0,1)")
+            args = studio.parser().parse_args(["--owner-config", str(config), "--owner-account", "owner"])
+            before = database.read_bytes()
+            with ExitStack() as guards, self.assertRaisesRegex(studio.StudioError, "not-enabled"):
+                studio.profile_state(args, directory, guards)
+            self.assertEqual(database.read_bytes(), before)
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("UPDATE accounts SET enabled=1")
+            worker = RuntimeLock(state / "runtime/worker.lock")
+            self.assertTrue(worker.acquire())
+            try:
+                with ExitStack() as guards, self.assertRaisesRegex(studio.StudioError, "worker-is-active"):
+                    studio.profile_state(args, directory, guards)
+            finally:
+                worker.close()
+            with ExitStack() as guards:
+                self.assertEqual(studio.profile_state(args, directory, guards), (state, "owner", True))
+                self.assertFalse(worker.acquire())
+            self.assertTrue(worker.acquire())
+            worker.close()
+            with closing(sqlite3.connect(database)) as db, db:
+                self.assertEqual(db.execute("SELECT enabled,provisioned FROM accounts").fetchone(), (1, 1))
+
+    def test_model_config_contains_no_provider_or_secret(self):
+        config = studio.model_configuration(Path("C:/private/model"), 12345, 6, 8192)
+        self.assertEqual(set(config), {"version", "state_directory", "reasoning"})
+        self.assertEqual(config["reasoning"]["endpoint"], "http://127.0.0.1:12345/v1/chat/completions")
+        self.assertEqual(config["reasoning"]["api_key_env"], studio.KEY_ENV)
+
+    def test_owner_review_requires_explicit_owner_and_filters_credentials(self):
+        with TemporaryDirectory() as raw, ExitStack() as guards:
+            directory = Path(raw).resolve()
+            state = directory / "state"
+            config = directory / "owner.json"
+            env_name = "VANCE_GOOGLE_ENCRYPTION_KEY"
+            source = {env_name: "protected-fixture", "HUME_API_KEY": "unrelated"}
+            config.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "state_directory": "state",
+                        "google": {"encryption_key_env": env_name, "other_field": "private"},
+                        "bandwidth": {"other_field": "private"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            crew = studio.parser().parse_args([])
+            self.assertEqual(studio.owner_review_settings(crew, state, inherited=source), ({}, {}))
+            invalid = studio.parser().parse_args(["--owner-local-review"])
+            with self.assertRaisesRegex(studio.StudioError, "explicit-owner"):
+                studio.profile_state(invalid, directory, guards)
+            args = studio.parser().parse_args(
+                [
+                    "--owner-config",
+                    str(config),
+                    "--owner-account",
+                    "owner",
+                    "--owner-local-review",
+                ]
+            )
+            settings, voice_environment = studio.owner_review_settings(args, state, inherited=source)
+            self.assertEqual(settings, {"google": {"encryption_key_env": env_name}})
+            self.assertEqual(voice_environment, {env_name: "protected-fixture"})
+            self.assertNotIn(env_name, studio.isolated_environment(inherited=source))
+            with self.assertRaisesRegex(studio.StudioError, "key-unavailable"):
+                studio.owner_review_settings(args, state, inherited={})
+            with self.assertRaisesRegex(studio.StudioError, "state-mismatch"):
+                studio.owner_review_settings(args, directory, inherited=source)
+            config.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "state_directory": "state",
+                        "google": {"encryption_key_env": "HUME_API_KEY"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(studio.StudioError, "invalid-google-key-reference"):
+                studio.owner_review_settings(args, state, inherited=source)
+
+    def test_offline_pocket_config_and_pinned_assets(self):
+        with TemporaryDirectory() as raw:
+            directory = Path(raw)
+            weights, tokenizer, voice, executable = (
+                directory / n for n in ("weights", "tok", "voice", "exe")
+            )
+            for asset in (weights, tokenizer, voice, executable):
+                asset.write_bytes(asset.name.encode())
+            expected = {
+                asset: hashlib.sha256(asset.read_bytes()).hexdigest()
+                for asset in (weights, tokenizer, voice, executable)
+            }
+            config = directory / "offline.yaml"
+            content = (
+                f'weights_path: "{weights.as_posix()}"\n'
+                f'weights_path_without_voice_cloning: "{weights.as_posix()}"\n'
+                f'tokenizer_path: "{tokenizer.as_posix()}"\n'
+            )
+            config.write_text(content, encoding="utf-8")
+            with patch.multiple(
+                studio,
+                POCKET_WEIGHTS=weights,
+                POCKET_TOKENIZER=tokenizer,
+                POCKET_CONFIG=config,
+                POCKET_HASHES=expected,
+            ):
+                studio.validate_pocket(threading.Event())
+                config.write_text(content + 'other_path: "https://example.test/download"\n', encoding="utf-8")
+                with self.assertRaisesRegex(studio.StudioError, "not-offline"):
+                    studio.validate_pocket(threading.Event())
+                config.write_text(content, encoding="utf-8")
+                voice.write_bytes(b"changed")
+                with self.assertRaisesRegex(studio.StudioError, "hash-mismatch"):
+                    studio.validate_pocket(threading.Event())
+
+    def test_port_selection_and_stop_cancellation(self):
+        selected = studio.ports()
+        self.assertEqual(len(set(selected)), 3)
+        self.assertTrue(all(studio.socket_closed(port) for port in selected))
+        stop, canceled = threading.Event(), threading.Event()
+        cancellation = SimpleNamespace(cancel=canceled.set)
+        child = SimpleNamespace(poll=lambda: None)
+
+        def probe(*_):
+            stop.set()
+            return canceled.wait(2)
+
+        self.assertTrue(studio.probe_with_stop(probe, {}, "private", stop, child, cancellation))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -11,7 +11,13 @@ from datetime import datetime, date, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .contracts import ProviderError
-from .policy import mail_recipient_change, mentioned_addresses, unquoted_instructions
+from .policy import (
+    mail_recipient_change,
+    mentioned_addresses,
+    owner_mail_literals,
+    owner_names_mail_destination,
+    unquoted_instructions,
+)
 from .presence import private_action
 from .store import encode, identity, utc
 from .work_status import google_write_rate_limited
@@ -632,6 +638,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
                 **({"calendar_refresh": True} if stale_calendar_update(original_data) else {}),
                 **({"messages_binding": messages_binding} if messages_binding is not None else {}),
                 **({"voice_review_native": True} if voice_review_native else {}),
+                **({"local_review_reconciliation": True} if "local_review" in original_data["args"] else {}),
             },
             "revision-reconcile:" + revision_id,
         )
@@ -1070,8 +1077,41 @@ def recipient_only_plan(revision, text):
     return {"action": {"name": "gmail.send", "arguments": {**base_arguments(revision), "to": recipient}}}
 
 
+def exact_mail_replacement_plan(revision, text):
+    """A complete, literally specified corrected draft, still requiring new approval.
+
+    Use the existing owner-mail parser for the entire replacement request, not
+    a guessed address or a model-selected change. Quoted text remains data.
+    Partial or ambiguous corrections take the normal clarification/model path.
+    """
+    if not revision or revision["state"] not in {"ready", "awaiting-details"}:
+        return None
+    original = revision["original"]
+    if (
+        original["state"] != "cancelled"
+        or original["stage"] != "ready"
+        or original["args"]["name"] != "gmail.send"
+    ):
+        return None
+    explicit = EXPLICIT.fullmatch(text.strip())
+    repair = REPAIR.fullmatch(_VOICE_ACKNOWLEDGMENT.sub("", text.strip(), count=1))
+    if not explicit and not repair:
+        return None
+    request = explicit[2] if explicit else repair[1]
+    request = re.sub(r"(?i)\s+instead[.!?]?\s*$", "", request)
+    fields = owner_mail_literals(request)
+    if set(fields) != {"to", "subject", "body"} or not owner_names_mail_destination(request, fields["to"]):
+        return None
+    if not validate_replacement(revision, "gmail.send", fields):
+        return None
+    return {"action": {"name": "gmail.send", "arguments": fields}}
+
+
 def canonical_replacement(revision, name, arguments, text):
     """Carry forward unchanged facts; only clear, owner-requested fields may change."""
+    exact = exact_mail_replacement_plan(revision, text) if name == "gmail.send" else None
+    if exact:
+        return exact["action"]["arguments"]
     original = revision["original"]
     before = base_arguments(revision)
     result = {**before, **arguments}
@@ -1330,7 +1370,14 @@ def _finish_reconciliation(pilot, db, job, original, *, result, reply, current_e
                 reply = "The current timing changes the proposed move. Please give the exact date, time and time zone for a new request."
                 plan = None
         messages = pilot.messages.get(account_id)
-        if plan and (binding is None or messages is not None and messages.current(binding)):
+        # Reconciliation may verify the old effect, but never silently switch
+        # a local-only action into carrier review. A fresh local turn can
+        # propose its replacement after reconciliation.
+        if (
+            plan
+            and "local_review" not in original["args"]
+            and (binding is None or messages is not None and messages.current(binding))
+        ):
             action = plan["action"]
             name, args = action["name"], action["arguments"]
             capability = pilot.capabilities.get(name)

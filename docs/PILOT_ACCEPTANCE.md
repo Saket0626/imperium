@@ -14,6 +14,14 @@ commands and test results are in [project state](../PROJECT_STATE.md).
 
 The [handset checkpoint](bandwidth-provider.md#november-16-owner-handset-checkpoint)
 preserves the original uncertain SMS and the later distinct rejection.
+The [shared Studio checkpoint](local-voice-lab.md#shared-vance-studio-and-exact-local-owner-work)
+now verifies the actual local user interface, offline Qwen/Pocket/Vosk
+runtime, exact local reviewed Gmail/Calendar fixture effects, trusted
+foreground receipt playback offers and actual saved owner authorization
+startup. It does not substitute for a live approved owner action, actual
+phone reply or participant listening test. The bounded owner-local path
+can be tested independently of carrier availability; it starts no
+ordinary provider worker.
 [Google connector evidence](google-live-evidence.md),
 [native messaging](messaging-channels.md),
 [single-chat Mac preflight](messaging-channels.md#check-one-private-mac-imessage-route-before-enabling-a-relay),

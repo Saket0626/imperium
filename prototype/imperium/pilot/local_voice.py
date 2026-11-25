@@ -15,6 +15,7 @@ from importlib.resources import files
 import json
 import logging
 import math
+import re
 from pathlib import Path
 import secrets
 import socket
@@ -29,6 +30,7 @@ from . import contacts
 from .contracts import ProviderError
 from .engine import Pilot
 from .local_speech import LocalSpeechError, MAX_TEXT, PocketSpeech
+from .studio_state import PROTOCOL as STUDIO_PROTOCOL, snapshot as studio_snapshot
 from .model_readiness import available, guard as model_readiness_guard
 from .presence import _COMPANY_ON, _conversation_reasoner, bind_turn
 from .profiles import render_event, validate_communication
@@ -179,6 +181,7 @@ class LocalVoiceSession:
         self.status_intake: tuple[str, dict[str, str]] | None = None
         self.request_id = None
         self.listening_context: int | None = None
+        self.local_review_enabled = False
         self.pilot.sync_google_disconnect(account_id)
         account = self.store.account(account_id)
         self.crew_profile = account["sms_provider"] == "local"
@@ -530,6 +533,7 @@ class LocalVoiceSession:
                     carrier_provider="bandwidth" if self._carrier_live is not None else None,
                     status_intake=intake[1] if intake and intake[0] == event_id else None,
                     background_recheck=background_recheck,
+                    **({"local_review": True} if self.local_review_enabled else {}),
                 )
             with self.lock:
                 if not self.current(generation):
@@ -991,6 +995,7 @@ class BrowserVoiceLab:
         analysis_fixture=None,
         activity_factory=None,
         speech_renderer=None,
+        local_reviews=False,
     ):
         self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
         self.model, self.clock = model, clock
@@ -1018,6 +1023,10 @@ class BrowserVoiceLab:
         self.activity_stats = None
         self.endpoint_stats = None
         self.speech_renderer = speech_renderer
+        # A separately configured owner connector is required; do not turn the
+        # ordinary private/no-provider voice harness into a provider worker.
+        self.local_reviews = bool(local_reviews and pilot.connector is not None)
+        self.local_review_worker = None
         self.speech_key = secrets.token_urlsafe(32) if speech_renderer is not None else None
         self.speech_slot = threading.Lock()
 
@@ -1100,16 +1109,26 @@ class BrowserVoiceLab:
         if urlsplit(request.path).path == "/speech":
             return self._speech_request(connection, request)
         assets = {
-            "/": ("index.html", "text/html"),
-            "/voice.js": ("voice.js", "text/javascript"),
-            "/capture.js": ("capture.js", "text/javascript"),
+            "/": ("index.html", "text/html; charset=utf-8"),
+            "/voice.js": ("voice.js", "text/javascript; charset=utf-8"),
+            "/capture.js": ("capture.js", "text/javascript; charset=utf-8"),
+            "/studio.css": ("studio.css", "text/css; charset=utf-8"),
+            "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
+            "/assets/assistant-workspace.jpg": ("assets/assistant-workspace.jpg", "image/jpeg"),
+            "/assets/sound-study.jpg": ("assets/sound-study.jpg", "image/jpeg"),
+            "/assets/rhythm-study.jpg": ("assets/rhythm-study.jpg", "image/jpeg"),
+            "/assets/ibm-plex-sans-latin.woff2": ("assets/ibm-plex-sans-latin.woff2", "font/woff2"),
         }
         if request.path not in assets:
             return connection.respond(HTTPStatus.NOT_FOUND, "Not found")
         name, kind = assets[request.path]
-        body = files("imperium.pilot").joinpath("voice_lab", name).read_text(encoding="utf-8")
-        response = connection.respond(HTTPStatus.OK, body)
-        response.headers["Content-Type"] = kind + "; charset=utf-8"
+        body = files("imperium.pilot").joinpath("voice_lab", name).read_bytes()
+        response = connection.respond(HTTPStatus.OK, "")
+        response.body = body
+        del response.headers["Content-Type"]
+        del response.headers["Content-Length"]
+        response.headers["Content-Type"] = kind
+        response.headers["Content-Length"] = str(len(body))
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -1132,6 +1151,7 @@ class BrowserVoiceLab:
         work_lock = threading.Lock()
         pending_text = None
         worker_busy = False
+        local_work_busy = False
         handler_done = False
         recognizer: Any = None
         analysis: Any = None
@@ -1164,7 +1184,7 @@ class BrowserVoiceLab:
 
         def recognition_closed():
             with work_lock:
-                if handler_done and not worker_busy:
+                if handler_done and not worker_busy and not local_work_busy:
                     self.idle.set()
 
         def send(value):
@@ -1834,6 +1854,7 @@ class BrowserVoiceLab:
                         if (
                             handler_done
                             and not worker_busy
+                            and not local_work_busy
                             and (recognizer is None or recognizer.done.is_set())
                         ):
                             self.idle.set()
@@ -1854,6 +1875,7 @@ class BrowserVoiceLab:
                     "work_result_protocol",
                     "company_status_protocol",
                     "crew_heartbeat_protocol",
+                    "studio_protocol",
                 }
                 or auth.get("playback_protocol", PLAYBACK_PROTOCOL) != PLAYBACK_PROTOCOL
                 or auth.get("work_progress_protocol", WORK_PROGRESS_PROTOCOL) != WORK_PROGRESS_PROTOCOL
@@ -1861,6 +1883,7 @@ class BrowserVoiceLab:
                 or ("work_result_protocol" in auth and "work_progress_protocol" not in auth)
                 or auth.get("company_status_protocol", COMPANY_STATUS_PROTOCOL) != COMPANY_STATUS_PROTOCOL
                 or auth.get("crew_heartbeat_protocol", CREW_HEARTBEAT_PROTOCOL) != CREW_HEARTBEAT_PROTOCOL
+                or auth.get("studio_protocol", STUDIO_PROTOCOL) != STUDIO_PROTOCOL
                 or type(auth["token"]) is not str
                 or not secrets.compare_digest(auth["token"], self.token)
                 or self.clock() >= self.expires
@@ -1871,6 +1894,7 @@ class BrowserVoiceLab:
             work_updates = "work_progress_protocol" in auth
             work_results = "work_result_protocol" in auth
             company_status = "company_status_protocol" in auth
+            studio = "studio_protocol" in auth
             acquired = self.slot.acquire(blocking=False)
             if (
                 not acquired
@@ -1900,6 +1924,7 @@ class BrowserVoiceLab:
                 lifetime=self.lifetime,
                 browser_live=lambda: connection.state is State.OPEN,
             )
+            session.local_review_enabled = bool(studio and self.local_reviews and not session.crew_profile)
             owns_session = True
             activity = self.activity
             self.cleanup_stats = {}
@@ -1958,7 +1983,17 @@ class BrowserVoiceLab:
                     **({"company_availability": availability} if company_status else {}),
                     **({"priority_pending": priority_id} if priority_id != saved_priority else {}),
                     **({"local_speech_key": self.speech_key} if self.speech_renderer is not None else {}),
-                    "external_execution": False,
+                    **(
+                        {
+                            "studio": studio_snapshot(
+                                session, external_execution=session.local_review_enabled
+                            ),
+                            "local_review": session.local_review_enabled,
+                        }
+                        if studio
+                        else {}
+                    ),
+                    "external_execution": session.local_review_enabled,
                     "voice": validate_communication(
                         self.pilot.store.account(self.account_id)["preferences"].get("communication", {})
                     )["voice"],
@@ -2104,7 +2139,132 @@ class BrowserVoiceLab:
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
-                if kind == "priority-mute" and session.crew_profile and set(value) == {"type", "request"}:
+                if kind == "studio-state" and studio and set(value) == {"type"}:
+                    send(
+                        {
+                            "type": "studio-state",
+                            "studio": studio_snapshot(
+                                session, external_execution=session.local_review_enabled
+                            ),
+                        }
+                    )
+                elif (
+                    kind
+                    in {
+                        "local-review-prepare",
+                        "local-review-approve",
+                        "local-review-cancel",
+                        "local-review-status",
+                    }
+                    and session.local_review_enabled
+                ):
+                    from . import local_review
+
+                    action_id = value.get("action_id")
+                    digest = value.get("digest")
+                    if not isinstance(action_id, str) or not re.fullmatch(r"[a-f0-9]{32}", action_id):
+                        continue
+                    if kind == "local-review-prepare" and set(value) == {"type", "action_id"}:
+                        review = local_review.prepare(session, action_id)
+                        send(
+                            {
+                                "type": "local-review",
+                                "action_id": action_id,
+                                "review": review,
+                                "generation": session.generation,
+                            }
+                        )
+                        continue
+                    if (
+                        kind == "local-review-prepare"
+                        or set(value) != {"type", "action_id", "digest"}
+                        or not isinstance(digest, str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                    ):
+                        continue
+
+                    def result_message(status, *, action=action_id, expected_digest=digest):
+                        activity = local_review.status(session, action)
+                        if activity is not None and activity.get("digest") != expected_digest:
+                            activity = None
+                        return {
+                            "type": "local-review-result",
+                            "action_id": action,
+                            "status": status,
+                            "activity": activity,
+                        }
+
+                    if kind == "local-review-status":
+                        # Journal metadata only; no new provider request.
+                        activity = local_review.status(session, action_id)
+                        send(
+                            {
+                                "type": "local-review-result",
+                                "action_id": action_id,
+                                "status": activity["state"]
+                                if activity and activity.get("digest") == digest
+                                else "unavailable",
+                                "activity": activity
+                                if activity and activity.get("digest") == digest
+                                else None,
+                            }
+                        )
+                    elif kind == "local-review-cancel":
+                        cancelled = local_review.cancel(session, action_id, digest)
+                        send(result_message("cancelled" if cancelled else "unavailable"))
+                    else:
+                        with work_lock:
+                            busy = local_work_busy
+                        if busy:
+                            send(result_message("busy"))
+                            continue
+                        approval = local_review.approve(session, action_id, digest)
+                        if approval != "approved":
+                            send(result_message(approval))
+                            continue
+                        # Local approval is durable before any provider call.
+                        # Only the exact locally-approved action is claimed.
+                        with work_lock:
+                            local_work_busy = True
+
+                        def execute_local_review(action=action_id, result=result_message):
+                            nonlocal local_work_busy
+                            try:
+                                local_review.run_approved(self.pilot, self.account_id, action)
+                                if connection.state is State.OPEN and session._valid():
+                                    outcome = local_review.status(session, action)
+                                    send(
+                                        {
+                                            "type": "local-review-result",
+                                            "action_id": action,
+                                            "status": outcome["state"] if outcome else "unavailable",
+                                            "activity": outcome,
+                                        }
+                                    )
+                            except ConnectionClosed:
+                                pass
+                            except Exception:
+                                with suppress(ConnectionClosed):
+                                    if session._valid():
+                                        send(result("worker-error", action=action))
+                            finally:
+                                with work_lock:
+                                    local_work_busy = False
+                                    if (
+                                        handler_done
+                                        and not worker_busy
+                                        and (recognizer is None or recognizer.done.is_set())
+                                    ):
+                                        self.idle.set()
+
+                        self.local_review_worker = threading.Thread(
+                            target=execute_local_review, name="vance-local-approved-work", daemon=False
+                        )
+                        try:
+                            send(result_message("approved"))
+                        finally:
+                            self.local_review_worker.start()
+                elif kind == "priority-mute" and session.crew_profile and set(value) == {"type", "request"}:
                     request_id = value["request"]
                     if type(request_id) is not str or not CAPTURE_ID.fullmatch(request_id):
                         raise ValueError("local-voice-request-id")
@@ -2546,7 +2706,11 @@ class BrowserVoiceLab:
             if acquired and owns_session:
                 with work_lock:
                     handler_done = True
-                    if not worker_busy and (recognizer is None or recognizer.done.is_set()):
+                    if (
+                        not worker_busy
+                        and not local_work_busy
+                        and (recognizer is None or recognizer.done.is_set())
+                    ):
                         self.idle.set()
 
 
@@ -2578,6 +2742,11 @@ def main(argv=None):
     )
     parser.add_argument(
         "--local-speech-port", type=int, help="Optional already configured loopback Pocket TTS renderer"
+    )
+    parser.add_argument(
+        "--owner-local-review",
+        action="store_true",
+        help="Explicitly enable exact local review for a configured, protected Google owner account; no carrier worker",
     )
     parser.add_argument("--stop-file", type=Path)
     parser.add_argument(
@@ -2626,14 +2795,25 @@ def main(argv=None):
     local_crew = account["sms_provider"] == "local"
     if not account["enabled"] or (not account["provisioned"] and not local_crew):
         parser.error("The account must be enabled with an owner route or a local crew profile")
-    # Never config.build(): do not load provider secrets, start workers or create a connector.
-    pilot = Pilot(
-        store,
-        reasoner=reasoner,
-        sms_adapter=None,
-        capabilities={} if local_crew else CAPABILITIES,
-        daily_model_calls=0 if args.no_model else int(reasoning.get("daily_call_limit", 0)),
-    )
+    daily_calls = 0 if args.no_model else int(reasoning.get("daily_call_limit", 0))
+    if args.owner_local_review:
+        from .studio_owner import build_owner_pilot
+
+        try:
+            pilot = build_owner_pilot(config, store, reasoner, args.account, daily_model_calls=daily_calls)
+        except (ValueError, ProviderError, OSError):
+            parser.error(
+                "Explicit owner review requires an enabled/provisioned owner and saved protected Google authorization"
+            )
+    else:
+        # Never config.build(): no provider credentials, external executor, or carrier worker by default.
+        pilot = Pilot(
+            store,
+            reasoner=reasoner,
+            sms_adapter=None,
+            capabilities={} if local_crew else CAPABILITIES,
+            daily_model_calls=daily_calls,
+        )
     model = None
     if args.asr_model:
         from vosk import Model, SetLogLevel
@@ -2650,6 +2830,7 @@ def main(argv=None):
         analysis_fixture=args.analysis_fixture,
         activity_factory=activity_model.stream if activity_model else None,
         speech_renderer=PocketSpeech(args.local_speech_port) if args.local_speech_port else None,
+        local_reviews=args.owner_local_review,
     )
     logger = logging.getLogger("vance.voice-lab.silent")
     logger.addHandler(logging.NullHandler())
@@ -2678,7 +2859,11 @@ def main(argv=None):
         with args.url_file.open("x", encoding="utf-8") as output:
             output.write(lab.origin + "/#" + lab.token)
         print(
-            "Local voice lab ready. Open the private URL file. Hume off; external execution disabled.",
+            (
+                "Local VANCE Studio ready. Explicit owner-local reviews enabled; no carrier worker."
+                if args.owner_local_review
+                else "Local VANCE Studio ready. Open the private URL file. Hume off; external execution disabled."
+            ),
             flush=True,
         )
 
@@ -2711,6 +2896,8 @@ def main(argv=None):
                 lab.session.close()
             finished.set()
             timer.cancel()
+            if lab.local_review_worker:
+                lab.local_review_worker.join()
             pilot.close()
             args.url_file.unlink(missing_ok=True)
             if lab.worker:

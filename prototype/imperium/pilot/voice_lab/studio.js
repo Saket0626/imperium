@@ -1,0 +1,413 @@
+'use strict';
+
+// Presentation only: all conversation, review and account authority remains in
+// the one authenticated voice.js session. No second socket or provider request.
+(() => {
+  const $ = id => document.getElementById(id);
+  const steps = [...document.querySelectorAll('.step')];
+  const segments = [...document.querySelectorAll('.segment')];
+  const storageKey = 'vance-shared-studio-setup';
+  const artwork = [
+    ['welcome','WORKSPACE CONCEPT','01'],
+    ['audio','SPEAKING & LISTENING','02'],
+    ['rhythm','CONVERSATION TIMING','03'],
+  ];
+  let currentStep = 0, ready = false, ended = false, muted = false;
+  let refresh = null, sendText = null, reviewRequest = null, mediaIdle = null;
+  let refreshTimer = null, currentReview = null, reviewPending = false, localReview = false;
+  let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
+  let speakerContext = null, speakerEpoch = 0;
+  let lastProfile = null, latestScope = -1;
+
+  const text = (id,value) => { $(id).textContent=value; };
+  const button = (id, handler) => { $(id).addEventListener('click',handler); };
+  const node = (tag, className, value) => {
+    const result = document.createElement(tag);
+    if(className)result.className=className;
+    if(value!==undefined)result.textContent=String(value);
+    return result;
+  };
+  function stopMicCheck() {
+    checkEpoch++;
+    cancelAnimationFrame(checkFrame);
+    checkFrame=0;
+    if(checkStream)checkStream.getTracks().forEach(track => track.stop());
+    if(checkContext)checkContext.close().catch(()=>{});
+    checkStream=checkContext=null;
+    $('check-meter').value=0;
+    text('mic-check','Test microphone');
+    $('mic-check').disabled=ended||muted;
+  }
+  function stopSpeakerCheck() {
+    speakerEpoch++;
+    if(speakerContext)speakerContext.close().catch(()=>{});
+    speakerContext=null;
+    $('speaker-check').disabled=ended||muted;
+  }
+  function stopChecks(){stopMicCheck();stopSpeakerCheck();}
+  function stage(index, focus=true) {
+    if(index<0||index>=steps.length)return;
+    stopChecks();
+    currentStep=index;
+    const [key,caption,number]=artwork[index];
+    document.body.dataset.stage=key;
+    $('studio-art').hidden=false;
+    $('studio-onboarding').hidden=false;
+    $('studio-room').hidden=true;
+    steps.forEach((step,i)=>{step.hidden=i!==index;});
+    segments.forEach((segment,i)=>{
+      segment.classList.toggle('current',i===index);
+      segment.classList.toggle('done',i<index);
+      if(i===index)segment.setAttribute('aria-current','step');else segment.removeAttribute('aria-current');
+    });
+    for(const image of document.querySelectorAll('.artwork-image')){
+      const active=image.dataset.art===key;
+      image.classList.toggle('active',active);
+      if(active)image.removeAttribute('aria-hidden');else image.setAttribute('aria-hidden','true');
+    }
+    text('artwork-caption',`VANCE / ${caption}`);
+    text('artwork-figure',`FIG. ${number}`);
+    text('step-label',steps[index].dataset.step);
+    text('step-count',`${index+1} of ${steps.length}`);
+    text('setup-next',index===0?'Get started →':index===steps.length-1?'Open workspace →':'Continue →');
+    $('setup-back').hidden=index===0;
+    if(focus)steps[index].querySelector('h1').focus();
+  }
+  function openRoom({apply=false,remember=true,focus=true}={}) {
+    stopChecks();
+    if(apply){
+      const choice=document.querySelector('input[name="setup-pace"]:checked')?.value;
+      if(choice==='patient'||choice==='quick'){
+        $('patience').value=choice==='patient'?'1600':'800';
+        $('patience').dispatchEvent(new Event('input',{bubbles:true}));
+      }
+    }
+    if(remember){try{localStorage.setItem(storageKey,'1');}catch{}}
+    document.body.dataset.stage='room';
+    $('studio-art').hidden=true;
+    $('studio-onboarding').hidden=true;
+    $('studio-room').hidden=false;
+    if(focus)$('text').focus({preventScroll:true});
+    syncControls();
+  }
+  function mayRevisit() {
+    if(ended)return false;
+    if(typeof mediaIdle==='function')return mediaIdle();
+    // Without the real media callback, wait until the visible session state
+    // is unambiguously idle. Never hide live capture or playback controls.
+    const status=$('status').textContent;
+    return $('mic').textContent.trim()==='Start microphone' &&
+      /^(Ready|Paused|Microphone unavailable|Connecting)/.test(status);
+  }
+  button('setup-next',()=>{
+    if(currentStep===steps.length-1)openRoom({apply:true});else stage(currentStep+1);
+  });
+  button('setup-back',()=>stage(currentStep-1));
+  button('setup-skip',()=>openRoom());
+  button('setup-again',()=>{
+    if(!mayRevisit())return;
+    const current=document.querySelector('input[name="setup-pace"][value="current"]');
+    if(current)current.checked=true;
+    stage(0);
+  });
+  button('setup-exit',()=>{stopChecks();$('leave').click();});
+
+  async function testMic() {
+    if(checkStream){stopMicCheck();text('mic-check-status','Microphone test stopped.');return;}
+    if(ended||muted)return;
+    const epoch=++checkEpoch;
+    $('mic-check').disabled=true;
+    try{
+      if(!navigator.mediaDevices?.getUserMedia)throw new Error('microphone-unavailable');
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      if(epoch!==checkEpoch||ended||muted){stream.getTracks().forEach(track=>track.stop());return;}
+      checkStream=stream;
+      checkContext=new AudioContext();
+      await checkContext.resume();
+      if(epoch!==checkEpoch)return;
+      const analyser=checkContext.createAnalyser();
+      analyser.fftSize=1024;
+      checkContext.createMediaStreamSource(stream).connect(analyser);
+      const data=new Float32Array(analyser.fftSize);
+      let signal=false;
+      text('mic-check-status','Say a few words to check the input.');
+      text('mic-check','Stop check');
+      function observe(){
+        if(epoch!==checkEpoch||!checkStream)return;
+        analyser.getFloatTimeDomainData(data);
+        const rms=Math.sqrt(data.reduce((sum,value)=>sum+value*value,0)/data.length);
+        $('check-meter').value=Math.min(1,rms*10);
+        if(!signal&&rms>.012){signal=true;text('mic-check-status','Microphone input detected.');}
+        checkFrame=requestAnimationFrame(observe);
+      }
+      observe();
+    }catch{
+      if(epoch===checkEpoch){stopMicCheck();text('mic-check-status','Microphone unavailable. Check your browser and device permissions.');}
+    }finally{
+      if(epoch===checkEpoch)$('mic-check').disabled=ended||muted;
+    }
+  }
+  button('mic-check',testMic);
+  button('speaker-check',async()=>{
+    if(ended||muted)return;
+    stopSpeakerCheck();
+    const epoch=++speakerEpoch;
+    $('speaker-check').disabled=true;
+    let context;
+    try{
+      context=speakerContext=new AudioContext();
+      await context.resume();
+      if(epoch!==speakerEpoch)return;
+      const tone=context.createOscillator(),gain=context.createGain(),now=context.currentTime;
+      tone.type='sine';tone.frequency.setValueAtTime(440,now);tone.frequency.setValueAtTime(660,now+.16);
+      gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.09,now+.04);
+      gain.gain.exponentialRampToValueAtTime(.0001,now+.38);
+      tone.connect(gain).connect(context.destination);
+      text('speaker-check-status','Playing test sound…');
+      await new Promise(resolve=>{tone.onended=resolve;context.addEventListener('statechange',()=>{if(context.state==='closed')resolve();});tone.start(now);tone.stop(now+.4);});
+      if(epoch===speakerEpoch)text('speaker-check-status','Test sound generated. Adjust your device output if you could not hear it.');
+    }catch{
+      if(epoch===speakerEpoch)text('speaker-check-status','Speaker test unavailable. Check your browser audio settings.');
+    }finally{
+      if(context)context.close().catch(()=>{});
+      if(epoch===speakerEpoch){speakerContext=null;$('speaker-check').disabled=ended||muted;}
+    }
+  });
+  window.addEventListener('pagehide',stopChecks);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopChecks();});
+
+  // Account and activity summaries are supplied only by the authenticated
+  // host. Never infer connected Google/phone status from artwork or DOM labels.
+  const profiles={butler:'Butler',robotic:'Robotic',friend:'Friend'};
+  const stateLabels={
+    proposed:'Awaiting review',ready:'Ready',queued:'Queued',running:'In progress',
+    dispatched:'Dispatched',accepted:'Accepted',verified:'Verified',complete:'Complete',
+    uncertain:'Uncertain',failed:'Failed',cancelled:'Cancelled',expired:'Expired',
+    denied:'Denied',retry:'Retry pending',pending:'Pending',superseded:'Superseded',
+  };
+  function operationLabel(value) {
+    if(typeof value!=='string'||!value)return 'Action';
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email'};
+    return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
+  }
+  function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
+  function formatDate(value){
+    if(value===null||value===undefined||value==='')return '';
+    const date=new Date(typeof value==='number'&&value<1e12?value*1000:value);
+    return Number.isNaN(date.getTime())?String(value):date.toLocaleString();
+  }
+  function clearSummary(message='Account details unavailable.'){
+    text('studio-account-note',message);
+    for(const id of ['studio-profile','studio-zone','studio-google','studio-channel']){text(id,'Unavailable');$(id).dataset.good='false';}
+    text('studio-connection-note','');
+    text('studio-execution','Action availability depends on the authenticated session.');
+    text('studio-task-note','Task history unavailable.');$('studio-tasks').replaceChildren();
+    lastProfile=null;
+  }
+  function renderSummary(studio){
+    if(!studio||typeof studio!=='object'||ended||muted){clearSummary();return;}
+    const scope=studio.scope??studio.context_generation;
+    if(Number.isSafeInteger(scope)&&scope<latestScope)return;
+    if(Number.isSafeInteger(scope))latestScope=Math.max(latestScope,scope);
+    const account=studio.account_kind==='owner'?'Owner':studio.account_kind==='local'?'Local profile':'Session';
+    text('studio-account-note',`${account}${studio.enabled===false?' · disabled':studio.enabled===true?' · enabled':''}${studio.provisioned===true?' · provisioned':''}`);
+    const profile=studio.wording_profile;
+    text('studio-profile',profiles[profile]||'Unavailable');
+    if(profiles[profile]&&profile!==lastProfile){$('studio-wording').value=profile;lastProfile=profile;}
+    text('studio-zone',typeof studio.time_zone==='string'&&studio.time_zone?studio.time_zone:'Unavailable');
+    const googleLabels={connected:'Saved authorization',disconnected:'Not connected',unavailable:'Verification unavailable','not-configured':'Not configured'};
+    const google=studio.google?.state;
+    text('studio-google',googleLabels[google]||'Unavailable');
+    $('studio-google').dataset.good=String(google==='connected');
+    const channel=studio.channel;
+    const channels={sms:'SMS',rcs:'RCS',imessage:'iMessage',bandwidth:'Bandwidth',twilio:'Twilio',local:'Local',local_only:'Local only',local_profile:'Local profile'};
+    text('studio-channel',channel?.bound===true?`${channels[channel.kind]||'Channel'} · bound`:channel?.bound===false?`${channels[channel.kind]||'Messaging'} · not bound`:'Unavailable');
+    $('studio-channel').dataset.good=String(channel?.bound===true);
+    const reason=typeof studio.google?.reason==='string'?studio.google.reason:'';
+    text('studio-connection-note',[reason,channel?.available===false?'No messaging transport is available to this session.':''].filter(Boolean).join(' '));
+    const review=localReview?'Exact in-app review available.':'Actions require a configured review channel.';
+    text('studio-execution',`${studio.external_execution===true?'External execution available.':studio.external_execution===false?'No external execution in this session.':'Execution availability unverified.'} ${review}`);
+    const list=$('studio-tasks');list.replaceChildren();
+    if(!Array.isArray(studio.tasks)){text('studio-task-note','Task history unavailable.');return;}
+    text('studio-task-note',studio.tasks.length?'Current session scope. Refresh to check the latest recorded status.':'No work recorded in the current scope.');
+    for(const task of studio.tasks.slice(0,15)){
+      if(!task||typeof task.id!=='string')continue;
+      const item=node('li'),line=node('div','task-line');
+      line.append(node('span','task-name',operationLabel(task.operation)));
+      const badge=node('span','task-state',stateLabel(task.state));badge.dataset.state=String(task.state||'unknown');line.append(badge);
+      const meta=node('p','task-meta');
+      const changed=formatDate(task.updated_at??task.created_at);
+      const phase=task.stage&&task.stage!==task.state&&!['verified','cancelled'].includes(task.state)?
+        `${['failed','uncertain'].includes(task.state)?'Last phase: ':''}${stateLabel(task.stage)}`:'';
+      meta.textContent=[changed,phase,task.approval_required===true?'Review required':''].filter(Boolean).join(' · ');
+      item.append(line,meta,node('code','task-id',task.id));list.append(item);
+    }
+  }
+  function scheduleRefresh(){
+    if(!ready||ended||muted||typeof refresh!=='function'||refreshTimer!==null)return;
+    refreshTimer=setTimeout(()=>{refreshTimer=null;if(ready&&!ended&&!muted)refresh();},200);
+  }
+  button('studio-refresh',scheduleRefresh);
+  const canSend=()=>ready&&!ended&&!muted&&!$('send').disabled&&typeof sendText==='function';
+  function styleControl(command){if(canSend())sendText(command);}
+  button('studio-style-preview',()=>styleControl(`preview style ${$('studio-wording').value}`));
+  button('studio-style-apply',()=>styleControl(`style ${$('studio-wording').value}`));
+  button('studio-style-reset',()=>styleControl('style reset'));
+
+  function clearReview(){
+    currentReview=null;reviewPending=false;
+    $('studio-action-region').replaceChildren();$('studio-action-region').hidden=true;
+  }
+  function exactPayload(args){
+    const section=node('dl','action-payload');
+    if(!args||typeof args!=='object'||Array.isArray(args))return section;
+    for(const [key,value] of Object.entries(args)){
+      const line=node('div');line.append(node('dt','',key.replace(/_/g,' ')));
+      const display=node('dd');
+      if(value!==null&&typeof value==='object')display.append(node('pre','',JSON.stringify(value,null,2)));
+      else display.textContent=value===null?'null':String(value);
+      line.append(display);section.append(line);
+    }
+    return section;
+  }
+  function expires(review){
+    if(review.expires_at===undefined||review.expires_at===null)return false;
+    const date=new Date(typeof review.expires_at==='number'&&review.expires_at<1e12?review.expires_at*1000:review.expires_at);
+    return !Number.isNaN(date.getTime())&&date.getTime()<=Date.now();
+  }
+  function renderReview(){
+    const region=$('studio-action-region');region.replaceChildren();
+    const review=currentReview;
+    if(!review||!localReview||ended||muted){region.hidden=true;return;}
+    region.hidden=false;
+    const proposed=review.state==='proposed'&&review.digest&& !expires(review);
+    region.append(node('p','eyebrow','ACTION REVIEW'),node('h3','',operationLabel(review.operation)));
+    const note=node('p','note',reviewPending?'Waiting for the session to confirm the requested change.':review.status||stateLabel(review.state));
+    note.setAttribute('role','status');region.append(note);
+    if(review.state==='proposed')region.append(node('p','note','Check the exact arguments below. Approval authorizes only this action and its displayed payload; the spoken request alone does not approve it.'));
+    region.append(exactPayload(review.arguments));
+    const detail=node('p','note',`Action ID: ${review.action_id}${review.expires_at?` · Review expires ${formatDate(review.expires_at)}`:''}`);
+    region.append(detail);
+    if(review.digest)region.append(node('code','task-id',`Payload digest: ${review.digest}`));
+    if(review.error)region.append(node('p','note',`Recorded error: ${String(review.error)}`));
+    if(review.receipt!==undefined&&review.receipt!==null){
+      const output=node('section','action-result');
+      output.append(node('h4','',review.verified===true?'Verified receipt':'Recorded receipt'));
+      output.append(typeof review.receipt==='string'?node('p','',review.receipt):node('pre','',JSON.stringify(review.receipt,null,2)));region.append(output);
+    }
+    if(review.result!==undefined&&review.result!==null){
+      const output=node('details','action-result');
+      output.append(node('summary','','Structured result'));
+      output.append(node('pre','',JSON.stringify(review.result,null,2)));region.append(output);
+    }
+    const controls=node('div','action-controls');
+    function add(label,operation,enabled,primary=false){
+      const button=node('button',primary?'primary':'',label);button.type='button';button.disabled=!enabled||reviewPending||typeof reviewRequest!=='function'||!ready;
+      button.onclick=()=>{
+        if(currentReview!==review||button.disabled||ended||muted||typeof reviewRequest!=='function')return;
+        // Every approve/cancel button binds the action ID and exact digest
+        // captured when its payload was rendered, not a later chat message.
+        if((operation==='approve'||operation==='cancel')&&(!proposed||expires(review)))return;
+        reviewPending=true;renderReview();
+        if(reviewRequest({operation,action_id:review.action_id,digest:review.digest})===false){
+          reviewPending=false;currentReview={...review,status:'Review unavailable in this session.'};renderReview();
+        }
+      };
+      controls.append(button);
+    }
+    if(proposed){add('Approve exact action','approve',true,true);add('Cancel action','cancel',true);}
+    else if(review.state==='proposed')region.append(node('p','note','Review expired or is missing its payload binding; approval is unavailable.'));
+    add('Check status','status',Boolean(review.action_id&&review.digest));
+    region.append(controls);
+  }
+  function readReview(value){
+    const review=value.review;
+    if(!ready||ended||muted||!localReview)return;
+    if(!review||typeof review.action_id!=='string'||typeof review.digest!=='string'||review.state!=='proposed'){
+      clearReview();const region=$('studio-action-region');region.hidden=false;
+      region.append(node('p','note','Exact in-app review is unavailable. Do not assume the action ran. Refresh recent work to check its recorded state.'));return;
+    }
+    currentReview={...review};reviewPending=false;renderReview();scheduleRefresh();
+  }
+  function reviewResult(value){
+    if(!currentReview||typeof value.action_id!=='string'||value.action_id!==currentReview.action_id||muted||ended)return;
+    const activity=value.activity;
+    // Activity data is host-supplied; without it retain the recorded state
+    // and never imply a verified outcome from a generic status string.
+    if(activity&&activity.action_id===currentReview.action_id&&activity.digest===currentReview.digest){
+      currentReview={...currentReview,...activity,status:typeof value.status==='string'?value.status:undefined};
+    }else{
+      currentReview={...currentReview,status:typeof value.status==='string'?value.status:'Status unavailable'};
+    }
+    reviewPending=false;renderReview();scheduleRefresh();
+  }
+  function syncControls(){
+    // Muting/exit immediately hides the UI's retained private proposal and
+    // activity. Existing voice.js also clears its conversation/media state.
+    const status=$('status').textContent;
+    text('setup-status',status);
+    if(/Muted for human communication|Paused for human communication/i.test(status)){
+      if(!muted){muted=true;stopChecks();clearReview();clearSummary('Session muted.');}
+    }
+    if(/Private session ended/i.test(status)&&!ended)end();
+    if(ready&&!ended){text('studio-header-state',muted?'Session muted':'Private local session');$('studio-ready-dot').className=muted?'':'ready';}
+    $('setup-again').disabled=!mayRevisit();
+    $('setup-again').title=mayRevisit()?'':'Finish or stop the current turn and microphone before revisiting setup.';
+    $('studio-refresh').disabled=!ready||ended||muted||typeof refresh!=='function';
+    for(const id of ['studio-style-preview','studio-style-apply','studio-style-reset'])$(id).disabled=!canSend();
+    $('setup-exit').disabled=$('leave').disabled;
+  }
+  function end(){
+    ready=false;ended=true;muted=false;localReview=false;stopChecks();clearReview();clearSummary('Private session ended.');
+    clearTimeout(refreshTimer);refreshTimer=null;
+    text('studio-header-state','Session ended');$('studio-ready-dot').className='offline';
+    $('studio-refresh').disabled=true;
+    for(const id of ['studio-style-preview','studio-style-apply','studio-style-reset'])$(id).disabled=true;
+  }
+  // Capture phase ensures review details disappear immediately on an explicit
+  // mute/exit even if the existing controller's transport response is delayed.
+  $('priority').addEventListener('click',()=>{muted=true;stopChecks();clearReview();clearSummary('Session muted.');},true);
+  $('leave').addEventListener('click',end,true);
+  const observer=new MutationObserver(syncControls);
+  observer.observe($('status'),{childList:true,characterData:true,subtree:true});
+  observer.observe($('mic'),{childList:true,attributes:true,subtree:true});
+  observer.observe($('send'),{attributes:true,attributeFilter:['disabled']});
+  observer.observe($('leave'),{attributes:true,attributeFilter:['disabled']});
+  window.VanceStudio=Object.freeze({
+    setRefresh(callback){refresh=callback;syncControls();},
+    setSend(callback){sendText=callback;syncControls();},
+    setReview(callback){reviewRequest=callback;renderReview();},
+    setMediaIdle(callback){mediaIdle=callback;syncControls();},
+    onMessage(value){
+      if(!value||typeof value.type!=='string')return;
+      if(value.type==='connection-ended'){end();return;}
+      if(ended)return;
+      if(value.type==='ready'){
+        ready=true;muted=value.company?.muted===true;latestScope=-1;
+        localReview=value.local_review===true||value.studio?.local_review===true;
+        text('studio-header-state','Private local session');$('studio-ready-dot').className='ready';
+        if(!muted)renderSummary(value.studio);else clearSummary('Session muted.');
+      }else if(value.type==='studio-state'){
+        if(ready&&!muted)renderSummary(value.studio);
+      }else if(value.type==='context-changed'||value.type==='priority-stop'){
+        muted=value.type==='priority-stop'||value.company?.muted===true;
+        if(Number.isSafeInteger(value.company?.scope))latestScope=Math.max(latestScope,value.company.scope);
+        clearReview();clearSummary(muted?'Session muted.':'Conversation context changed.');
+        if(muted)stopChecks();else scheduleRefresh();
+      }else if(value.type==='turn'){
+        if(currentReview?.state==='proposed')clearReview();
+      }else if(value.type==='local-review'){readReview(value);}
+      else if(value.type==='local-review-result'){reviewResult(value);}
+      else if(value.type==='reply'||value.type==='work-result'||value.type==='work-progress'){
+        if(value.company?.muted===true){muted=true;clearReview();clearSummary('Session muted.');stopChecks();}
+        else if(value.company?.muted===false&&muted){muted=false;}
+        scheduleRefresh();
+      }
+      // Existing voice.js may process the same host frame after this hook.
+      queueMicrotask(syncControls);
+    },
+  });
+  let visited=false;try{visited=localStorage.getItem(storageKey)==='1';}catch{}
+  if(visited)openRoom({remember:false,focus:false});else stage(0,false);
+  syncControls();
+})();

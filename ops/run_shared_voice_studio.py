@@ -1,0 +1,662 @@
+"""Launch one private, owned Studio session using the shared VANCE runtime.
+
+Run with the project's existing voice-lab Python environment. No network
+downloads, carrier adapters, dispatch workers, or public listeners are started.
+The default is a separate durable local crew profile, not the owner account.
+An explicit owner review mode may enable the existing saved Google grant.
+"""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import ExitStack
+import hashlib
+import http.client
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import urlsplit
+from uuid import uuid4
+import wave
+from io import BytesIO
+from typing import Any
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PRIVATE = ROOT / ".vance"
+STUDIO = PRIVATE / "studio"
+SOURCE = ROOT / "prototype"
+sys.path.insert(0, str(SOURCE))
+
+LLAMA = PRIVATE / "assets/llama-b12428-win-cpu-x64/llama-server.exe"
+QWEN = PRIVATE / "assets/models/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+VOSK = PRIVATE / "assets/vosk-model-small-en-us-0.15"
+POCKET = PRIVATE / "pocket-tts-v4.0.1"
+POCKET_EXE = POCKET / "pocket-tts-3.3.0-x86_64-pc-windows-msvc/pocket-tts.exe"
+SNAPSHOTS = POCKET / "hf-cache/hub/models--kyutai--pocket-tts-without-voice-cloning/snapshots"
+POCKET_WEIGHTS = SNAPSHOTS / "a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/english/model.safetensors"
+POCKET_TOKENIZER = SNAPSHOTS / "00eac05ed3d16bdc3f6b5d598874019c34a89214/languages/english/tokenizer.json"
+POCKET_VOICE = (
+    SNAPSHOTS / "a3055dcb533cf2ec90458008a01e7cef550bae2a/languages/english/embeddings/george.safetensors"
+)
+POCKET_CONFIG = POCKET / "offline-english.yaml"
+
+# Baseline hashes of the already installed assets used by the earlier local
+# model and speech tests. These are not new downloads or a provenance claim.
+LLAMA_HASH = "e79c1c2d1a6ce09768cb5805f1b349f5676758cb652a5b24a8c047f16577210e"
+QWEN_HASH = "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e"
+POCKET_HASHES = {
+    POCKET_EXE: "813cabfc2f8fc7a4e5310deda6025426b3164610dd9f3c3098a6078e5cc1895a",
+    POCKET_WEIGHTS: "4c56cbd171c63e8a26ea61f5d48b8a0cd8f3c51f4652c0ab9a19bfcced8c931d",
+    POCKET_TOKENIZER: "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687",
+    POCKET_VOICE: "fc5ff4439cbbb532b69d2762524b55844e03352102f13376f2fa00443bc04090",
+}
+KEY_ENV = "VANCE_LOCAL_MODEL_KEY"
+
+
+class StudioError(RuntimeError):
+    """A fixed diagnostic code, safe to display without sensitive state."""
+
+
+class StudioStopped(Exception):
+    pass
+
+
+def parser():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--profile", default="crew-studio", help="Isolated persistent local crew profile")
+    cli.add_argument("--timezone", default="America/Chicago")
+    cli.add_argument("--ephemeral", action="store_true", help="Use a new isolated profile state per launch")
+    cli.add_argument("--owner-config", type=Path, help="Explicit existing owner config (no workers/adapters)")
+    cli.add_argument("--owner-account", help="Existing enabled and provisioned owner account ID")
+    cli.add_argument(
+        "--owner-local-review",
+        action="store_true",
+        help="Enable exact local review using the specified owner's protected Google grant only",
+    )
+    cli.add_argument("--minutes", type=int, default=30, choices=range(1, 31))
+    cli.add_argument("--threads", type=int, default=6, choices=range(1, 17))
+    cli.add_argument("--context-size", type=int, default=8192, choices=(2048, 4096, 8192))
+    cli.add_argument("--url-file", type=Path, help="New private URL file under .vance, removed on shutdown")
+    cli.add_argument("--stop-file", type=Path, help="New path under .vance; create this file to stop")
+    cli.add_argument("--report-file", type=Path, help="New redacted readiness/cleanup JSON under .vance")
+    cli.add_argument(
+        "--no-expressive-speech", action="store_true", help="Use the installed local voice instead"
+    )
+    return cli
+
+
+def private_file(path: Path, *, base: Path = PRIVATE) -> Path:
+    resolved = path.resolve()
+    if not resolved.is_relative_to(base.resolve()) or resolved.exists():
+        raise StudioError("output-must-be-new-private-file")
+    resolved.parent.mkdir(parents=True, exist_ok=True)
+    return resolved
+
+
+def isolated_environment(key=None, *, inherited=None):
+    """Native/Python children must not inherit provider secrets or proxy routing."""
+    allowed = {
+        "SYSTEMROOT",
+        "WINDIR",
+        "SYSTEMDRIVE",
+        "TEMP",
+        "TMP",
+        "PATH",
+        "LOCALAPPDATA",
+        "APPDATA",
+        "USERPROFILE",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "COMSPEC",
+        "PATHEXT",
+    }
+    inherited = os.environ if inherited is None else inherited
+    environment = {name: value for name, value in inherited.items() if name.upper() in allowed}
+    environment.update(
+        PYTHONPATH=str(SOURCE),
+        PYTHONNOUSERSITE="1",
+        PYTHONDONTWRITEBYTECODE="1",
+        HF_HUB_OFFLINE="1",
+        TRANSFORMERS_OFFLINE="1",
+        HF_HOME=str(POCKET / "hf-cache"),
+        NO_PROXY="127.0.0.1,localhost,::1",
+    )
+    if key is not None:
+        environment[KEY_ENV] = key
+    return environment
+
+
+def python_executable(environment):
+    # The venv redirector otherwise creates a second process not represented
+    # by our owned handle on Windows. This mirrors the existing supervisor.
+    base_executable = getattr(sys, "_base_executable", sys.executable)
+    if sys.platform == "win32" and sys.executable != base_executable:
+        environment = environment | {"__PYVENV_LAUNCHER__": sys.executable}
+        return base_executable, environment
+    return sys.executable, environment
+
+
+def ports(count=3):
+    """Reserve distinct loopback port numbers while enumerating them."""
+    with ExitStack() as held:
+        values = []
+        for _ in range(count):
+            listener = held.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+            listener.bind(("127.0.0.1", 0))
+            values.append(listener.getsockname()[1])
+    return values
+
+
+def socket_closed(port):
+    with socket.socket() as sock:
+        sock.settimeout(0.2)
+        return sock.connect_ex(("127.0.0.1", port)) != 0
+
+
+def wait_until(check, children, stop, seconds, error_code):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if stop.is_set():
+            raise StudioStopped
+        if any(child.poll() is not None for child in children):
+            raise StudioError(error_code)
+        result = check()
+        if result:
+            return result
+        stop.wait(0.2)
+    raise StudioError(error_code)
+
+
+def model_configuration(state, port, threads, context_size):
+    return {
+        "version": 1,
+        "state_directory": str(state),
+        "reasoning": {
+            "endpoint": f"http://127.0.0.1:{port}/v1/chat/completions",
+            "model": "vance-local",
+            "api_key_env": KEY_ENV,
+            "daily_call_limit": 100,
+            "timeout_seconds": 60,
+            "max_tokens": 384,
+            "local_runtime": {
+                "executable": str(LLAMA),
+                "executable_sha256": LLAMA_HASH,
+                "model_file": str(QWEN),
+                "model_sha256": QWEN_HASH,
+                "threads": threads,
+                "context_size": context_size,
+            },
+        },
+    }
+
+
+def read_owner_state(path, account):
+    """Do not create, enable, migrate, or load secrets from an owner database."""
+    from imperium.pilot.config import read_config
+
+    try:
+        config = read_config(path)
+        state = Path(config["state_directory"]).resolve()
+        database = state / "pilot.sqlite3"
+        if not database.is_file():
+            raise StudioError("owner-state-not-found")
+        connection = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            row = connection.execute(
+                "SELECT sms_provider,enabled,provisioned FROM accounts WHERE id=?", (account,)
+            ).fetchone()
+        finally:
+            connection.close()
+        if row is None or row[0] == "local" or row[1:] != (1, 1):
+            raise StudioError("owner-route-not-enabled-and-verified")
+        return state
+    except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+        raise StudioError("owner-state-unavailable") from exc
+
+
+def profile_state(args, run_directory, guards):
+    from imperium.pilot.supervision import RuntimeLock
+
+    if bool(args.owner_config) != bool(args.owner_account):
+        raise StudioError("owner-config-and-account-required-together")
+    if args.owner_local_review and not args.owner_config:
+        raise StudioError("owner-review-requires-explicit-owner-config-and-account")
+    if args.owner_config:
+        if args.ephemeral:
+            raise StudioError("owner-mode-cannot-use-ephemeral-state")
+        state = read_owner_state(args.owner_config, args.owner_account)
+        # Never overlap an existing (or newly started) real dispatch worker.
+        guard = RuntimeLock(state / "runtime/worker.lock")
+        if not guard.claim():
+            raise StudioError("owner-dispatch-worker-is-active")
+        guards.callback(guard.close)
+        # Recheck after claiming the guard, then leave the account unchanged.
+        state = read_owner_state(args.owner_config, args.owner_account)
+        return state, args.owner_account, True
+    if not re.fullmatch(r"crew-[a-z][a-z0-9_-]{0,31}", args.profile):
+        raise StudioError("invalid-local-crew-profile")
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    try:
+        ZoneInfo(args.timezone)
+    except (ValueError, ZoneInfoNotFoundError) as exc:
+        raise StudioError("invalid-profile-timezone") from exc
+    state = (run_directory / "ephemeral-profile") if args.ephemeral else STUDIO / "profiles" / args.profile
+    if not state.resolve().is_relative_to(STUDIO.resolve()):
+        raise StudioError("invalid-local-profile-location")
+    state.mkdir(parents=True, exist_ok=True)
+    return state, args.profile, False
+
+
+def owner_review_settings(args, state, *, inherited=None):
+    """Expose only an explicitly configured Google key to the voice child."""
+    if not args.owner_local_review:
+        return {}, {}
+    from imperium.pilot.config import read_config
+
+    if not args.owner_config or not args.owner_account:
+        raise StudioError("owner-review-requires-explicit-owner-config-and-account")
+    inherited = os.environ if inherited is None else inherited
+    try:
+        config = read_config(args.owner_config)
+        if Path(config["state_directory"]).resolve() != state.resolve():
+            raise StudioError("owner-review-state-mismatch")
+        key_env = config["google"]["encryption_key_env"]
+        # Constrain the launcher to the existing protected key namespace;
+        # never let a config select an unrelated environment variable.
+        if not isinstance(key_env, str) or not re.fullmatch(
+            r"VANCE_GOOGLE_[A-Z0-9_]*ENCRYPTION_KEY", key_env
+        ):
+            raise StudioError("owner-review-invalid-google-key-reference")
+        key = inherited.get(key_env)
+        if not key:
+            raise StudioError("owner-review-protected-google-key-unavailable")
+        return {"google": {"encryption_key_env": key_env}}, {key_env: key}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise StudioError("owner-review-google-configuration-unavailable") from exc
+
+
+def validate_pocket(stop):
+    """Use only the exact cached local model, tokenizer and voice paths."""
+    for path, expected_hash in POCKET_HASHES.items():
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                if stop.is_set():
+                    raise StudioStopped
+                digest.update(chunk)
+        if digest.hexdigest() != expected_hash:
+            raise StudioError("local-speech-asset-hash-mismatch")
+    content = POCKET_CONFIG.read_text(encoding="utf-8-sig")
+    active = "\n".join(line.split("#", 1)[0] for line in content.splitlines())
+    expected = {
+        "weights_path": POCKET_WEIGHTS.resolve(),
+        "weights_path_without_voice_cloning": POCKET_WEIGHTS.resolve(),
+        "tokenizer_path": POCKET_TOKENIZER.resolve(),
+    }
+    paths = re.findall(
+        r'^\s*([a-z_]*_path(?:_without_voice_cloning)?):\s*"([^"\r\n]+)"\s*$', active, flags=re.MULTILINE
+    )
+    if (
+        len(paths) != len(expected)
+        or {name: Path(path).resolve() for name, path in paths} != expected
+        or re.search(r"(?:https?://|hf://)", active, flags=re.IGNORECASE)
+    ):
+        raise StudioError("local-speech-config-not-offline")
+
+
+def pocket_health(port):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=0.5)
+    try:
+        connection.request("GET", "/health")
+        with connection.getresponse() as response:
+            return response.status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
+def private_url(path, port):
+    try:
+        if path.stat().st_size > 1024:
+            raise StudioError("invalid-private-studio-url")
+        value = path.read_text(encoding="utf-8")
+        # The private child creates the filename before its one small write.
+        # An empty in-progress file is not a ready session.
+        if not value:
+            return None
+        parts = urlsplit(value)
+        if (
+            parts.scheme != "http"
+            or parts.netloc != f"127.0.0.1:{port}"
+            or parts.path != "/"
+            or parts.query
+            or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", parts.fragment)
+        ):
+            raise StudioError("invalid-private-studio-url")
+        return value
+    except FileNotFoundError:
+        return None
+
+
+def start_process(command, environment, *, input_pipe=False):
+    return subprocess.Popen(
+        command,
+        cwd=ROOT,
+        env=environment,
+        stdin=subprocess.PIPE if input_pipe else subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
+def stop_process(child, *, cooperative=False, timeout=10):
+    if child is None:
+        return
+    if child.stdin is not None and not child.stdin.closed:
+        child.stdin.close()
+    if child.poll() is None:
+        if not cooperative:
+            child.terminate()
+        try:
+            child.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait(timeout=5)
+
+
+def watch_stop(stop_file, stop, finished):
+    while not finished.wait(0.2):
+        if stop_file.exists():
+            stop.set()
+            return
+
+
+def probe_with_stop(probe, config, key, stop, model, cancellation):
+    """A stop request or owned model exit cancels even a blocked warm probe."""
+    finished = threading.Event()
+
+    def watch():
+        while not finished.wait(0.2):
+            if stop.is_set() or model.poll() is not None:
+                cancellation.cancel()
+                return
+
+    watcher = threading.Thread(target=watch, name="studio-probe-stop", daemon=True)
+    watcher.start()
+    try:
+        return probe(config, key, cancellation)
+    finally:
+        finished.set()
+        watcher.join(1)
+
+
+def launch(args, stop, report):
+    from imperium.pilot.local_speech import PocketSpeech
+    from imperium.pilot.model_readiness import synthetic_probe
+    from imperium.pilot.model_runtime import WindowsLifetime, model_health
+    from imperium.pilot.reasoning import Cancellation
+    from imperium.pilot.supervision import RuntimeLock
+
+    if sys.platform != "win32":
+        raise StudioError("installed-studio-runtime-requires-windows")
+    if any(importlib.util.find_spec(name) is None for name in ("websockets", "vosk")):
+        raise StudioError("voice-lab-python-dependencies-unavailable")
+    started = time.monotonic()
+    with ExitStack() as guards:
+        guard = RuntimeLock(STUDIO / "studio.lock")
+        if not guard.claim():
+            raise StudioError("another-owned-studio-is-running")
+        guards.callback(guard.close)
+        run_directory = STUDIO / "runs" / uuid4().hex
+        run_directory.mkdir(parents=True, exist_ok=False)
+        state, account, owner = profile_state(args, run_directory, guards)
+        review_config, review_environment = owner_review_settings(args, state)
+        url_file = private_file(args.url_file or run_directory / "session.url")
+        stop_file = private_file(args.stop_file or run_directory / "stop.request")
+        if len({url_file, stop_file, args.report_file.resolve() if args.report_file else None}) != 3:
+            raise StudioError("distinct-studio-output-paths-required")
+        finished = threading.Event()
+        stop_watcher = threading.Thread(target=watch_stop, args=(stop_file, stop, finished), daemon=True)
+        stop_watcher.start()
+        guards.callback(stop_watcher.join, 1)
+        guards.callback(finished.set)
+        model_port, speech_port, voice_port = ports()
+        key = secrets.token_urlsafe(36)
+        environment = isolated_environment(key)
+        python, child_environment = python_executable(environment)
+        report.update(
+            mode="owner-local-review"
+            if args.owner_local_review
+            else "owner-preview"
+            if owner
+            else "local-profile",
+            external_execution=bool(args.owner_local_review),
+            provider_workers_started=0,
+            spend=0,
+            ports_closed=False,
+        )
+        if not all(socket_closed(port) for port in (model_port, speech_port, voice_port)):
+            raise StudioError("selected-loopback-port-unavailable")
+        config = model_configuration(
+            run_directory / "model-state", model_port, args.threads, args.context_size
+        )
+        model_config = run_directory / "model.json"
+        model_config.write_text(json.dumps(config), encoding="utf-8")
+        voice_config = run_directory / "voice.json"
+        # The protected Google setting is present only for explicit reviewed
+        # owner work. The model and renderer receive neither this configuration
+        # nor the credential. This launcher starts no dispatch workers.
+        voice_config.write_text(
+            json.dumps(config | {"state_directory": str(state)} | review_config), encoding="utf-8"
+        )
+        if not args.no_expressive_speech:
+            validate_pocket(stop)
+        if stop.is_set():
+            raise StudioStopped
+        lifetime = WindowsLifetime()
+        model = speech = voice = None
+        try:
+            model = start_process(
+                [
+                    python,
+                    "-m",
+                    "imperium.pilot.cli",
+                    "--config",
+                    str(model_config),
+                    "model-run",
+                    "--supervised",
+                ],
+                child_environment,
+                input_pipe=True,
+            )
+            print("Starting pinned local Qwen runtime (no external provider access).", flush=True)
+            wait_until(
+                lambda: model_health(config, environment=environment)["ready"],
+                [model],
+                stop,
+                180,
+                "local-model-not-ready",
+            )
+            report["model_transport_ms"] = round((time.monotonic() - started) * 1000)
+            # One real, validated no-action inference, not just an open port.
+            cancellation = Cancellation()
+            if stop.is_set():
+                raise StudioStopped
+            probe_start = time.monotonic()
+            try:
+                report["model_probe"] = probe_with_stop(
+                    synthetic_probe, config, key, stop, model, cancellation
+                )
+            except Exception:
+                if stop.is_set():
+                    raise StudioStopped from None
+                raise
+            report["model_probe_ms"] = round((time.monotonic() - probe_start) * 1000)
+            if not args.no_expressive_speech:
+                speech = start_process(
+                    [
+                        str(POCKET_EXE),
+                        "serve",
+                        "--host",
+                        "127.0.0.1",
+                        "--port",
+                        str(speech_port),
+                        "--config",
+                        str(POCKET_CONFIG),
+                        "--default-voice",
+                        str(POCKET_VOICE),
+                    ],
+                    isolated_environment(),
+                )
+                wait_until(
+                    lambda: pocket_health(speech_port), [model, speech], stop, 45, "local-speech-not-ready"
+                )
+                speech_start = time.monotonic()
+                rendered = PocketSpeech(speech_port).render("Ready.", current=lambda: not stop.is_set())
+                with wave.open(BytesIO(rendered)) as sample:
+                    report["speech_probe"] = {
+                        "sample_rate": sample.getframerate(),
+                        "frames": sample.getnframes(),
+                        "elapsed_ms": round((time.monotonic() - speech_start) * 1000),
+                    }
+            command = [
+                python,
+                "-m",
+                "imperium.pilot.local_voice",
+                "--config",
+                str(voice_config),
+                "--account",
+                account,
+                "--port",
+                str(voice_port),
+                "--minutes",
+                str(args.minutes),
+                "--asr-model",
+                str(VOSK),
+                "--url-file",
+                str(url_file),
+                "--stop-file",
+                str(stop_file),
+            ]
+            if not owner:
+                command += ["--crew-timezone", args.timezone]
+            if args.owner_local_review:
+                command += ["--owner-local-review"]
+            if speech is not None:
+                command += ["--local-speech-port", str(speech_port)]
+            voice = start_process(command, child_environment | review_environment)
+            children = [model, voice] + ([speech] if speech is not None else [])
+            wait_until(
+                lambda: private_url(url_file, voice_port),
+                children,
+                stop,
+                45,
+                "shared-browser-studio-not-ready",
+            )
+            report["launch_ms"] = round((time.monotonic() - started) * 1000)
+            report["ready"] = True
+            # The browser credential lives in its one-time file, never in
+            # process stdout/stderr or the readiness journal.
+            print(f"Private Studio session URL file: {url_file}", flush=True)
+            print(f"Stop request file: {stop_file}", flush=True)
+            print(
+                "Local voice and text; no live provider worker. Session link expires on server exit.",
+                flush=True,
+            )
+            speech_failed = False
+            while not stop.wait(0.2):
+                if voice.poll() is not None:
+                    if voice.returncode:
+                        raise StudioError("shared-browser-studio-exited")
+                    break
+                if model.poll() is not None:
+                    raise StudioError("local-model-exited")
+                if speech is not None and not speech_failed and speech.poll() is not None:
+                    speech_failed = True
+                    report["speech_sidecar_exited"] = True
+                    print(
+                        "Expressive renderer unavailable; Studio retains installed-voice fallback.",
+                        flush=True,
+                    )
+                    # No automatic renderer restart or duplicate inference.
+                if stop_file.exists():
+                    break
+        finally:
+            try:
+                if voice is not None and voice.poll() is None:
+                    stop_file.touch(exist_ok=True)
+                stop_process(voice, cooperative=True, timeout=12)
+                stop_process(speech)
+                stop_process(model, cooperative=True, timeout=12)
+            finally:
+                # Only disarm the process job if all owned handles and private
+                # listeners are demonstrably closed. Crash remains kill-on-close.
+                report["ports_closed"] = all(
+                    socket_closed(port) for port in (model_port, speech_port, voice_port)
+                )
+                report["children_reaped"] = all(
+                    child is None or child.poll() is not None for child in (voice, speech, model)
+                )
+                if report["ports_closed"] and report["children_reaped"]:
+                    lifetime.close()
+                else:
+                    raise StudioError("owned-studio-cleanup-unverified")
+                if voice is not None:
+                    # Normal BrowserVoiceLab shutdown owns deletion. Only a
+                    # forced shutdown with a matching session URL needs cleanup.
+                    try:
+                        if private_url(url_file, voice_port):
+                            url_file.unlink(missing_ok=True)
+                    except StudioError:
+                        pass
+                stop_file.unlink(missing_ok=True)
+
+
+def main(argv=None):
+    from imperium.pilot.contracts import ProviderError
+    from imperium.pilot.lifecycle import stop_event
+
+    args = parser().parse_args(argv)
+    report: dict[str, Any] = {"ready": False, "spend": 0}
+    report_path = None
+    try:
+        if args.report_file:
+            report_path = private_file(args.report_file)
+        with stop_event() as stop:
+            launch(args, stop, report)
+        report["outcome"] = "stopped"
+        return 0
+    except StudioStopped:
+        report["outcome"] = "stopped"
+        return 0
+    except (StudioError, OSError, ValueError, RuntimeError, ProviderError) as exc:
+        # Only controlled error codes are shown. Native/SQLite/HTTP error
+        # strings can include private paths, data, or connection details.
+        code = str(exc) if isinstance(exc, StudioError) else "local-studio-startup-or-runtime-failure"
+        report["outcome"] = code
+        print(f"Studio stopped: {code}", file=sys.stderr, flush=True)
+        return 2
+    finally:
+        if report_path is not None:
+            with report_path.open("x", encoding="utf-8") as stream:
+                json.dump(report, stream, indent=2)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

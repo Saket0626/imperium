@@ -1,5 +1,18 @@
 # VANCE working agreement
 
+- Current shared Studio checkpoint: the actual BrowserVoiceLab serves
+  the approved setup and integrated local assistant. Explicit
+  `--owner-local-review` plus an enabled/provisioned existing owner
+  and protected saved Google grant is the only reviewed local provider
+  mode. No ordinary worker/outbox; exact separate approval and dispatch
+  fences apply, and speech stop does not cancel work. See
+  `docs/local-voice-lab.md#shared-vance-studio-and-exact-local-owner-work`.
+  The scheduled worker is Disabled, SMS allowance 0, no public origin.
+  Preserve original uncertain SMS and 403 journal. $0, no live action
+  or acoustic claim from local/fixture evidence. During the owner's
+  unattended goal, continue meaningful coherent verified batches and
+  do not pause for model switches; recheck the actual goal status.
+
 - The Kokoro phone comparison in docs/hume-integration.md plugs into
   the signed synthetic loopback only. Preserve the observed payload
   and cancellation boundaries. The next experiment is first generated

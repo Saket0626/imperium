@@ -946,7 +946,9 @@ class Pilot:
             name,
             evidence,
             args,
-            profile=effective_profile(account["preferences"], "sms"),
+            profile=effective_profile(
+                account["preferences"], "voice" if "local_review" in task["args"] else "sms"
+            ),
             timezone=account["timezone"],
         )
         self.store.finish(task, "verified", result=evidence.as_dict(), reply=reply)

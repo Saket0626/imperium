@@ -2312,6 +2312,20 @@ def validate_saved(
 
 
 def review_valid(db, account_id, action_id, name, arguments):
+    # Browser-only exact review uses the immutable action digest and persisted
+    # local proposal, never a synthesized carrier delivery record.
+    row = db.execute(
+        "SELECT args,action_digest FROM tasks WHERE id=? AND account_id=? AND kind='action'",
+        (action_id, account_id),
+    ).fetchone()
+    if row is not None:
+        task_args = json.loads(row["args"])
+        if "local_review" in task_args:
+            from .local_review import calendar_review_valid
+
+            return calendar_review_valid(
+                db, account_id, action_id, name, arguments, task_args, row["action_digest"]
+            )
     reviews = db.execute(
         "SELECT args FROM tasks WHERE account_id=? AND kind='sms' AND json_extract(args,'$.calendar_review_action')=?",
         (account_id, action_id),

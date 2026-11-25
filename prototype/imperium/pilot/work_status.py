@@ -1470,6 +1470,61 @@ def _foreground_calendar_result(db, task, account, current, now):
     return ForegroundWorkResult(message, utc(retrieved_at), fingerprint)
 
 
+def _foreground_local_result(db, task, account, current, event_id, now):
+    """Narrate a terminal exact browser review without a new model/provider call.
+
+    The normal foreground playback handshake rechecks this offer immediately
+    before speaking. A long or incomplete receipt stays in the activity view.
+    """
+    from .revisions import latest_target
+
+    args = task["args"]
+    marker = args.get("local_review")
+    if (
+        type(marker) is not dict
+        or marker.get("event_id") != event_id
+        or task["held_for_revision"]
+        or latest_target(db, account["id"], task["id"]) != task["id"]
+        or task["action_digest"] != _action_digest(account["id"], task["id"], args)
+    ):
+        return None
+    state, receipt = task["state"], task["result"]
+    if state == "verified":
+        if task["cancellation_requested"] or type(receipt) is not dict:
+            return None
+        retrieved_at = parse_provider_time(receipt.get("retrieved_at"))
+        if retrieved_at is None or not current["created"] <= retrieved_at <= now + 1:
+            return None
+        name = args.get("name")
+        message = render_receipt(
+            name,
+            receipt,
+            args.get("arguments"),
+            profile=effective_profile(account["preferences"], "voice"),
+            timezone=account["timezone"],
+            spoken_status=True,
+            spoken_preview_limit=1,
+            foreground_availability=name == "calendar.availability",
+            allow_fallback=False,
+        )
+        reported_at = utc(retrieved_at)
+    elif state in {"failed", "uncertain", "cancelled"}:
+        message, _ = _render(db, task, account, now, "voice")
+        finished_at = db.execute(
+            "SELECT MAX(created) FROM activity WHERE account_id=? AND task_id=? AND event=?",
+            (account["id"], task["id"], state),
+        ).fetchone()[0]
+        if finished_at is None:
+            return None
+        reported_at = utc(finished_at)
+    else:
+        return None
+    if not message or len(message) > 500:
+        return None
+    proof = sha256(encode([state, receipt, task["error"], message, reported_at]).encode()).hexdigest()
+    return ForegroundWorkResult(message, reported_at, proof)
+
+
 def _recheck_progress(store, db, account, event_id, task_id, job_id, *, include_result):
     from .revisions import latest_target
 
@@ -1530,6 +1585,14 @@ def foreground_progress(
     current = _owner_turn(db, account, event_id)
     task = _visible_task(db, account, task_id)
     now = store.clock()
+    if (
+        include_result
+        and task is not None
+        and "local_review" in task["args"]
+        and task["state"] in {"verified", "failed", "uncertain", "cancelled"}
+    ):
+        result = _foreground_local_result(db, task, account, current, event_id, now)
+        return result is not None, result
     if include_result and task is not None and task["state"] == "verified":
         result = _foreground_calendar_result(db, task, account, current, now)
         return result is not None, result

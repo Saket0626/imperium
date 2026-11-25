@@ -1,5 +1,124 @@
 # Local browser voice lab — partial Batch B evidence
 
+## Shared VANCE Studio and exact local owner work
+
+The approved three-image onboarding now opens the same authenticated
+BrowserVoiceLab that runs the shared assistant, rather than a separate
+voice demonstrator. Setup can be skipped or revisited. The mic/speaker
+checks, turn timing, existing listening/interruption controls, wording
+profile (independent of voice), context, saved connection state and
+recent work all share this session. The package contains the optimized
+artwork and licensed typeface. Connection metadata never implies a
+new provider reachability check; the account's carrier binding and
+transport availability are separate. General activity metadata is
+bounded and scoped to the authenticated account, epoch and context.
+
+### Start the actual local Studio
+
+From the repository with the existing pinned local assets and activity
+environment, run one of these in PowerShell 7.2+:
+
+```powershell
+# Independent persistent local profile, no provider access.
+& .vance/activity-env/Scripts/python.exe -u ops/run_shared_voice_studio.py --context-size 4096 --minutes 30
+
+# Explicitly select the existing enabled, provisioned owner account.
+# Uses only the existing protected Google encryption key; no carrier worker.
+& pwsh -NoProfile -File ops/vance-owner-studio.ps1 -Account YOUR_ACCOUNT_ID -Minutes 30
+```
+
+Open the private loopback URL printed by the launcher; do not share it.
+The link admits one authenticated connection. Session lifetime is
+bounded, the stop-file path is printed, and the launcher reaps the
+owned model, renderer and voice server. The local profile is isolated
+from the owner's existing state. Owner mode refuses a missing or
+unprovisioned account, an active ordinary dispatch worker, a mismatched
+state directory or a missing/locked Google grant; it never activates
+the carrier, changes the owner route, or loads unrelated credentials
+into the model/speech processes. No new credential is created.
+
+With the explicit owner mode, a typed or reviewed voice request can
+produce an actual Google action proposal. The review displays exact
+arguments, action ID, immutable digest and expiry. Only the separate
+explicit button approves it; a transcript or model output cannot.
+The local worker claims only that approved action; it cannot run the
+general queue or SMS outbox. Dispatch rechecks the exact approval,
+context, contact/connection and expiration. A complete literal mail
+correction cancels the predecessor and forms a fresh independently
+approved proposal; ambiguous corrections ask for details. Cancellation
+and stopping speech remain distinct. A verified result gets a natural
+receipt plus a separately inspectable structured result. The existing
+foreground work playback handshake offers short receipt-based results
+without another model/provider call and rechecks the current offer
+before speaking with the installed browser voice. Longer results stay
+in the activity panel. Uncertain effects are not resent.
+
+### Evidence, November 25, 2026
+
+- Real Chromium desktop completed the three-step onboarding and the
+  390px narrow layout had no horizontal overflow. The actual local
+  Qwen model answered arithmetic and a geography question in 15.109 s
+  and 7.875 s from text submission to reply respectively (model time
+  14.875 s and 7.750 s). Pocket WAV playback began at 16.036 s and
+  8.492 s from those submissions; renderer-start delays from synthesis
+  request were 1.028 s and 0.620 s. The first reply completed; the
+  second was paused and detached in 1.7 ms at the browser command
+  boundary, with no additional completed audio. Physical hearing and
+  first intelligible audio are not established. The synthetic mic/Vosk
+  incorrectly transcribed France as friends; explicit transcript
+  review corrected the utterance and the shared model answered Paris.
+  Preserve this recognition failure, not just the corrected answer.
+- The real browser-to-WebSocket-to-disposable-Google workflow reviewed
+  a quoted Gmail draft, cancelled it on a complete correction, displayed
+  the replacement recipient, subject and literal body, and rejected
+  the detached stale approve control. One deliberate click generated
+  exactly one fixture MIME submission followed by Sent-folder readback.
+  The receipt stated recipient delivery was unconfirmed. Check status
+  and activity refresh made no additional requests. Ambiguous repair,
+  fresh request, cancel and private session exit were also exercised;
+  no carrier tasks. Screenshots showed the corrected exact payload and
+  natural verified receipt. These are disposable fixture effects, not
+  real owner mail.
+- The loopback protocol additionally exercised Calendar freeBusy with
+  the exact selected-calendar window, authentication/one-use token,
+  missing/wrong digest, stale session, duplicate approval, context
+  changes, revoked access and accepted-but-response-lost uncertainty.
+  Natural verified and uncertain foreground speech offers were matched
+  at the same-generation preparation boundary, not heard by a person.
+- The actual existing owner account and DPAPI-protected saved Google
+  grant passed startup and an authenticated Studio metadata handshake.
+  The 74.0 s startup used the actual local model and renderer; no real
+  owner messages, Google requests, approvals or effects were issued.
+  All owned listeners/children closed, URL removed and the ordinary
+  scheduled worker remained disabled. Owner enabled/provisioned,
+  pending work/SMS 0, configured SMS allowance 0, no public origin.
+
+Reproduction (disposable local profile and fixtures only):
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+& .vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_local_review test_pilot_studio_owner test_pilot_studio_state test_pilot_studio_workflow test_run_shared_voice_studio
+& .vance/activity-env/Scripts/python.exe ops/test_voice_studio_ui.py --out .vance/studio-ui-rechecked
+& .vance/activity-env/Scripts/python.exe ops/test_voice_studio_workflow.py --out .vance/studio-workflow-proof
+```
+
+Real local runtime evidence: `.vance/studio-browser-qa-local-3/report.json`,
+`.vance/studio-qa-local-3.json`; prior ASR failure retained in
+`.vance/studio-browser-qa-local-2/report.json`. Owner startup evidence:
+`.vance/studio-owner-check-20261125.json` and
+`.vance/studio-owner-check-20261125-auth.json` (redacted). These private
+reports and screenshots are not committed. Spend $0. Owner usability is
+now ready for a bounded live local session, but live action approval,
+acoustic quality, carrier/RCS/iMessage, Hume, always-available runtime,
+recovery across process loss, and full Batches A–C remain open.
+
+Final packaging and regression: the wheel included 172 byte-identical
+runtime paths. 699 packaged review/Studio/voice/Calendar/Google/privacy/
+Bandwidth/RBM/receipt/quick-reply/launcher tests passed in 221.945 s.
+Eight launcher tests passed again after a type-only cleanup; both Node
+browser contracts, Ruff, six-module targeted mypy, compileall, PowerShell
+parse/fail-closed startup, `pip check`, and diff checks passed.
+
 ## Expressive exact-reply narration
 
 The shared browser assistant now has an opt-in **Expressive local voice**

@@ -24,7 +24,7 @@ where = ["prototype"]
 include = ["imperium*"]
 
 [tool.setuptools.package-data]
-"imperium.pilot" = ["voice_lab/*.html", "voice_lab/*.js"]
+"imperium.pilot" = ["voice_lab/*.html", "voice_lab/*.js", "voice_lab/*.css", "voice_lab/assets/*.jpg", "voice_lab/assets/*.woff2", "voice_lab/assets/*.txt"]
 
 [tool.ruff]
 target-version = "py311"

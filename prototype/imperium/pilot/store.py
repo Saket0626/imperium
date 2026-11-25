@@ -1441,6 +1441,7 @@ class Store:
         source_event_id=None,
         source_transport=None,
         source_messages_binding=None,
+        source_local=None,
     ):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -1469,6 +1470,24 @@ class Store:
             arguments = json.loads(frozen["args"])
             digest = _action_digest(account_id, task_id, arguments)
             if frozen["action_digest"] not in (None, digest):
+                return "unavailable"
+            if "local_review" in arguments:
+                # A carrier command, spoken/text transcript, or legacy direct
+                # approval can never authorize an on-device review.
+                from .local_review import approval_source_matches
+
+                if (
+                    source_current is None
+                    or source_event_id is not None
+                    or source_transport is not None
+                    or source_messages_binding is not None
+                    or frozen["action_digest"] != digest
+                    or not approval_source_matches(
+                        db, account_id, task_id, arguments, digest, source_local, now
+                    )
+                ):
+                    return "unavailable"
+            elif source_local is not None:
                 return "unavailable"
             if source_messages_binding is not None and (source_event_id is None or source_current is None):
                 return "unavailable"
@@ -1500,7 +1519,9 @@ class Store:
             if provider == "local":
                 return "unavailable"
             approved_at = now
-            if provider == "bandwidth" or "messages_binding" in arguments:
+            if "local_review" not in arguments and (
+                provider == "bandwidth" or "messages_binding" in arguments
+            ):
                 refusal, approved_at = self._review_delivery_refusal(
                     db, account_id, task_id, provider, source_event_id, source_transport, now
                 )
@@ -1548,6 +1569,17 @@ class Store:
                 "AND expires>? AND epoch=(SELECT epoch FROM accounts WHERE id=?)",
                 (deadline, source_messages_binding, digest, task_id, account_id, now, account_id),
             ).rowcount
+            if changed and "local_review" in arguments:
+                db.execute(
+                    "INSERT INTO activity(account_id,task_id,event,detail,created) "
+                    "VALUES(?,?,'local-review-approved',?,?)",
+                    (
+                        account_id,
+                        task_id,
+                        encode({"digest": digest, "source": arguments["local_review"]}),
+                        now,
+                    ),
+                )
         return "approved" if changed else "unavailable"
 
     def _review_delivery_refusal(self, db, account_id, task_id, provider, event_id, transport, now):
@@ -1876,6 +1908,7 @@ class Store:
         messages_binding=None,
         mail_repair=False,
         mail_recipient_answer=None,
+        local_review=False,
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
@@ -1893,6 +1926,16 @@ class Store:
                 return None
             from .contacts import bind, bind_answer
             from .google import validate_mail_destination
+
+            review_binding = None
+            if local_review:
+                from .local_review import bind_proposal
+
+                if messages_binding is not None:
+                    return None
+                review_binding = bind_proposal(db, account_id, event_id, name, self.clock())
+                if review_binding is None:
+                    return None
 
             mail_literal = self._mail_literal(
                 db, account_id, event_id, name, args, repaired=mail_repair, revision_id=revision_id
@@ -1945,6 +1988,7 @@ class Store:
                     "name": name,
                     "arguments": args,
                     "approval_required": True,
+                    **({"local_review": review_binding} if review_binding is not None else {}),
                     **contact,
                     **mail_literal,
                     **({"messages_binding": messages_binding} if messages_binding is not None else {}),
@@ -1966,37 +2010,48 @@ class Store:
                     db, account_id, revision_id, action_id, name, args, current_event=current_calendar_event
                 )
             link_action(db, account_id, event_id, action_id)
-            preferences = json.loads(
-                db.execute("SELECT preferences FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
-            )
-            review = review_text(saved["name"], saved["arguments"], action_id, False, preferences, source)
-            self._enqueue(
-                db,
-                account_id,
-                "sms",
-                {
-                    "body": review,
-                    **({"mail_repair_review": action_id} if mail_repair else {}),
-                    **(
-                        {"calendar_repair_review": action_id}
-                        if calendar_plan and "original_source_digest" in calendar_plan
-                        else {}
-                    ),
-                    **(
-                        {
-                            "calendar_review_action": action_id,
-                            "calendar_review_digest": saved["calendar_plan"]["payload_digest"],
-                        }
-                        if saved.get("calendar_plan") is not None
-                        else {}
-                    ),
-                },
-                action_id + ":review",
-                parent=action_id,
-            )
+            if review_binding is None:
+                preferences = json.loads(
+                    db.execute("SELECT preferences FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
+                )
+                review = review_text(saved["name"], saved["arguments"], action_id, False, preferences, source)
+                self._enqueue(
+                    db,
+                    account_id,
+                    "sms",
+                    {
+                        "body": review,
+                        **({"mail_repair_review": action_id} if mail_repair else {}),
+                        **(
+                            {"calendar_repair_review": action_id}
+                            if calendar_plan and "original_source_digest" in calendar_plan
+                            else {}
+                        ),
+                        **(
+                            {
+                                "calendar_review_action": action_id,
+                                "calendar_review_digest": saved["calendar_plan"]["payload_digest"],
+                            }
+                            if saved.get("calendar_plan") is not None
+                            else {}
+                        ),
+                    },
+                    action_id + ":review",
+                    parent=action_id,
+                )
             db.execute(
                 "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'channel-proposal',?,?)",
-                (account_id, action_id, encode({"source": source, "event_id": event_id}), self.clock()),
+                (
+                    account_id,
+                    action_id,
+                    encode(
+                        {
+                            "source": "local-browser" if review_binding is not None else source,
+                            "event_id": event_id,
+                        }
+                    ),
+                    self.clock(),
+                ),
             )
             return action_id
 
@@ -2473,6 +2528,7 @@ class Store:
                 f"SELECT t.id,t.kind,t.account_id,t.epoch,t.attempts,a.epoch AS live_epoch,{candidate} AS connector_lane "
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.state='waiting' AND t.due<=:now AND a.enabled=1 AND a.sms_provider!='local' "
+                "AND json_type(t.args,'$.local_review') IS NULL "
                 + lead_schedule
                 + f"AND (:allow_actions OR NOT {candidate}) "
                 f"AND ({text_lane} OR t.account_id NOT IN (SELECT value FROM json_each(:active))) "
@@ -2567,9 +2623,11 @@ class Store:
             if task["kind"] == "action":
                 from .calendar_plan import invitees_current
                 from .contacts import current as contact_current
+                from .local_review import dispatch_approved
 
                 if (
-                    self._google_change_blocks(db, task["account_id"], task["args"].get("name"))
+                    ("local_review" in task["args"] and not dispatch_approved(db, task, self.clock()))
+                    or self._google_change_blocks(db, task["account_id"], task["args"].get("name"))
                     or not home_review_online(db, task["account_id"], task["id"])
                     or not contact_current(db, task["account_id"], task["args"], self.clock())
                     or not invitees_current(db, task["account_id"], task["id"], task["args"])
@@ -3553,7 +3611,11 @@ class Store:
                         and status.get("resolution") == "ambiguous"
                     ):
                         metadata["status_target"] = target
-                if reply_expires is None or self.clock() < reply_expires:
+                if (
+                    (reply_expires is None or self.clock() < reply_expires)
+                    and "local_review" not in task["args"]
+                    and not task["args"].get("local_review_reconciliation")
+                ):
                     verified_google_reply = (
                         task["kind"] == "action"
                         and state == "verified"
