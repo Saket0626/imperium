@@ -1,5 +1,21 @@
 # VANCE project state
 
+## VANCE Studio visual redesign
+
+- Replaced the first voice onboarding layout with an original editorial
+  studio: dark signal stage, warm paper surface, distinct type hierarchy,
+  clear numbered steps, and a stable action footer. The sound-check
+  illustration responds to measured input; rhythm preview reflects the
+  selected preference. The welcome conversation is explicitly an example,
+  not a generated reply. Revisit setup opens the full guide.
+- Final desktop (1240 x 900) and mobile (390 x 844) Chrome fixture runs
+  passed onboarding, input detection, speaker scheduling, mic cleanup,
+  preference persistence and refresh. Reloaded voice answered Paris;
+  interruption stopped two scheduled sources with zero late schedules.
+  Physical listening and unified accounts/handset onboarding remain open.
+  No paid services, provider changes or goal restart.
+  [Design and evidence](docs/native-voice-lab.md#studio-visual-redesign).
+
 ## Guided voice onboarding and reload recovery
 
 - The voice lab now guides users through welcome, audio checks and

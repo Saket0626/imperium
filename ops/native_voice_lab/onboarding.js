@@ -16,6 +16,8 @@ function stopCheck() {
   checkContext?.close().catch(() => {});
   checkStream = checkContext = null;
   setupElement("check-meter").value = 0;
+  document.body.style.removeProperty("--input-strength");
+  document.body.removeAttribute("data-checking");
   setupElement("mic-check").textContent = "Test microphone";
 }
 
@@ -40,6 +42,22 @@ function rememberMicrophone(value) {
   try { sessionStorage.setItem("vance-voice-input", value); } catch {}
 }
 
+const studioStages = [
+  ["welcome", "01 / INTRODUCTION", "Good to hear you.", "A little more human. A little less interface."],
+  ["audio", "02 / SOUND CHECK", "Find your signal.", "Your microphone stays off until you choose to test it."],
+  ["rhythm", "03 / YOUR RHYTHM", "Room to breathe.", "The rhythm of a conversation should be yours to choose."],
+  ["room", "VOICE / CONNECT", "Here when you are.", "Start a conversation or take a moment. It's up to you."],
+];
+
+function updateStudio(index) {
+  const [stage, kicker, title, description] = studioStages[index];
+  document.body.dataset.stage = stage;
+  setupElement("studio-kicker").textContent = kicker;
+  setupElement("studio-title").textContent = title;
+  setupElement("studio-description").textContent = description;
+  setupElement("art-label").textContent = ["SIGNAL STUDY / 01", "YOUR INPUT LEVEL", "RHYTHM STUDY / 03", "VOICE SESSION"][index];
+}
+
 function showStep(index) {
   stopCheck();
   stepIndex = index;
@@ -47,8 +65,12 @@ function showStep(index) {
   segments.forEach((segment, i) => {
     segment.classList.toggle("current", i === index);
     segment.classList.toggle("done", i < index);
+    if (i === index) segment.setAttribute("aria-current", "step");
+    else segment.removeAttribute("aria-current");
   });
   setupElement("step-label").textContent = steps[index].dataset.step;
+  setupElement("step-count").textContent = `0${index + 1} / 03`;
+  updateStudio(index);
   setupElement("setup-back").hidden = index === 0;
   setupElement("setup-next").textContent = index === steps.length - 1 ? "Finish setup →" : index === 0 ? "Get started →" : "Continue →";
   steps[index].querySelector("h1").focus({preventScroll:true});
@@ -61,6 +83,7 @@ function enterRoom() {
   setupElement("mic-device").value = setupElement("mic-device-check").value;
   setupElement("onboarding").hidden = true;
   setupElement("room").hidden = false;
+  updateStudio(3);
   try { localStorage.setItem("vance-voice-setup", choice.value); } catch {}
   setupElement("start").focus();
 }
@@ -94,7 +117,9 @@ async function testMic() {
       if (generation !== checkEpoch) return;
       analyser.getFloatTimeDomainData(data);
       const rms = Math.sqrt(data.reduce((sum, value) => sum + value * value, 0) / data.length);
-      setupElement("check-meter").value = Math.min(1, rms * 10);
+      const level = Math.min(1, rms * 10);
+      setupElement("check-meter").value = level;
+      document.body.style.setProperty("--input-strength", level.toFixed(3));
       if (!heard && rms > .012) {
         heard = true;
         feedback.textContent = "Microphone input detected.";
@@ -105,6 +130,7 @@ async function testMic() {
     if (generation !== checkEpoch) return;
     feedback.textContent = "Say a few words to check the input.";
     button.textContent = "Stop check";
+    document.body.dataset.checking = "true";
     observe();
   } catch {
     if (generation === checkEpoch) {
@@ -152,6 +178,9 @@ setupElement("speaker-check").onclick = async () => {
     button.disabled = false;
   }
 };
+for (const input of document.querySelectorAll('input[name="setup-pace"]')) {
+  input.addEventListener("change", () => { document.body.dataset.rhythm = input.value; });
+}
 setupElement("setup-back").onclick = () => showStep(stepIndex - 1);
 setupElement("setup-next").onclick = () => stepIndex === steps.length - 1 ? enterRoom() : showStep(stepIndex + 1);
 setupElement("setup-skip").onclick = enterRoom;
@@ -159,9 +188,10 @@ setupElement("setup-again").onclick = () => {
   if (!setupElement("end").disabled) setupElement("end").click();
   document.querySelector(`input[name="setup-pace"][value="${setupElement("pace").value}"]`).checked = true;
   setupElement("mic-device-check").value = setupElement("mic-device").value;
+  document.body.dataset.rhythm = setupElement("pace").value;
   setupElement("room").hidden = true;
   setupElement("onboarding").hidden = false;
-  showStep(1);
+  showStep(0);
 };
 window.addEventListener("pagehide", stopCheck);
 listMicrophones().catch(() => {});
@@ -169,6 +199,7 @@ try {
   const preference = localStorage.getItem("vance-voice-setup");
   if (preference === "patient" || preference === "quick") {
     document.querySelector(`input[name="setup-pace"][value="${preference}"]`).checked = true;
+    document.body.dataset.rhythm = preference;
     enterRoom();
   }
 } catch {}

@@ -39,6 +39,45 @@ session** releases the microphone and clears the visible conversation.
 Keep the terminal running while using the page. Each launch prints
 a new private link.
 
+## Studio visual redesign
+
+The initial dark-card layout was replaced with a distinct studio design.
+The original Roamies reference inspired staged progression and
+interactive setup rather than copied art or screen layout.
+[Apple's onboarding guidance](https://developer.apple.com/design/human-interface-guidelines/onboarding)
+and [design principles](https://developer.apple.com/design/human-interface-guidelines/design-principles)
+inform one task per step, visible progress, optional setup, clear
+hierarchy, context-specific device checks and predictable navigation.
+
+- Original SVG signal artwork, warm paper and dark forest surfaces,
+  paired editorial typography, a clear numbered progress rail, and a
+  consistent primary action. The illustrated signal is scaled by the
+  actual microphone level during input testing, not an audio waveform
+  plot. Rhythm illustrations use different visual tempos.
+- A labeled example demonstrates the intended conversational experience
+  without making a model call. Setup never starts microphone capture
+  automatically. Room controls and the existing voice backend remain.
+- Responsive layout reviewed at desktop and mobile widths, with visible
+  focus, native controls, and reduced-motion support.
+
+Final Chrome fixture runs on November 24:
+
+| Evidence | Result |
+| --- | --- |
+| Desktop 1240 x 900 | Setup, input detected, test tone scheduled, microphone tracks released, saved timing and reload passed |
+| Mobile 390 x 844 | Same checks passed |
+| Fresh voice session after reload | Paris answer, 58 microphone frames, two scheduled audio sources |
+| Interrupt | Two sources stopped, zero late schedules in 750 ms |
+
+Screenshots in ignored local evidence directories
+`.vance/studio-final-desktop` and `.vance/studio-final-mobile`; voice
+probe in `.vance/studio-final-voice`. The existing ignored browser
+probe was invoked with `--setup-only`, `--setup-only --mobile`, and
+`--refresh --interrupt --turns 1 --expected Paris` using the running
+loopback lab and the existing synthetic complete.wav fixture.
+Synthetic audio scheduling does not establish physical speaker quality
+or handset delivery. Unified account onboarding is still separate.
+
 ## First-run onboarding and audio recovery
 
 November 24 update. The browser lab presents three guided steps:
