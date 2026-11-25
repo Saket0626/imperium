@@ -1,5 +1,72 @@
 # Local browser voice lab — partial Batch B evidence
 
+## Expressive exact-reply narration
+
+The shared browser assistant now has an opt-in **Expressive local voice**
+using a configured, already-running Pocket TTS sidecar on loopback. It
+is separate from the isolated LFM3 audio-native conversation demo.
+The existing reasoner, persistent account/session, action proposal,
+approval transport, executor and receipt formatter remain authoritative.
+The speech renderer does not decide what to say and has no tools.
+
+Launch the existing private local-voice CLI with
+`--local-speech-port PORT` in addition to the usual arguments. Use the
+pinned offline Pocket model, config and voice from the
+[voice comparison](hume-integration.md#reproduce-the-evi-experience).
+The sidecar binds 127.0.0.1 only and uses the existing local files.
+The browser uses the configured expressive voice for English narration;
+explicit accent/pronunciation overrides retain the installed renderer.
+The user can toggle the expressive voice off. Foreground work
+announcements still use the established browser voice.
+
+The authenticated WebSocket issues a separate ephemeral render grant.
+The browser requests only a generation and character range (no text in
+the URL); the host renders a bounded slice of the current trusted reply.
+It rejects stale, cross-context, expired and unauthorized requests.
+The host does not record generated audio as heard. The browser commits
+only fully completed audio chunks, never estimated word positions.
+Stop aborts the pending fetch and pauses local playback before sending
+the existing interrupt command. A stale/unauthorized response must
+not fall back to speaking the retired reply. A current unavailable
+renderer can fall back before speech starts. The new voice path is
+buffered per short chunk; it is not streaming first-PCM playback.
+
+Evidence on November 24, 2026:
+
+- Two focused Python tests checked exact renderer POST text, valid
+  24 kHz WAV, grant/range validation, no heard history on render, and
+  a blocked render that was interrupted before returning. The stale
+  render was rejected. The browser contract additionally checks that
+  HTTP 409 cannot fall back, while a current HTTP 503 may.
+- Existing signed disposable Calendar rehearsal used the production
+  connector against its fixture: the exact review was delivered and
+  approved, one selected-calendar read occurred, duplicate approval
+  made no extra read, and the persisted verified receipt was selected
+  from the shared browser session. The actual offline Pocket sidecar
+  rendered the exact receipt in 3745 ms across two bounded requests.
+  Audio length 12.64 s. Vosk recovered Thursday November 19 2026
+  8 a.m. to noon Central Standard Time, busy 9 to 10 a.m., and
+  selected-calendar coverage. It was a synthetic calendar, not a
+  live owner/provider operation.
+- Real muted Chrome played two Pocket-rendered chunks for a fixture
+  conversation, recorded all 58 characters in the shared session,
+  then started and interrupted the next turn. No further chunk ended,
+  the installed synthesizer was not used, and zero characters of
+  the interrupted chunk were recorded. Physical hearing not verified.
+
+The final wheel's 162 runtime paths matched the checkout byte-for-byte.
+112 packaged local-speech, local-voice, capture and interruption tests
+passed. Both JavaScript browser contract suites, Ruff and compilation
+passed.
+
+Private fixture evidence: `.vance/shared-neural-calendar-render.json`,
+`.vance/shared-neural-calendar-fixture.wav`,
+`.vance/shared-neural-browser.json`. Reproduction uses
+`.vance/run-shared-expressive-calendar.py` and
+`.vance/run-shared-neural-browser.py` with the pinned local assets and
+the previous browser fixture harness. The isolated owner service
+remains disabled; no real SMS, writes, Hume requests or charges.
+
 ## Keep listening until the user asks for a reply
 
 In the browser and the Bandwidth streaming voice path, say **Just listen**

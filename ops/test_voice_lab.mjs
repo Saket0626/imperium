@@ -479,9 +479,27 @@ element('form').onsubmit({preventDefault(){}});
 assert.equal(events.at(-1).text,'Priority mute');
 assert.equal(events.at(-1).review,'e'.repeat(24));
 assert.equal(element('mic').disabled,true);
+// A stale render response is authoritative: never fall back to speaking its
+// retired text. Only a current renderer-unavailable response may fall back.
+context.AbortController=AbortController;context.localVoice=local;
+const resetNeural=()=>vm.runInContext("closed=false;connected=true;companyMuted=false;browserMute=false;priorityPending=null;crewContact=null;sample=null;pending=false;submittedRequest=null;generation=100;heard=0;reply='A verified reply.';neuralKey='speech-grant';voices=[localVoice];el('voice').value='installed';el('neural').checked=true;el('speak').checked=true",context);
+const settleNeural=()=>new Promise(resolve=>setImmediate(resolve));
+resetNeural();
+context.fetch=async(url,options)=>{assert.match(url,/generation=100&start=0&end=17/);assert.equal(options.headers['X-Vance-Speech-Key'],'speech-grant');return {ok:false,status:409};};
+let neuralBaseline=utterances.length;
+vm.runInContext("speak(reply,{speed:1,language:'en-US'},{});",context);
+await settleNeural();
+assert.equal(utterances.length,neuralBaseline);
+assert.match(element('status').textContent,/available as text/);
+resetNeural();
+context.fetch=async()=>({ok:false,status:503});
+vm.runInContext("speak(reply,{speed:1,language:'en-US'},{});",context);
+await settleNeural();
+assert.equal(utterances.length,neuralBaseline+1);
+assert.equal(utterances.at(-1).text,'A verified reply.');
 export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','pronunciation-original-prefix-map','pronunciation-longest-name-and-chunk-boundary','exact-status-excludes-pronunciation','voice-save-failure-restores-confirmed-selection','history-save-warning-fences','changed-status-withdrawal-is-request-scoped','listening-only-clears-matching-preview-without-adding-a-turn',
  'queued-context-error-is-request-scoped','type-wait-retires-queued-speech','reviewed-transcript-keeps-capture-through-edit-and-mute',
- 'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack',
+ 'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack','stale-neural-response-no-fallback',
  'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',
  'same-local-voice-bounded-delivery-rate','scoped-work-update-with-no-playback','fresh-interruptible-work-playback',
  'capture-patience-and-stale-cues','explicit-patience-precedence',

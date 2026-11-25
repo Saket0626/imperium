@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Expressive speech in the shared assistant
+
+- The authenticated shared browser lab can now render the actual
+  assistant reply with optional local Pocket TTS; generation-bound
+  exact text slices and completed-chunk acknowledgments preserve
+  action authority, context, correction and interruption. The separate
+  LFM3 demo is unchanged. Buffered chunks, not first-PCM streaming.
+- One signed Calendar fixture read after exact delivered approval
+  selected the verified receipt and rendered it locally (3745 ms,
+  12.64 s audio); Vosk recovered the date, requested window, busy
+  period and coverage. Real muted Chrome played two chunks, saved
+  58 characters, then stopped a new turn with zero heard characters.
+  112 packaged checks passed, 162 runtime files matched.
+  Physical listening/owner integration and carrier still open. $0.
+  [Evidence](docs/local-voice-lab.md#expressive-exact-reply-narration).
+
 ## VANCE welcome workspace concept
 
 - Replaced only the welcome image: transparent workspace, hand-module

@@ -21,13 +21,14 @@ import socket
 import sqlite3
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from typing import Any
 
 from .audio import TurnBinding
 from . import contacts
 from .contracts import ProviderError
 from .engine import Pilot
+from .local_speech import LocalSpeechError, MAX_TEXT, PocketSpeech
 from .model_readiness import available, guard as model_readiness_guard
 from .presence import _COMPANY_ON, _conversation_reasoner, bind_turn
 from .profiles import render_event, validate_communication
@@ -989,6 +990,7 @@ class BrowserVoiceLab:
         clock=time.monotonic,
         analysis_fixture=None,
         activity_factory=None,
+        speech_renderer=None,
     ):
         self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
         self.model, self.clock = model, clock
@@ -1015,6 +1017,77 @@ class BrowserVoiceLab:
         self.activity = None
         self.activity_stats = None
         self.endpoint_stats = None
+        self.speech_renderer = speech_renderer
+        self.speech_key = secrets.token_urlsafe(32) if speech_renderer is not None else None
+        self.speech_slot = threading.Lock()
+
+    def _speech_request(self, connection, request):
+        # The URL contains offsets only, never the text, shared session token,
+        # account identity, or provider credentials. A separate ephemeral grant
+        # is issued through the authenticated WebSocket.
+        key = request.headers.get("X-Vance-Speech-Key", "")
+        session = self.session
+        if (
+            self.speech_renderer is None
+            or self.speech_key is None
+            or not isinstance(key, str)
+            or not key.isascii()
+            or not secrets.compare_digest(key, self.speech_key)
+            or session is None
+            or request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+        ):
+            return connection.respond(HTTPStatus.FORBIDDEN, "Unavailable")
+        try:
+            query = parse_qs(urlsplit(request.path).query, strict_parsing=True, max_num_fields=3)
+            if set(query) != {"generation", "start", "end"}:
+                raise ValueError
+            values = []
+            for name in ("generation", "start", "end"):
+                item = query[name]
+                if len(item) != 1 or not item[0].isascii() or not item[0].isdecimal() or len(item[0]) > 9:
+                    raise ValueError
+                values.append(int(item[0]))
+            generation, start, end = values
+            if not 0 <= start < end or end - start > MAX_TEXT:
+                raise ValueError
+        except ValueError:
+            return connection.respond(HTTPStatus.BAD_REQUEST, "Invalid range")
+        with session.lock:
+            reply = session.reply
+            if not session.current(generation) or reply is None or end > len(reply):
+                return connection.respond(HTTPStatus.CONFLICT, "Reply changed")
+
+        def current():
+            with session.lock:
+                return (
+                    self.clock() < self.expires
+                    and self.session is session
+                    and session.reply == reply
+                    and session.current(generation)
+                )
+
+        if not self.speech_slot.acquire(blocking=False):
+            return connection.respond(HTTPStatus.CONFLICT, "Speech busy")
+        try:
+            try:
+                audio = self.speech_renderer.render(reply[start:end], current=current)
+            except LocalSpeechError:
+                if not current():
+                    return connection.respond(HTTPStatus.CONFLICT, "Reply changed")
+                return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, "Speech unavailable")
+            if not current():
+                return connection.respond(HTTPStatus.CONFLICT, "Reply changed")
+            response = connection.respond(HTTPStatus.OK, "")
+            response.body = audio
+            del response.headers["Content-Type"]
+            del response.headers["Content-Length"]
+            response.headers["Content-Type"] = "audio/wav"
+            response.headers["Content-Length"] = str(len(audio))
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            return response
+        finally:
+            self.speech_slot.release()
 
     def request(self, connection, request):
         host = request.headers.get("Host")
@@ -1024,6 +1097,8 @@ class BrowserVoiceLab:
             if request.path != "/session" or request.headers.get("Origin") != self.origin:
                 return connection.respond(HTTPStatus.FORBIDDEN, "Unavailable")
             return None
+        if urlsplit(request.path).path == "/speech":
+            return self._speech_request(connection, request)
         assets = {
             "/": ("index.html", "text/html"),
             "/voice.js": ("voice.js", "text/javascript"),
@@ -1040,7 +1115,7 @@ class BrowserVoiceLab:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Permissions-Policy"] = "microphone=(self), camera=()"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; "
             f"connect-src 'self' ws://127.0.0.1:{self.port}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         )
         return response
@@ -1882,6 +1957,7 @@ class BrowserVoiceLab:
                     **({"crew_heartbeat_protocol": CREW_HEARTBEAT_PROTOCOL} if heartbeat else {}),
                     **({"company_availability": availability} if company_status else {}),
                     **({"priority_pending": priority_id} if priority_id != saved_priority else {}),
+                    **({"local_speech_key": self.speech_key} if self.speech_renderer is not None else {}),
                     "external_execution": False,
                     "voice": validate_communication(
                         self.pilot.store.account(self.account_id)["preferences"].get("communication", {})
@@ -2500,6 +2576,9 @@ def main(argv=None):
         choices=FIXTURES,
         help="Synthetic local cues only; also requires voice analysis on",
     )
+    parser.add_argument(
+        "--local-speech-port", type=int, help="Optional already configured loopback Pocket TTS renderer"
+    )
     parser.add_argument("--stop-file", type=Path)
     parser.add_argument(
         "--url-file", type=Path, required=True, help="New private file; contains an ephemeral session token"
@@ -2507,6 +2586,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not 1024 <= args.port <= 65535 or not 1 <= args.minutes <= 30:
         parser.error("Use a port above 1023 and a duration of 1–30 minutes")
+    if args.local_speech_port is not None and not 1024 <= args.local_speech_port <= 65535:
+        parser.error("Local speech port must be above 1023")
     if args.no_model and args.model_readiness_state is not None:
         parser.error("Model readiness state requires an inference endpoint")
     from .config import read_config
@@ -2568,6 +2649,7 @@ def main(argv=None):
         model=model,
         analysis_fixture=args.analysis_fixture,
         activity_factory=activity_model.stream if activity_model else None,
+        speech_renderer=PocketSpeech(args.local_speech_port) if args.local_speech_port else None,
     )
     logger = logging.getLogger("vance.voice-lab.silent")
     logger.addHandler(logging.NullHandler())
