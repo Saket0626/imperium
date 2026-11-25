@@ -40,8 +40,24 @@ function rememberMicrophone(value) {
   try { sessionStorage.setItem("vance-voice-input", value); } catch {}
 }
 
+const artworkStages = [
+  ["welcome", "CONCEPT STUDY"],
+  ["audio", "SPEAKING & LISTENING"],
+  ["rhythm", "CONVERSATION TIMING"],
+  ["room", "LISTENING STUDY"],
+];
+
 function updateStudio(index) {
-  document.body.dataset.stage = ["welcome", "audio", "rhythm", "room"][index];
+  const [stage, caption] = artworkStages[index];
+  document.body.dataset.stage = stage;
+  for (const image of document.querySelectorAll(".artwork-image")) {
+    const active = image.dataset.art === stage;
+    image.classList.toggle("active", active);
+    if (active) image.removeAttribute("aria-hidden");
+    else image.setAttribute("aria-hidden", "true");
+  }
+  setupElement("artwork-caption").textContent = `VANCE / ${caption}`;
+  setupElement("artwork-figure").textContent = `FIG. 0${index + 1}`;
 }
 
 function showStep(index) {

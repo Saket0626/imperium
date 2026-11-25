@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Stage-specific VANCE artwork
+
+- Three coordinated original PNG studies: transparent CAD concept,
+  microphone and speaker, and mechanical metronome. Each setup stage
+  has its own art and caption, with a 360 ms crossfade and reduced-motion
+  fallback. All art loads locally; prior sculpture remains in voice room.
+- Desktop and mobile Chrome checked all images and font loaded, correct
+  visible/accessibility state, back, next, finish, reload and revisit.
+  Input check, speaker scheduling, saved pace and mic cleanup passed.
+  Voice fixture answered Paris; zero late audio schedules after interrupt.
+  Asset allowlist contract tests (2) and lint passed. Physical audio and
+  unified onboarding remain unverified. Idle lab restarted; $0.
+  [Evidence](docs/native-voice-lab.md#stage-specific-artwork).
+
 ## Artwork-led VANCE Studio
 
 - Replaced the SVG-led template with original imported editorial artwork,

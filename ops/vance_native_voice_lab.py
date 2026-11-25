@@ -32,6 +32,9 @@ ASSETS = {
     "/voice.css": ("text/css; charset=utf-8", PAGE / "voice.css"),
     "/onboarding.js": ("text/javascript; charset=utf-8", PAGE / "onboarding.js"),
     "/assets/listening-study.png": ("image/png", PAGE / "assets/listening-study.png"),
+    "/assets/assistant-study.png": ("image/png", PAGE / "assets/assistant-study.png"),
+    "/assets/sound-study.png": ("image/png", PAGE / "assets/sound-study.png"),
+    "/assets/rhythm-study.png": ("image/png", PAGE / "assets/rhythm-study.png"),
     "/assets/ibm-plex-sans-latin.woff2": ("font/woff2", PAGE / "assets/ibm-plex-sans-latin.woff2"),
 }
 

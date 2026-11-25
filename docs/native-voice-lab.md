@@ -39,6 +39,30 @@ session** releases the microphone and clears the visible conversation.
 Keep the terminal running while using the page. Each launch prints
 a new private link.
 
+## Stage-specific artwork
+
+Each step now has a distinct artwork in the same editorial direction:
+a translucent CAD concept for welcome, a speaker and microphone for
+audio, and a mechanical metronome for timing. The original listening
+sculpture remains in the voice room. All four PNGs are served from the
+explicit local allowlist. The
+[artwork record](../ops/native_voice_lab/assets/README.md) contains
+the exact prompts. These are concept illustrations, not available
+hardware. Images crossfade in 360 ms; reduced-motion disables it.
+Only the current image is accessible to assistive technology.
+
+Chrome desktop (1240 x 900) and mobile (390 x 844) fixture runs
+checked all images loaded, active stage opacity and accessibility,
+forward/back, finish, reload, revisit, no horizontal overflow, mic
+input, speaker tone scheduling and track cleanup, timing persistence.
+Mobile spacing was tightened and the full mobile run repeated.
+A refreshed voice probe returned Paris (51 microphone frames);
+interrupt had zero late schedules. Two static asset tests passed,
+as did Ruff lint and format of the lab Python files.
+Ignored screenshots: .vance/story-desktop and .vance/story-mobile-final;
+voice probe: .vance/story-voice. No physical listening or external
+provider action occurred.
+
 ## Artwork-led interface
 
 The previous procedural SVG and chat illustration felt generic. The
