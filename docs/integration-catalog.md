@@ -1,5 +1,17 @@
 # Expanding the VANCE integration catalog
 
+November 27 continuation: [Notion](notion-portable-read.md) and [Microsoft To Do](microsoft-todo-portable-read.md)
+join the closed independent read-provider registry with reusable exact-plan
+validation, provider-identity/target admission, and receipt projection. The
+actual browser rehearsals use separate disposable grants and verify exact
+reviewed GET operations, untrusted text staying inert, offline privacy and
+individual removal while another provider remains usable. Count five
+fixture-verified independent provider profiles (Workspace covers two apps),
+not five live accounts or hundreds of integrations. Real OAuth registration,
+owner consent, correct scoped grant publication and live verification remain
+separate prerequisites. No provider write capability is offered for these
+two services.
+
 November 26 continuation: [GitHub](github-portable-read.md) is the third
 independently admitted read provider, with repository metadata, exact issue
 and PR reads through the same shared executor and read-only activity. A

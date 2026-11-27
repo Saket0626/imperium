@@ -50,7 +50,21 @@ try {
     $vanceCanvasConfigured = -not $Offline -and $vanceConfig['canvas'] -is [Collections.IDictionary] -and $vanceConfig['canvas']['enabled'] -eq $true
     $vanceWorkspaceConfigured = -not $Offline -and $vanceConfig['google_workspace'] -is [Collections.IDictionary] -and $vanceConfig['google_workspace']['enabled'] -eq $true
     $vanceGitHubConfigured = -not $Offline -and $vanceConfig['github'] -is [Collections.IDictionary] -and $vanceConfig['github']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured) { throw 'Owner provider configuration required' }
+    $vanceNotionConfigured = -not $Offline -and $vanceConfig['notion'] -is [Collections.IDictionary] -and $vanceConfig['notion']['enabled'] -eq $true
+    $vanceTodoConfigured = -not $Offline -and $vanceConfig['microsoft_todo'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_todo']['enabled'] -eq $true
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured) {
+        $vanceNotionEnv = $vanceConfig['notion']['encryption_key_env']
+        if ($vanceNotionEnv -cnotmatch '^VANCE_NOTION_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Notion key reference' }
+        $vanceFailure = 'existing-protected-notion-key-unavailable'
+        if ([Environment]::GetEnvironmentVariable($vanceNotionEnv,'Process') -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Notion key required' }
+    }
+    if ($vanceTodoConfigured) {
+        $vanceTodoEnv = $vanceConfig['microsoft_todo']['encryption_key_env']
+        if ($vanceTodoEnv -cnotmatch '^VANCE_MICROSOFT_TODO_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Microsoft To Do key reference' }
+        $vanceFailure = 'existing-protected-microsoft-todo-key-unavailable'
+        if ([Environment]::GetEnvironmentVariable($vanceTodoEnv,'Process') -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Microsoft To Do key required' }
+    }
     if ($vanceGitHubConfigured) {
         $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']
         if ($vanceGitHubEnv -cnotmatch '^VANCE_GITHUB_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid GitHub key reference' }

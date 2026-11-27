@@ -49,16 +49,8 @@ class OfflineOwnerTests(unittest.TestCase):
         # protected managers or read their credential stores.
         with (
             patch(
-                "imperium.pilot.studio_owner.build_canvas_services",
-                side_effect=AssertionError("Canvas key opened"),
-            ),
-            patch(
-                "imperium.pilot.studio_owner.build_workspace_services",
-                side_effect=AssertionError("Workspace key opened"),
-            ),
-            patch(
-                "imperium.pilot.studio_owner.build_github_services",
-                side_effect=AssertionError("GitHub key opened"),
+                "imperium.pilot.studio_owner.build_read_services",
+                side_effect=AssertionError("Independent provider key opened"),
             ),
             patch(
                 "imperium.pilot.studio_owner.EncryptedTokenStore",

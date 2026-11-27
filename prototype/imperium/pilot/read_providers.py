@@ -26,12 +26,17 @@ class ReadProvider:
     subject_key: str
     sources: tuple[str, ...]
     source_prefixes: tuple[str, ...]
+    plan_module: str | None = None
+    connector_identity_fields: tuple[str, ...] = ("subject",)
 
     def contract(self):
         return import_module("." + self.adapter, __package__)
 
     def connection_store(self):
         return getattr(import_module("." + self.connection_module, __package__), self.connection_class)
+
+    def plan(self):
+        return import_module("." + self.plan_module, __package__) if self.plan_module else None
 
     @property
     def label(self):
@@ -95,8 +100,48 @@ GITHUB = ReadProvider(
     "github_subject",
     ("github", "github-read"),
     ("github:%", "github-read:%"),
+    "github_plan",
 )
-READ_PROVIDERS = (CANVAS, WORKSPACE, GITHUB)
+NOTION = ReadProvider(
+    "notion-read",
+    "notion",
+    "notion",
+    "notion",
+    "notion_provider",
+    "NotionReadConnector",
+    "notion_connection",
+    "NotionConnectionStore",
+    frozenset({"notion.page.read"}),
+    (("notion", "Notion"),),
+    "Connected Notion account",
+    ("notion account",),
+    "notion",
+    "notion_subject",
+    ("notion", "notion-read"),
+    ("notion:%", "notion-read:%"),
+    "notion_plan",
+)
+MICROSOFT_TODO = ReadProvider(
+    "microsoft-todo-read",
+    "microsoft-todo",
+    "microsoft_todo",
+    "microsoft_todo",
+    "microsoft_todo_provider",
+    "MicrosoftTodoConnector",
+    "microsoft_todo_connection",
+    "MicrosoftTodoConnectionStore",
+    frozenset({"microsoft.todo.lists.list", "microsoft.todo.tasks.list"}),
+    (("microsoft", "Microsoft To Do"),),
+    "Connected Microsoft To Do account",
+    ("microsoft todo account", "microsoft to do account"),
+    "microsoft-todo",
+    "microsoft_subject",
+    ("microsoft", "microsoft-todo", "microsoft-todo-read"),
+    ("microsoft:%", "microsoft-todo:%", "microsoft-todo-read:%"),
+    "microsoft_todo_plan",
+    ("subject", "tenant_id"),
+)
+READ_PROVIDERS = (CANVAS, WORKSPACE, GITHUB, NOTION, MICROSOFT_TODO)
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}
 BY_OPERATION = {name: spec for spec in READ_PROVIDERS for name in spec.operations}
@@ -109,7 +154,13 @@ def read_target(operation):
         return None
     if operation in BY_NAMESPACE:
         return BY_NAMESPACE[operation]
-    app, dot, _ = operation.partition(".")
-    if dot:
-        return next((spec for spec in READ_PROVIDERS if any(app == name for name, _ in spec.apps)), None)
+    if "." in operation:
+        return next(
+            (
+                spec
+                for spec in READ_PROVIDERS
+                if any(operation.startswith(name + ".") for name, _ in spec.apps)
+            ),
+            None,
+        )
     return None

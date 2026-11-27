@@ -230,7 +230,7 @@ def _external_voice_review(
             return "Please confirm the exact Canvas course ID before I check assignments.", None
         if error.code == "workspace-owner-details-unconfirmed":
             return "Please confirm the exact file name prefix or document ID before I check it.", None
-        if error.code == "github-owner-details-unconfirmed":
+        if spec.plan_module and error.code == spec.error_prefix + "-owner-details-unconfirmed":
             return pilot.external_details_reply(selection), None
         raise
     began = time.monotonic()

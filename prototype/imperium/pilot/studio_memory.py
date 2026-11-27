@@ -7,6 +7,7 @@ import re
 import sqlite3
 
 from .privacy import blocked
+from .read_providers import READ_PROVIDERS
 from .store import encode, utc
 
 
@@ -15,18 +16,11 @@ MAX_OFFSET = 10000
 _REQUEST = re.compile(r"[a-f0-9]{24}\Z")
 _DIGEST = re.compile(r"[a-f0-9]{64}\Z")
 _SOURCE = "studio-local-memory:"
-_EXTERNAL_NAMES = {
-    "google",
-    "gmail",
-    "calendar",
-    "canvas",
-    "drive",
-    "docs",
-    "google-workspace",
-    "google-workspace-read",
-    "github",
-    "github-read",
+_EXTERNAL_NAMES = {"google", "gmail", "calendar"} | {
+    name for spec in READ_PROVIDERS for name in (*spec.sources, *(app for app, _ in spec.apps))
 }
+_SOURCE_NAMES = tuple(sorted(_EXTERNAL_NAMES))
+_SOURCE_MARKERS = ",".join("?" for _ in _SOURCE_NAMES)
 
 
 def _local_source(source):
@@ -99,14 +93,11 @@ def read(session, scope, offset=0):
                     "AND lower(ltrim(u.content)) LIKE 'remember %') AS owner_command "
                     f"FROM {table} m WHERE m.account_id=? {condition} "
                     "AND NOT EXISTS (SELECT 1 FROM privacy_items p WHERE p.account_id=m.account_id AND p.item_id=m.source) "
-                    "AND lower(m.source) NOT IN ('google','gmail','calendar','canvas','drive','docs','google-workspace',"
-                    "'google-workspace-read','github','github-read') "
-                    "AND NOT (lower(m.source) LIKE 'gmail:%' OR lower(m.source) LIKE 'calendar:%' "
-                    "OR lower(m.source) LIKE 'canvas:%' OR lower(m.source) LIKE 'drive:%' OR lower(m.source) LIKE 'docs:%' "
-                    "OR lower(m.source) LIKE 'google-workspace:%' OR lower(m.source) LIKE 'google-workspace-read:%' "
-                    "OR lower(m.source) LIKE 'github:%' OR lower(m.source) LIKE 'github-read:%') "
+                    "AND lower(CASE WHEN instr(m.source, ':')>0 THEN "
+                    "substr(m.source,1,instr(m.source, ':')-1) ELSE m.source END) "
+                    f"NOT IN ({_SOURCE_MARKERS}) "
                     "ORDER BY m.updated DESC,m.name ASC LIMIT ? OFFSET ?",
-                    (*args, PAGE_SIZE + 1, offset),
+                    (*args, *_SOURCE_NAMES, PAGE_SIZE + 1, offset),
                 ).fetchall()
             result = []
             for row in rows[:PAGE_SIZE]:

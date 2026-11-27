@@ -34,7 +34,7 @@ _LOCAL_BRIEFING = re.compile(
 _STATUS_UNAVAILABLE = "Earlier connected work and provider results aren't available in this offline session. Reconnect in normal Studio to review them."
 _CONNECTED_UNAVAILABLE = "I'm offline. I can talk and help with local reminders, but I can't access connected apps or send anything."
 _PROVIDER_WORDS = re.compile(
-    r"\b(?:calendar|gmail|email|inbox|message|text|sms|call|canvas|drive|docs|github|repository|issue|pull request|files?)\b",
+    r"\b(?:calendar|gmail|email|inbox|message|text|sms|call|canvas|drive|docs|github|repository|issue|pull request|notion|microsoft to do|microsoft todo|ms to do|ms todo|files?)\b",
     re.I,
 )
 _REQUEST_VERBS = re.compile(

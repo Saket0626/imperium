@@ -9,7 +9,7 @@ from . import privacy
 from .contracts import ProviderError
 from .engine import Pilot
 from .reasoning import ChatReasoner, UnconfiguredReasoner
-from .read_providers import GITHUB, WORKSPACE, READ_PROVIDERS
+from .read_providers import CANVAS, GITHUB, WORKSPACE, NOTION, MICROSOFT_TODO, READ_PROVIDERS
 from .store import Store
 from ..text_channel import TwilioTextAdapter
 
@@ -306,6 +306,22 @@ def configured_github_capabilities(config):
     return _configured_independent_read_capabilities(config, GITHUB)
 
 
+def configured_read_capabilities(config, spec):
+    return (
+        configured_canvas_capabilities(config)
+        if spec == CANVAS
+        else _configured_independent_read_capabilities(config, spec)
+    )
+
+
+def configured_notion_capabilities(config):
+    return configured_read_capabilities(config, NOTION)
+
+
+def configured_microsoft_todo_capabilities(config):
+    return configured_read_capabilities(config, MICROSOFT_TODO)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -330,7 +346,12 @@ def _build_independent_read_services(config, store, spec):
 
     def connector(account_id, grant):
         return connector_class(
-            account_id, grant.subject, grant.revision, grant.account_epoch, manager.load, clock=store.clock
+            account_id,
+            *(getattr(grant, field) for field in spec.connector_identity_fields),
+            grant.revision,
+            grant.account_epoch,
+            manager.load,
+            clock=store.clock,
         )
 
     return manager, connector, capabilities
@@ -342,6 +363,22 @@ def build_workspace_services(config, store):
 
 def build_github_services(config, store):
     return _build_independent_read_services(config, store, GITHUB)
+
+
+def build_read_services(config, store, spec):
+    return (
+        build_canvas_services(config, store)
+        if spec == CANVAS
+        else _build_independent_read_services(config, store, spec)
+    )
+
+
+def build_notion_services(config, store):
+    return build_read_services(config, store, NOTION)
+
+
+def build_microsoft_todo_services(config, store):
+    return build_read_services(config, store, MICROSOFT_TODO)
 
 
 def build(config, *, with_reasoning=True, rbm_role=None):
@@ -403,15 +440,15 @@ def build(config, *, with_reasoning=True, rbm_role=None):
         from .rbm_runtime import channels
 
         messages = channels(store, config, rbm_role, local_token_store=token_store)
-    canvas_manager, canvas_connector, canvas_capabilities = (
-        build_canvas_services(config, store) if rbm_role != "ingress" else (None, None, {})
-    )
-    workspace_manager, workspace_connector, workspace_capabilities = (
-        build_workspace_services(config, store) if rbm_role != "ingress" else (None, None, {})
-    )
-    github_manager, github_connector, github_capabilities = (
-        build_github_services(config, store) if rbm_role != "ingress" else (None, None, {})
-    )
+    services = {
+        spec: build_read_services(config, store, spec) if rbm_role != "ingress" else (None, None, {})
+        for spec in READ_PROVIDERS
+    }
+    read_options = {
+        spec.runtime + "_" + suffix: value
+        for spec, service in services.items()
+        for suffix, value in zip(("manager", "connector", "capabilities"), service, strict=True)
+    }
 
     return Pilot(
         store,
@@ -420,14 +457,11 @@ def build(config, *, with_reasoning=True, rbm_role=None):
             store,
             config,
             local_token_store=token_store,
-            canvas_manager=canvas_manager,
+            canvas_manager=services[CANVAS][0],
             external_read_managers={
-                namespace: manager
-                for namespace, manager in (
-                    (WORKSPACE.namespace, workspace_manager),
-                    (GITHUB.namespace, github_manager),
-                )
-                if manager is not None
+                spec.namespace: manager
+                for spec, (manager, _, _) in services.items()
+                if spec != CANVAS and manager is not None
             },
         ),
         connector=connector,
@@ -437,15 +471,7 @@ def build(config, *, with_reasoning=True, rbm_role=None):
         messages=messages,
         stable_model_catalog=readiness is not None,
         model_slot_idle=slot_idle,
-        canvas_manager=canvas_manager,
-        canvas_connector=canvas_connector,
-        canvas_capabilities=canvas_capabilities,
-        workspace_manager=workspace_manager,
-        workspace_connector=workspace_connector,
-        workspace_capabilities=workspace_capabilities,
-        github_manager=github_manager,
-        github_connector=github_connector,
-        github_capabilities=github_capabilities,
+        **read_options,
     )
 
 

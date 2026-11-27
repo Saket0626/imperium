@@ -350,6 +350,57 @@ class StudioLauncherTests(unittest.TestCase):
             with self.assertRaisesRegex(studio.StudioError, "invalid-github-key-reference"):
                 studio.owner_review_settings(args, state, inherited=source)
 
+    def test_new_independent_read_profiles_narrow_child_environment(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            config = root / "owner.json"
+            state = root / "state"
+            profiles = {
+                "notion": {
+                    "enabled": True,
+                    "operations": ["notion.page.read"],
+                    "encryption_key_env": "VANCE_NOTION_ENCRYPTION_KEY",
+                },
+                "microsoft_todo": {
+                    "enabled": True,
+                    "operations": ["microsoft.todo.tasks.list"],
+                    "encryption_key_env": "VANCE_MICROSOFT_TODO_ENCRYPTION_KEY",
+                },
+            }
+            config.write_text(
+                json.dumps({"version": 1, "state_directory": "state", **profiles}), encoding="utf-8"
+            )
+            args = studio.parser().parse_args(
+                ["--owner-config", str(config), "--owner-account", "owner", "--owner-local-review"]
+            )
+            keys = {profile["encryption_key_env"]: "synthetic-" + name for name, profile in profiles.items()}
+            source = keys | {
+                "NOTION_ACCESS_TOKEN": "not-forwarded",
+                "MICROSOFT_REFRESH_TOKEN": "not-forwarded",
+            }
+            self.assertEqual(studio.owner_review_settings(args, state, inherited=source), (profiles, keys))
+            for key in keys:
+                self.assertNotIn(key, studio.isolated_environment(inherited=source))
+            with self.assertRaisesRegex(studio.StudioError, "notion-key-unavailable"):
+                studio.owner_review_settings(args, state, inherited={})
+            offline = studio.parser().parse_args(
+                [
+                    "--owner-config",
+                    str(config),
+                    "--owner-account",
+                    "owner",
+                    "--owner-local-review",
+                    "--owner-offline",
+                ]
+            )
+            self.assertEqual(studio.owner_review_settings(offline, state, inherited={}), ({}, {}))
+            profiles["notion"]["encryption_key_env"] = "NOTION_ACCESS_TOKEN"
+            config.write_text(
+                json.dumps({"version": 1, "state_directory": "state", **profiles}), encoding="utf-8"
+            )
+            with self.assertRaisesRegex(studio.StudioError, "invalid-notion-key-reference"):
+                studio.owner_review_settings(args, state, inherited=source)
+
     def test_workspace_owner_review_forwards_only_enabled_profile_and_independent_key(self):
         with TemporaryDirectory() as raw:
             root = Path(raw).resolve()

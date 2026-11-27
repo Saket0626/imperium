@@ -3,16 +3,14 @@
 from pathlib import Path
 
 from .config import (
-    build_canvas_services,
-    build_workspace_services,
-    build_github_services,
+    build_read_services,
     configured_provider_capabilities,
     secret,
 )
 from .contracts import ProviderError
 from .engine import Pilot
 from .google import EncryptedTokenStore, GoogleConnector
-from .read_providers import CANVAS, WORKSPACE, GITHUB
+from .read_providers import READ_PROVIDERS
 
 
 def build_owner_pilot(
@@ -35,7 +33,7 @@ def build_owner_pilot(
         # Explicit, credential-free mode. Never instantiate or inspect any
         # saved provider manager; online grants/journals are not changed.
         if not allow_local_only or any(
-            config.get(key) for key in ("google", "canvas", "google_workspace", "github")
+            config.get(key) for key in ("google", *(spec.config_key for spec in READ_PROVIDERS))
         ):
             raise ValueError("offline-owner-requires-provider-free-configuration")
         pilot = Pilot(
@@ -52,11 +50,7 @@ def build_owner_pilot(
         pilot.local_reminders_enabled = True
         return pilot
     capabilities = configured_provider_capabilities(config)
-    services = (
-        (CANVAS, build_canvas_services(config, store)),
-        (WORKSPACE, build_workspace_services(config, store)),
-        (GITHUB, build_github_services(config, store)),
-    )
+    services = tuple((spec, build_read_services(config, store, spec)) for spec in READ_PROVIDERS)
     external_configured = any(offered for _, (_, _, offered) in services)
     if not capabilities and not external_configured and not allow_local_only:
         raise ValueError("local-owner-google-not-configured")

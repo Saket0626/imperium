@@ -144,6 +144,12 @@ class Pilot:
         github_manager=None,
         github_connector=None,
         github_capabilities=None,
+        notion_manager=None,
+        notion_connector=None,
+        notion_capabilities=None,
+        microsoft_todo_manager=None,
+        microsoft_todo_connector=None,
+        microsoft_todo_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -155,6 +161,13 @@ class Pilot:
         self.workspace_capabilities = dict(workspace_capabilities or {})
         self.github_manager, self.github_connector = github_manager, github_connector
         self.github_capabilities = dict(github_capabilities or {})
+        self.notion_manager, self.notion_connector = notion_manager, notion_connector
+        self.notion_capabilities = dict(notion_capabilities or {})
+        self.microsoft_todo_manager, self.microsoft_todo_connector = (
+            microsoft_todo_manager,
+            microsoft_todo_connector,
+        )
+        self.microsoft_todo_capabilities = dict(microsoft_todo_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -355,14 +368,15 @@ class Pilot:
                 )
         scope = SelectionContext(owner_id, tuple(bindings), frozenset(capabilities))
         route_text = re.sub(r'"(?:[^"\\]|\\.)*"', " ", text) if self.workspace_capabilities else text
-        if self.github_capabilities:
-            from .github_plan import mask_repository_literals
-
-            route_text = mask_repository_literals(route_text)
+        for spec in enabled:
+            if plan := spec.plan():
+                route_text = plan.mask_literals(route_text)
         selection = default_catalog(
             canvas_enabled=bool(self.canvas_capabilities),
             workspace_enabled=bool(self.workspace_capabilities),
             github_enabled=bool(self.github_capabilities),
+            notion_enabled=bool(self.notion_capabilities),
+            microsoft_todo_enabled=bool(self.microsoft_todo_capabilities),
         ).select(route_text, scope)
         apps = {app for spec in enabled for app, _ in spec.apps}
         labels = {label for spec in enabled for _, label in spec.apps}
@@ -417,12 +431,11 @@ class Pilot:
             return self.canvas_selection_reply(selection)
         if selection.reason == "multiple-apps":
             return "Which app should I check first: " + ", ".join(selection.choices) + "?"
-        if selection.app_id == "github":
-            if selection.status == "clarify":
-                return (
-                    "Should I check GitHub repository metadata, one exact issue, or one exact pull request?"
-                )
-            return "That GitHub read isn't available for this connected account. Review the separate GitHub read authorization and permissions."
+        for spec in READ_PROVIDERS:
+            if selection.app_id in {app for app, _ in spec.apps} and (plan := spec.plan()):
+                if selection.status == "clarify":
+                    return plan.CLARIFY
+                return f"That {spec.label} read isn't available for this connected account. Review the separate read authorization and permissions."
         if selection.status == "clarify":
             return "Should I find Drive file names, check one exact file's metadata, or read an exact Google Docs document?"
         return "That Google Workspace read isn't available for this connected account. Review the separate Workspace connection and permissions."
@@ -474,22 +487,21 @@ class Pilot:
 
     def external_input_question(self, selection, text):
         name = selection.operation.name
-        if selection.operation.provider == "github":
-            from .github_plan import exact_arguments, matches_admitted_repository
-
-            args = exact_arguments(text, name)
+        spec = BY_PROVIDER[selection.operation.provider]
+        if plan := spec.plan():
+            args = plan.exact_arguments(text, name)
             if args is None:
                 return self.external_details_reply(selection)
             try:
-                grant = self.github_manager.load(selection.account_ref)
+                grant = getattr(self, spec.runtime + "_manager").load(selection.account_ref)
             except ProviderError:
                 grant = None
             if (
                 grant is None
                 or grant.revision != selection.connection_revision
-                or not matches_admitted_repository(grant, args["repository"])
+                or not plan.matches_admitted(grant, args)
             ):
-                return "That exact repository isn't available under your saved GitHub read authorization."
+                return plan.NOT_ADMITTED
         if name == "canvas.assignments.list" and len(self.canvas_course_ids(text)) != 1:
             return "Which Canvas course ID should I use? I can list your courses first."
         if name == "drive.search" and (
@@ -511,12 +523,8 @@ class Pilot:
         provider = selection.operation.provider
         if provider == "canvas":
             return "Please confirm the exact Canvas course ID before I check assignments."
-        if provider == "github":
-            return (
-                "Please confirm one exact GitHub repository as OWNER/REPO and the issue or pull request number."
-                if selection.operation.name != "github.repository.get"
-                else "Please confirm one exact GitHub repository as OWNER/REPO."
-            )
+        if plan := BY_PROVIDER[provider].plan():
+            return plan.details_reply(selection.operation.name)
         return "Please confirm the exact file, document ID or quoted search prefix before I check Workspace."
 
     def check_external_action(self, selection, account_id, text, action):
@@ -529,21 +537,18 @@ class Pilot:
         name, args = action["name"], action["arguments"]
         if not selection.matches_operation(name, account_id, selection.connection_revision):
             raise ProviderError(invalid)
-        if spec.provider == "github":
-            from .github_plan import exact_arguments, matches_admitted_repository
-            from .github_provider import repository_name
-
-            validate_arguments(self.github_capabilities[name]["parameters"], args)
-            owner_args = exact_arguments(text, name)
-            canonical = args | {"repository": repository_name(args["repository"], argument=True)}
-            grant = self.github_manager.load(account_id)
+        if plan := spec.plan():
+            validate_arguments(getattr(self, spec.runtime + "_capabilities")[name]["parameters"], args)
+            owner_args = plan.exact_arguments(text, name)
+            canonical = plan.canonical_arguments(name, args)
+            grant = getattr(self, spec.runtime + "_manager").load(account_id)
             if (
                 owner_args != canonical
                 or grant is None
                 or grant.revision != selection.connection_revision
-                or not matches_admitted_repository(grant, canonical["repository"])
+                or not plan.matches_admitted(grant, canonical)
             ):
-                raise ProviderError("github-owner-details-unconfirmed")
+                raise ProviderError(spec.error_prefix + "-owner-details-unconfirmed")
             return name, canonical
         validate_arguments(self.workspace_capabilities[name]["parameters"], args)
         if name == "drive.search":
@@ -1340,7 +1345,11 @@ class Pilot:
             if error.code in {
                 "canvas-course-id-unconfirmed",
                 "workspace-owner-details-unconfirmed",
-                "github-owner-details-unconfirmed",
+                *(
+                    item.error_prefix + "-owner-details-unconfirmed"
+                    for item in READ_PROVIDERS
+                    if item.plan_module
+                ),
             }:
                 return self._reply(task, self.external_details_reply(selection))
             raise
@@ -1517,14 +1526,8 @@ class Pilot:
             )
         else:
             matching = evidence.data.get(spec.subject_key) == grant.subject
-            if matching and provider == "github":
-                from .github_provider import repository_name
-
-                selected = repository_name(args["repository"], argument=True)
-                matching = evidence.data.get("repository") == selected and any(
-                    item.full_name == selected and item.repository_id == evidence.data.get("repository_id")
-                    for item in grant.repositories
-                )
+            if matching and (plan := spec.plan()):
+                matching = plan.receipt_matches(grant, args, evidence.data)
         if not matching:
             raise ProviderError(prefix + "-result-unverified")
         # The provider authenticates its own admission; only this host knows

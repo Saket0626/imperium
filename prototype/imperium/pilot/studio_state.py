@@ -10,7 +10,7 @@ from .contracts import ProviderError
 from .presence import current_db
 from .privacy import blocked
 from .profiles import effective_profile, validate_communication
-from .read_providers import READ_PROVIDERS, WORKSPACE, GITHUB, read_target
+from .read_providers import READ_PROVIDERS, CANVAS, WORKSPACE, read_target
 from .store import utc
 
 PROTOCOL = "vance-studio-v1"
@@ -174,13 +174,11 @@ def snapshot(session, *, external_execution=False):
                     break
         kind = "local" if session.crew_profile else account["sms_provider"]
         connection_info = _connection(session, account, publication)
-        canvas_info = _canvas_connection(session)
-        workspace_info = _workspace_connection(session)
-        github_info = _independent_connection(session, GITHUB)
         read_statuses = {
-            "canvas": canvas_info,
-            WORKSPACE.namespace: workspace_info,
-            GITHUB.namespace: github_info,
+            spec.namespace: _canvas_connection(session)
+            if spec == CANVAS
+            else _independent_connection(session, spec)
+            for spec in READ_PROVIDERS
         }
         removable = []
         if (
@@ -223,9 +221,11 @@ def snapshot(session, *, external_execution=False):
             "wording_profile": effective_profile(preferences, "voice"),
             "voice": voice,
             "google": connection_info,
-            **({"canvas": canvas_info} if canvas_info is not None else {}),
-            **({"workspace": workspace_info} if workspace_info is not None else {}),
-            **({"github": github_info} if github_info is not None else {}),
+            **{
+                spec.runtime: read_statuses[spec.namespace]
+                for spec in READ_PROVIDERS
+                if read_statuses[spec.namespace] is not None
+            },
             "removable_read_connections": removable,
             "channel": {
                 "kind": kind,

@@ -44,6 +44,12 @@ _REVIEW_FIELDS = {
     "github.repository.get": {"repository": "GitHub repository"},
     "github.issue.get": {"repository": "GitHub repository", "number": "Issue number"},
     "github.pull.get": {"repository": "GitHub repository", "number": "Pull request number"},
+    "notion.page.read": {"page_id": "Notion page ID"},
+    "microsoft.todo.tasks.list": {
+        "selector_type": "List selector type",
+        "selector": "Exact task list",
+        "max_results": "Result limit",
+    },
 }
 
 
@@ -642,6 +648,14 @@ def render_receipt(
         from .github_provider import render_github_receipt
 
         return render_github_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability == "notion.page.read":
+        from .notion_provider import render_notion_receipt
+
+        return render_notion_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability in {"microsoft.todo.lists.list", "microsoft.todo.tasks.list"}:
+        from .microsoft_todo_provider import render_microsoft_todo_receipt
+
+        return render_microsoft_todo_receipt(capability, args, evidence, profile=profile) or fallback
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)

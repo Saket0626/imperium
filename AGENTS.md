@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Notion and Microsoft To Do use independent exact read scopes and the
+  common closed registry/plan hooks. No guessed page/list, provider write,
+  arbitrary URL or model authority. Notion direct text omits unsupported/
+  nested blocks, To Do metadata reports partial coverage and given timezone.
+  Preserve source provenance, current grant and exact local revoke/peer/offline
+  isolation; fixture-only, no live consent/token/retrieval. See project state.
+
 - Public hash-pinned Pocket stock voices are separate from wording and OS
   voice preferences. Only exact host-local stock ID routes; no cloning,
   runtime downloads, arbitrary URL, or preview conversation/approval ACK.

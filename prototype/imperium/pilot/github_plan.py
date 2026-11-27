@@ -77,3 +77,35 @@ def matches_admitted_repository(grant, repository):
     return grant is not None and any(
         binding.full_name == repository for binding in getattr(grant, "repositories", ())
     )
+
+
+def mask_literals(text):
+    return mask_repository_literals(text)
+
+
+def canonical_arguments(operation, args):
+    return args | {"repository": repository_name(args["repository"], argument=True)}
+
+
+def matches_admitted(grant, args):
+    return matches_admitted_repository(grant, args["repository"])
+
+
+def receipt_matches(grant, args, data):
+    selected = repository_name(args["repository"], argument=True)
+    return data.get("repository") == selected and any(
+        item.full_name == selected and item.repository_id == data.get("repository_id")
+        for item in grant.repositories
+    )
+
+
+def details_reply(operation):
+    return (
+        "Please confirm one exact GitHub repository as OWNER/REPO and the issue or pull request number."
+        if operation != REPOSITORY_GET
+        else "Please confirm one exact GitHub repository as OWNER/REPO."
+    )
+
+
+CLARIFY = "Should I check GitHub repository metadata, one exact issue, or one exact pull request?"
+NOT_ADMITTED = "That exact repository isn't available under your saved GitHub read authorization."

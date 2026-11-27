@@ -194,7 +194,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -211,7 +211,7 @@
     text('studio-account-note',message);
     for(const id of ['studio-profile','studio-zone','studio-google','studio-channel']){text(id,'Unavailable');$(id).dataset.good='false';}
     $('studio-canvas')?.parentElement?.remove();
-    for(const id of ['studio-drive','studio-docs','studio-github'])$(id)?.parentElement?.remove();
+    for(const id of ['studio-drive','studio-docs','studio-github','studio-notion','studio-microsoft'])$(id)?.parentElement?.remove();
     text('studio-connection-note','');
     text('studio-execution','Action availability depends on the authenticated session.');
     text('studio-task-note','Task history unavailable.');$('studio-tasks').replaceChildren();
@@ -249,7 +249,7 @@
       text('studio-canvas',googleLabels[studio.canvas.state]||'Unavailable');$('studio-canvas').dataset.good=String(studio.canvas.state==='connected');
     }else $('studio-canvas')?.parentElement?.remove();
     let workspaceAnchor=$('studio-canvas')||$('studio-google');
-    for(const [key,label,provider] of [['drive','Drive',studio.workspace],['docs','Docs',studio.workspace],['github','GitHub',studio.github]]){
+    for(const [key,label,provider] of [['drive','Drive',studio.workspace],['docs','Docs',studio.workspace],['github','GitHub',studio.github],['notion','Notion',studio.notion],['microsoft','Microsoft To Do',studio.microsoft_todo]]){
       const id=`studio-${key}`,state=provider?.apps?.[key];
       if(provider&&typeof state==='string'){
         if(!$(id)){const row=node('div'),value=node('dd');value.id=id;row.append(node('dt','',label),value);workspaceAnchor.parentElement.after(row);}
@@ -261,7 +261,7 @@
     text('studio-channel',studio.offline===true?'Offline · unavailable':channel?.bound===true?`${channels[channel.kind]||'Channel'} · bound`:channel?.bound===false?`${channels[channel.kind]||'Messaging'} · not bound`:'Unavailable');
     $('studio-channel').dataset.good=String(channel?.bound===true);
     const reason=typeof studio.google?.reason==='string'?studio.google.reason:'';
-    text('studio-connection-note',[reason,...[studio.canvas,studio.workspace,studio.github].map(provider=>typeof provider?.reason==='string'?provider.reason:''),channel?.available===false?'No messaging transport is available to this session.':''].filter(Boolean).join(' '));
+    text('studio-connection-note',[reason,...[studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo].map(provider=>typeof provider?.reason==='string'?provider.reason:''),channel?.available===false?'No messaging transport is available to this session.':''].filter(Boolean).join(' '));
     const review=localReview?'Exact in-app review available.':'Actions require a configured review channel.';
     text('studio-execution',`${studio.offline===true?'Offline: local facts and this private session only; no external execution.':studio.external_execution===true?'External execution available.':studio.external_execution===false?'No external execution in this session.':'Execution availability unverified.'} ${review}`);
     setConnectionEntries(studio.removable_read_connections);
@@ -289,6 +289,35 @@
       section.append(node('p','task-meta',[d.repository,Number.isSafeInteger(d.number)?`#${d.number}`:'',typeof d.state==='string'?d.state:''].filter(Boolean).join(' · ')));
       body(operation==='github.repository.get'?'Repository description':'Body',operation==='github.repository.get'?d.description:d.body);
       section.append(node('p','note','Retrieved source text. Links and markup are not activated.'));
+    }else if(result.provider==='notion'&&operation==='notion.page.read'&&Array.isArray(d.blocks)){
+      section.append(node('p','eyebrow','NOTION · SAVED READ'),node('h3','','Direct text blocks'));
+      for(const block of d.blocks.slice(0,30)){
+        if(!block||typeof block.type!=='string'||!block.content||typeof block.content.text!=='string')continue;
+        const label=block.type.replace(/_/g,' ')+(block.has_children===true?' · nested content not included':'');
+        body(label,{present:true,text:block.content.text,truncated:block.content.truncated});
+      }
+      const coverage=d.coverage??{};
+      if(coverage.text_blocks===0)section.append(node('p','note','No supported direct text blocks were returned.'));
+      section.append(node('p','note',`Direct blocks: ${coverage.direct_blocks??'Unknown'} · supported text: ${coverage.text_blocks??'Unknown'} · unsupported: ${coverage.unsupported_blocks??'Unknown'} · with nested children: ${coverage.blocks_with_children??'Unknown'} · shortened: ${coverage.truncated_text_blocks??'Unknown'} · omitted non-text runs: ${coverage.omitted_nontext_runs??'Unknown'}.`));
+      section.append(node('p','note','Bounded direct text only; properties, nested content, links and formatting metadata are not included. Not an atomic snapshot.'));
+    }else if(result.provider==='microsoft-todo'&&operation==='microsoft.todo.lists.list'&&Array.isArray(d.lists)){
+      section.append(node('p','eyebrow','MICROSOFT TO DO · SAVED READ'),node('h3','','Admitted task lists'));
+      const list=node('ul','source-files');
+      for(const item of d.lists.slice(0,30)){
+        if(!item||typeof item.display_name!=='string')continue;
+        const row=node('li');row.append(node('strong','',item.display_name),node('p','task-meta',item.list_id));list.append(row);
+      }
+      if(list.children.length)section.append(list);else section.append(node('p','note','No admitted lists were returned.'));
+      if(d.complete!==true)section.append(node('p','note','Some admitted lists are unavailable. This is not a complete account-wide inventory.'));
+    }else if(result.provider==='microsoft-todo'&&operation==='microsoft.todo.tasks.list'&&Array.isArray(d.tasks)){
+      section.append(node('p','eyebrow','MICROSOFT TO DO · SAVED READ'),node('h3','',typeof d.list?.display_name==='string'?d.list.display_name:'Admitted task list'));
+      const list=node('ul','source-files');
+      for(const task of d.tasks.slice(0,30)){
+        if(!task||typeof task.title?.text!=='string')continue;
+        const row=node('li');row.append(node('strong','',task.title.text||'(Empty title)'),node('p','task-meta',[task.status,task.importance,task.due?.date_time,task.due?.time_zone].filter(x=>typeof x==='string').join(' · ')));list.append(row);
+      }
+      if(list.children.length)section.append(list);else section.append(node('p','note','No tasks were returned.'));
+      section.append(node('p','note',d.complete===true?'Bounded task metadata only; no bodies or attachments.':'Partial task coverage. Not a complete list snapshot.'));
     }else if(result.provider==='google-workspace'&&operation==='docs.read'&&typeof d.body_text==='string'){
       section.append(node('p','eyebrow','GOOGLE DOCS · SAVED READ'),node('h3','',typeof d.title==='string'&&d.title?d.title:'Untitled document'));
       body('First-tab main-body text',{present:true,text:d.body_text,truncated:d.text_truncated});

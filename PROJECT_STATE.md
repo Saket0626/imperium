@@ -1,5 +1,41 @@
 # VANCE project state
 
+## Notion and Microsoft To Do independent read providers
+
+- Shared closed operation registry now supports five independently admitted
+  read provider profiles (Canvas, Workspace, GitHub, Notion, Microsoft To Do)
+  in addition to the separately verified historical Gmail/Calendar connector.
+  Common exact-input/admitted-target/receipt hooks, distinct protected keys,
+  owner and provider epochs, revoke cleanup, selection and offline isolation.
+  No blanket provider scopes or inventory claims. See
+  [Notion](docs/notion-portable-read.md) and [Microsoft To Do](docs/microsoft-todo-portable-read.md).
+- Notion verifies exact bot/workspace and admitted page UUID before/after;
+  bounded direct top-level text with explicit omissions, full exhausted
+  pagination, no unknown page/link/body instructions reaching the model.
+  Signed SMS and actual Chromium fixture: four simultaneous saved grants,
+  unavailable page denied without model/HTTP, exact reviewed 5 GETs, inert
+  Activity content, offline hidden result with unchanged admissions, cancel
+  then confirm local removal, old data purged and new peer Canvas read.
+  `.vance/studio-notion-browser-20261127-000733/report.json`.
+- To Do verifies exact delegated tenant/principal and explicitly admitted
+  list, resolves one exact literal name/ID and bounded task metadata; no
+  bodies, writes or attachments; truthful partial catalog and time-zone
+  source retained. Actual Chromium fixture: three simultaneous grants,
+  wrong list zero model/HTTP, exact reviewed seven GETs, separate limited
+  catalog six GETs with partial receipt, inert title, offline isolation,
+  cancel/confirm removal and fresh peer Canvas after rejoin.
+  `.vance/studio-microsoft-todo-browser-20261127-001325/report.json`.
+- 265 broad source checks, 63 additional focused checks, 25 To Do targeted
+  cases, Ruff/narrow mypy/PowerShell checks passed. Both actual browser
+  rehearsals and frozen staged wheel **202** runtime path byte parity;
+  **327** targeted packaged tests passed (84.618 s). Both actual browser
+  reports use disposable loopback provider fixtures only. No real token,
+  consent, provider/hardware/handset effects, or spending. Live OAuth
+  registration/consent and exact account/list/page admission remain
+  unverified; guided host-only setup work in progress. Scope is read-only,
+  not 100+ live apps. Continue voice/connection setup and free messaging
+  fallback alongside native-phone dependencies.
+
 ## Stock expressive voices and exact text-only conversation continuity
 
 - Actual private Pocket stock voice choice now appears in Studio. Audio

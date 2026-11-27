@@ -208,6 +208,9 @@ def review_text(
         "github.repository.get": "Check GitHub repository metadata",
         "github.issue.get": "Read a GitHub issue",
         "github.pull.get": "Read a GitHub pull request",
+        "notion.page.read": "Read direct text of a Notion page",
+        "microsoft.todo.lists.list": "List admitted Microsoft To Do task lists",
+        "microsoft.todo.tasks.list": "Read tasks of an admitted Microsoft To Do list",
         "reminder.create": "Create a reminder",
         "briefing.schedule": "Schedule a briefing",
     }.get(name, name)

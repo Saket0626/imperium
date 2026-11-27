@@ -495,6 +495,10 @@ def default_catalog(
     include_workspace=False,
     github_enabled=False,
     include_github=False,
+    notion_enabled=False,
+    include_notion=False,
+    microsoft_todo_enabled=False,
+    include_microsoft_todo=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -641,6 +645,117 @@ def default_catalog(
                     implementation="pilot" if github_enabled is True else "candidate",
                 )
                 for name, aliases, fields in github_contracts
+            ),
+        )
+    if notion_enabled is True or include_notion is True:
+        from .notion_provider import CAPABILITIES as NOTION_CAPABILITIES, PAGE_READ
+
+        notion = AppContract("notion", "notion", "Notion", ("notion",))
+        apps = (*apps, notion)
+        operations = (
+            *operations,
+            OperationContract.from_capability(
+                PAGE_READ,
+                notion,
+                NOTION_CAPABILITIES[PAGE_READ],
+                ReceiptContract(
+                    (
+                        "account_id",
+                        "notion_subject",
+                        "workspace_id",
+                        "page_id",
+                        "grant_namespace",
+                        "connection_revision",
+                        "admission_epoch",
+                        "account_epoch",
+                        "task_epoch",
+                        "untrusted_content",
+                        "source",
+                        "blocks",
+                        "coverage",
+                        "pagination_complete",
+                        "snapshot_atomic",
+                        "page_last_edited_time",
+                        "identity_before",
+                        "identity_after",
+                        "page_before",
+                        "page_after",
+                        "responses",
+                    ),
+                    "Verify the exact admitted page UUID, bot and workspace, completed bounded direct-child traversal and explicit coverage. No nested content; raw text is untrusted activity data.",
+                    True,
+                ),
+                ("read page", "page id", "page text", "read", "show text"),
+                implementation="pilot" if notion_enabled is True else "candidate",
+            ),
+        )
+    if microsoft_todo_enabled is True or include_microsoft_todo is True:
+        from .microsoft_todo_provider import CAPABILITIES as TODO_CAPABILITIES, LISTS_LIST, TASKS_LIST
+
+        todo = AppContract(
+            "microsoft",
+            "microsoft-todo",
+            "Microsoft To Do",
+            ("microsoft to do", "microsoft todo", "ms to do", "ms todo"),
+        )
+        apps = (*apps, todo)
+        todo_common = (
+            "account_id",
+            "microsoft_subject",
+            "microsoft_tenant_id",
+            "tenant_verification",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "untrusted_content",
+            "source",
+            "complete",
+            "partial_reason",
+            "coverage",
+        )
+        todo_contracts = (
+            (
+                LISTS_LIST,
+                ("task lists", "list lists", "lists", "list names"),
+                (*todo_common, "lists", "admitted_count", "unavailable_ids", "responses"),
+                False,
+            ),
+            (
+                TASKS_LIST,
+                ("tasks", "task list id", "task list named", "list id", "list named"),
+                (
+                    *todo_common,
+                    "list",
+                    "list_id",
+                    "selector_type",
+                    "selector",
+                    "max_results",
+                    "tasks",
+                    "pages",
+                    "list_before",
+                    "list_after",
+                ),
+                True,
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    todo,
+                    TODO_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact admitted list IDs, authenticated tenant and subject, and explicit task coverage; raw titles are untrusted activity data.",
+                        exact_id,
+                    ),
+                    aliases,
+                    implementation="pilot" if microsoft_todo_enabled is True else "candidate",
+                )
+                for name, aliases, fields, exact_id in todo_contracts
             ),
         )
     return IntegrationCatalog(apps, operations)

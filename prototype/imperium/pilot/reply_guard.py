@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile, render_event
 
 
-VERSION = "vance-reply-guard-v8"
+VERSION = "vance-reply-guard-v9"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -49,8 +49,15 @@ _SOURCE_RESULT = re.compile(
     re.IGNORECASE,
 )
 _EXTERNAL_SOURCE_RESULT = re.compile(
-    r"\b(?:your\s+(?:canvas|google drive|drive|google docs|github)|(?:canvas|google drive|google docs|github)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check|issue|repository|repo|pull request|pr)\b)"
+    r"\b(?:your\s+(?:canvas|google drive|drive|google docs|github|notion|microsoft to do|microsoft todo)|(?:canvas|google drive|google docs|github|notion|microsoft to do|microsoft todo)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check|issue|repository|repo|pull request|pr|page|blocks?|task lists?|tasks?)\b)"
     r"[^.!?\n]{0,65}\b(?:found|showed|shows|returned|confirmed|reported|contains|has|lists|says)\b",
+    re.IGNORECASE,
+)
+_PORTABLE_READ_RESULT = re.compile(
+    r"\b(?:i(?:'ve| have|'ll| will)?|we(?:'ve| have|'ll| will)?)\s+"
+    r"(?:(?:already|just|successfully|now)\s+){0,3}"
+    r"(?:read|retrieved?|fetched?|found|listed?|accessed?|opened?)\b[^.!?\n]{0,100}"
+    r"\b(?:notion|microsoft to do|microsoft todo|ms to do|ms todo)\b",
     re.IGNORECASE,
 )
 _GITHUB_STATE_RESULT = re.compile(
@@ -97,7 +104,7 @@ _CONTEXTUAL = re.compile(
     r"\b(?:create|draft|prepare|change|move|check|verify|update|search|look up|save|remember)$", re.IGNORECASE
 )
 _WORK_OBJECT = re.compile(
-    r"\b(?:calendar|events?|appointments?|emails?|messages?|contacts?|files?|preferences?|memory|inbox|flights?|hotels?|bookings?|bills?|payments?|orders?|courses?|assignments?|documents?|canvas|drive|github|repositories|repository|issues?|pull requests?|reminders?)\b",
+    r"\b(?:calendar|events?|appointments?|emails?|messages?|contacts?|files?|preferences?|memory|inbox|flights?|hotels?|bookings?|bills?|payments?|orders?|courses?|assignments?|documents?|canvas|drive|github|repositories|repository|issues?|pull requests?|notion|microsoft to do|microsoft todo|task lists?|tasks?|reminders?)\b",
     re.IGNORECASE,
 )
 
@@ -171,6 +178,7 @@ def present(reply, preferences, *, channel, user_text, company=False):
                 ("source-result", _SOURCE_RESULT),
                 ("source-result", _EXTERNAL_SOURCE_RESULT),
                 ("source-result", _GITHUB_STATE_RESULT),
+                ("source-result", _PORTABLE_READ_RESULT),
             )
             if pattern.search(normalized)
         ),

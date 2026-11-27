@@ -28,6 +28,11 @@ reset/rejoin evidence; Vosk results are machine-only, not human listening.
 [Text-only conversation continuity](studio-text-display.md) has an actual
 browser context-dependent follow-up without falsely marking the reply heard
 or a consequential draft approved. Carrier, human, Hume and live gates remain.
+The [Notion](notion-portable-read.md) and [Microsoft To Do](microsoft-todo-portable-read.md)
+read paths have actual reviewed Chrome fixtures with exact identity and
+target checks, bounded retrieved evidence, offline privacy, local revocation
+and independent peer grants. Neither has actual owner consent/live provider
+traffic; this does not meet the separate live Google/phone acceptance gates.
 
 The [handset checkpoint](bandwidth-provider.md#november-16-owner-handset-checkpoint)
 preserves the original uncertain SMS and the later distinct rejection.
