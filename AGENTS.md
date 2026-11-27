@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Native recognition preparation belongs to one bounded exclusive worker;
+  retain control/text while preparing, fixed synthetic silence, 30s total
+  wall/5s native active CPU and no late ready after timeout/close. Sanitized
+  state/elapsed/reason only. Expression cues must match the current provider
+  session, binding, monotonic windows and freshness; no overwrite by stale
+  or regressive results. Explicit instructions take precedence, neutral
+  fallback and no inferred authority or human/clinical claim.
+
 - Preserve the three approved onboarding assets and original Studio identity.
   Mobile footer/safe-area and stage reset should retain actual visible art,
   mic/rhythm controls, keyboard and reduced-motion paths. Owner Studio

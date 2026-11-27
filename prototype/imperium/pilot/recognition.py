@@ -11,6 +11,16 @@ from .audio import PcmFrame
 
 _QUEUED_FRAMES = 8
 _QUEUED_RESULTS = 8
+# A decoder may receive less CPU under inference/browser contention. Keep a
+# separate, generous but finite wall bound; a native call that stalls cannot
+# leave the authenticated control/UI path in "preparing" indefinitely.
+PREPARATION_WALL_SECONDS = 30.0
+PREPARATION_CPU_SECONDS = 5.0
+_PREPARATION_ERRORS = {
+    "capture-recognition-prepare-deadline": "deadline",
+    "capture-recognition-prepare-cpu-budget": "cpu-budget",
+    "capture-recognition-prepare-cancelled": "cancelled",
+}
 
 
 class RecognitionError(ValueError):
@@ -38,8 +48,28 @@ class RecognitionWorker:
     and flush stay ordered. Cancellation fences an in-flight native call's result.
     """
 
-    def __init__(self, decoder, *, clock=time.monotonic, on_closed=lambda: None, prewarmed=False):
+    def __init__(
+        self,
+        decoder=None,
+        *,
+        decoder_factory=None,
+        clock=time.monotonic,
+        on_closed=lambda: None,
+        prewarmed=False,
+        preparation_timeout=PREPARATION_WALL_SECONDS,
+    ):
+        if (decoder is None) == (decoder_factory is None) or (
+            decoder_factory is not None and (not callable(decoder_factory) or prewarmed)
+        ):
+            raise RecognitionError("capture-recognition-invalid-decoder")
+        if (
+            type(preparation_timeout) not in (int, float)
+            or not math.isfinite(preparation_timeout)
+            or not 0 < preparation_timeout <= PREPARATION_WALL_SECONDS
+        ):
+            raise RecognitionError("capture-recognition-invalid-preparation-budget")
         self.decoder, self.clock, self.on_closed = decoder, clock, on_closed
+        self.decoder_factory = decoder_factory
         self.condition = threading.Condition()
         self.queue: deque = deque()
         self.results: deque[RecognitionResult] = deque()
@@ -67,9 +97,17 @@ class RecognitionWorker:
         }
         self.last_error = None
         self.preparation_state = (
-            "preparing" if not prewarmed and callable(getattr(decoder, "prepare", None)) else "ready"
+            "preparing"
+            if decoder_factory is not None or (not prewarmed and callable(getattr(decoder, "prepare", None)))
+            else "ready"
         )
+        self.preparation_started = time.perf_counter()
+        self.preparation_deadline = time.monotonic() + preparation_timeout
+        self.preparation_cancel = threading.Event()
         self.preparation_ms = None
+        self.preparation_reason = None
+        self.preparation_worker_ms = None
+        self.preparation_worker_cpu_ms = None
         self.thread = threading.Thread(target=self._run, name="vance-local-recognition", daemon=True)
         self.thread.start()
 
@@ -83,7 +121,8 @@ class RecognitionWorker:
 
     def start(self, capture, binding, *, ordered_host=True):
         with self.condition:
-            if self.closed or self.done.is_set():
+            self._expire_preparation_locked()
+            if self.closed or self.done.is_set() or self.preparation_state == "unavailable":
                 raise RecognitionError("capture-recognition-unavailable")
             if self.preparation_state != "ready":
                 raise RecognitionError("capture-recognition-preparing")
@@ -102,7 +141,7 @@ class RecognitionWorker:
             self._clear()
             self.capture = self.binding = None
             self.finishing = False
-            if not self.closed and not self.done.is_set():
+            if not self.closed and not self.done.is_set() and self.preparation_state == "ready":
                 self.queue.append((self.serial, None, "reset", None, None))
             self.condition.notify_all()
 
@@ -140,6 +179,7 @@ class RecognitionWorker:
 
     def pending(self):
         with self.condition:
+            self._expire_preparation_locked()
             return bool(
                 (self.preparation_state == "preparing" and not self.closed)
                 or self.queue
@@ -148,11 +188,31 @@ class RecognitionWorker:
                 or self.waiting is not None
             )
 
+    def _finish_preparation_locked(self, reason):
+        # State, elapsed time and reason are one immutable terminal projection.
+        # A worker returning after a host timeout or session close cannot revive it.
+        if self.preparation_state != "preparing":
+            return
+        self.preparation_ms = max(0.0, (time.perf_counter() - self.preparation_started) * 1000)
+        self.preparation_reason = reason
+        self.preparation_state = "unavailable" if reason else "ready"
+        if reason:
+            self.preparation_cancel.set()
+            self.failed = True
+            self.last_error = "capture-recognition-unavailable"
+        self.condition.notify_all()
+
+    def _expire_preparation_locked(self):
+        if self.preparation_state == "preparing" and time.monotonic() >= self.preparation_deadline:
+            self._finish_preparation_locked("deadline")
+
     def readiness(self):
         with self.condition:
+            self._expire_preparation_locked()
             return {
                 "state": "unavailable" if self.closed else self.preparation_state,
                 "elapsed_ms": self.preparation_ms,
+                "reason": self.preparation_reason or ("closed" if self.closed else None),
             }
 
     def current(self, result):
@@ -215,25 +275,50 @@ class RecognitionWorker:
     def _run(self):
         try:
             with self.condition:
-                if self.closed:
+                if self.closed or self.preparation_state == "unavailable":
                     return
             if self.preparation_state == "preparing":
-                began = time.perf_counter()
+                began, cpu_began = time.perf_counter(), time.thread_time()
+                reason = None
                 try:
-                    self.decoder.prepare()
-                except Exception:
-                    with self.condition:
-                        self.preparation_state = "unavailable"
-                        self.last_error = "capture-recognition-unavailable"
-                        self.failed = True
-                    return
+                    if self.preparation_cancel.is_set():
+                        raise RecognitionError("capture-recognition-prepare-cancelled")
+                    if time.monotonic() >= self.preparation_deadline:
+                        raise RecognitionError("capture-recognition-prepare-deadline")
+                    if self.decoder_factory is not None:
+                        self.decoder = self.decoder_factory()
+                        self.decoder_factory = None
+                    if self.preparation_cancel.is_set():
+                        raise RecognitionError("capture-recognition-prepare-cancelled")
+                    if time.monotonic() >= self.preparation_deadline:
+                        raise RecognitionError("capture-recognition-prepare-deadline")
+                    if time.thread_time() - cpu_began >= PREPARATION_CPU_SECONDS:
+                        raise RecognitionError("capture-recognition-prepare-cpu-budget")
+                    controlled = getattr(self.decoder, "prepare_controlled", None)
+                    prepare = getattr(self.decoder, "prepare", None)
+                    if callable(controlled):
+                        controlled(self.preparation_cancel.is_set, self.preparation_deadline)
+                    elif callable(prepare):
+                        prepare()
+                    if self.decoder is None:
+                        raise RecognitionError("capture-recognition-invalid-decoder")
+                    if time.thread_time() - cpu_began >= PREPARATION_CPU_SECONDS:
+                        raise RecognitionError("capture-recognition-prepare-cpu-budget")
+                except Exception as error:
+                    reason = (
+                        _PREPARATION_ERRORS.get(str(error), "native-error")
+                        if type(error) is RecognitionError
+                        else "native-error"
+                    )
                 finally:
                     with self.condition:
-                        self.preparation_ms = (time.perf_counter() - began) * 1000
+                        self.preparation_worker_ms = max(0.0, (time.perf_counter() - began) * 1000)
+                        self.preparation_worker_cpu_ms = max(0.0, (time.thread_time() - cpu_began) * 1000)
+                        self._expire_preparation_locked()
+                        self._finish_preparation_locked("cancelled" if self.closed else reason)
                 with self.condition:
-                    if self.closed:
+                    if self.closed or self.preparation_state != "ready":
                         return
-                    self.preparation_state = "ready"
             while True:
                 with self.condition:
                     while not self.queue and not self.closed:
@@ -311,6 +396,7 @@ class RecognitionWorker:
             except Exception:
                 pass
             self.decoder = None
+            self.decoder_factory = None
             with self.condition:
                 self._clear()
                 self.closed = True
@@ -320,6 +406,9 @@ class RecognitionWorker:
 
     def close(self, timeout=0.1):
         with self.condition:
+            self._expire_preparation_locked()
+            self._finish_preparation_locked("cancelled")
+            self.preparation_cancel.set()
             self.closed = True
             self.serial += 1
             self._clear()
@@ -329,6 +418,7 @@ class RecognitionWorker:
 
     def snapshot(self):
         with self.condition:
+            self._expire_preparation_locked()
             return {
                 **self.counts,
                 **self.times,
@@ -344,4 +434,7 @@ class RecognitionWorker:
                 "failure": self.last_error,
                 "preparation_state": self.preparation_state,
                 "preparation_ms": self.preparation_ms,
+                "preparation_reason": self.preparation_reason,
+                "preparation_worker_ms": self.preparation_worker_ms,
+                "preparation_worker_cpu_ms": self.preparation_worker_cpu_ms,
             }

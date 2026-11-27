@@ -55,7 +55,7 @@ from .pronunciation_aliases import (
 )
 from .pocket_voice_catalog import STOCK_VOICES, StockVoiceBank, installed_voices
 from .reasoning import Cancellation, ChatReasoner
-from .recognition import RecognitionError, RecognitionWorker
+from .recognition import PREPARATION_CPU_SECONDS, RecognitionError, RecognitionWorker
 from .revisions import DROP_CONTROLS, control_name, control_text
 from .store import Store
 from .voice_conversation import respond
@@ -1138,17 +1138,46 @@ class OfflineRecognizer:
         self.decoder.Reset()
         self._timing = {"asr_feed_ms": 0.0, "asr_feed_calls": 0, "asr_flush_ms": 0.0}
 
-    def prepare(self):
-        """Initialize with bounded synthetic silence, never user audio or history."""
-        deadline = time.monotonic() + 5
+    @classmethod
+    def worker(cls, model, **kwargs):
+        # KaldiRecognizer construction can also contend with local inference.
+        # The browser control session need not wait for that native constructor.
+        return RecognitionWorker(decoder_factory=lambda: cls(model), **kwargs)
+
+    def prepare_controlled(self, cancelled, deadline):
+        return self.prepare(cancelled=cancelled, deadline=deadline)
+
+    def prepare(self, *, cancelled=None, deadline=None):
+        """Initialize with bounded synthetic silence, never user audio or history.
+
+        Historical standalone callers retain their five-second wall limit;
+        the worker supplies its own total startup wall bound and cancellation.
+        Native recognition additionally has a separate active-thread CPU budget.
+        """
+        controlled = deadline is not None
+        if not controlled:
+            deadline = time.monotonic() + 5
+        cpu_began = time.thread_time()
+
+        def check():
+            if cancelled is not None and cancelled():
+                raise RecognitionError("capture-recognition-prepare-cancelled")
+            if time.monotonic() >= deadline:
+                if controlled:
+                    raise RecognitionError("capture-recognition-prepare-deadline")
+                raise ValueError("local-voice-recognition-prepare")
+            if time.thread_time() - cpu_began >= PREPARATION_CPU_SECONDS:
+                raise RecognitionError("capture-recognition-prepare-cpu-budget")
+
         try:
             for _ in range(10):
-                if time.monotonic() >= deadline:
-                    raise ValueError("local-voice-recognition-prepare")
+                check()
                 self.feed(bytes(3200))
+            # Recheck immediately before and after the native flush.
+            if controlled:
+                check()
             self.flush()
-            if time.monotonic() >= deadline:
-                raise ValueError("local-voice-recognition-prepare")
+            check()
         finally:
             # Preparation output and timing must never become a user's capture.
             self.reset()
@@ -2578,8 +2607,15 @@ class BrowserVoiceLab:
             )
             self.analysis = analysis
             if self.model is not None:
-                recognizer = RecognitionWorker(
-                    OfflineRecognizer(self.model), clock=lambda: self.clock(), on_closed=recognition_closed
+                # Native construction and synthetic preparation share one worker
+                # budget. Explicit injected fixture decoders retain their
+                # established eager construction and optional prepare method.
+                create_worker = getattr(OfflineRecognizer, "worker", None)
+                worker_options = {"clock": lambda: self.clock(), "on_closed": recognition_closed}
+                recognizer = (
+                    create_worker(self.model, **worker_options)
+                    if callable(create_worker)
+                    else RecognitionWorker(OfflineRecognizer(self.model), **worker_options)
                 )
                 self.recognition = recognizer
             if self.transcript_shadow_decoder is not None and "transcript_shadow_protocol" in auth:
@@ -2587,7 +2623,11 @@ class BrowserVoiceLab:
                     FinalRecognitionReviewer(self.transcript_shadow_decoder, clock=self.clock),
                     clock=self.clock,
                 )
-            readiness = recognizer.readiness() if recognizer else {"state": "unavailable", "elapsed_ms": None}
+            readiness = (
+                recognizer.readiness()
+                if recognizer
+                else {"state": "unavailable", "elapsed_ms": None, "reason": "not-configured"}
+            )
             recognition_state = readiness["state"]
             if session.crew_profile:
                 signal_path = request_path(session.store.path)

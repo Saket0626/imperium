@@ -30,6 +30,14 @@ and short-phone browser evidence, original art unchanged. Latest actual
 owner-offline [shutdown proof](studio-shutdown-verification.md) confirms all
 owned listeners closed and four stock voices authenticated, but recognition
 was unavailable; do not count as a complete voice conversation.
+The later [recognition startup repair and recheck](studio-recognition-startup.md)
+reproduced a real native warmup scheduling failure, retained bounded recognition
+and usable controls, passed five native fixture startups and actual owner
+offline readiness with four voices and confirmed lease/port cleanup. This
+still is not an actual owner utterance/physical listening or phone test.
+The [expression adapter ordering fence](expression-adapter.md) has matched
+synthetic phone and browser fixture gates for stale/replaced provider cues;
+human comfort and actual live Hume access remain separate.
 [Text-only conversation continuity](studio-text-display.md) has an actual
 browser context-dependent follow-up without falsely marking the reply heard
 or a consequential draft approved. Carrier, human, Hume and live gates remain.

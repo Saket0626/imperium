@@ -22,6 +22,7 @@ from .audio import PcmFrame, SAMPLE_RATE, TurnBinding
 ENDPOINT = "wss://api.cloud.hume.ai/v1/expression/audio/realtime"
 _AUDIO = {"type": "audio/pcm", "encoding": "s16le", "sample_rate": SAMPLE_RATE, "channels": 1}
 _MAX_WINDOW_MS = 10000
+_CUE_MAX_AGE_SECONDS = 1.5
 _PACING_JITTER_SECONDS = 0.025
 _UNRELIABLE_RECORDING = ("multiple speakers", "in a crowd", "background noise", "unintelligible")
 _WORKER_SLOTS = threading.BoundedSemaphore(2)
@@ -215,6 +216,46 @@ class ExpressionCue:
     voice_attributes: dict = field(repr=False)
 
 
+def _snapshot_cue(cue):
+    """Validate and privately copy the provider-neutral delivery envelope.
+
+    A replaceable provider may return transient mutable score dictionaries.
+    Copy them before publication; malformed payloads must not reach cadence.
+    """
+    if (
+        type(cue) is not ExpressionCue
+        or type(cue.binding) is not TurnBinding
+        or type(cue.provider_session) is not str
+        or not 1 <= len(cue.provider_session) <= 128
+        or any(not 33 <= ord(char) <= 126 for char in cue.provider_session)
+        or any(
+            type(value) is not int or not 0 <= value < 2**53
+            for value in (cue.measurement_id, cue.start_ms, cue.end_ms)
+        )
+        or not 0 < cue.end_ms - cue.start_ms <= _MAX_WINDOW_MS
+        or type(cue.captured_end_at) not in (int, float)
+        or not math.isfinite(cue.captured_end_at)
+        or cue.captured_end_at < 0
+    ):
+        raise ValueError("invalid-analysis-cue")
+
+    def scores(value):
+        if type(value) is not dict or len(value) > 512:
+            raise ValueError("invalid-analysis-cue")
+        return _scores([{"name": name, "probability": score} for name, score in value.items()])
+
+    return ExpressionCue(
+        cue.binding,
+        cue.provider_session,
+        cue.measurement_id,
+        cue.start_ms,
+        cue.end_ms,
+        cue.captured_end_at,
+        scores(cue.expressions),
+        scores(cue.voice_attributes),
+    )
+
+
 @dataclass(frozen=True)
 class CadenceAdjustment:
     extra_silence_ms: int = 0
@@ -234,7 +275,7 @@ class ExpressionProvider(Protocol):
     def close(self) -> bool: ...
 
 
-def cadence(cue, *, current, now, max_age=1.5, explicit=None):
+def cadence(cue, *, current, now, max_age=_CUE_MAX_AGE_SECONDS, explicit=None):
     """Uncertain observations can only suggest bounded, reversible presentation."""
     if explicit or cue is None or cue.binding != current or not 0 <= now - cue.captured_end_at <= max_age:
         return CadenceAdjustment()
@@ -466,12 +507,29 @@ class ExpressionSidecar:
         self._settings_current = settings_current
         self._frames: queue.Queue[tuple[PcmFrame, float]] = queue.Queue(maxsize=capacity)
         self._cue: ExpressionCue | None = None
+        # One provider session per authorized sidecar. Constant-size watermarks
+        # survive cue expiry/discard so later stale observations cannot revive.
+        self._provider_session: str | None = None
+        self._last_measurement = -1
+        self._last_window_end = -1
+        self._last_capture_end = -1.0
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._status = "disabled" if not enabled else "idle"
         self._retired_by: str | None = None
-        self._counts = {"offered": 0, "sent": 0, "discarded": 0, "measurements": 0}
+        self._counts = {
+            "offered": 0,
+            "sent": 0,
+            "discarded": 0,
+            "measurements": 0,
+            "cue_dropped_binding": 0,
+            "cue_dropped_age": 0,
+            "cue_dropped_order": 0,
+            "cue_superseded_at_take": 0,
+            "cue_fresh_substitution": 0,
+            "cue_authorization_unavailable": 0,
+        }
         self._max_queue_wait_ms = 0.0
         self._max_capture_to_dispatch_ms = 0.0
         self._cleanup_ok = True
@@ -541,23 +599,103 @@ class ExpressionSidecar:
         self._retire("backpressure")
         return False
 
+    def _publish_cue(self, returned):
+        """Worker-only latest-cue admission; no model/action side effects."""
+        try:
+            cue = _snapshot_cue(returned)
+        except (ValueError, TypeError, AttributeError, OverflowError):
+            self._retire("unavailable", failure_code="analysis-invalid-provider-cue")
+            return
+        if not self.current(cue.binding):
+            with self._lock:
+                if not self._stop.is_set():
+                    self._counts["cue_dropped_binding"] += 1
+            return
+        changed_session = False
+        with self._lock:
+            if self._stop.is_set():
+                return
+            if self._provider_session is None:
+                self._provider_session = cue.provider_session
+            elif self._provider_session != cue.provider_session:
+                # Clear the previous snapshot atomically before retiring. A
+                # concurrent take cannot apply it during the retirement gap.
+                self._cue = None
+                changed_session = True
+            if not changed_session:
+                if cue.measurement_id <= self._last_measurement:
+                    self._counts["cue_dropped_order"] += 1
+                    return
+                self._last_measurement = cue.measurement_id
+                if cue.end_ms < self._last_window_end or cue.captured_end_at < self._last_capture_end:
+                    self._counts["cue_dropped_order"] += 1
+                    return
+                if not 0 <= self.clock() - cue.captured_end_at <= _CUE_MAX_AGE_SECONDS:
+                    self._counts["cue_dropped_age"] += 1
+                    return
+                self._last_window_end = cue.end_ms
+                self._last_capture_end = cue.captured_end_at
+                self._cue = cue
+                self._counts["measurements"] += 1
+                return
+        if changed_session:
+            self._retire("unavailable", failure_code="analysis-provider-session-changed")
+
     def take(self, binding, *, retain=False, allow=None):
-        """Use a current host decision when the caller has already verified settings."""
+        """Use a current host decision when the caller has verified settings.
+
+        Never return a snapshot superseded or discarded during the local
+        authorization check. A fresh same-binding/session replacement may use
+        the just-verified authority; otherwise stay neutral without waiting.
+        """
         with self._lock:
             cue = self._cue
-        usable = (
-            cue
-            and not self._stop.is_set()
-            and cue.binding == binding
-            and 0 <= self.clock() - cue.captured_end_at <= 1.5
-            and self.enabled
-            and (self._enabled_now() if allow is None else allow is True)
-            and self.current(binding)
-            and self.provider.authorized(binding)
-            and 0 <= self.clock() - cue.captured_end_at <= 1.5
-        )
+        try:
+            usable = (
+                cue is not None
+                and not self._stop.is_set()
+                and cue.binding == binding
+                and 0 <= self.clock() - cue.captured_end_at <= _CUE_MAX_AGE_SECONDS
+                and self.enabled
+                and (self._enabled_now() if allow is None else allow is True)
+                and self.current(binding)
+                and self.provider.authorized(binding) is True
+                and self.current(binding)
+                and 0 <= self.clock() - cue.captured_end_at <= _CUE_MAX_AGE_SECONDS
+            )
+        except Exception:
+            # A replacement provider's local authority check cannot break
+            # ordinary conversation or expose its exception text.
+            usable = False
+            with self._lock:
+                self._counts["cue_authorization_unavailable"] += 1
         with self._lock:
-            if self._cue is cue and (not retain or not usable):
+            if self._cue is not cue:
+                latest = self._cue
+                if cue is not None:
+                    self._counts["cue_superseded_at_take"] += 1
+                # The authority check is bound to this input and provider
+                # session, not to a particular cue's measurement ID. Use an
+                # already-published, newer, fresh replacement only under that
+                # same proven binding; never wait or return the old snapshot.
+                if not (
+                    usable
+                    and cue is not None
+                    and latest is not None
+                    and not self._stop.is_set()
+                    and latest.binding == cue.binding == binding
+                    and latest.provider_session == cue.provider_session
+                    and latest.measurement_id > cue.measurement_id
+                    and 0 <= self.clock() - latest.captured_end_at <= _CUE_MAX_AGE_SECONDS
+                ):
+                    return None
+                cue = latest
+                self._counts["cue_fresh_substitution"] += 1
+            # Lock contention must not extend a cue's lifetime.
+            usable = bool(
+                usable and cue is not None and 0 <= self.clock() - cue.captured_end_at <= _CUE_MAX_AGE_SECONDS
+            )
+            if not retain or not usable:
                 self._cue = None
             return cue if usable and not self._stop.is_set() else None
 
@@ -580,9 +718,16 @@ class ExpressionSidecar:
             if self._retired_by is None:
                 self._retired_by = status
             self._cue = None
+            self._provider_session = None
+            self._last_measurement = -1
+            self._last_window_end = -1
+            self._last_capture_end = -1.0
             if failure_code is not None:
                 self._failure_code = failure_code
-        self.provider.revoke()
+        try:
+            self.provider.revoke()
+        except Exception:
+            self._cleanup_ok = False
         while True:
             try:
                 self._frames.get_nowait()
@@ -642,11 +787,8 @@ class ExpressionSidecar:
                 if self._stop.is_set():
                     break
                 cue = self.provider.poll()
-                if cue is not None and self.current(cue.binding):
-                    with self._lock:
-                        if not self._stop.is_set():
-                            self._cue = cue
-                            self._counts["measurements"] += 1
+                if cue is not None:
+                    self._publish_cue(cue)
         except Exception as error:
             # Only fixed adapter categories; never include provider payloads or
             # arbitrary exception text in routine status or logs.
@@ -664,7 +806,7 @@ class ExpressionSidecar:
             self._retire("unavailable", failure_code=failure_code)
         finally:
             try:
-                self._cleanup_ok = self.provider.close() is not False
+                self._cleanup_ok = self.provider.close() is not False and self._cleanup_ok
             except Exception:
                 self._cleanup_ok = False
             finally:
@@ -691,4 +833,4 @@ class ExpressionSidecar:
         if self._thread is not None:
             self._thread.join(timeout)
             return not self._thread.is_alive() and self._cleanup_ok
-        return True
+        return self._cleanup_ok

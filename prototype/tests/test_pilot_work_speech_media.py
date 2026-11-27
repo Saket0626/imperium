@@ -100,6 +100,10 @@ class WorkSpeechMediaTests(TestCase):
         self.fail(f"Missing {kind}")
 
     def start_work(self):
+        # Model-backed review fixtures have an explicitly configured,
+        # fail-on-dispatch connector. A truly local-only session now correctly
+        # refuses a connected availability request before creating work.
+        fixtures.LocalVoiceTests.configured_review_fixture(self)
         self.send(type="text", text="When am I free tomorrow from 9 AM to 10 AM?", request="a" * 24)
         self.until("turn")
         answer = self.until("reply")

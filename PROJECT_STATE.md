@@ -1,5 +1,43 @@
 # VANCE project state
 
+## Local recognition resilience and expression cue ordering
+
+- Native Vosk startup reproduced previous five-second wall deadline under
+  synthetic scheduling delay and one-core/12-process contention despite
+  low native active CPU; original owner failures' precise cause not known.
+  Move native decoder construction to existing exclusive recognition worker,
+  bound total wall time to 30s and active native thread CPU to 5s, fixed
+  silence workload, late-ready/close/cancel fence; fixed sanitized state,
+  elapsed and reason. Control/text remains usable while preparing.
+  Final native disposable BrowserVoiceLab matrix 5/5 ready, baseline
+  430–481ms, extreme eased before terminal 24.28s, injected delay 7.97s;
+  earlier 20s hard-bound stress failure preserved. 38 focused tests pass.
+- **Actual owner-offline warm recheck passed**: launch 3047ms, authenticated
+  control 78.0ms, native recognition ready 3142.8ms (reason null), four
+  pinned voices, local exact reviews/reminders and work-media offered; no
+  carrier/external execution, owner input or provider request. Stop verified
+  lease reset and all three endpoint roles closed in 109ms, exit zero. This
+  is actual readiness, not physical audio or heard conversation evidence.
+  [Recognition startup](docs/studio-recognition-startup.md).
+- Provider-neutral expression cues now bind one provider session and
+  monotonic measurement/window/captured-age; regressive, duplicate, stale
+  and restarted-session results cannot overwrite fresh observation. Final
+  atomic read may use only a newer still-current authorized cue from the
+  same binding/session, otherwise neutral; failures and opt-out do not
+  affect task authority. Preserve explicit preference priority and original
+  thresholds. 34 component, 53 browser/profile/eval and 12 phone analysis
+  tests pass, plus 8 repeated matched failing-pair rechecks. Provisional
+  regression documented, not dismissed; final corrections verified. No
+  Hume live calls, actual audio/handset, clinical or human comfort claim.
+  Frozen wheel **217** matching runtime paths and **129** distinct
+  targeted package cases passed across the original run and a corrected
+  work-speech fixture rerun. The initial 10 failures concerned a disconnected
+  fixture asking for Calendar work after the local capability guard; the
+  corrected fixture explicitly declares a fail-on-dispatch connector and
+  all 13 work-media tests pass against the identical wheel runtime. No
+  authority was broadened to make tests pass.
+  [Expression adapter](docs/expression-adapter.md).
+
 ## Responsive onboarding, native shutdown proof and model study
 
 - Original approved CAD/hand, speaker/mic and rhythm images unchanged;

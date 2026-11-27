@@ -7,6 +7,74 @@ The [sequenced capture path](voice-capture-faults.md) also supplies aligned deco
 phone frames and fences stale media. This is local replay, not carrier acceptance.
 See [account/billing/data research](hume-integration.md) for unresolved live gates.
 
+## Provider-neutral cue ordering and replacement fence
+
+The previous analysis implementation already validated Hume measurement IDs,
+provider windows and the active capture. However, a replaceable provider could
+return a newer measurement ID for an older in-bounds window; the sidecar would
+overwrite a newer delivery observation. A generic provider could also restart
+its session, return a duplicate ID or mutate its score dictionary, and a cue
+read could return the former snapshot after a concurrent newer result won.
+
+The sidecar now validates and privately copies the bounded cue envelope, binds
+one provider session to the authorized capture, and maintains constant-size
+measurement-ID and provider/local window watermarks. A current cue with a
+restarted provider session clears the previous cue and retires analysis; no
+automatic reconnection. Duplicate/reordered IDs, regressive windows, future or
+expired capture times, and noncurrent speaker/turn/generation observations are
+discarded. A strictly newer observation can refine the same end window. A
+discarded, consumed or expired cue does not reset the watermarks. If a newer
+result replaces the snapshot during the host's local authorization check,
+the in-progress read never returns the old snapshot. It can take an already
+published, fresher replacement under the same just-verified binding/session,
+otherwise returns neutral without waiting. Current binding and
+age are rechecked through return. Provider authority-check errors or malformed
+generic score envelopes stay neutral, and failed revocation cannot be reported
+as completed cleanup. Routine diagnostics expose only bounded fixed counters
+and failure categories, not session IDs, score maps, PCM or exception text.
+
+The existing cadence thresholds and explicit user preference priority are
+unchanged. This is correctness of the reversible cadence suggestion, not
+expression recognition accuracy or emotion/identity/urgency/consent inference.
+The actual parser is exercised with synthetic zero PCM and scripted wire
+results: newer-ID older-window cues cannot override the prior valid timing;
+current reliable fresh hesitation changes only the existing optional silence,
+fresh confusion only the existing optional rate, overlapping-speaker flags
+remain neutral, explicit settings win, and expired or failed analysis matches
+analysis-off. The fixture also exercises an alternate provider's worker thread,
+deliberate take/replace race, changed identity/session, malformed cue, mutation
+after return, duplicate/expiry and revocation error. The owner receives no
+provider result, no task authority and no new synthesis instructions from this
+boundary. No live Hume, native model, Pocket, microphone, actual phone, or
+human ratings were used.
+
+### Fixture regression evidence (2026-11-27)
+
+- `test_pilot_expression` and `test_pilot_expression_order`: **34 passed**
+  (25 existing, 9 new, 2.204 s); Ruff and mypy passed for the changed Python.
+- `test_pilot_voice_analysis`, `test_pilot_profiles`, and
+  `test_pilot_voice_evaluation`: **53 passed** (24.271 s), rerun on the final
+  implementation.
+- `python -m unittest -q -k analysis test_pilot_bandwidth_voice`: **12 passed**
+  (50.792 s). Four fresh repeated pairs of two previously failing streamed
+  phone fixtures also passed (8/8 tests, 5.218–5.953 s per pair). These were
+  synthetic transport tests, not an actual handset conversation.
+- Earlier provisional variants are not acceptance evidence. The first targeted
+  phone suite had two failures (expected adaptive speed missing and rendering
+  wait timeout); a controlled four-pair baseline passed all four runs while the
+  provisional variant passed two. Isolated diagnostics did not establish a
+  single cause. The final implementation permits the already-published fresher
+  replacement described above, retaining the original freshness and preference
+  guards. The passing repeated and full regression results refer to that final
+  implementation, not the provisional variant.
+
+Local, sanitized evidence is in `.vance/expression-order-final-phone-repeats.json`
+as well as `.vance/expression-order-final-phone-suite.txt` and
+`.vance/expression-order-final-browser-suite.txt`. The repeated-pair record
+includes the source SHA-256 and fixed count/age diagnostics, not cue payloads or
+personal information. These checks establish fixture correctness and neutral
+fallback, not measured comfort, clinical benefit or production latency.
+
 `pilot/audio.py` and `pilot/expression.py` implement a replaceable transport contract
 and the current Hume Expression Measurement v1 audio protocol. This is independent
 of EVI voice synthesis. The fixed network endpoint uses TLS, a server-side API key,
