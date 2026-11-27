@@ -1,0 +1,120 @@
+"""Closed, metadata-only directory of implemented Studio connection surfaces.
+
+This is a projection of the host's already-read saved-authorization status,
+not an integration marketplace, provider discovery, live reachability probe,
+credential exporter, setup executor, or source of action authority.
+"""
+
+from .read_providers import READ_PROVIDERS
+
+VERSION = "vance-connections-v1"
+_GROUPS = (
+    {"id": "work", "label": "Work & planning"},
+    {"id": "school", "label": "School"},
+    {"id": "developer", "label": "Developer"},
+)
+_CARDS = {
+    "canvas": ("school", "Canvas LMS", "Courses and assignments", "C"),
+    "google-workspace-read": ("work", "Google Workspace", "Drive and Docs · separate read access", "W"),
+    "github-read": ("developer", "GitHub", "Repository, issue and pull request metadata", "GH"),
+    "notion-read": ("work", "Notion", "Exact page direct text", "N"),
+    "microsoft-todo-read": ("work", "Microsoft To Do", "Admitted task lists and task metadata", "T"),
+}
+_SETUP_GUIDES = {"notion-read": "notion", "microsoft-todo-read": "microsoft-todo"}
+_STATES = {"connected", "disconnected", "not-configured", "unavailable"}
+
+
+def _state(status):
+    value = status.get("state") if type(status) is dict else None
+    return value if type(value) is str and value in _STATES else "unavailable"
+
+
+def _entry(namespace, group, label, summary, mark, status, apps, removable, guide):
+    return {
+        "namespace": namespace,
+        "group": group,
+        "label": label,
+        "summary": summary,
+        "mark": mark,
+        "authorization": status,
+        # No live provider request takes place during this projection.
+        "reachability": "not-checked",
+        "apps": apps,
+        "removable": bool(removable and status == "connected"),
+        "setup_guide": guide,
+    }
+
+
+def project(google, read_statuses, removable, *, visibility, guided_setup=False):
+    """Do not expose even saved status in an unavailable/private/offline context."""
+    if type(visibility) is not str or visibility not in {"normal", "offline", "private", "unavailable"}:
+        visibility = "unavailable"
+    if visibility != "normal":
+        return {"version": VERSION, "visibility": visibility, "groups": [], "entries": []}
+    removable_names = {
+        entry["namespace"]
+        for entry in removable
+        if type(entry) is dict and type(entry.get("namespace")) is str
+    }
+    google_state = _state(google)
+    entries = [
+        _entry(
+            "google",
+            "work",
+            "Google account",
+            "Gmail and Calendar · reviewed actions",
+            "G",
+            google_state,
+            [{"id": "google", "label": "Gmail & Calendar", "authorization": google_state}],
+            False,
+            None,
+        )
+    ]
+    for spec in READ_PROVIDERS:
+        info = read_statuses.get(spec.namespace)
+        status = "not-configured" if info is None else _state(info)
+        if spec.namespace in _CARDS:
+            group, label, summary, mark = _CARDS[spec.namespace]
+        else:
+            # New registry members still require an explicit documented
+            # directory card before being presented as supported surfaces.
+            continue
+        raw_apps = info.get("apps") if type(info) is dict else None
+        if spec.namespace == "canvas":
+            apps = [{"id": "canvas", "label": "Canvas", "authorization": status}]
+        else:
+            apps = [
+                {
+                    "id": app_id,
+                    "label": app_label,
+                    "authorization": (
+                        raw_apps[app_id]
+                        if type(raw_apps) is dict
+                        and type(raw_apps.get(app_id)) is str
+                        and raw_apps[app_id] in _STATES
+                        else "not-configured"
+                        if status in {"not-configured", "connected", "disconnected"}
+                        else "unavailable"
+                    ),
+                }
+                for app_id, app_label in spec.apps
+            ]
+        entries.append(
+            _entry(
+                spec.namespace,
+                group,
+                label,
+                summary,
+                mark,
+                status,
+                apps,
+                spec.namespace in removable_names,
+                _SETUP_GUIDES.get(spec.namespace) if guided_setup is True else None,
+            )
+        )
+    return {
+        "version": VERSION,
+        "visibility": visibility,
+        "groups": [dict(group) for group in _GROUPS],
+        "entries": entries,
+    }

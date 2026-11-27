@@ -7,6 +7,7 @@ import re
 import sqlite3
 
 from .contracts import ProviderError
+from .connection_directory import project as project_connections
 from .presence import current_db
 from .privacy import blocked
 from .profiles import effective_profile, validate_communication
@@ -36,6 +37,8 @@ def _connection(session, account, publication_pending):
     except (ProviderError, OSError, sqlite3.Error):
         return {"state": "unavailable", "reason": "Saved authorization is unavailable."}
     if not status.get("connected"):
+        if status.get("reason") not in {"google-not-connected", "google-reconnect-required"}:
+            return {"state": "unavailable", "reason": "Saved authorization could not be verified."}
         return {"state": "disconnected", "reason": "No usable saved authorization."}
     return {
         "state": "connected",
@@ -58,6 +61,13 @@ def _canvas_connection(session):
             "state": "connected",
             "reason": "Saved Canvas read authorization; provider reachability was not checked.",
         }
+    if status.get("connected") is not True and status.get("reason") not in {
+        "not-connected",
+        "revoked",
+        "expired",
+        "owner-epoch-changed",
+    }:
+        return {"state": "unavailable", "reason": "Saved Canvas authorization could not be verified."}
     return {"state": "disconnected", "reason": "No usable saved Canvas read authorization."}
 
 
@@ -69,7 +79,13 @@ def _independent_connection(session, spec):
     try:
         status = manager.status(session.account_id)
     except (ProviderError, OSError, sqlite3.Error):
-        status = {"connected": False}
+        status = {"connected": False, "reason": "unavailable"}
+    unavailable = status.get("connected") is not True and status.get("reason") not in {
+        "not-connected",
+        "revoked",
+        "expired",
+        "owner-epoch-changed",
+    }
     connected = status.get("connected") is True and session.store.read_connection_current(
         spec.namespace, session.account_id, status.get("revision"), status.get("epoch")
     )
@@ -80,15 +96,25 @@ def _independent_connection(session, spec):
         if set(contract.get("scopes", [])) <= scopes and connected
     )
     apps = {
-        app: ("connected" if any(name.startswith(app + ".") for name in operations) else "disconnected")
+        app: (
+            "unavailable"
+            if unavailable
+            else "connected"
+            if any(name.startswith(app + ".") for name in operations)
+            else "disconnected"
+        )
         for app, _ in spec.apps
         if any(name.startswith(app + ".") for name in capabilities)
     }
     return {
-        "state": "connected" if operations else "disconnected",
-        "reason": f"Saved {spec.label} read authorization; provider reachability was not checked."
-        if operations
-        else f"No usable saved {spec.label} read authorization.",
+        "state": "unavailable" if unavailable else "connected" if operations else "disconnected",
+        "reason": (
+            f"Saved {spec.label} authorization could not be verified."
+            if unavailable
+            else f"Saved {spec.label} read authorization; provider reachability was not checked."
+            if operations
+            else f"No usable saved {spec.label} read authorization."
+        ),
         "apps": apps,
         "operations": operations,
     }
@@ -173,11 +199,29 @@ def snapshot(session, *, external_execution=False):
                 if len(tasks) == _TASK_LIMIT:
                     break
         kind = "local" if session.crew_profile else account["sms_provider"]
-        connection_info = _connection(session, account, publication)
+        visibility = (
+            "offline"
+            if offline
+            else "private"
+            if session.crew_profile or not normal_scope
+            else "unavailable"
+            if getattr(session, "_carrier_live", None) is not None
+            else "normal"
+        )
+        connection_info = (
+            _connection(session, account, publication)
+            if visibility in {"normal", "offline"} or session.crew_profile
+            else {
+                "state": "unavailable",
+                "reason": "Connection status is hidden in this context.",
+            }
+        )
         read_statuses = {
-            spec.namespace: _canvas_connection(session)
-            if spec == CANVAS
-            else _independent_connection(session, spec)
+            spec.namespace: (
+                (_canvas_connection(session) if spec == CANVAS else _independent_connection(session, spec))
+                if visibility == "normal"
+                else None
+            )
             for spec in READ_PROVIDERS
         }
         removable = []
@@ -192,8 +236,7 @@ def snapshot(session, *, external_execution=False):
             removable = [
                 {"namespace": spec.namespace, "label": spec.label}
                 for spec in READ_PROVIDERS
-                if read_statuses.get(spec.namespace) is not None
-                and read_statuses[spec.namespace]["state"] == "connected"
+                if (read_statuses.get(spec.namespace) or {}).get("state") == "connected"
                 and getattr(session.pilot, spec.runtime + "_manager", None) is not None
             ]
         for task in tasks:
@@ -227,6 +270,17 @@ def snapshot(session, *, external_execution=False):
                 if read_statuses[spec.namespace] is not None
             },
             "removable_read_connections": removable,
+            "connection_directory": project_connections(
+                connection_info,
+                read_statuses,
+                removable,
+                visibility=visibility,
+                guided_setup=bool(
+                    visibility == "normal"
+                    and external_execution
+                    and getattr(session, "local_review_enabled", False)
+                ),
+            ),
             "channel": {
                 "kind": kind,
                 "bound": bool(account["provisioned"]) and not session.crew_profile,

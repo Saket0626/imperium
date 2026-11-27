@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Studio connection directory projects only closed implemented families and
+  current metadata status; no fabricated integrations or reachability.
+  Exact local grant removal and inert host setup guidance only. Clear all
+  displayed connection details/guide/proof on private/offline/mute/end.
+  Desktop/mobile fixture evidence, no live effect. See project state.
+
 - Explicit Notion and To Do owner-local setup verifies actual provider
   identity, scope/capability review, exact resources, current epoch and final
   CAS. No callback secret in logs, auto-consent/refresh/write, token in chat,

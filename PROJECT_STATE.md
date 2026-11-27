@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Searchable connection directory in the actual Studio
+
+- Consolidates repeated provider rows into a compact grouped searchable
+  directory (Work & planning, School, Developer), honest Saved authorization,
+  Needs setup and unavailable states. Google account plus five independently
+  implemented read-provider families; Workspace groups Drive/Docs. No
+  invented provider tiles or live reachability claims. Exact local removal
+  review and host-only Notion/To Do inert setup guides reuse actual controls.
+- Host metadata-only projection omits subject/workspace/tenant/resource
+  identifiers, secret paths or provider content. Private/Company, mute,
+  crew/offline/end clear the directory and old search/guide/removal state.
+  No provider calls or new authority. Actual Chromium 1440 and 390px:
+  search/saved/setup/empty filters, five saved fixture grants plus one
+  setup-needed, both guided paths, removal cancel, context/end purge and
+  zero horizontal overflow. Screenshots inspected. Legacy mock UI plus
+  actual individual GitHub, Notion, To Do exact review/revoke/peer browser
+  paths pass after directory change. [Connection directory](docs/studio-connection-directory.md).
+  32 focused source checks and 4 projection cases pass; frozen wheel
+  **207** byte-identical runtime paths and **67** targeted package tests
+  (54.234s). No model, live
+  provider or carrier, $0.
+
 ## Guided Notion and Microsoft To Do owner-local setup
 
 - Notion exact loopback OAuth callback, provider-native page picker, expiring

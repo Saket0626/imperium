@@ -1,5 +1,12 @@
 # Expanding the VANCE integration catalog
 
+The [Studio connection directory](studio-connection-directory.md) now groups
+and searches the six actual implemented connection families, with honest
+saved/needs-setup/unavailable states, exact local removal and inert guided
+setup. Actual desktop/mobile Chromium passed. A directory listing is not
+a live connection or a blanket operation grant; current scope controls
+what appears and provider reachability is not automatically checked.
+
 November 27 continuation: [Notion](notion-portable-read.md) and [Microsoft To Do](microsoft-todo-portable-read.md)
 join the closed independent read-provider registry with reusable exact-plan
 validation, provider-identity/target admission, and receipt projection. The

@@ -21,6 +21,7 @@
   let memoryEnabled=false, memoryRequest=null, memoryOpen=false, memoryPending=null, memoryOffset=0, memoryMore=false, memoryContextReady=false;
   let memoryEditEnabled=false, memoryWrite=null, memoryWritable=false, memoryEditor=null, memoryMutation=null;
   let connectionControlsEnabled=false, connectionRequest=null, connectionEntries=[], connectionSelection=null, connectionTimer=null;
+  let directoryVisibility='unavailable', directoryEntries=[], directoryGroups=[], directorySignature='', directoryFilter='all', guideSelection=null;
   let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
   let speakerContext = null, speakerEpoch = 0;
   let lastProfile = null, latestScope = -1, lastSpeed = null;
@@ -209,9 +210,7 @@
     clearConnectionControls();
     $('studio-offline-company-note').hidden=true;
     text('studio-account-note',message);
-    for(const id of ['studio-profile','studio-zone','studio-google','studio-channel']){text(id,'Unavailable');$(id).dataset.good='false';}
-    $('studio-canvas')?.parentElement?.remove();
-    for(const id of ['studio-drive','studio-docs','studio-github','studio-notion','studio-microsoft'])$(id)?.parentElement?.remove();
+    for(const id of ['studio-profile','studio-zone','studio-channel']){text(id,'Unavailable');$(id).dataset.good='false';}
     text('studio-connection-note','');
     text('studio-execution','Action availability depends on the authenticated session.');
     text('studio-task-note','Task history unavailable.');$('studio-tasks').replaceChildren();
@@ -224,7 +223,7 @@
     if(!studio||typeof studio!=='object'||ended||muted){clearSummary();return;}
     const scope=studio.scope??studio.context_generation;
     if(Number.isSafeInteger(scope)&&scope<latestScope)return;
-    if(scope!==latestScope){detailSelection=null;clearMemory();}
+    if(scope!==latestScope){detailSelection=null;clearMemory();clearConnectionControls();}
     if(Number.isSafeInteger(scope))latestScope=Math.max(latestScope,scope);
     memoryContextReady=Number.isSafeInteger(scope);renderMemoryControls();
     if(reminderScope>=0&&scope>reminderScope)clearReminders();
@@ -240,31 +239,13 @@
       text('studio-voice-speed-status',`Saved speed: ${speed}×. Playback depends on the selected voice.`);
     }else{lastSpeed=null;text('studio-voice-speed-status','Saved speed not verified.');}
     text('studio-zone',typeof studio.time_zone==='string'&&studio.time_zone?studio.time_zone:'Unavailable');
-    const googleLabels={connected:'Saved authorization',disconnected:'Not connected',unavailable:'Verification unavailable','not-configured':'Not configured'};
-    const google=studio.google?.state;
-    text('studio-google',studio.offline===true?'Offline · not loaded':googleLabels[google]||'Unavailable');
-    $('studio-google').dataset.good=String(google==='connected');
-    if(studio.canvas){
-      if(!$('studio-canvas')){const row=node('div');const value=node('dd');value.id='studio-canvas';row.append(node('dt','','Canvas'),value);$('studio-google').parentElement.after(row);}
-      text('studio-canvas',googleLabels[studio.canvas.state]||'Unavailable');$('studio-canvas').dataset.good=String(studio.canvas.state==='connected');
-    }else $('studio-canvas')?.parentElement?.remove();
-    let workspaceAnchor=$('studio-canvas')||$('studio-google');
-    for(const [key,label,provider] of [['drive','Drive',studio.workspace],['docs','Docs',studio.workspace],['github','GitHub',studio.github],['notion','Notion',studio.notion],['microsoft','Microsoft To Do',studio.microsoft_todo]]){
-      const id=`studio-${key}`,state=provider?.apps?.[key];
-      if(provider&&typeof state==='string'){
-        if(!$(id)){const row=node('div'),value=node('dd');value.id=id;row.append(node('dt','',label),value);workspaceAnchor.parentElement.after(row);}
-        text(id,googleLabels[state]||'Unavailable');$(id).dataset.good=String(state==='connected');workspaceAnchor=$(id);
-      }else $(id)?.parentElement?.remove();
-    }
     const channel=studio.channel;
     const channels={sms:'SMS',rcs:'RCS',imessage:'iMessage',bandwidth:'Bandwidth',twilio:'Twilio',local:'Local',local_only:'Local only',local_profile:'Local profile'};
     text('studio-channel',studio.offline===true?'Offline · unavailable':channel?.bound===true?`${channels[channel.kind]||'Channel'} · bound`:channel?.bound===false?`${channels[channel.kind]||'Messaging'} · not bound`:'Unavailable');
     $('studio-channel').dataset.good=String(channel?.bound===true);
-    const reason=typeof studio.google?.reason==='string'?studio.google.reason:'';
-    text('studio-connection-note',[reason,...[studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo].map(provider=>typeof provider?.reason==='string'?provider.reason:''),channel?.available===false?'No messaging transport is available to this session.':''].filter(Boolean).join(' '));
+    setConnectionDirectory(studio);
     const review=localReview?'Exact in-app review available.':'Actions require a configured review channel.';
     text('studio-execution',`${studio.offline===true?'Offline: local facts and this private session only; no external execution.':studio.external_execution===true?'External execution available.':studio.external_execution===false?'No external execution in this session.':'Execution availability unverified.'} ${review}`);
-    setConnectionEntries(studio.removable_read_connections);
     if(!Array.isArray(studio.tasks)){text('studio-task-note','Task history unavailable.');activityTasks=[];detailSelection=null;renderTasks();return;}
     text('studio-task-note',studio.tasks.length?'Current session scope. Refresh to check the latest recorded status.':'No work recorded in the current scope.');
     activityTasks=studio.tasks.slice(0,15).filter(task=>task&&typeof task.id==='string');
@@ -613,11 +594,155 @@
     renderReminders();if(manageReminders)requestReminderList(reminderOffset);
   }
   function memoryLive(){return memoryEnabled&&memoryContextReady&&ready&&!muted&&!ended&&!$('send').disabled&&latestScope>=0&&typeof memoryRequest==='function'&&typeof mediaIdle==='function'&&mediaIdle();}
-  function connectionLive(){return connectionControlsEnabled&&ready&&!muted&&!ended&&latestScope>=0&&typeof connectionRequest==='function'&&typeof mediaIdle==='function'&&mediaIdle();}
+
+  const directoryStateLabels={connected:'Saved authorization',disconnected:'Not connected','not-configured':'Setup needed',unavailable:'Verification unavailable'};
+  const defaultDirectoryGroups=[{id:'work',label:'Work & planning'},{id:'school',label:'School'},{id:'developer',label:'Developer'}];
+  const setupGuides={
+    notion:{
+      title:'Connect Notion',
+      intro:'Notion setup is a separate owner-local OAuth flow. It is not launched or executed from Studio.',
+      steps:[
+        'In the Notion Developer portal create a standard OAuth integration with Read content only, no template or other capabilities. Register the exact local callback accepted by the portal.',
+        'Use the existing local owner configuration and exact page UUIDs. Preserve the separate Notion encryption key; the secure local launcher can save missing client values outside Git.',
+        'Close Studio, open a private PowerShell terminal in the VANCE checkout, and run the template after replacing its placeholders. Review Read Only consent and the exact workspace, bot and page IDs before saving.',
+      ],
+      command:'.\\ops\\vance-notion-setup.ps1 -Config <local-config> -Account <owner-id> -PageId <page-uuid>',
+      note:'For genuinely new empty Notion state only, add -InitializeEncryptionKey and -SaveClientCredentials. An existing grant requires its original key; use -ReplaceExisting only for an intentional reviewed replacement. Read docs/notion-owner-setup.md.',
+    },
+    'microsoft-todo':{
+      title:'Connect Microsoft To Do',
+      intro:'Microsoft sign-in and list selection run only in the explicit owner-local setup terminal.',
+      steps:[
+        'Register a Microsoft Entra desktop/public client for the intended account type, with the exact localhost callback documented in the setup record. Configure only delegated User.Read and Tasks.Read.',
+        'Enable the narrow Microsoft To Do profile in the existing owner configuration with its own protected encryption key. Do not provide a client secret or paste credentials into Studio.',
+        'Close Studio and use a private PowerShell terminal in the checkout. Replace the placeholders; use consumer only for a personal account, or the exact tenant UUID for work or school. Review the actual consent and selected owned list IDs before saving.',
+      ],
+      command:'.\\ops\\vance-microsoft-todo-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <app-id> -TenantId <tenant-or-consumer> -DiscoverOwnedLists',
+      note:'Use -ExactListIds instead of discovery for known exact list IDs. Only genuinely new empty state may use -InitializeEncryptionKey. Read docs/microsoft-todo-setup.md. Setup does not imply live task reachability.',
+    },
+  };
+  const directoryState=value=>Object.hasOwn(directoryStateLabels,value)?value:'unavailable';
+  function legacyDirectory(studio){
+    if(studio.offline===true)return {visibility:'offline',entries:[],groups:[]};
+    if(studio.account_kind==='local')return {visibility:'private',entries:[],groups:[]};
+    const entries=[];
+    const add=(namespace,group,label,summary,mark,info,apps)=>{
+      if(!info)return;
+      const state=directoryState(info.state),appRows=apps.map(([id,name])=>({id,label:name,authorization:directoryState(info.apps?.[id]??state)}));
+      entries.push({namespace,group,label,summary,mark,authorization:state,reachability:'not-checked',apps:appRows,removable:false,setup_guide:null});
+    };
+    add('google','work','Google account','Gmail and Calendar · reviewed actions','G',studio.google??{state:'unavailable'},[['google','Gmail & Calendar']]);
+    add('google-workspace-read','work','Google Workspace','Drive and Docs · separate read access','W',studio.workspace,[['drive','Google Drive'],['docs','Google Docs']].filter(([id])=>typeof studio.workspace?.apps?.[id]==='string'));
+    add('notion-read','work','Notion','Exact page direct text','N',studio.notion,[['notion','Notion']]);
+    add('microsoft-todo-read','work','Microsoft To Do','Admitted lists and task metadata','T',studio.microsoft_todo,[['microsoft','Microsoft To Do']]);
+    add('canvas','school','Canvas LMS','Courses and assignments','C',studio.canvas,[['canvas','Canvas']]);
+    add('github-read','developer','GitHub','Repository, issue and pull request metadata','GH',studio.github,[['github','GitHub']]);
+    return {visibility:'normal',entries,groups:defaultDirectoryGroups};
+  }
+  function directoryProjection(studio){
+    if(!Object.hasOwn(studio,'connection_directory'))return legacyDirectory(studio);
+    const value=studio.connection_directory;
+    if(!value||value.version!=='vance-connections-v1'||!['normal','offline','private','unavailable'].includes(value.visibility))return {visibility:'unavailable',entries:[],groups:[]};
+    if(value.visibility!=='normal')return {visibility:value.visibility,entries:[],groups:[]};
+    if(!Array.isArray(value.entries)||!Array.isArray(value.groups))return {visibility:'unavailable',entries:[],groups:[]};
+    const groups=defaultDirectoryGroups.filter(group=>value.groups.some(item=>item?.id===group.id&&item.label===group.label));
+    const ids=new Set(),appIds=new Set(),entries=[];
+    for(const raw of value.entries.slice(0,100)){
+      if(!raw||typeof raw.namespace!=='string'||!/^[a-z-]{1,64}$/.test(raw.namespace)||ids.has(raw.namespace)||!groups.some(g=>g.id===raw.group)||typeof raw.label!=='string'||raw.label.length>80||typeof raw.summary!=='string'||raw.summary.length>150||typeof raw.mark!=='string'||!/^[A-Z0-9]{1,3}$/.test(raw.mark)||!Array.isArray(raw.apps))continue;
+      const apps=[];
+      for(const app of raw.apps.slice(0,12)){
+        if(!app||typeof app.id!=='string'||!/^[a-z0-9-]{1,32}$/.test(app.id)||appIds.has(app.id)||typeof app.label!=='string'||app.label.length>80)continue;
+        appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
+      }
+      if(!apps.length)continue;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':null;
+      ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
+    }
+    return {visibility:'normal',entries,groups};
+  }
+  function renderDirectoryFallback(value){
+    const fallback=$('studio-connection-fallback');
+    fallback.replaceChildren(node('span','','Connections'));
+    const status=node('strong','',value);status.id='studio-google';fallback.append(status);
+    fallback.hidden=false;
+  }
+  function closeConnectionGuide(){
+    guideSelection=null;$('studio-connection-guide').hidden=true;text('studio-connection-guide-title','');$('studio-connection-guide-body').replaceChildren();
+  }
+  function openConnectionGuide(entry){
+    if(!ready||muted||ended||directoryVisibility!=='normal'||connectionSelection?.pending||!setupGuides[entry.setup_guide])return;
+    clearConnectionReview(true);guideSelection=entry.namespace;
+    const guide=setupGuides[entry.setup_guide],body=$('studio-connection-guide-body');
+    const steps=node('ol','connection-guide-steps');
+    for(const step of guide.steps)steps.append(node('li','',step));
+    const command=node('pre','connection-guide-command',guide.command);command.tabIndex=0;command.setAttribute('aria-label','Local terminal command template');
+    body.replaceChildren(node('p','note',guide.intro),steps,node('p','connection-guide-caption','LOCAL COMMAND TEMPLATE'),command,node('p','note',guide.note));
+    text('studio-connection-guide-title',guide.title);$('studio-connection-guide').hidden=false;
+    $('studio-connection-guide').scrollIntoView({block:'nearest'});renderConnectionControls();
+  }
+  const setupNeeded=entry=>entry.authorization==='not-configured'||entry.authorization==='disconnected';
+  function applyDirectoryFilter(){
+    const query=$('studio-connection-search').value.trim().toLocaleLowerCase(),list=$('studio-read-connection-list');
+    let visible=0;
+    for(const row of list.querySelectorAll('.connection-directory-row')){
+      const entry=directoryEntries.find(item=>item.namespace===row.dataset.connectionId);
+      const matches=entry&&(directoryFilter==='all'||directoryFilter==='saved'&&entry.authorization==='connected'||directoryFilter==='setup'&&setupNeeded(entry))&&(!query||[entry.label,entry.summary,...entry.apps.map(app=>app.label),directoryStateLabels[entry.authorization]].some(value=>value.toLocaleLowerCase().includes(query)));
+      row.hidden=!matches;
+      if(matches)visible++;
+    }
+    for(const group of list.querySelectorAll('.connection-directory-group'))group.hidden=!group.querySelector('.connection-directory-row:not([hidden])');
+    $('studio-connection-empty').hidden=visible!==0;
+    text('studio-connection-results',visible===directoryEntries.length?`${visible} supported connection${visible===1?'':'s'}`:`${visible} of ${directoryEntries.length} connections`);
+    for(const control of $('studio-connection-filters').querySelectorAll('button'))control.setAttribute('aria-pressed',String(control.dataset.connectionFilter===directoryFilter));
+  }
+  function renderConnectionDirectory(){
+    const list=$('studio-read-connection-list');list.replaceChildren();
+    if(directoryVisibility!=='normal'){
+      renderDirectoryFallback(directoryVisibility==='offline'?'Offline · not loaded':directoryVisibility==='private'?'Hidden in private context':'Unavailable');
+      text('studio-directory-summary','');text('studio-connection-results','');$('studio-connection-empty').hidden=true;return;
+    }
+    $('studio-connection-fallback').replaceChildren();$('studio-connection-fallback').hidden=true;
+    const saved=directoryEntries.filter(x=>x.authorization==='connected').length,setup=directoryEntries.filter(setupNeeded).length;
+    const unavailable=directoryEntries.length-saved-setup;
+    text('studio-directory-summary',[`${saved} saved`,setup?`${setup} setup`:'',unavailable?`${unavailable} unavailable`:''].filter(Boolean).join(' · '));
+    for(const group of directoryGroups){
+      const entries=directoryEntries.filter(entry=>entry.group===group.id);
+      if(!entries.length)continue;
+      const container=node('section','connection-directory-group');container.append(node('h3','connection-group-title',group.label));
+      for(const entry of entries){
+        const row=node('article','connection-directory-row');row.dataset.connectionId=entry.namespace;
+        const mark=node('div','connection-mark',entry.mark);mark.setAttribute('aria-hidden','true');
+        const copy=node('div','connection-copy');copy.append(node('h4','connection-title',entry.label),node('p','connection-description',entry.summary));
+        const appStates=node('div','connection-app-states');
+        for(const app of entry.apps){
+          const line=node('div','connection-app-status');
+          if(entry.apps.length>1)line.append(node('span','connection-app-label',app.label));
+          const badge=node('span','connection-badge',directoryStateLabels[app.authorization]);badge.id='studio-'+app.id;badge.dataset.state=app.authorization;badge.dataset.good=String(app.authorization==='connected');line.append(badge);appStates.append(line);
+        }
+        copy.append(appStates);row.append(mark,copy);
+        const actions=node('div','connection-directory-actions'),allow=connectionEntries.find(item=>item.namespace===entry.namespace);
+        if(allow){
+          const remove=node('button','connection-action','Review removal');remove.type='button';remove.dataset.namespace=allow.namespace;
+          remove.setAttribute('aria-label','Review local removal of '+entry.label);
+          remove.onclick=()=>{if(remove.isConnected&&connectionLive()&&!connectionSelection?.pending){closeConnectionGuide();requestConnectionReview(allow);}};
+          actions.append(remove);
+        }
+        if(entry.setup_guide){
+          const guide=node('button','connection-action connection-guide-link','Setup guide');guide.type='button';guide.dataset.setupGuide=entry.setup_guide;
+          guide.setAttribute('aria-label','Show setup guide for '+entry.label);guide.onclick=()=>openConnectionGuide(entry);actions.append(guide);
+        }
+        if(actions.children.length)row.append(actions);container.append(row);
+      }
+      list.append(container);
+    }
+    applyDirectoryFilter();
+  }
+  function connectionLive(){return connectionControlsEnabled&&directoryVisibility==='normal'&&ready&&!muted&&!ended&&latestScope>=0&&typeof connectionRequest==='function'&&typeof mediaIdle==='function'&&mediaIdle();}
   function renderConnectionControls(){
-    $('studio-read-connections').hidden=!connectionControlsEnabled||!connectionEntries.length||ended||muted;
+    $('studio-read-connections').hidden=directoryVisibility!=='normal'||!directoryEntries.length||ended||muted;
     const can=connectionLive()&&!connectionSelection?.pending;
-    for(const control of $('studio-read-connection-list').querySelectorAll('button'))control.disabled=!can;
+    for(const control of $('studio-read-connection-list').querySelectorAll('button[data-namespace]'))control.disabled=!can;
+    for(const control of $('studio-read-connection-list').querySelectorAll('button[data-setup-guide]'))control.disabled=!ready||muted||ended||!!connectionSelection?.pending;
     $('studio-read-connection-review').hidden=!connectionSelection?.proof;
     $('studio-read-connection-confirm').disabled=!can||!connectionSelection?.proof;
     $('studio-read-connection-cancel').disabled=!!connectionSelection?.pending;
@@ -628,20 +753,34 @@
     if(cancel&&connectionSelection&&typeof connectionRequest==='function')connectionRequest({operation:'cancel'});
     connectionSelection=null;text('studio-read-connection-status','');renderConnectionControls();
   }
-  function clearConnectionControls(){clearTimeout(connectionTimer);connectionTimer=null;connectionEntries=[];connectionSelection=null;$('studio-read-connection-list').replaceChildren();text('studio-read-connection-status','');renderConnectionControls();}
-  function setConnectionEntries(raw){
-    const entries=connectionControlsEnabled&&Array.isArray(raw)?raw.filter(x=>x&&typeof x.namespace==='string'&&/^[a-z-]{1,64}$/.test(x.namespace)&&typeof x.label==='string'&&x.label.length<=80).slice(0,100):[];
+  function clearConnectionControls(){
+    clearTimeout(connectionTimer);connectionTimer=null;connectionEntries=[];connectionSelection=null;
+    directoryVisibility='unavailable';directoryEntries=[];directoryGroups=[];directorySignature='';directoryFilter='all';
+    $('studio-connection-search').value='';closeConnectionGuide();text('studio-read-connection-status','');
+    renderConnectionDirectory();renderConnectionControls();
+  }
+  function setConnectionDirectory(studio){
+    const meta=directoryProjection(studio),raw=studio.removable_read_connections;
+    const entries=connectionControlsEnabled&&meta.visibility==='normal'&&Array.isArray(raw)?raw.filter(x=>x&&typeof x.namespace==='string'&&/^[a-z-]{1,64}$/.test(x.namespace)&&typeof x.label==='string'&&x.label.length<=80&&meta.entries.some(item=>item.namespace===x.namespace&&(item.removable||!Object.hasOwn(studio,'connection_directory')))).slice(0,100):[];
     if(connectionSelection&&!entries.some(x=>x.namespace===connectionSelection.namespace))clearConnectionReview();
-    if(JSON.stringify(entries)!==JSON.stringify(connectionEntries)){
-      connectionEntries=entries;
-      $('studio-read-connection-list').replaceChildren(...entries.map(entry=>{
-        const li=node('li'),control=node('button','','Review removal');control.type='button';control.dataset.namespace=entry.namespace;
-        control.onclick=()=>{if(control.isConnected&&connectionLive()&&!connectionSelection?.pending)requestConnectionReview(entry);};
-        li.append(node('span','task-name',entry.label),control);return li;
-      }));
-    }
+    if(meta.visibility!=='normal'){
+      directoryFilter='all';$('studio-connection-search').value='';closeConnectionGuide();
+    }else if(guideSelection&&!meta.entries.some(item=>item.namespace===guideSelection&&item.setup_guide))closeConnectionGuide();
+    const signature=JSON.stringify([meta,entries]);
+    directoryVisibility=meta.visibility;directoryEntries=meta.entries;directoryGroups=meta.groups;connectionEntries=entries;
+    if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
+    const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
+    const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
+  $('studio-connection-search').addEventListener('input',()=>{closeConnectionGuide();applyDirectoryFilter();});
+  $('studio-connection-filters').addEventListener('click',event=>{
+    const value=event.target?.dataset?.connectionFilter;if(!['all','saved','setup'].includes(value))return;
+    directoryFilter=value;closeConnectionGuide();applyDirectoryFilter();
+  });
+  button('studio-connection-guide-close',closeConnectionGuide);
   function connectionNonce(){return Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');}
   function watchConnectionResponse(request){
     clearTimeout(connectionTimer);connectionTimer=setTimeout(()=>{
@@ -674,7 +813,7 @@
   }
   button('studio-read-connection-confirm',submitConnectionRemoval);
   button('studio-read-connection-cancel',()=>clearConnectionReview(true));
-  $('studio-read-connections').addEventListener('toggle',event=>{if(!event.target.open&&!connectionSelection?.pending)clearConnectionReview(true);});
+  $('studio-read-connections').addEventListener('toggle',event=>{if(!event.target.open&&!connectionSelection?.pending){clearConnectionReview(true);closeConnectionGuide();}});
   function memoryEditLive(){return memoryLive()&&memoryEditEnabled&&memoryWritable&&memoryOpen&&!memoryPending&&!memoryMutation&&typeof memoryWrite==='function'&&typeof mediaIdle==='function'&&mediaIdle();}
   function closeMemoryEditor(){
     memoryEditor=null;$('studio-memory-editor').hidden=true;$('studio-memory-forget-panel').hidden=true;

@@ -125,13 +125,31 @@
           <section class="side-panel" aria-labelledby="studio-account-heading">
             <div class="side-heading"><div><p class="eyebrow">ACCOUNT</p><h2 id="studio-account-heading">Your session</h2></div><button id="studio-refresh" class="text-button" type="button" disabled>Refresh</button></div>
             <p id="studio-account-note" class="note" role="status">Waiting for account details.</p>
-            <dl class="state-list"><div><dt>Profile</dt><dd id="studio-profile">Unavailable</dd></div><div><dt>Time zone</dt><dd id="studio-zone">Unavailable</dd></div><div><dt>Google</dt><dd id="studio-google">Unavailable</dd></div><div><dt>Messaging</dt><dd id="studio-channel">Unavailable</dd></div></dl>
+            <dl class="state-list"><div><dt>Profile</dt><dd id="studio-profile">Unavailable</dd></div><div><dt>Time zone</dt><dd id="studio-zone">Unavailable</dd></div><div><dt>Messaging</dt><dd id="studio-channel">Unavailable</dd></div></dl>
             <p id="studio-connection-note" class="note"></p>
             <p id="studio-execution" class="note">Action availability depends on the authenticated session.</p>
-            <details id="studio-read-connections" class="connection-controls" hidden>
-              <summary>Manage saved read connections</summary>
-              <p class="note">Remove a local read authorization without changing the provider account itself. Connections remain separate.</p>
-              <ul id="studio-read-connection-list" class="task-list"></ul>
+            <div id="studio-connection-fallback" class="connection-fallback">
+              <span>Connections</span><strong id="studio-google">Unavailable</strong>
+            </div>
+            <details id="studio-read-connections" class="connection-controls" hidden open>
+              <summary><span class="connection-summary-title">Connections</span><span id="studio-directory-summary" class="connection-summary-count"></span></summary>
+              <p class="connection-directory-caption">Saved access only. Live reachability is not checked.</p>
+              <div class="connection-search-row">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+                <input id="studio-connection-search" type="search" maxlength="100" autocomplete="off" placeholder="Search apps" aria-label="Search supported connections">
+              </div>
+              <div id="studio-connection-filters" class="connection-filters" role="group" aria-label="Filter connections">
+                <button type="button" data-connection-filter="all" aria-pressed="true">All</button>
+                <button type="button" data-connection-filter="saved" aria-pressed="false">Saved</button>
+                <button type="button" data-connection-filter="setup" aria-pressed="false">Needs setup</button>
+              </div>
+              <p id="studio-connection-results" class="connection-results" role="status"></p>
+              <div id="studio-read-connection-list" class="connection-directory-list"></div>
+              <p id="studio-connection-empty" class="note" hidden>No matching connections. Try another search or filter.</p>
+              <section id="studio-connection-guide" class="connection-guide" hidden aria-labelledby="studio-connection-guide-title">
+                <div class="side-heading"><div><p class="eyebrow">OWNER-LOCAL SETUP</p><h3 id="studio-connection-guide-title"></h3></div><button id="studio-connection-guide-close" type="button" class="text-button">Close</button></div>
+                <div id="studio-connection-guide-body"></div>
+              </section>
               <section id="studio-read-connection-review" hidden aria-labelledby="studio-read-connection-title">
                 <h3 id="studio-read-connection-title">Remove local connection?</h3>
                 <p id="studio-read-connection-target"></p>

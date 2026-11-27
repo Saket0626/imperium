@@ -1,0 +1,88 @@
+"""Projection never invents reachability or exposes grant/private identifiers."""
+
+import json
+import unittest
+
+from imperium.pilot import connection_directory as directory
+from imperium.pilot.read_providers import READ_PROVIDERS
+
+
+class ConnectionDirectoryTests(unittest.TestCase):
+    def test_scope_visibility_and_unknown_scope_fail_closed(self):
+        raw = {"state": "connected", "private": "PRIVATE"}
+        for visibility in ("offline", "private", "unavailable", "invalid", []):
+            result = directory.project(
+                raw,
+                {"notion-read": raw},
+                [{"namespace": "notion-read"}],
+                visibility=visibility,
+                guided_setup=True,
+            )
+            self.assertEqual(result["entries"], [])
+            self.assertEqual(result["groups"], [])
+            self.assertNotIn("PRIVATE", json.dumps(result))
+
+    def test_real_registry_only_exact_states_and_shared_workspace_card(self):
+        raw = {
+            "google-workspace-read": {
+                "state": "connected",
+                "apps": {"drive": "connected", "docs": "disconnected"},
+                "subject": "private-subject",
+                "access_token": "secret-fixture",
+            },
+            "github-read": {"state": "disconnected", "apps": {"github": "disconnected"}},
+            "canvas": {"state": "connected"},
+            "notion-read": None,
+            "unknown-app": {"state": "connected"},
+        }
+        removable = [
+            {"namespace": "google-workspace-read"},
+            {"namespace": "github-read"},
+            {"namespace": "unknown-app"},
+        ]
+        result = directory.project(
+            {"state": "unavailable"}, raw, removable, visibility="normal", guided_setup=True
+        )
+        entries = {entry["namespace"]: entry for entry in result["entries"]}
+        self.assertEqual(set(entries), {"google", *(spec.namespace for spec in READ_PROVIDERS)})
+        self.assertTrue(entries["google-workspace-read"]["removable"])
+        self.assertFalse(entries["github-read"]["removable"])
+        self.assertFalse(entries["google"]["removable"])
+        self.assertEqual(
+            entries["google-workspace-read"]["apps"],
+            [
+                {"id": "drive", "label": "Google Drive", "authorization": "connected"},
+                {"id": "docs", "label": "Google Docs", "authorization": "disconnected"},
+            ],
+        )
+        self.assertEqual(entries["notion-read"]["authorization"], "not-configured")
+        self.assertEqual(entries["notion-read"]["setup_guide"], "notion")
+        self.assertEqual(entries["microsoft-todo-read"]["setup_guide"], "microsoft-todo")
+        self.assertTrue(all(entry["reachability"] == "not-checked" for entry in entries.values()))
+        for private in ("private-subject", "secret-fixture", "unknown-app"):
+            self.assertNotIn(private, json.dumps(result))
+
+    def test_locked_saved_grant_is_verification_unavailable_not_disconnected(self):
+        from types import SimpleNamespace
+        from imperium.pilot.studio_state import _independent_connection
+        from imperium.pilot.read_providers import NOTION
+
+        manager = SimpleNamespace(
+            status=lambda owner: {"connected": False, "reason": "read-grant-store-locked"}
+        )
+        pilot = SimpleNamespace(notion_manager=manager, notion_capabilities=NOTION.contract().CAPABILITIES)
+        session = SimpleNamespace(pilot=pilot, crew_profile=False, account_id="owner")
+        info = _independent_connection(session, NOTION)
+        self.assertEqual(info["state"], "unavailable")
+        self.assertEqual(info["apps"], {"notion": "unavailable"})
+        result = directory.project(None, {NOTION.namespace: info}, [], visibility="normal", guided_setup=True)
+        notion = next(row for row in result["entries"] if row["namespace"] == NOTION.namespace)
+        self.assertEqual(notion["authorization"], "unavailable")
+        self.assertFalse(notion["removable"])
+        self.assertNotIn("read-grant-store-locked", json.dumps(result))
+
+    def test_no_guides_without_explicit_owner_local_setup_surface(self):
+        result = directory.project({}, {}, [], visibility="normal", guided_setup=False)
+        self.assertTrue(all(entry["setup_guide"] is None for entry in result["entries"]))
+        self.assertEqual(result["entries"][0]["authorization"], "unavailable")
+        self.assertTrue(all(entry["authorization"] == "not-configured" for entry in result["entries"][1:]))
