@@ -162,3 +162,13 @@ explicit-time holdout, not a fresh full eight-turn matched study. Evidence:
 
 The independent warm host stopped with seven exact slot resets, all owned
 endpoints closed, no retained slot files and $0.
+
+Final exact package verification completed after source-specific repair of
+the legitimate recipient-facing "I'm checking in" idiom (the ordinary
+unverified active calendar-work claim remains withheld), and validation of
+malformed retained input before composition isolation. Frozen wheel parity
+217 runtime paths, three targeted exact tests and then all five final
+affected package tests passed, including 156/156 original claim-corpus
+cases. The preceding v3 package's single false-positive fixture failure is
+preserved as development evidence. The final corpus run took 2256.117s
+under extraordinary host contention; this is not normal latency evidence.

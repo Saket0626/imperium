@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Audio Decisions rubric is synthetic fixture-only, explicit one-use opt-in,
+  bounded answers and aggregate comparison without durable raw scores/audio,
+  clinical/authority inference or live entitlement claim. Small-model
+  study pins official free 1.7B Q8 baseline/candidate comparison, no current
+  runtime substitution or claims before matched native quality/latency.
+
 - Local reminder Snooze is exact current visible due row + revision CAS,
   fixed 10/60 minutes, never edits reviewed receipt/due or original expiry,
   no provider effect. Quiet/private/mute/cancel and no replay. Keep terminal

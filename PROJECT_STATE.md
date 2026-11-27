@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Structured voice evaluation and pinned smaller-model comparison
+
+- Audio Decisions now has an isolated provider-neutral structured-answer
+  fixture contract (fixed ordered interruption/rush/patience/conversational
+  fit rubric, exact opaque clip/rubric binding, explicit default-off one-use
+  permit with expiry/revoke). Strict bounded answer IDs, response types,
+  numeric distributions/legend/confidence checks; ephemeral distributions
+  and aggregate-only blinded same-clip synthetic-rater comparison with N/A
+  and small-pair suppression. No audio, file path, live network, credentials,
+  durable raw scores/run IDs, model/tool authority or clinical inference.
+  Seven focused tests, Ruff/Mypy pass. Real Audio Decisions entitlement,
+  consent, retention/deletion, cost approval and human ratings remain open.
+  [Audio Decisions fixture contract](docs/hume-audio-decisions-fixtures.md).
+- Exact official freely downloadable Qwen3-1.7B Q8_0 artifact acquired in
+  ignored private assets, 1,834,426,016 bytes, Apache-2.0, pinned revision
+  `90862c4b9d2787eaed51d12237eafdfe7c5f6077`, SHA-256
+  `061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a`.
+  Existing 4B baseline unchanged. Isolated benchmark driver pins matching
+  17-case sets, grade, v27/v3/clock instruction versions, native Vulkan6/4096
+  non-speculative recipe, explicitly measured nonthinking candidate and same
+  safety/quality gates; six synthetic driver tests. No native candidate run
+  yet due host contention; Q8/Q4 quantization is a confound; no claimed
+  speed, quality or promotion. [Small-model research plan](docs/local-small-model-study.md).
+
 ## Local reminder snooze, visible conversation and fixture cleanup
 
 - Normal local due reminder offers exact 10-minute or one-hour snooze
@@ -118,7 +142,10 @@
   Final source and exact package three focused correction/authority tests
   passed, including genuine active-work claim still withheld, malformed
   retained input rejected and null-action-only schema. Full revised guard
-  corpus recheck continues separately; do not infer broad final pass yet.
+  corpus recheck subsequently **passed** on the exact final wheel (5 tests,
+  including the original 156/156 claim checks; 2256.117s under severe host
+  load). No broad native semantic claim. New isolated free build environment
+  pins cached setuptools 84.2.1 to avoid repeated build dependency setup.
   Ordinary questions,
   actual draft wording and reviewed external work remain separate.
   [Model evidence and grounding](docs/local-capability-disclosure.md).
