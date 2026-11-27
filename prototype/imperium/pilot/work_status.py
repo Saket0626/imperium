@@ -13,10 +13,12 @@ from .profiles import effective_profile, render_event, validate_communication
 from .policy import schedule_status
 from .provider_time import fresh_provider_time, parse_provider_time
 from .receipts import render_receipt
+from .read_providers import READ_OPERATIONS
 from .store import (
     ACTION_EXPIRED_BEFORE_DISPATCH,
     GOOGLE_RECHECK_TTL,
     REVIEW_CONTACT_STALE,
+    Store,
     _action_digest,
     encode,
     review_delivery_parts,
@@ -262,6 +264,10 @@ def _render(db, task, account, now, channel, *, rechecked=False):
             if retrieved.tzinfo is None or retrieved.timestamp() > now + 1:
                 raise ValueError()
             name = task["args"]["name"]
+            if name in READ_OPERATIONS and not Store.external_read_receipt_current(
+                db, task["account_id"], task["epoch"], task["args"], receipt
+            ):
+                raise ValueError("read-admission-changed")
             spoken_calendar = channel == "voice" and name in {
                 "calendar.availability",
                 "calendar.list",
@@ -1496,6 +1502,10 @@ def _foreground_local_result(db, task, account, current, event_id, now):
         if retrieved_at is None or not current["created"] <= retrieved_at <= now + 1:
             return None
         name = args.get("name")
+        if name in READ_OPERATIONS and not Store.external_read_receipt_current(
+            db, account["id"], task["epoch"], args, receipt
+        ):
+            return None
         message = render_receipt(
             name,
             receipt,

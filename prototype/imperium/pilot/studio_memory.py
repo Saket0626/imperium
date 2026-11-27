@@ -1,14 +1,42 @@
-"""Explicit, scoped inspection of locally saved facts, never model input or work."""
+"""Explicit, scoped inspection and exact owner management of local saved facts."""
 
+from hashlib import sha256
+import hmac
 import math
+import re
 import sqlite3
 
 from .privacy import blocked
-from .store import utc
+from .store import encode, utc
 
 
 PAGE_SIZE = 20
 MAX_OFFSET = 10000
+_REQUEST = re.compile(r"[a-f0-9]{24}\Z")
+_DIGEST = re.compile(r"[a-f0-9]{64}\Z")
+_SOURCE = "studio-local-memory:"
+_EXTERNAL_NAMES = {
+    "google",
+    "gmail",
+    "calendar",
+    "canvas",
+    "drive",
+    "docs",
+    "google-workspace",
+    "google-workspace-read",
+    "github",
+    "github-read",
+}
+
+
+def _local_source(source):
+    return isinstance(source, str) and source.casefold().split(":", 1)[0] not in _EXTERNAL_NAMES
+
+
+def _digest(account_id, scope, row):
+    return sha256(
+        encode([account_id, scope, row["name"], row["content"], row["source"], row["updated"]]).encode()
+    ).hexdigest()
 
 
 def visible_scope(session):
@@ -94,9 +122,117 @@ def read(session, scope, offset=0):
                         "name": row["name"],
                         "content": row["content"],
                         "updated_at": utc(row["updated"]),
-                        "source": "owner-saved" if company or row["owner_command"] else "local-record",
+                        "source": "owner-saved"
+                        if company or row["owner_command"] or row["source"].startswith(_SOURCE)
+                        else "local-record",
+                        **(
+                            {"digest": _digest(session.account_id, scope, row)}
+                            if not company and not session.crew_profile
+                            else {}
+                        ),
                     }
                 )
-            return {"context": space, "facts": result, "more": len(rows) > PAGE_SIZE}
+            return {
+                "context": space,
+                "facts": result,
+                "more": len(rows) > PAGE_SIZE,
+                "editable": not company and not session.crew_profile,
+            }
     except (sqlite3.Error, ValueError, OverflowError, OSError):
         return None
+
+
+def mutate(session, *, scope, operation, name, content, expected_digest, request, confirm_clear=False):
+    """CAS against an explicit owner-selected local fact, in one transaction.
+
+    No model, provider, carrier or work approval is invoked. A save retires
+    already-started conversational responses (but preserves stored history);
+    Forget has the existing account conversation-copy erasure semantics and
+    requires explicit acknowledgement of that scope. Old page/reply/input
+    tokens cannot mutate a later context or overwrite a more recent value.
+    """
+    if (
+        type(scope) is not int
+        or scope < 0
+        or type(operation) is not str
+        or operation not in {"save", "forget"}
+        or not isinstance(name, str)
+        or not 1 <= len(name) <= 80
+        or name != name.strip()
+        or any(ord(c) < 32 or ord(c) == 127 for c in name)
+        or not isinstance(request, str)
+        or not _REQUEST.fullmatch(request)
+        or (
+            expected_digest is not None
+            and (not isinstance(expected_digest, str) or not _DIGEST.fullmatch(expected_digest))
+        )
+        or type(confirm_clear) is not bool
+        or getattr(session, "_carrier_live", None) is not None
+        or session.crew_profile
+    ):
+        return {"status": "unavailable"}
+    if operation == "save" and (
+        not isinstance(content, str)
+        or not 1 <= len(content) <= 2000
+        or not content.strip()
+        or any((ord(c) < 32 and c not in "\r\n\t") or ord(c) == 127 for c in content)
+        or confirm_clear
+    ):
+        return {"status": "invalid-fact"}
+    if operation == "forget" and (
+        content is not None or expected_digest is None or confirm_clear is not True
+    ):
+        return {"status": "confirmation-required"}
+    store, account = session.store, session.account_id
+    try:
+        with session.lock, store.db(timeout=0.1) as db:
+            db.execute("BEGIN IMMEDIATE")
+            if session._active_session(db) is None or session.busy or session.listening_context is not None:
+                return {"status": "unavailable"}
+            state = db.execute(
+                "SELECT generation,enabled,muted FROM company_state WHERE account_id=?", (account,)
+            ).fetchone()
+            if (state["generation"] if state else 0) != scope or (
+                state and (state["enabled"] or state["muted"])
+            ):
+                return {"status": "unavailable"}
+            if db.execute(
+                "SELECT 1 FROM activity WHERE account_id=? AND event IN ('studio-memory-saved','studio-memory-forgotten') AND json_extract(detail,'$.request')=? LIMIT 1",
+                (account, request),
+            ).fetchone():
+                return {"status": "changed"}
+            row = db.execute(
+                "SELECT name,content,source,updated FROM memories WHERE account_id=? AND name=?",
+                (account, name),
+            ).fetchone()
+            if row is None:
+                if expected_digest is not None or operation == "forget":
+                    return {"status": "changed"}
+            elif (
+                expected_digest is None
+                or not _local_source(row["source"])
+                or blocked(db, account, row["source"])
+                or not hmac.compare_digest(expected_digest, _digest(account, scope, row))
+            ):
+                return {"status": "changed"}
+            now = store.clock()
+            # The current account/route remains admitted; fence only prior
+            # conversation snapshots and their undispatched local reviews.
+            db.execute(
+                "INSERT INTO company_state(account_id,context,enabled,generation,muted,updated) VALUES(?,'personal',0,?,0,?) "
+                "ON CONFLICT(account_id) DO UPDATE SET generation=excluded.generation,updated=excluded.updated",
+                (account, scope + 1, now),
+            )
+            if operation == "save":
+                store.remember(account, name, content, _SOURCE + request, _db=db)
+                status = "saved"
+            else:
+                store.forget(account, name, _db=db)
+                status = "forgotten"
+            db.execute(
+                "INSERT INTO activity(account_id,event,detail,created) VALUES(?,?,?,?)",
+                (account, "studio-memory-" + status, encode({"request": request, "scope": scope + 1}), now),
+            )
+            return {"status": status, "scope": scope + 1}
+    except (sqlite3.Error, ValueError, TypeError, OverflowError, OSError):
+        return {"status": "unavailable"}

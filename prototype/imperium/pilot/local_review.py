@@ -11,19 +11,22 @@ import json
 import secrets
 
 from .google import CAPABILITIES
-from .canvas_provider import CAPABILITIES as CANVAS_CAPABILITIES
-from .google_workspace_provider import CAPABILITIES as WORKSPACE_CAPABILITIES
+from .read_providers import READ_OPERATIONS, read_target
 from .presence import current_db, private_action
 from .privacy import blocked
-from .store import _action_digest, encode
+from .store import Store, _action_digest, encode
 
 
-REVIEW_OPERATIONS = (
-    frozenset(CAPABILITIES)
-    | frozenset(CANVAS_CAPABILITIES)
-    | frozenset(WORKSPACE_CAPABILITIES)
-    | {"reminder.create"}
-)
+REVIEW_OPERATIONS = frozenset(CAPABILITIES) | READ_OPERATIONS | {"reminder.create"}
+
+
+def _read_binding_current(session, args):
+    if read_target(args.get("name")) is None:
+        return True
+    binding = Store.external_read_binding(args)
+    return binding is not None and session.pilot.external_binding_current(
+        session.account_id, args["name"], binding[1]
+    )
 
 
 def _marker(row):
@@ -175,20 +178,7 @@ def _row(session, db, action_id, *, require_turn):
                 session.store.clock(),
                 require_live_turn=require_turn,
             )
-            or (
-                args.get("name") in CANVAS_CAPABILITIES
-                and not session.pilot.canvas_binding_current(session.account_id, args.get("canvas_revision"))
-            )
-            or (
-                args.get("name") in WORKSPACE_CAPABILITIES
-                and (
-                    not isinstance(args.get("external_read"), dict)
-                    or args["external_read"].get("namespace") != "google-workspace-read"
-                    or not session.pilot.external_binding_current(
-                        session.account_id, args["name"], args["external_read"].get("revision")
-                    )
-                )
-            )
+            or not _read_binding_current(session, args)
             or (
                 args.get("name") == "reminder.create"
                 and not getattr(session.pilot, "local_reminders_enabled", False)
@@ -338,8 +328,7 @@ def run_approved(pilot, account_id, action_id):
     """
     if (
         pilot.connector is None
-        and getattr(pilot, "canvas_connector", None) is None
-        and getattr(pilot, "workspace_connector", None) is None
+        and not getattr(pilot, "has_external_read_service", False)
         and not getattr(pilot, "local_reminders_enabled", False)
     ):
         return False

@@ -488,7 +488,14 @@ CANVAS_ASSIGNMENTS = OperationContract.from_capability(
 )
 
 
-def default_catalog(*, canvas_enabled=False, workspace_enabled=False, include_workspace=False):
+def default_catalog(
+    *,
+    canvas_enabled=False,
+    workspace_enabled=False,
+    include_workspace=False,
+    github_enabled=False,
+    include_github=False,
+):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
 
@@ -570,6 +577,70 @@ def default_catalog(*, canvas_enabled=False, workspace_enabled=False, include_wo
                     implementation="pilot" if workspace_enabled is True else "candidate",
                 )
                 for name, app, aliases, fields in contracts
+            ),
+        )
+    if github_enabled is True or include_github is True:
+        from .github_provider import CAPABILITIES as GITHUB_CAPABILITIES
+
+        github = AppContract("github", "github", "GitHub", ("github", "git hub"))
+        github_common = (
+            "account_id",
+            "github_subject",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "repository",
+            "repository_id",
+            "response",
+            "source",
+            "untrusted_content",
+        )
+        item = (
+            *github_common,
+            "number",
+            "item_id",
+            "state",
+            "title",
+            "body",
+            "updated_at",
+            "repository_before",
+            "repository_after",
+        )
+        github_contracts = (
+            (
+                "github.repository.get",
+                (
+                    "repository metadata",
+                    "repo metadata",
+                    "repository details",
+                    "repo details",
+                    "repository information",
+                    "repo information",
+                ),
+                (*github_common, "private", "archived", "default_branch", "description"),
+            ),
+            ("github.issue.get", ("issue",), item),
+            ("github.pull.get", ("pull request", "pr"), (*item, "base_ref", "draft", "merged", "merged_at")),
+        )
+        apps = (*apps, github)
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    github,
+                    GITHUB_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact admitted repository ID, GitHub identity, item number and read-only GET coverage; raw provider text remains untrusted activity data.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if github_enabled is True else "candidate",
+                )
+                for name, aliases, fields in github_contracts
             ),
         )
     return IntegrationCatalog(apps, operations)

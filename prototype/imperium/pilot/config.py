@@ -9,6 +9,7 @@ from . import privacy
 from .contracts import ProviderError
 from .engine import Pilot
 from .reasoning import ChatReasoner, UnconfiguredReasoner
+from .read_providers import GITHUB, WORKSPACE, READ_PROVIDERS
 from .store import Store
 from ..text_channel import TwilioTextAdapter
 
@@ -267,62 +268,80 @@ def build_canvas_services(config, store):
     return manager, connector, capabilities
 
 
-def configured_workspace_capabilities(config):
-    profile = config.get("google_workspace", {})
+def _configured_independent_read_capabilities(config, spec):
+    profile = config.get(spec.config_key, {})
+    error = "invalid-" + spec.error_prefix + "-profile"
     if type(profile) is not dict:
-        raise ValueError("invalid-workspace-profile")
+        raise ValueError(error)
     if profile.get("enabled") is not True:
         return {}
-    from .google_workspace_provider import CAPABILITIES
-
+    capabilities = spec.contract().CAPABILITIES
     operations = profile.get("operations")
     key_name = profile.get("encryption_key_env")
-    other_keys = {config.get(provider, {}).get("encryption_key_env") for provider in ("google", "canvas")}
+    others = ("google", *(provider.config_key for provider in READ_PROVIDERS if provider != spec))
+    other_keys = {config.get(provider, {}).get("encryption_key_env") for provider in others}
     if (
         type(operations) is not list
         or not operations
-        or any(type(name) is not str or name not in CAPABILITIES for name in operations)
+        or any(
+            type(name) is not str or name not in spec.operations or name not in capabilities
+            for name in operations
+        )
         or len(operations) != len(set(operations))
         or type(key_name) is not str
         or not key_name
         or key_name in other_keys
     ):
-        raise ValueError("invalid-workspace-profile")
+        raise ValueError(error)
     if "rbm" in config:
-        raise ValueError("workspace-rbm-profile-not-supported")
-    return {name: CAPABILITIES[name] for name in operations}
+        raise ValueError(spec.error_prefix + "-rbm-profile-not-supported")
+    return {name: capabilities[name] for name in operations}
 
 
-def build_workspace_services(config, store):
-    """Separate protected optional Workspace services; never consent or connect here."""
-    capabilities = configured_workspace_capabilities(config)
+def configured_workspace_capabilities(config):
+    return _configured_independent_read_capabilities(config, WORKSPACE)
+
+
+def configured_github_capabilities(config):
+    return _configured_independent_read_capabilities(config, GITHUB)
+
+
+def _build_independent_read_services(config, store, spec):
+    """Separate optional read services; no provider traffic or consent."""
+    capabilities = _configured_independent_read_capabilities(config, spec)
     if not capabilities:
         return None, None, {}
-    from .google_workspace_connection import WorkspaceConnectionStore
-    from .google_workspace_provider import GoogleWorkspaceConnector
-
     state = Path(config["state_directory"]).resolve()
     if Path(store.path).resolve() != state / "pilot.sqlite3":
-        raise ValueError("workspace-store-mismatch")
-    key = secret(config["google_workspace"], "encryption_key_env")
-    for provider in ("google", "canvas"):
+        raise ValueError(spec.error_prefix + "-store-mismatch")
+    key = secret(config[spec.config_key], "encryption_key_env")
+    for provider in ("google", *(item.config_key for item in READ_PROVIDERS if item != spec)):
         other_env = config.get(provider, {}).get("encryption_key_env")
         if other_env and os.environ.get(other_env) == key:
-            raise ValueError("workspace-key-not-independent")
-    manager = WorkspaceConnectionStore(
-        state / "google-workspace",
+            raise ValueError(spec.error_prefix + "-key-not-independent")
+    manager = spec.connection_store()(
+        state / spec.config_key.replace("_", "-"),
         key,
-        current_epoch=store.workspace_owner_epoch,
+        current_epoch=lambda account: store.read_admission_epoch(spec.namespace, account),
         on_change=store.apply_external_read_connection_change,
         clock=store.clock,
     )
+    connector_class = getattr(spec.contract(), spec.connector)
 
     def connector(account_id, grant):
-        return GoogleWorkspaceConnector(
+        return connector_class(
             account_id, grant.subject, grant.revision, grant.account_epoch, manager.load, clock=store.clock
         )
 
     return manager, connector, capabilities
+
+
+def build_workspace_services(config, store):
+    return _build_independent_read_services(config, store, WORKSPACE)
+
+
+def build_github_services(config, store):
+    return _build_independent_read_services(config, store, GITHUB)
 
 
 def build(config, *, with_reasoning=True, rbm_role=None):
@@ -390,6 +409,9 @@ def build(config, *, with_reasoning=True, rbm_role=None):
     workspace_manager, workspace_connector, workspace_capabilities = (
         build_workspace_services(config, store) if rbm_role != "ingress" else (None, None, {})
     )
+    github_manager, github_connector, github_capabilities = (
+        build_github_services(config, store) if rbm_role != "ingress" else (None, None, {})
+    )
 
     return Pilot(
         store,
@@ -399,9 +421,14 @@ def build(config, *, with_reasoning=True, rbm_role=None):
             config,
             local_token_store=token_store,
             canvas_manager=canvas_manager,
-            external_read_managers={"google-workspace-read": workspace_manager}
-            if workspace_manager is not None
-            else {},
+            external_read_managers={
+                namespace: manager
+                for namespace, manager in (
+                    (WORKSPACE.namespace, workspace_manager),
+                    (GITHUB.namespace, github_manager),
+                )
+                if manager is not None
+            },
         ),
         connector=connector,
         capabilities=capabilities,
@@ -416,6 +443,9 @@ def build(config, *, with_reasoning=True, rbm_role=None):
         workspace_manager=workspace_manager,
         workspace_connector=workspace_connector,
         workspace_capabilities=workspace_capabilities,
+        github_manager=github_manager,
+        github_connector=github_connector,
+        github_capabilities=github_capabilities,
     )
 
 

@@ -41,6 +41,9 @@ _REVIEW_FIELDS = {
     "drive.search": {"name_prefix": "Literal file name prefix", "max_results": "Maximum results"},
     "drive.metadata.get": {"file_id": "Drive file ID"},
     "docs.read": {"document_id": "Docs document ID"},
+    "github.repository.get": {"repository": "GitHub repository"},
+    "github.issue.get": {"repository": "GitHub repository", "number": "Issue number"},
+    "github.pull.get": {"repository": "GitHub repository", "number": "Pull request number"},
 }
 
 
@@ -635,6 +638,10 @@ def render_receipt(
         from .google_workspace_provider import render_workspace_receipt
 
         return render_workspace_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability in {"github.repository.get", "github.issue.get", "github.pull.get"}:
+        from .github_provider import render_github_receipt
+
+        return render_github_receipt(capability, args, evidence, profile=profile) or fallback
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)

@@ -38,6 +38,7 @@ from .profiles import (
     render_event,
 )
 from .receipts import render_receipt
+from .read_providers import BY_NAMESPACE, BY_PROVIDER, READ_PROVIDERS, read_target
 from . import contacts, leads, privacy, public_briefing, revisions
 from .work_status import CAPABILITIES as INTERNAL_READ_CAPABILITIES
 from .work_status import (
@@ -140,6 +141,9 @@ class Pilot:
         workspace_manager=None,
         workspace_connector=None,
         workspace_capabilities=None,
+        github_manager=None,
+        github_connector=None,
+        github_capabilities=None,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
         self.connector = connector
@@ -148,34 +152,24 @@ class Pilot:
         self.local_reminders_enabled = False
         self.workspace_manager, self.workspace_connector = workspace_manager, workspace_connector
         self.workspace_capabilities = dict(workspace_capabilities or {})
-        if self.workspace_capabilities:
-            from .google_workspace_provider import CAPABILITIES as WORKSPACE_CAPABILITIES
-
-            if (
-                workspace_manager is None
-                or workspace_connector is None
-                or any(
-                    name not in WORKSPACE_CAPABILITIES or contract != WORKSPACE_CAPABILITIES[name]
-                    for name, contract in self.workspace_capabilities.items()
-                )
-            ):
-                raise ValueError("invalid-workspace-profile")
-        if self.canvas_capabilities:
-            from .canvas_provider import CAPABILITIES as CANVAS_CAPABILITIES
-
-            if (
-                canvas_manager is None
-                or canvas_connector is None
-                or any(
-                    name not in CANVAS_CAPABILITIES or contract != CANVAS_CAPABILITIES[name]
-                    for name, contract in self.canvas_capabilities.items()
-                )
-            ):
-                raise ValueError("invalid-canvas-profile")
+        self.github_manager, self.github_connector = github_manager, github_connector
+        self.github_capabilities = dict(github_capabilities or {})
+        for spec in READ_PROVIDERS:
+            _, manager, factory, offered, _ = self._external_profile(spec.namespace)
+            if offered:
+                known = spec.contract().CAPABILITIES
+                if (
+                    manager is None
+                    or factory is None
+                    or any(
+                        name not in spec.operations or known.get(name) != contract
+                        for name, contract in offered.items()
+                    )
+                ):
+                    raise ValueError("invalid-" + spec.error_prefix + "-profile")
         self.capabilities = (
             dict(capabilities or {})
-            | self.canvas_capabilities
-            | self.workspace_capabilities
+            | self.external_capabilities
             | LOCAL_CAPABILITIES
             | INTERNAL_READ_CAPABILITIES
         )
@@ -207,11 +201,7 @@ class Pilot:
     def model_capabilities(self, account_id):
         # The established Google and ordinary chat prompt never expands to the
         # entire external catalog. Canvas gets an explicit scoped turn below.
-        capabilities = {
-            key: val
-            for key, val in self.capabilities.items()
-            if not key.startswith(("canvas.", "drive.", "docs."))
-        }
+        capabilities = {key: val for key, val in self.capabilities.items() if read_target(key) is None}
         if self.local_token_store is not None and (
             self.store.google_connection_change(account_id) is not None
             or not self.local_token_store.status(account_id).get("connected")
@@ -240,11 +230,7 @@ class Pilot:
         if self.stable_model_catalog:
             # Match the managed startup prefix, including when an account disconnects.
             context["catalog_capabilities"] = model_capabilities(
-                {
-                    key: val
-                    for key, val in self.capabilities.items()
-                    if not key.startswith(("canvas.", "drive.", "docs."))
-                }
+                {key: val for key, val in self.capabilities.items() if read_target(key) is None}
             )
         elif revision:
             context["catalog_capabilities"] = model_capabilities(connected)
@@ -255,23 +241,37 @@ class Pilot:
         return context
 
     def _external_profile(self, operation):
-        if isinstance(operation, str) and (operation == "canvas" or operation.startswith("canvas.")):
-            return "canvas", self.canvas_manager, self.canvas_connector, self.canvas_capabilities, "canvas"
-        if isinstance(operation, str) and (
-            operation == "google-workspace-read" or operation.startswith(("drive.", "docs."))
-        ):
-            return (
-                "google-workspace-read",
-                self.workspace_manager,
-                self.workspace_connector,
-                self.workspace_capabilities,
-                "google-workspace",
-            )
-        return None
+        spec = read_target(operation)
+        if spec is None:
+            return None
+        return (
+            spec.namespace,
+            getattr(self, spec.runtime + "_manager"),
+            getattr(self, spec.runtime + "_connector"),
+            getattr(self, spec.runtime + "_capabilities"),
+            spec.provider,
+        )
+
+    @property
+    def external_capabilities(self):
+        return {
+            name: contract
+            for spec in READ_PROVIDERS
+            for name, contract in getattr(self, spec.runtime + "_capabilities").items()
+        }
+
+    @property
+    def has_external_read_service(self):
+        return any(getattr(self, spec.runtime + "_connector") is not None for spec in READ_PROVIDERS)
 
     @property
     def external_read_managers(self):
-        return {"google-workspace-read": self.workspace_manager} if self.workspace_manager is not None else {}
+        return {
+            spec.namespace: manager
+            for spec in READ_PROVIDERS
+            if spec.namespace != "canvas"
+            if (manager := getattr(self, spec.runtime + "_manager")) is not None
+        }
 
     def sync_canvas_connection(self, account_id):
         # Compatibility name retained by existing voice/Studio callers.
@@ -279,10 +279,8 @@ class Pilot:
 
     def sync_external_read_connections(self, account_id):
         self.store.retire_invalid_read_connections(account_id)
-        for namespace, manager in (
-            ("canvas", self.canvas_manager),
-            ("google-workspace-read", self.workspace_manager),
-        ):
+        for spec in READ_PROVIDERS:
+            namespace, manager = spec.namespace, getattr(self, spec.runtime + "_manager")
             if manager is None:
                 continue
             status = manager.status(account_id)
@@ -302,33 +300,31 @@ class Pilot:
 
     def external_selection(self, account, text):
         """Bound external schemas only on explicitly matched provider turns."""
-        capabilities = self.canvas_capabilities | self.workspace_capabilities
+        capabilities = self.external_capabilities
         if not capabilities or account.get("sms_provider") == "local":
             return None
         from .integration_catalog import AccountAccess, SelectionContext, default_catalog
 
         owner_id = account["id"]
         bindings = []
-        for namespace in ("canvas", "google-workspace-read"):
+        enabled = []
+        for spec in READ_PROVIDERS:
+            namespace = spec.namespace
             _, manager, _, offered, provider = self._external_profile(namespace)
             if not offered or manager is None:
                 continue
+            enabled.append(spec)
             status = manager.status(owner_id)
             if status.get("connected") is True and self.store.read_connection_current(
                 namespace, owner_id, status.get("revision"), status.get("epoch")
             ):
-                label, aliases = (
-                    ("Connected Canvas account", ("school canvas account",))
-                    if namespace == "canvas"
-                    else ("Connected Workspace account", ("workspace account",))
-                )
                 bindings.append(
                     AccountAccess(
                         owner_id,
                         provider,
                         owner_id,
-                        label,
-                        aliases,
+                        spec.account_label,
+                        spec.account_aliases,
                         frozenset(status.get("scopes", [])),
                         frozenset(offered),
                         True,
@@ -337,17 +333,17 @@ class Pilot:
                 )
         scope = SelectionContext(owner_id, tuple(bindings), frozenset(capabilities))
         route_text = re.sub(r'"(?:[^"\\]|\\.)*"', " ", text) if self.workspace_capabilities else text
+        if self.github_capabilities:
+            from .github_plan import mask_repository_literals
+
+            route_text = mask_repository_literals(route_text)
         selection = default_catalog(
-            canvas_enabled=bool(self.canvas_capabilities), workspace_enabled=bool(self.workspace_capabilities)
+            canvas_enabled=bool(self.canvas_capabilities),
+            workspace_enabled=bool(self.workspace_capabilities),
+            github_enabled=bool(self.github_capabilities),
         ).select(route_text, scope)
-        apps = set()
-        labels = set()
-        if self.canvas_capabilities:
-            apps.add("canvas")
-            labels.add("Canvas LMS")
-        if self.workspace_capabilities:
-            apps.update({"drive", "docs"})
-            labels.update({"Google Drive", "Google Docs"})
+        apps = {app for spec in enabled for app, _ in spec.apps}
+        labels = {label for spec in enabled for _, label in spec.apps}
         return selection if selection.app_id in apps or labels.intersection(selection.choices) else None
 
     def canvas_selection(self, account, text):
@@ -388,14 +384,23 @@ class Pilot:
         if selection.operation.provider == "canvas":
             return {"canvas_revision": selection.connection_revision}
         return {
-            "external_read": {"namespace": "google-workspace-read", "revision": selection.connection_revision}
+            "external_read": {
+                "namespace": BY_PROVIDER[selection.operation.provider].namespace,
+                "revision": selection.connection_revision,
+            }
         }
 
     def external_selection_reply(self, selection):
         if selection.app_id == "canvas" or "Canvas LMS" in selection.choices:
             return self.canvas_selection_reply(selection)
         if selection.reason == "multiple-apps":
-            return "Which app should I check first: Drive, Docs, or the other app you mentioned?"
+            return "Which app should I check first: " + ", ".join(selection.choices) + "?"
+        if selection.app_id == "github":
+            if selection.status == "clarify":
+                return (
+                    "Should I check GitHub repository metadata, one exact issue, or one exact pull request?"
+                )
+            return "That GitHub read isn't available for this connected account. Review the separate GitHub read authorization and permissions."
         if selection.status == "clarify":
             return "Should I find Drive file names, check one exact file's metadata, or read an exact Google Docs document?"
         return "That Google Workspace read isn't available for this connected account. Review the separate Workspace connection and permissions."
@@ -447,6 +452,22 @@ class Pilot:
 
     def external_input_question(self, selection, text):
         name = selection.operation.name
+        if selection.operation.provider == "github":
+            from .github_plan import exact_arguments, matches_admitted_repository
+
+            args = exact_arguments(text, name)
+            if args is None:
+                return self.external_details_reply(selection)
+            try:
+                grant = self.github_manager.load(selection.account_ref)
+            except ProviderError:
+                grant = None
+            if (
+                grant is None
+                or grant.revision != selection.connection_revision
+                or not matches_admitted_repository(grant, args["repository"])
+            ):
+                return "That exact repository isn't available under your saved GitHub read authorization."
         if name == "canvas.assignments.list" and len(self.canvas_course_ids(text)) != 1:
             return "Which Canvas course ID should I use? I can list your courses first."
         if name == "drive.search" and (
@@ -463,14 +484,45 @@ class Pilot:
             )
         return None
 
+    @staticmethod
+    def external_details_reply(selection):
+        provider = selection.operation.provider
+        if provider == "canvas":
+            return "Please confirm the exact Canvas course ID before I check assignments."
+        if provider == "github":
+            return (
+                "Please confirm one exact GitHub repository as OWNER/REPO and the issue or pull request number."
+                if selection.operation.name != "github.repository.get"
+                else "Please confirm one exact GitHub repository as OWNER/REPO."
+            )
+        return "Please confirm the exact file, document ID or quoted search prefix before I check Workspace."
+
     def check_external_action(self, selection, account_id, text, action):
         if selection.operation.provider == "canvas":
             return self.check_canvas_action(selection, account_id, text, action)
+        spec = BY_PROVIDER[selection.operation.provider]
+        invalid = spec.error_prefix + "-proposal-unverified"
         if not isinstance(action, dict) or set(action) != {"name", "arguments"}:
-            raise ProviderError("workspace-proposal-unverified")
+            raise ProviderError(invalid)
         name, args = action["name"], action["arguments"]
         if not selection.matches_operation(name, account_id, selection.connection_revision):
-            raise ProviderError("workspace-proposal-unverified")
+            raise ProviderError(invalid)
+        if spec.provider == "github":
+            from .github_plan import exact_arguments, matches_admitted_repository
+            from .github_provider import repository_name
+
+            validate_arguments(self.github_capabilities[name]["parameters"], args)
+            owner_args = exact_arguments(text, name)
+            canonical = args | {"repository": repository_name(args["repository"], argument=True)}
+            grant = self.github_manager.load(account_id)
+            if (
+                owner_args != canonical
+                or grant is None
+                or grant.revision != selection.connection_revision
+                or not matches_admitted_repository(grant, canonical["repository"])
+            ):
+                raise ProviderError("github-owner-details-unconfirmed")
+            return name, canonical
         validate_arguments(self.workspace_capabilities[name]["parameters"], args)
         if name == "drive.search":
             prefixes, limits = self.workspace_search_prefixes(text), self.workspace_limits(text)
@@ -830,15 +882,23 @@ class Pilot:
             )
         remember = re.fullmatch(r"(?is)remember\s+([^:]{1,80}):\s*(.{1,2000})", text)
         if remember:
-            self.store.remember(
-                account_id, remember[1].strip(), remember[2].strip(), task["args"]["event_id"]
-            )
+            with self.store.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                if not self.store.current(task, _db=db):
+                    return
+                self.store.remember(
+                    account_id, remember[1].strip(), remember[2].strip(), task["args"]["event_id"], _db=db
+                )
             return self._reply(
                 task,
                 "Remembered. You can correct it with Remember using the same name, or remove it with Forget name.",
             )
         if text.lower().startswith("forget "):
-            self.store.forget(account_id, text[7:].strip())
+            with self.store.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                if not self.store.current(task, _db=db):
+                    return
+                self.store.forget(account_id, text[7:].strip(), _db=db)
             return self._reply(
                 task,
                 "Removed that memory and cleared the conversation context. Retained audit records and backups follow their retention policy.",
@@ -1122,7 +1182,7 @@ class Pilot:
             question = record_calendar_question(self.store, account, task["args"]["event_id"], action, error)
             return self._reply(task, question or clarification(error, preferences=account["preferences"]))
         name, args = action["name"], action["arguments"]
-        if name.startswith(("canvas.", "drive.", "docs.")):
+        if read_target(name) is not None:
             raise ProviderError("external-read-scope-not-selected")
         if name not in self.capabilities:
             raise ProviderError("unknown-capability")
@@ -1204,8 +1264,8 @@ class Pilot:
         if question := self.external_input_question(selection, text):
             return self._reply(task, question)
         operation = selection.operation.name
-        canvas = selection.operation.provider == "canvas"
-        error_code = "canvas-connection-changed" if canvas else "workspace-connection-changed"
+        spec = BY_PROVIDER[selection.operation.provider]
+        error_code = spec.error_prefix + "-connection-changed"
         from .model_readiness import available
 
         if not available(self.reasoner):
@@ -1240,22 +1300,20 @@ class Pilot:
         if action is None:
             return self._reply(
                 task,
-                "I couldn't prepare the exact Canvas read. Please confirm the course or ask me to list your courses."
-                if canvas
-                else "I couldn't prepare the exact Workspace read. Please confirm the file or literal search prefix.",
+                "I couldn't prepare the exact "
+                + spec.label
+                + " read. "
+                + self.external_details_reply(selection),
             )
         try:
             name, args = self.check_external_action(selection, account_id, text, action)
         except ProviderError as error:
-            if error.code == "canvas-course-id-unconfirmed":
-                return self._reply(
-                    task, "Please confirm the exact Canvas course ID before I check assignments."
-                )
-            if error.code == "workspace-owner-details-unconfirmed":
-                return self._reply(
-                    task,
-                    "Please confirm the exact file, document ID or quoted search prefix before I check Workspace.",
-                )
+            if error.code in {
+                "canvas-course-id-unconfirmed",
+                "workspace-owner-details-unconfirmed",
+                "github-owner-details-unconfirmed",
+            }:
+                return self._reply(task, self.external_details_reply(selection))
             raise
         if not self.store.propose(
             task,
@@ -1279,7 +1337,7 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
-        if args.get("name", "").startswith(("canvas.", "drive.", "docs.")):
+        if read_target(args.get("name")) is not None:
             external = self.store.external_read_binding(args)
             if external is None or not self.external_binding_current(
                 task["account_id"], args["name"], external[1]
@@ -1324,7 +1382,7 @@ class Pilot:
         validate_mail_destination(name, args)
         if name in LOCAL_CAPABILITIES:
             return self._local_action(task, name, args)
-        if name.startswith(("canvas.", "drive.", "docs.")):
+        if read_target(name) is not None:
             return self._external_action(task, name, args)
         if self.connector is None:
             raise ProviderError("connection-not-configured")
@@ -1380,8 +1438,9 @@ class Pilot:
             raise ProviderError("external-read-binding-invalid")
         namespace, manager, factory, capabilities, provider = profile
         revision = binding[1]
+        spec = BY_NAMESPACE[namespace]
         canvas = namespace == "canvas"
-        prefix = "canvas" if canvas else "workspace"
+        prefix = spec.error_prefix
         grant = manager.load(account_id) if manager is not None else None
         grant_epoch = getattr(grant, "epoch", None) if canvas else getattr(grant, "account_epoch", None)
         if (
@@ -1394,15 +1453,7 @@ class Pilot:
             raise ProviderError(prefix + "-connection-changed")
         started = time.monotonic()
         connector = factory(account_id, grant)
-        connector_type: type
-        if canvas:
-            from .canvas_provider import CanvasConnector
-
-            connector_type = CanvasConnector
-        else:
-            from .google_workspace_provider import GoogleWorkspaceConnector
-
-            connector_type = GoogleWorkspaceConnector
+        connector_type = getattr(spec.contract(), spec.connector)
         if not isinstance(connector, connector_type):
             raise ProviderError(prefix + "-connector-not-configured")
         try:
@@ -1429,7 +1480,15 @@ class Pilot:
                 and evidence.data.get("canvas_user_id") == grant.canvas_user_id
             )
         else:
-            matching = evidence.data.get("google_subject") == grant.subject
+            matching = evidence.data.get(spec.subject_key) == grant.subject
+            if matching and provider == "github":
+                from .github_provider import repository_name
+
+                selected = repository_name(args["repository"], argument=True)
+                matching = evidence.data.get("repository") == selected and any(
+                    item.full_name == selected and item.repository_id == evidence.data.get("repository_id")
+                    for item in grant.repositories
+                )
         if not matching:
             raise ProviderError(prefix + "-result-unverified")
         # The provider authenticates its own admission; only this host knows

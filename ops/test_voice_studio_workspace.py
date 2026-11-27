@@ -104,6 +104,12 @@ def run(chrome, output):
                             "document.querySelector('.task-detail .activity-receipt')?.textContent.includes('Owner brief')"
                         )
                     )
+                    assert js(
+                        "document.querySelector('.task-detail .source-preview h3')?.textContent==='Owner brief'"
+                    )
+                    assert js(
+                        "document.querySelector('.task-detail .source-body')?.textContent.includes('injected-fixture')&&!document.getElementById('injected-fixture')"
+                    )
                     js("document.querySelector('.task-detail details').open=true")
                     assert js(
                         "document.querySelector('.task-detail pre').textContent.includes('injected-fixture')&&!document.getElementById('injected-fixture')"

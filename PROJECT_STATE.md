@@ -1,5 +1,52 @@
 # VANCE project state
 
+## Third read provider and exact offline saved-fact management
+
+- GitHub now joins Canvas and Workspace via shared closed read-provider
+  registry, separate protected grant/admission, exact OWNER/REPO and issue
+  or PR number, stable numeric identity/repository pin and reviewed GET-only
+  executor. Signed SMS fixture and actual Chrome: three saved authorizations,
+  unadmitted repo denied without model/HTTP, exact issue review, five real
+  loopback GETs (identity, repo, issue, repo, identity), natural verified
+  receipt and literal title/body only in activity. Revoke purges GitHub
+  result and ends session; same peer admissions survive and fresh Canvas
+  GET after rejoin. Repo metadata/PR path, expiry, stale mirror and late
+  body/replay tests. No live token or GitHub account/permission setup;
+  public GETs cannot prove live token scope. No repository code or writes.
+- Human-readable saved source views for GitHub issue/PR/repo, Drive metadata
+  and Docs first-tab text; all literal DOM text, no markup/links activated,
+  exact structured technical receipt remains. Actual GitHub and Docs Chrome
+  source preview and revoke; no raw body in model context.
+- Normal owner Studio saved facts now supports exact Add/Edit/Forget locally,
+  without handset. CAS binds current account/context/record digest/request;
+  stale overwrite refused, old queued signed memory tasks fenced by new
+  conversation scope. Save preserves stored history; Forget explicitly
+  confirms existing account-wide conversation-copy cleanup (including
+  Company history), other facts and external/audit/backups separate, ends
+  session. Real Chrome edit/add/stale overwrite/cancel Forget/confirm/rejoin;
+  two saved events, one forget, no external action or old conversation text,
+  other fact retained. Nine focused tests. Desktop conversation sticky
+  while browsing settings, mobile form 390px no overflow. No owner data.
+- GitHub provider 43 related tests, integrated host suite 133 pass, targeted
+  migrations/owner launcher keys/reply guard and type tests, browser evidence
+  `.vance/studio-github-browser-final/report.json`,
+  `.vance/studio-memory-edit-browser-final/report.json`.
+  [GitHub record](docs/github-portable-read.md),
+  [local memory record](docs/studio-memory-and-admissions.md).
+- Frozen package: 192 runtime paths matched archived sources exactly;
+  152 targeted packaged tests passed (98.590s), with previous 133
+  integrated source suite and actual browser proofs. All root memory, UI
+  and provider static checks passed. No real owner facts or grant changed.
+- Live Bandwidth case read is still gated: browser access host unavailable;
+  last Google support-thread recheck required reconnect. No new reply
+  evidence or repeated SMS. Compact no-tool/local prompt v1 failed raw
+  completion and local planning holdouts despite some speed gains; do not
+  ship; narrower clock-only comparison isolated and unpromoted. $0.
+- Next: safe offline normal context with existing connected grants but no
+  provider credentials, scoped truthful briefing schedule status, explicit
+  warm local model across bounded private joins, then more real integrations
+  and live owner/participant/Hume/native messaging evidence when available.
+
 ## Independent read grants, private saved facts, and longer-thought capture
 
 - Canvas and Workspace now have distinct monotonic provider admission

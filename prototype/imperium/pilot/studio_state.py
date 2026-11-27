@@ -10,6 +10,7 @@ from .contracts import ProviderError
 from .presence import current_db
 from .privacy import blocked
 from .profiles import effective_profile, validate_communication
+from .read_providers import WORKSPACE, GITHUB, read_target
 from .store import utc
 
 PROTOCOL = "vance-studio-v1"
@@ -55,17 +56,17 @@ def _canvas_connection(session):
     return {"state": "disconnected", "reason": "No usable saved Canvas read authorization."}
 
 
-def _workspace_connection(session):
-    manager = getattr(session.pilot, "workspace_manager", None)
+def _independent_connection(session, spec):
+    manager = getattr(session.pilot, spec.runtime + "_manager", None)
     if manager is None or session.crew_profile:
         return None
-    capabilities = getattr(session.pilot, "workspace_capabilities", {})
+    capabilities = getattr(session.pilot, spec.runtime + "_capabilities", {})
     try:
         status = manager.status(session.account_id)
     except (ProviderError, OSError, sqlite3.Error):
         status = {"connected": False}
     connected = status.get("connected") is True and session.store.read_connection_current(
-        "google-workspace-read", session.account_id, status.get("revision"), status.get("epoch")
+        spec.namespace, session.account_id, status.get("revision"), status.get("epoch")
     )
     scopes = set(status.get("scopes", [])) if connected else set()
     operations = sorted(
@@ -75,17 +76,21 @@ def _workspace_connection(session):
     )
     apps = {
         app: ("connected" if any(name.startswith(app + ".") for name in operations) else "disconnected")
-        for app in ("drive", "docs")
+        for app, _ in spec.apps
         if any(name.startswith(app + ".") for name in capabilities)
     }
     return {
         "state": "connected" if operations else "disconnected",
-        "reason": "Saved Workspace read authorization; provider reachability was not checked."
+        "reason": f"Saved {spec.label} read authorization; provider reachability was not checked."
         if operations
-        else "No usable saved Workspace read authorization.",
+        else f"No usable saved {spec.label} read authorization.",
         "apps": apps,
         "operations": operations,
     }
+
+
+def _workspace_connection(session):
+    return _independent_connection(session, WORKSPACE)
 
 
 def _context_generation(db, account_id):
@@ -160,20 +165,21 @@ def snapshot(session, *, external_execution=False):
         connection_info = _connection(session, account, publication)
         canvas_info = _canvas_connection(session)
         workspace_info = _workspace_connection(session)
+        github_info = _independent_connection(session, GITHUB)
+        read_statuses = {
+            "canvas": canvas_info,
+            WORKSPACE.namespace: workspace_info,
+            GITHUB.namespace: github_info,
+        }
         for task in tasks:
             operation = task["operation"]
-            provider_info = (
-                canvas_info
-                if operation.startswith("canvas.")
-                else workspace_info
-                if operation.startswith(("drive.", "docs."))
-                else connection_info
-            )
+            read_spec = read_target(operation)
+            provider_info = read_statuses.get(read_spec.namespace) if read_spec else connection_info
             if (
                 operation == "reminder.create"
                 or provider_info is None
                 or provider_info["state"] != "connected"
-                or (provider_info is workspace_info and operation not in workspace_info["operations"])
+                or ("operations" in provider_info and operation not in provider_info["operations"])
             ):
                 task["details_available"] = False
         # A local owner lab may read an existing route mapping, but no handset
@@ -191,6 +197,7 @@ def snapshot(session, *, external_execution=False):
             "google": connection_info,
             **({"canvas": canvas_info} if canvas_info is not None else {}),
             **({"workspace": workspace_info} if workspace_info is not None else {}),
+            **({"github": github_info} if github_info is not None else {}),
             "channel": {
                 "kind": kind,
                 "bound": bool(account["provisioned"]) and not session.crew_profile,
@@ -202,8 +209,9 @@ def snapshot(session, *, external_execution=False):
                 and not session.crew_profile
                 and (
                     connection_info["state"] == "connected"
-                    or (canvas_info is not None and canvas_info["state"] == "connected")
-                    or (workspace_info is not None and workspace_info["state"] == "connected")
+                    or any(
+                        info is not None and info["state"] == "connected" for info in read_statuses.values()
+                    )
                 )
             ),
         }

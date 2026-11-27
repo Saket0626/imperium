@@ -1048,11 +1048,7 @@ class BrowserVoiceLab:
         # ordinary private/no-provider voice harness into a provider worker.
         self.external_reviews = bool(
             local_reviews
-            and (
-                pilot.connector is not None
-                or getattr(pilot, "canvas_connector", None) is not None
-                or getattr(pilot, "workspace_connector", None) is not None
-            )
+            and (pilot.connector is not None or getattr(pilot, "has_external_read_service", False))
         )
         self.local_reminders = bool(
             local_reviews
@@ -2297,6 +2293,7 @@ class BrowserVoiceLab:
                             "local_review": session.local_review_enabled,
                             "local_reminders": session.local_reminders_enabled,
                             "studio_memory": True,
+                            "studio_memory_edit": not session.crew_profile,
                         }
                         if studio
                         else {}
@@ -2502,6 +2499,65 @@ class BrowserVoiceLab:
                     send(
                         {"type": kind, "scope": scope, "offset": offset, "request": request_id, "page": page}
                     )
+                elif kind == "studio-memory-mutate" and studio and not session.crew_profile:
+                    request_id, scope = value.get("request"), value.get("scope")
+                    if (
+                        set(value)
+                        != {
+                            "type",
+                            "scope",
+                            "operation",
+                            "name",
+                            "content",
+                            "digest",
+                            "request",
+                            "confirm_clear",
+                        }
+                        or not isinstance(request_id, str)
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                    ):
+                        continue
+                    with work_lock:
+                        result = {"status": "unavailable"}
+                        if (
+                            memory_scope == scope
+                            and pending_text is None
+                            and not listening
+                            and finishing_capture is None
+                        ):
+                            result = studio_memory.mutate(
+                                session,
+                                scope=scope,
+                                operation=value["operation"],
+                                name=value["name"],
+                                content=value["content"],
+                                expected_digest=value["digest"],
+                                request=request_id,
+                                confirm_clear=value["confirm_clear"],
+                            )
+                        changed_memory = result["status"] in {"saved", "forgotten"}
+                        if changed_memory:
+                            memory_scope = None
+                            foreground_work = None
+                            if result["status"] == "saved":
+                                # Retire only conversational media. External work
+                                # retains its actual dispatch/receipt state.
+                                session.interrupt()
+                    send(
+                        {
+                            "type": "studio-memory-result",
+                            "scope": scope,
+                            "request": request_id,
+                            "status": result["status"],
+                            "new_scope": result.get("scope"),
+                        }
+                    )
+                    if changed_memory and result["status"] == "saved":
+                        abandon()
+                        echo_reply = None
+                        publish_context_changed(session)
                 elif kind == "studio-reminder-list" and studio and session.local_reminders_enabled:
                     scope, offset = value.get("scope"), value.get("offset")
                     if (

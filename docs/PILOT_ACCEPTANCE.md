@@ -48,6 +48,13 @@ generic local cue without Studio or a provider worker; no physical delivery.
 [Endpoint evidence](asr-endpoint-quality.md) measures fewer premature cutoffs
 with actual local Vosk and 8 muted browser sessions; not a live owner call
 or participant comfort proof. No live gates are closed by these fixtures.
+The [GitHub integration](github-portable-read.md) verifies a third separately
+admitted fixture read provider with exact repository/item review, inert
+source-text activity, and revoke/peer recovery. The local saved-fact manager
+now supports explicit normal Add/Edit/Forget without a messaging transport;
+CAS, old conversation fencing, explicit destructive confirmation and fresh
+browser rejoin were tested with a disposable account. No live credentials,
+external work, handset reply or heard voice proof was added.
 [Google connector evidence](google-live-evidence.md),
 [native messaging](messaging-channels.md),
 [single-chat Mac preflight](messaging-channels.md#check-one-private-mac-imessage-route-before-enabling-a-relay),

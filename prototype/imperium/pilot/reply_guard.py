@@ -49,8 +49,13 @@ _SOURCE_RESULT = re.compile(
     re.IGNORECASE,
 )
 _EXTERNAL_SOURCE_RESULT = re.compile(
-    r"\b(?:your\s+(?:canvas|google drive|drive|google docs)|(?:canvas|google drive|google docs)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check)\b)"
+    r"\b(?:your\s+(?:canvas|google drive|drive|google docs|github)|(?:canvas|google drive|google docs|github)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check|issue|repository|repo|pull request|pr)\b)"
     r"[^.!?\n]{0,65}\b(?:found|showed|shows|returned|confirmed|reported|contains|has|lists|says)\b",
+    re.IGNORECASE,
+)
+_GITHUB_STATE_RESULT = re.compile(
+    r"\b(?:github\s+)?(?:issue|pull request|pr)\s*#\s*[1-9][0-9]*\s+(?:is|was|has been)\s+(?:open|closed|merged|archived)\b"
+    r"|\b(?:your\s+github\s+(?:repository|repo)|github\s+(?:repository|repo)\s+[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s+(?:is|was)\s+(?:archived|private|public)\b",
     re.IGNORECASE,
 )
 _CONTACT_RESULT = re.compile(
@@ -92,7 +97,7 @@ _CONTEXTUAL = re.compile(
     r"\b(?:create|draft|prepare|change|move|check|verify|update|search|look up|save|remember)$", re.IGNORECASE
 )
 _WORK_OBJECT = re.compile(
-    r"\b(?:calendar|events?|appointments?|emails?|messages?|contacts?|files?|preferences?|memory|inbox|flights?|hotels?|bookings?|bills?|payments?|orders?|courses?|assignments?|documents?|canvas|drive|reminders?)\b",
+    r"\b(?:calendar|events?|appointments?|emails?|messages?|contacts?|files?|preferences?|memory|inbox|flights?|hotels?|bookings?|bills?|payments?|orders?|courses?|assignments?|documents?|canvas|drive|github|repositories|repository|issues?|pull requests?|reminders?)\b",
     re.IGNORECASE,
 )
 
@@ -165,6 +170,7 @@ def present(reply, preferences, *, channel, user_text, company=False):
                 ("delivery", _INBOX),
                 ("source-result", _SOURCE_RESULT),
                 ("source-result", _EXTERNAL_SOURCE_RESULT),
+                ("source-result", _GITHUB_STATE_RESULT),
             )
             if pattern.search(normalized)
         ),

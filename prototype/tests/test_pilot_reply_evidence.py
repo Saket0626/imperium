@@ -239,6 +239,9 @@ class ReplyEvidenceTests(unittest.TestCase):
             "Your Canvas shows three assignments due tomorrow.",
             "Your Google Drive contains the document.",
             "Google Docs read returned the first chapter.",
+            "Your GitHub repository contains three open issues.",
+            "GitHub pull request #42 is merged.",
+            "Your GitHub repository is private.",
         ):
             with self.subTest(sentence=sentence):
                 for channel in ("sms", "voice"):

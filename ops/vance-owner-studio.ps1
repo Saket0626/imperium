@@ -46,7 +46,14 @@ try {
     $vanceGoogleConfigured = -not $Offline -and $vanceConfig['google'] -is [Collections.IDictionary] -and $vanceConfig['google'].Count -gt 0
     $vanceCanvasConfigured = -not $Offline -and $vanceConfig['canvas'] -is [Collections.IDictionary] -and $vanceConfig['canvas']['enabled'] -eq $true
     $vanceWorkspaceConfigured = -not $Offline -and $vanceConfig['google_workspace'] -is [Collections.IDictionary] -and $vanceConfig['google_workspace']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured) { throw 'Owner provider configuration required' }
+    $vanceGitHubConfigured = -not $Offline -and $vanceConfig['github'] -is [Collections.IDictionary] -and $vanceConfig['github']['enabled'] -eq $true
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceGitHubConfigured) {
+        $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']
+        if ($vanceGitHubEnv -cnotmatch '^VANCE_GITHUB_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid GitHub key reference' }
+        $vanceFailure = 'existing-protected-github-key-unavailable'
+        if ([Environment]::GetEnvironmentVariable($vanceGitHubEnv,'Process') -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing GitHub key required' }
+    }
     if ($vanceWorkspaceConfigured) {
         $vanceWorkspaceEnv = $vanceConfig['google_workspace']['encryption_key_env']
         if ($vanceWorkspaceEnv -cnotmatch '^VANCE_WORKSPACE_[A-Z0-9_]*(?:ENCRYPTION_KEY|KEY)$') { throw 'Invalid Workspace key reference' }

@@ -1,5 +1,13 @@
 # Expanding the VANCE integration catalog
 
+November 26 continuation: [GitHub](github-portable-read.md) is the third
+independently admitted read provider, with repository metadata, exact issue
+and PR reads through the same shared executor and read-only activity. A
+real disposable browser path verified three simultaneous grant labels,
+denied an unadmitted repository, read an exact reviewed issue, and purged
+the result on revoke while a peer remained usable. No live GitHub token or
+account is connected. Catalog coverage still does not mean live support.
+
 ## Simultaneous independent grants (November 26)
 
 The transitional one-provider-at-a-time limitation described below is

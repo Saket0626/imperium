@@ -205,6 +205,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .room-nav { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; flex: 0 0 auto; }
 .room-grid { display: grid; grid-template-columns: minmax(0,1.9fr) minmax(290px, .95fr); align-items: start; gap: clamp(20px,3vw,42px); }
 .conversation { border: 1px solid var(--line); background: #fdfcf9; min-width: 0; }
+/* Keep the conversation and its stop/compose controls within reach while
+   browsing the long settings rail on tall desktop layouts. Expanded review,
+   draft and transcript panels retain normal document flow. */
+@media (min-width: 900px) and (min-height: 900px) {
+  .conversation:not(:has(#studio-action-region:not([hidden]), #home-drafts[open], #transcript-shadow:not([hidden]))) { position: sticky; top: 20px; }
+}
 .conversation-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 19px 22px; border-bottom: 1px solid var(--line); }
 .status-block .eyebrow { display: block; font-size: 10px; margin-bottom: 5px; }
 #status { font-size: 15px; font-weight: 500; line-height: 1.4; text-wrap: balance; }
@@ -296,6 +302,21 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .memory-facts li { border-top: 1px solid var(--line); padding: 10px 0; overflow-wrap: anywhere; }
 .memory-facts strong { display: block; font-size: 13px; }
 .memory-facts .fact-content { color: var(--ink); margin: 5px 0; font-size: 13px; white-space: pre-wrap; line-height: 1.5; }
+.memory-facts .controls { margin-top: 8px; }
+.memory-facts .controls button { font-size: 12px; padding: 6px 10px; }
+#studio-memory-add { margin-top: 10px; }
+#studio-memory-editor, #studio-memory-forget-panel { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+#studio-memory-editor h4, #studio-memory-forget-panel h4 { font-size: 13px; margin: 0 0 8px; }
+#studio-memory-editor textarea, #studio-memory-editor input { width: 100%; min-width: 0; }
+#studio-memory-forget-name { overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
+.source-preview { border: 1px solid var(--line); padding: 13px; margin: 12px 0; background: #fdfcf9; min-width: 0; }
+.source-preview .eyebrow { margin: 0 0 6px; font-size: 10px; }
+.source-preview h3 { font-size: 16px; line-height: 1.35; margin: 0 0 5px; overflow-wrap: anywhere; }
+.source-preview h4 { font-size: 12px; margin: 12px 0 6px; }
+.source-body { max-height: 280px; overflow: auto; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; border-left: 2px solid var(--line); padding: 4px 0 4px 10px; }
+.source-files { list-style: none; padding: 0; margin: 8px 0; }
+.source-files li { border-top: 1px solid var(--line); padding: 8px 0; overflow-wrap: anywhere; }
+.source-files strong { font-size: 13px; }
 #studio-memory-title { font-size: 13px; margin: 16px 0 0; }
 .pronunciation-panel { margin: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 10px 0; }
 .pronunciation-panel summary { cursor: pointer; font-size: 13px; font-weight: 600; }

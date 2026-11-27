@@ -1,5 +1,47 @@
 # Independent read admission and private Studio controls
 
+## Normal saved facts can now be managed offline (follow-up)
+
+The current normal owner Studio also exposes Add a fact, Edit, and Forget
+inside the saved-fact inspector. No carrier, provider credential or model is
+needed. Each edit is an exact compare-and-set on the selected account, current
+context generation and saved record digest, including the original value and
+provenance. A new fact cannot overwrite a name already in use. A concurrent
+or stale value, request ID or context cannot mutate the replacement.
+
+The authenticated local control saves the literal name and value in the
+existing memory table, with a local owner-command provenance and new saved
+timestamp. It advances conversation generation, not provider admission or
+account epoch, so previously started conversational responses and stale local
+reviews are fenced. Older queued authenticated Remember/Forget commands are
+rechecked in the same write transaction. History remains stored on Save.
+Already dispatched external work is not cancelled by this control.
+
+Forget has the existing account-wide local conversation-copy cleanup effect,
+including prior Company history, not a claim of erasing every external/audit
+copy. The UI names the selected fact and explicitly explains this scope before
+requiring a second click; cancellation does nothing. Other saved facts remain,
+the private session ends, and a fresh session must read the result. Neither
+operation can select an imported provider fact, a private Company context,
+another account, a muted session or an active/expired generation. Company
+continues using its separate context commands. No automatic retry after an
+unconfirmed mutation. The owner can inspect the current record after rejoin.
+
+Actual Chrome via `ops/test_voice_studio_memory_edit.py` used a disposable normal
+owner: previous real Studio preference turn, exact edit Maple→Birch, add a
+second fact, rejected stale overwrite after a separate authoritative update,
+cancelled Forget without change, then explicitly confirmed Forget and rejoined
+with only the other fact. Journal: two save events, one forget, no external
+action tasks, no remaining conversation text. Provider/model/carrier calls
+zero; $0. The initial read timing race was fixed by gating the panel on actual
+media-idle state rather than the compose button alone. Desktop keeps the
+conversation/stop/composer sticky beside the long settings rail when review
+and draft panels are closed; at 390px the form fits with no horizontal
+overflow. Actual desktop/mobile screenshots inspected. Evidence
+`.vance/studio-memory-edit-browser-final/report.json`, nine focused memory
+tests include old signed text, CAS, private/mute, expiry and provider-copy
+boundaries. No actual owner facts were modified.
+
 ## Two provider grants, one assistant
 
 The former global owner epoch was also the credential admission. With two

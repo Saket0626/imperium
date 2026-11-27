@@ -19,16 +19,15 @@ from zoneinfo import ZoneInfo
 from .bandwidth import bandwidth_sms_parts as bandwidth_sms_parts, fits_trial_sms, valid_retry_deadline
 from .profiles import is_style_preview_reply
 from .provider_time import fresh_provider_time, parse_provider_time
+from .read_providers import BY_OPERATION, READ_PROVIDERS, READ_OPERATIONS, read_target
 from .sqlite_reads import read_connection
 
 
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
 _GOOGLE_READ_NOTICES = {"gmail.read", "gmail.search", "calendar.list", "calendar.availability"}
-_CANVAS_READ_NOTICES = {"canvas.courses.list", "canvas.assignments.list"}
-_WORKSPACE_READ_NOTICES = {"drive.search", "drive.metadata.get", "docs.read"}
-_EXTERNAL_READ_NOTICES = _CANVAS_READ_NOTICES | _WORKSPACE_READ_NOTICES
-_READ_PROVIDER_OPERATIONS = {"canvas": _CANVAS_READ_NOTICES, "google-workspace-read": _WORKSPACE_READ_NOTICES}
-_READ_PROVIDER_NAMES = {"canvas": "canvas", "google-workspace-read": "google-workspace"}
+_EXTERNAL_READ_NOTICES = READ_OPERATIONS
+_READ_PROVIDER_OPERATIONS = {spec.namespace: spec.operations for spec in READ_PROVIDERS}
+_READ_PROVIDER_NAMES = {spec.namespace: spec.provider for spec in READ_PROVIDERS}
 EXACT_REVIEW_COMMAND = re.compile(r"(approve|cancel)\s+([a-f0-9]{32})", re.IGNORECASE)
 HOME_DRAFT_REFERENCE = (
     "An earlier owner turn stored a home draft. Its payload stays in the private draft view."
@@ -206,6 +205,9 @@ def review_text(
         "drive.search": "Find Drive files by name prefix",
         "drive.metadata.get": "Check Drive file metadata",
         "docs.read": "Read a Docs first-tab body",
+        "github.repository.get": "Check GitHub repository metadata",
+        "github.issue.get": "Read a GitHub issue",
+        "github.pull.get": "Read a GitHub pull request",
         "reminder.create": "Create a reminder",
         "briefing.schedule": "Schedule a briefing",
     }.get(name, name)
@@ -1227,11 +1229,14 @@ class Store:
             history.append({k: current[k] for k in ("role", "content", "created")})
         return history[-limit:]
 
-    def remember(self, account_id, name, content, source):
+    def remember(self, account_id, name, content, source, *, _db=None):
         if not 1 <= len(name) <= 80 or not 1 <= len(content) <= 2000:
             raise ValueError("memory-bounds")
-        with self.db() as db:
-            db.execute("BEGIN IMMEDIATE")
+        with self.db() if _db is None else nullcontext(_db) as db:
+            if _db is None:
+                db.execute("BEGIN IMMEDIATE")
+            elif not db.in_transaction:
+                raise ValueError("memory-transaction-required")
             from .privacy import blocked
 
             if blocked(db, account_id, source):
@@ -1242,8 +1247,10 @@ class Store:
                 (account_id, name, content, source, self.clock()),
             )
 
-    def forget(self, account_id, name):
-        with self.db() as db:
+    def forget(self, account_id, name, *, _db=None):
+        with self.db() if _db is None else nullcontext(_db) as db:
+            if _db is not None and not db.in_transaction:
+                raise ValueError("memory-transaction-required")
             from .calendar_plan import clear_handoff_questions
 
             db.execute("PRAGMA secure_delete=ON")
@@ -1499,6 +1506,9 @@ class Store:
     def workspace_owner_epoch(self, account_id):
         return self.read_admission_epoch("google-workspace-read", account_id)
 
+    def github_owner_epoch(self, account_id):
+        return self.read_admission_epoch("github-read", account_id)
+
     @staticmethod
     def _read_connection_current(db, namespace, account_id, revision, admission):
         if (
@@ -1703,17 +1713,20 @@ class Store:
         name = arguments.get("name")
         if type(name) is not str:
             return None
-        if name in _CANVAS_READ_NOTICES:
+        spec = BY_OPERATION.get(name)
+        if spec is None:
+            return None
+        if spec.namespace == "canvas":
             revision = arguments.get("canvas_revision")
             if "external_read" not in arguments and type(revision) is int and revision > 0:
                 return "canvas", revision
-        elif name in _WORKSPACE_READ_NOTICES:
+        else:
             binding = arguments.get("external_read")
             if (
                 "canvas_revision" not in arguments
                 and type(binding) is dict
                 and set(binding) == {"namespace", "revision"}
-                and binding["namespace"] == "google-workspace-read"
+                and binding["namespace"] == spec.namespace
                 and type(binding["revision"]) is int
                 and binding["revision"] > 0
             ):
@@ -1732,7 +1745,7 @@ class Store:
     def canvas_action_current(db, account_id, arguments):
         # Compatibility entry point: both old Canvas and new external bindings.
         name = arguments.get("name")
-        if not isinstance(name, str) or not name.startswith(("canvas.", "drive.", "docs.")):
+        if read_target(name) is None:
             return not {"canvas_revision", "external_read", "read_admission_epoch"}.intersection(arguments)
         binding = Store.external_read_binding(arguments)
         if binding is None:
@@ -3674,13 +3687,21 @@ class Store:
             "LEFT JOIN messages m ON m.account_id=t.account_id AND m.event_id=t.id "
             "AND m.role='assistant' AND m.journal_reply=1 "
             "WHERE t.id=? AND t.account_id=? AND t.kind='action' AND t.epoch=? "
-            "AND json_extract(t.args,'$.name') IN "
-            "('gmail.send','gmail.reply','calendar.create','calendar.update',"
-            "'gmail.read','gmail.search','calendar.list','calendar.availability',"
-            "'canvas.courses.list','canvas.assignments.list','drive.search','drive.metadata.get','docs.read') "
+            "AND json_extract(t.args,'$.name') IN (SELECT value FROM json_each(?)) "
             "AND EXISTS(SELECT 1 FROM activity a WHERE a.task_id=t.id AND a.account_id=t.account_id "
             "AND a.event='verified')",
-            (action_id, account_id, task["epoch"]),
+            (
+                action_id,
+                account_id,
+                task["epoch"],
+                encode(
+                    sorted(
+                        _GOOGLE_READ_NOTICES
+                        | _EXTERNAL_READ_NOTICES
+                        | {"gmail.send", "gmail.reply", "calendar.create", "calendar.update"}
+                    )
+                ),
+            ),
         ).fetchone()
         replacement = any(
             task["args"].get(marker) is True

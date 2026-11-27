@@ -184,10 +184,25 @@
               <h3 id="studio-memory-title">Saved facts</h3>
               <p class="note">Inspect locally saved facts in this conversation's context, with their last saved time. This does not turn recall on or ask a model.</p>
               <button id="studio-memory-open" type="button" aria-expanded="false" disabled>Inspect saved facts</button>
+              <p id="studio-memory-feedback" class="note" role="status"></p>
               <div id="studio-memory-content" hidden>
                 <p id="studio-memory-status" class="note" role="status"></p>
                 <ul id="studio-memory-facts" class="memory-facts"></ul>
                 <div class="controls"><button id="studio-memory-prev" type="button" disabled>Previous</button><button id="studio-memory-next" type="button" disabled>Next</button><button id="studio-memory-refresh" type="button" disabled>Refresh</button></div>
+                <button id="studio-memory-add" type="button" hidden disabled>Add a fact</button>
+                <form id="studio-memory-editor" hidden autocomplete="off">
+                  <h4 id="studio-memory-editor-title">Save a fact</h4>
+                  <label class="stacked-label">Fact name <input id="studio-memory-name" maxlength="80" required spellcheck="false"></label>
+                  <label class="stacked-label">Remember this <textarea id="studio-memory-value" maxlength="2000" rows="4" required></textarea></label>
+                  <p class="note">Saving retires older conversation replies and may require a fresh review. It does not cancel external work already dispatched.</p>
+                  <div class="controls"><button id="studio-memory-save" class="primary" type="submit" disabled>Save fact</button><button id="studio-memory-editor-cancel" type="button">Cancel</button></div>
+                </form>
+                <section id="studio-memory-forget-panel" hidden aria-labelledby="studio-memory-forget-title">
+                  <h4 id="studio-memory-forget-title">Forget this fact?</h4>
+                  <p id="studio-memory-forget-name"></p>
+                  <p class="note">This removes the exact saved fact, clears stored conversation copies for this account (including Company history), and ends the current private session. Other saved facts, external effects, audit records and backups are separate.</p>
+                  <div class="controls"><button id="studio-memory-forget-confirm" class="outline-danger" type="button" disabled>Forget and end session</button><button id="studio-memory-forget-cancel" type="button">Cancel</button></div>
+                </section>
                 <p id="studio-memory-help" class="note"></p>
               </div>
             </section>

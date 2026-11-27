@@ -231,6 +231,39 @@ class StudioLauncherTests(unittest.TestCase):
             with self.assertRaisesRegex(studio.StudioError, "invalid-canvas-key-reference"):
                 studio.owner_review_settings(args, state, inherited=source)
 
+    def test_github_owner_review_only_forwards_protected_key_and_exact_enabled_operations(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            config = root / "owner.json"
+            state = root / "state"
+            key = "VANCE_GITHUB_ENCRYPTION_KEY"
+            profile = {
+                "enabled": True,
+                "operations": ["github.issue.get", "github.pull.get"],
+                "encryption_key_env": key,
+            }
+            value = {"version": 1, "state_directory": "state", "github": profile | {"private_field": "omit"}}
+            config.write_text(json.dumps(value), encoding="utf-8")
+            args = studio.parser().parse_args(
+                ["--owner-config", str(config), "--owner-account", "owner", "--owner-local-review"]
+            )
+            source = {
+                key: "synthetic-protected-key",
+                "GITHUB_TOKEN": "not-forwarded",
+                "HUME_KEY": "not-forwarded",
+            }
+            self.assertEqual(
+                studio.owner_review_settings(args, state, inherited=source),
+                ({"github": profile}, {key: "synthetic-protected-key"}),
+            )
+            self.assertNotIn(key, studio.isolated_environment(inherited=source))
+            with self.assertRaisesRegex(studio.StudioError, "github-key-unavailable"):
+                studio.owner_review_settings(args, state, inherited={})
+            value["github"]["encryption_key_env"] = "GITHUB_TOKEN"
+            config.write_text(json.dumps(value), encoding="utf-8")
+            with self.assertRaisesRegex(studio.StudioError, "invalid-github-key-reference"):
+                studio.owner_review_settings(args, state, inherited=source)
+
     def test_workspace_owner_review_forwards_only_enabled_profile_and_independent_key(self):
         with TemporaryDirectory() as raw:
             root = Path(raw).resolve()

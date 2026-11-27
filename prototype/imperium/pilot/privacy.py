@@ -740,27 +740,17 @@ def clear_external_read_context(db, account_id, namespace):
     conversation copies are retired because older paraphrases lack provenance.
     """
     from .calendar_plan import clear_handoff_questions
+    from .read_providers import BY_NAMESPACE
 
-    source_names: tuple[str, ...]
-    source_prefixes: tuple[str, ...]
-    if namespace == "canvas":
-        operations = ["canvas.courses.list", "canvas.assignments.list"]
-        source_names, source_prefixes, error = ("canvas",), ("canvas:%",), "canvas-context-changed"
-    elif namespace == "google-workspace-read":
-        operations = ["drive.search", "drive.metadata.get", "docs.read"]
-        source_names, source_prefixes, error = (
-            ("google-workspace", "google-workspace-read"),
-            ("drive:%", "docs:%", "google-workspace:%", "google-workspace-read:%"),
-            "workspace-context-changed",
-        )
-    else:
+    spec = BY_NAMESPACE.get(namespace)
+    if spec is None:
         raise ValueError("unknown-read-provider")
     params = {
         "account": account_id,
-        "operations": encode(operations),
-        "sources": encode(source_names),
-        "prefixes": encode(source_prefixes),
-        "error": error,
+        "operations": encode(sorted(spec.operations)),
+        "sources": encode(spec.sources),
+        "prefixes": encode(spec.source_prefixes),
+        "error": spec.error_prefix + "-context-changed",
     }
 
     db.execute("PRAGMA secure_delete=ON")

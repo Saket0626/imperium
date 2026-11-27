@@ -310,6 +310,7 @@ def owner_review_settings(args, state, *, inherited=None):
     from imperium.pilot.config import (
         configured_canvas_capabilities,
         configured_workspace_capabilities,
+        configured_github_capabilities,
         read_config,
     )
 
@@ -330,6 +331,7 @@ def owner_review_settings(args, state, *, inherited=None):
             ("google", bool(config.get("google"))),
             ("canvas", bool(configured_canvas_capabilities({"canvas": config.get("canvas", {})}))),
             ("google_workspace", bool(configured_workspace_capabilities(config))),
+            ("github", bool(configured_github_capabilities(config))),
         ):
             if not enabled:
                 continue
@@ -348,7 +350,7 @@ def owner_review_settings(args, state, *, inherited=None):
             if not key:
                 raise StudioError(f"owner-review-protected-{label}-key-unavailable")
             selected[provider] = {"encryption_key_env": key_env}
-            if provider in ("canvas", "google_workspace"):
+            if provider in ("canvas", "google_workspace", "github"):
                 selected[provider].update(enabled=True, operations=config[provider]["operations"])
             keys[key_env] = key
         if not selected:

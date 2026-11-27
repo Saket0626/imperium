@@ -919,7 +919,7 @@ class WorkspacePilotTests(unittest.TestCase):
         for text in ("List my Canvas courses", "Read Google Docs document ID Doc-42"):
             selection = self.pilot.external_selection(account, text)
             self.assertIsNotNone(selection)
-            self.assertNotEqual(selection.status, "ready")
+            self.assertNotEqual(selection.status, "selected")
 
 
 if __name__ == "__main__":

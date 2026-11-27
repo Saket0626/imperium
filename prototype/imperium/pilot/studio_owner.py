@@ -2,10 +2,17 @@
 
 from pathlib import Path
 
-from .config import build_canvas_services, build_workspace_services, configured_provider_capabilities, secret
+from .config import (
+    build_canvas_services,
+    build_workspace_services,
+    build_github_services,
+    configured_provider_capabilities,
+    secret,
+)
 from .contracts import ProviderError
 from .engine import Pilot
 from .google import EncryptedTokenStore, GoogleConnector
+from .read_providers import CANVAS, WORKSPACE, GITHUB
 
 
 def build_owner_pilot(config, store, reasoner, account_id, *, daily_model_calls=0, allow_local_only=False):
@@ -23,9 +30,13 @@ def build_owner_pilot(config, store, reasoner, account_id, *, daily_model_calls=
     if not account["enabled"] or not account["provisioned"] or account["sms_provider"] == "local":
         raise ValueError("local-owner-route-not-verified")
     capabilities = configured_provider_capabilities(config)
-    manager, canvas_factory, canvas_capabilities = build_canvas_services(config, store)
-    workspace_manager, workspace_factory, workspace_capabilities = build_workspace_services(config, store)
-    if not capabilities and not canvas_capabilities and not workspace_capabilities and not allow_local_only:
+    services = (
+        (CANVAS, build_canvas_services(config, store)),
+        (WORKSPACE, build_workspace_services(config, store)),
+        (GITHUB, build_github_services(config, store)),
+    )
+    external_configured = any(offered for _, (_, _, offered) in services)
+    if not capabilities and not external_configured and not allow_local_only:
         raise ValueError("local-owner-google-not-configured")
     token_store = None
     google_connected = False
@@ -45,12 +56,11 @@ def build_owner_pilot(config, store, reasoner, account_id, *, daily_model_calls=
             namespace, account_id, status.get("revision"), status.get("epoch")
         )
 
-    canvas_connected = read_connected("canvas", manager)
-    workspace_connected = read_connected("google-workspace-read", workspace_manager)
-    if not google_connected and not canvas_connected and not workspace_connected and not allow_local_only:
+    external_connected = any(read_connected(spec.namespace, manager) for spec, (manager, _, _) in services)
+    if not google_connected and not external_connected and not allow_local_only:
         raise ValueError(
             "local-owner-google-not-connected"
-            if capabilities and not canvas_capabilities and not workspace_capabilities
+            if capabilities and not external_configured
             else "local-owner-provider-not-connected"
         )
 
@@ -63,15 +73,26 @@ def build_owner_pilot(config, store, reasoner, account_id, *, daily_model_calls=
             connection_ready=lambda: store.google_connection_change(owner) is None,
         )
 
-    def canvas_connector(owner, grant):
-        if owner != account_id or canvas_factory is None:
-            raise ProviderError("local-owner-account-mismatch")
-        return canvas_factory(owner, grant)
+    def owner_factory(factory):
+        if factory is None:
+            return None
 
-    def workspace_connector(owner, grant):
-        if owner != account_id or workspace_factory is None:
-            raise ProviderError("local-owner-account-mismatch")
-        return workspace_factory(owner, grant)
+        def read(owner, grant):
+            if owner != account_id:
+                raise ProviderError("local-owner-account-mismatch")
+            return factory(owner, grant)
+
+        return read
+
+    read_options = {}
+    for spec, (manager, factory, offered) in services:
+        read_options.update(
+            {
+                spec.runtime + "_manager": manager,
+                spec.runtime + "_connector": owner_factory(factory),
+                spec.runtime + "_capabilities": offered,
+            }
+        )
 
     pilot = Pilot(
         store,
@@ -81,12 +102,7 @@ def build_owner_pilot(config, store, reasoner, account_id, *, daily_model_calls=
         capabilities=capabilities,
         daily_model_calls=daily_model_calls,
         local_token_store=token_store,
-        canvas_manager=manager,
-        canvas_connector=canvas_connector if canvas_factory is not None else None,
-        canvas_capabilities=canvas_capabilities,
-        workspace_manager=workspace_manager,
-        workspace_connector=workspace_connector if workspace_factory is not None else None,
-        workspace_capabilities=workspace_capabilities,
+        **read_options,
     )
     pilot.local_reminders_enabled = True
     return pilot

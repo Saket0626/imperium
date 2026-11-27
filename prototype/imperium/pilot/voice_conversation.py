@@ -23,13 +23,17 @@ from .store import (
 from . import contacts, revisions
 
 
-def control_reply(text, account, clock):
+def control_reply(text, account, clock, *, local_memory=False):
     local_profile = account.get("sms_provider") == "local"
     if re.fullmatch(r"(?is)remember\s+([^:]{1,80}):\s*(.{1,2000})", text) or text.lower().startswith(
         "forget "
     ):
         if local_profile:
             return "Use Company on habitat first to manage this profile's local recall."
+        if local_memory:
+            return (
+                "In Studio, open Company & memory, then Inspect saved facts to Add, Edit, or Forget a memory."
+            )
         return "To change saved memory, send Remember name: fact or Forget name in your text thread."
     if text.upper() in {"STOP", "START", "HELP", "STATUS"} or re.fullmatch(
         r"(?i)(approve|cancel|status)\s+[a-f0-9]{32}", text
@@ -164,13 +168,10 @@ def _external_voice_review(
     if question := pilot.external_input_question(selection, text):
         return question, None
     operation = selection.operation.name
-    provider = (
-        "Canvas"
-        if selection.operation.provider == "canvas"
-        else "Google Drive"
-        if operation.startswith("drive.")
-        else "Google Docs"
-    )
+    from .read_providers import BY_PROVIDER
+
+    spec = BY_PROVIDER[selection.operation.provider]
+    provider = "Canvas" if spec.provider == "canvas" else dict(spec.apps).get(selection.app_id, spec.label)
 
     def bound():
         return current() and pilot.external_binding_current(
@@ -229,6 +230,8 @@ def _external_voice_review(
             return "Please confirm the exact Canvas course ID before I check assignments.", None
         if error.code == "workspace-owner-details-unconfirmed":
             return "Please confirm the exact file name prefix or document ID before I check it.", None
+        if error.code == "github-owner-details-unconfirmed":
+            return pilot.external_details_reply(selection), None
         raise
     began = time.monotonic()
     action_id, transport = _propose_review(
@@ -243,9 +246,7 @@ def _external_voice_review(
     )
     if timings is not None:
         timings["proposal_ms"] = (time.monotonic() - began) * 1000
-        timings["planning_path"] = (
-            "canvas-scoped-review" if selection.operation.provider == "canvas" else "workspace-scoped-review"
-        )
+        timings["planning_path"] = spec.error_prefix + "-scoped-review"
     if not action_id or transport is None:
         return f"That {provider} review is no longer available.", None
     route = "in this window" if transport == "LOCAL" else f"in your {transport} thread"
@@ -422,7 +423,7 @@ def respond(
         return render_event("ending", preferences=preferences, channel="voice"), None
     if normalized in revisions.DROP_CONTROLS:
         return "I'll leave it there. Pending work hasn't been cancelled.", None
-    reply = control_reply(text, account, pilot.store.clock)
+    reply = control_reply(text, account, pilot.store.clock, local_memory=local_review)
     if reply is not None:
         return reply, None
     if not local_profile and (reply := _answer_pending_clock(pilot, account, event_id, text)) is not None:
@@ -787,6 +788,10 @@ def respond(
                 question = CARRIER_TIME_QUESTIONS.get(question, question)
         return question or clarification(error, preferences=preferences, channel="voice"), None
     name, args = action["name"], action["arguments"]
+    from .read_providers import read_target
+
+    if read_target(name) is not None:
+        raise ProviderError("external-read-scope-not-selected")
     if name not in pilot.capabilities:
         raise ProviderError("unknown-capability")
     if local_review and name == "reminder.create":

@@ -16,6 +16,7 @@ from .privacy import blocked
 from .profiles import effective_profile
 from .provider_time import parse_provider_time
 from .receipts import render_receipt
+from .read_providers import read_target
 from .revisions import receipt_matches
 from .store import Store, _action_digest, encode, utc
 from .studio_state import _context_generation
@@ -89,8 +90,7 @@ def recover(pilot, account_id, *, action_id=None):
     tokens = pilot.local_token_store
     if (
         tokens is None
-        and getattr(pilot, "canvas_manager", None) is None
-        and getattr(pilot, "workspace_manager", None) is None
+        and not getattr(pilot, "has_external_read_service", False)
         and not getattr(pilot, "local_reminders_enabled", False)
     ) or (action_id is not None and (type(action_id) is not str or not _ID.fullmatch(action_id))):
         return counts
@@ -131,7 +131,7 @@ def recover(pilot, account_id, *, action_id=None):
                 args = task["args"]
                 if (
                     tokens is None
-                    or args["name"].startswith(("canvas.", "drive.", "docs."))
+                    or read_target(args["name"]) is not None
                     or not _approved(db, task)
                     or store.google_connection_change(account_id, _db=db)
                 ):
@@ -178,8 +178,7 @@ def detail(session, action_id, scope):
         or session.crew_profile
         or (
             session.pilot.local_token_store is None
-            and getattr(session.pilot, "canvas_manager", None) is None
-            and getattr(session.pilot, "workspace_manager", None) is None
+            and not getattr(session.pilot, "has_external_read_service", False)
         )
         or type(action_id) is not str
         or not _ID.fullmatch(action_id)
@@ -204,18 +203,10 @@ def detail(session, action_id, scope):
             args = task["args"]
 
             def connection_current():
-                if args["name"].startswith("canvas."):
-                    return session.pilot.canvas_binding_current(
-                        session.account_id, args.get("canvas_revision")
-                    )
-                if args["name"].startswith(("drive.", "docs.")):
-                    binding = args.get("external_read")
-                    return (
-                        type(binding) is dict
-                        and binding.get("namespace") == "google-workspace-read"
-                        and session.pilot.external_binding_current(
-                            session.account_id, args["name"], binding.get("revision")
-                        )
+                if read_target(args["name"]) is not None:
+                    binding = Store.external_read_binding(args)
+                    return binding is not None and session.pilot.external_binding_current(
+                        session.account_id, args["name"], binding[1]
                     )
                 tokens = session.pilot.local_token_store
                 return tokens is not None and tokens.status(session.account_id, timeout=0.05).get("connected")
@@ -226,7 +217,7 @@ def detail(session, action_id, scope):
             verified = task["state"] == "verified" and type(result) is dict and result.get("verified") is True
             if (
                 verified
-                and args["name"].startswith(("canvas.", "drive.", "docs."))
+                and read_target(args["name"]) is not None
                 and not Store.external_read_receipt_current(
                     db, session.account_id, task["epoch"], args, result
                 )

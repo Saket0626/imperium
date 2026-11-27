@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- Third GitHub read provider shares closed admission/receipt registry and
+  exact repository/item literal targets; no live token/setup/code traversal.
+  GitHub/Docs data remains inert in saved readable activity, never model
+  instructions. Normal Studio memory Add/Edit uses current digest/context;
+  Forget requires exact explicit local confirmation, clears account local
+  conversation copies and expires sessions, not external/audit/backups.
+  Conversation generation fences stale SMS memory commands without provider
+  grant retirement. Preserve private scopes and exact receipts; see current
+  project state. No live provider effects/spend.
+
 - Provider read grants now use independent monotonic admission epochs;
   preserve the separate global task/context epoch and receipt proof. Legacy
   grants retire rather than rebind. Canvas/Workspace coexist in fixture
