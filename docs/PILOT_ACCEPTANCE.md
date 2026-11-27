@@ -38,6 +38,11 @@ actual synthetic Pocket/Chrome matched media and unchanged original receipt
 evidence. The [local timing-only adaptation](local-word-timing-study.md) was
 rejected (zero true adaptations and inadequate calibration/source evidence);
 no claimed Hume benefit or human listening result.
+The [expressive work speech](studio-expressive-work-speech.md) opt-in now
+retains the same local stock voice for exact current progress and saved
+results, including an actual reviewed local reminder. Native Pocket plus
+muted Chromium full drain, revocation, scope, one-use and independent speech
+stop are verified; no human listening, cloud expression or live-call result.
 
 The [handset checkpoint](bandwidth-provider.md#november-16-owner-handset-checkpoint)
 preserves the original uncertain SMS and the later distinct rejection.

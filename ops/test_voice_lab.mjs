@@ -42,6 +42,7 @@ const socket=sockets[0];socket.onopen();
 assert.equal(events.at(-1).token,'test-token');
 assert.equal(events.at(-1).work_progress_protocol,'vance-foreground-work-v1');
 assert.equal(events.at(-1).work_result_protocol,'vance-foreground-result-v1');
+assert.equal(events.at(-1).work_speech_media_protocol,'vance-work-speech-media-v1');
 assert.equal(events.at(-1).company_status_protocol,'vance-company-status-v1');
 assert.equal(events.at(-1).pronunciation_protocol,'vance-local-pronunciations-v1');
 const receive=value=>socket.onmessage({data:JSON.stringify(value)});
@@ -561,10 +562,48 @@ const compressed=vm.runInContext(`(()=>{const name='A'.repeat(80),text=name+' '+
 assert.equal(compressed.length,2);
 assert.equal(compressed.at(-1).boundaries.at(-1),243);
 assert.ok(compressed.every(chunk=>chunk.boundaries.at(-1)-chunk.boundaries[0]<=180&&Array.from(chunk.text).length<=180));
+
+// Work media uses a separate exact grant, not the primary played/approval
+// acknowledgment. A real primary renderer may already be retired.
+let workStream=null,workStops=0;
+context.window.VancePcmSpeech={ready:()=>true,prepare(){},start(options){workStream=options;return {stop(){workStops++;}};}};
+const workGrant='c'.repeat(32),workText='I checked the saved Calendar result.';
+function setupPocketWork(speed=1,withVoice=false){
+  resetNeural();vm.runInContext(`workMediaSupported=true;workSpeechSupported=true;workResultsSupported=true;neuralStreaming=true;sample=newSample(100);heard=17;transcribing=false;finishing=false;micStarting=false;watchTalkAt=-Infinity;el('speak-work').checked=true;voices=${withVoice?'[localVoice]':'[]'};workProgressTarget={generation:100,request:null,action:'a'.repeat(32),speed:${speed},voice:{language:'en-US'},offeredAt:null,preparedAt:null,eligible:false,played:false};`,context);
+  const offered={type:'work-progress',generation:100,request:null,action_id:'a'.repeat(32),message:workText};
+  receive(offered);assert.equal(events.at(-1).type,'prepare-work-playback');
+  return {...offered,type:'work-playback',work_speech_grant:workGrant};
+}
+let workOffer=setupPocketWork();let workStartEvents=events.length;let beforeWorkVoice=utterances.length;
+receive(workOffer);
+assert.equal(workStream.workGrant,workGrant);assert.equal(workStream.start,0);assert.equal(workStream.end,workText.length);
+assert.equal(utterances.length,beforeWorkVoice);assert.equal(workStream.live(),true);
+workStream.onStart();workStream.onDone(0);
+assert.equal(vm.runInContext('workMedia',context),null);
+assert.equal(events.length,workStartEvents);assert.equal(vm.runInContext('heard',context),17);
+
+workOffer=setupPocketWork(1,true);receive(workOffer);const retiredWork=workStream;
+workStartEvents=events.length;let beforeWorkStop=workStops;beforeWorkVoice=utterances.length;
+element('speak-work').checked=false;element('speak-work').onchange();
+assert.equal(workStops,beforeWorkStop+1);assert.equal(retiredWork.live(),false);
+retiredWork.onDone(0);retiredWork.onFailure(true);
+assert.equal(events.length,workStartEvents);assert.equal(utterances.length,beforeWorkVoice);
+
+workOffer=setupPocketWork(1,true);receive(workOffer);workStream.onFailure(false);
+assert.equal(utterances.length,beforeWorkVoice); // stale/busy never re-speak
+workOffer=setupPocketWork(1,true);receive(workOffer);workStream.onFailure(true);
+assert.equal(utterances.at(-1).text,workText);utterances.at(-1).onend();
+
+workOffer=setupPocketWork(.9,true);let workFetch=null;
+context.fetch=async url=>{workFetch=url;return {ok:false,status:503};};
+receive(workOffer);await settleNeural();
+assert.equal(workFetch,`/speech?generation=100&start=0&end=${workText.length}&work_grant=${workGrant}`);
+assert.equal(utterances.at(-1).text,workText);assert.equal(utterances.at(-1).rate,.9);
+utterances.at(-1).onend();
 export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','pronunciation-original-prefix-map','pronunciation-longest-name-and-chunk-boundary','exact-status-excludes-pronunciation','voice-save-failure-restores-confirmed-selection','history-save-warning-fences','changed-status-withdrawal-is-request-scoped','listening-only-clears-matching-preview-without-adding-a-turn',
  'queued-context-error-is-request-scoped','type-wait-retires-queued-speech','reviewed-transcript-keeps-capture-through-edit-and-mute',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack','stale-neural-response-no-fallback',
  'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',
  'same-local-voice-bounded-delivery-rate','scoped-work-update-with-no-playback','fresh-interruptible-work-playback',
  'capture-patience-and-stale-cues','explicit-patience-precedence',
- '48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment','literal-host-pronunciation-plan','expressive-pronunciation-fallback-original-offsets','unmatched-guide-keeps-expressive-voice','protected-receipt-no-guide','compressed-original-chunk-limit']};
+ '48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment','literal-host-pronunciation-plan','expressive-pronunciation-fallback-original-offsets','unmatched-guide-keeps-expressive-voice','protected-receipt-no-guide','compressed-original-chunk-limit','work-expressive-no-primary-ack','work-media-immediate-opt-out','work-media-stale-no-fallback','work-media-buffered-speed-fallback']};

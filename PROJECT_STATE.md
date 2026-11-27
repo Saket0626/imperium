@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Consistent expressive work and reminder speech
+
+- Opt-in work progress and saved results now use the same compatible pinned
+  Pocket stock voice as primary dialogue, rather than switching to system
+  speech. A separate one-use work-media grant binds exact host text,
+  session/generation/action and fresh lease/receipt, with provider, protected
+  revocation and privacy checks. No primary playback/approval acknowledgment,
+  provider action, second model call or ambiguous partial replay. Stop and
+  opt-out retire speech, not running work. Local reminder result uses exact
+  active reviewed schedule with explicit local-only notification limits.
+- Actual muted Chromium and native Alba Pocket: Calendar fixture progress
+  and result first PCM 101.4/137.8ms, browser start 155.8/188.7ms; one exact
+  in-app-reviewed local reminder first PCM 115.2ms, browser start 156.4ms,
+  complete 204,480-sample media and worklet drain. Prior incomplete reminder
+  preserved, not accepted. Opt-out, Stop and unchanged conversation history
+  verified. Physical hearing, human comfort and actual external actions not
+  established. Source regression **195** plus two focused supplemental
+  authorization/ownership tests passed; both Node suites and Ruff passed.
+  Frozen wheel verified **211** byte-identical runtime paths and **52**
+  distinct targeted package tests (32 successful tests in the initial
+  invocation, then 20 correct text-display/pronunciation tests; two mistyped
+  module names in the initial invocation were loader errors, not test cases).
+  Both archived Node contract suites passed.
+  [Work speech and evidence](docs/studio-expressive-work-speech.md).
+
 ## Private Telegram fallback and dedicated route worker
 
 - A separate bounded Telegram-app transport connects the shared assistant,

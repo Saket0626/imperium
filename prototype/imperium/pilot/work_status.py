@@ -1630,26 +1630,34 @@ def _foreground_local_result(db, task, account, current, event_id, now):
     if state == "verified":
         if task["cancellation_requested"] or type(receipt) is not dict:
             return None
-        retrieved_at = parse_provider_time(receipt.get("retrieved_at"))
-        if retrieved_at is None or not current["created"] <= retrieved_at <= now + 1:
-            return None
         name = args.get("name")
-        if name in READ_OPERATIONS and not Store.external_read_receipt_current(
-            db, account["id"], task["epoch"], args, receipt
-        ):
-            return None
-        message = render_receipt(
-            name,
-            receipt,
-            args.get("arguments"),
-            profile=effective_profile(account["preferences"], "voice"),
-            timezone=account["timezone"],
-            spoken_status=True,
-            spoken_preview_limit=1,
-            foreground_availability=name == "calendar.availability",
-            allow_fallback=False,
-        )
-        reported_at = utc(retrieved_at)
+        if name == "reminder.create":
+            from .studio_reminders import foreground_result
+
+            local = foreground_result(db, task, account, received_at=current["created"], now=now)
+            if local is None:
+                return None
+            message, reported_at = local
+        else:
+            retrieved_at = parse_provider_time(receipt.get("retrieved_at"))
+            if retrieved_at is None or not current["created"] <= retrieved_at <= now + 1:
+                return None
+            if name in READ_OPERATIONS and not Store.external_read_receipt_current(
+                db, account["id"], task["epoch"], args, receipt
+            ):
+                return None
+            message = render_receipt(
+                name,
+                receipt,
+                args.get("arguments"),
+                profile=effective_profile(account["preferences"], "voice"),
+                timezone=account["timezone"],
+                spoken_status=True,
+                spoken_preview_limit=1,
+                foreground_availability=name == "calendar.availability",
+                allow_fallback=False,
+            )
+            reported_at = utc(retrieved_at)
     elif state in {"failed", "uncertain", "cancelled"}:
         message, _ = _render(db, task, account, now, "voice")
         finished_at = db.execute(

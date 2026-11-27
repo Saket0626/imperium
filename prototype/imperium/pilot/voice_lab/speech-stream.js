@@ -15,8 +15,8 @@
   }
   function ready(){return loaded&&context?.state==='running'&&context.sampleRate===sampleRate;}
   function shutdown(){const owned=context;context=null;loaded=false;loading=null;owned?.close().catch(()=>{});}
-  function start({key,generation,start,end,live,onStart,onSignal,onDone,onFailure}){
-    if(!ready()||!live())return null;
+  function start({key,generation,start,end,live,onStart,onSignal,onDone,onFailure,workGrant=null}){
+    if(!ready()||!live()||(workGrant!==null&&(typeof workGrant!=='string'||!/^[a-f0-9]{32}$/.test(workGrant))))return null;
     let renderer,wire;
     try{
       renderer=new AudioWorkletNode(context,'vance-pcm-speech',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1]});
@@ -55,7 +55,7 @@
     };
     wire.onopen=()=>{
       if(!active()){release();return;}
-      wire.send(JSON.stringify({type:'render',protocol,key,generation,start,end}));
+      wire.send(JSON.stringify({type:'render',protocol,key,generation,start,end,...(workGrant?{work_grant:workGrant}:{})}));
     };
     wire.onmessage=({data})=>{
       if(!active()){release();return;}

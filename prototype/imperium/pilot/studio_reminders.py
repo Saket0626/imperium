@@ -220,6 +220,39 @@ def _payload(db, row):
         return None
 
 
+def foreground_result(db, task, account, *, received_at, now):
+    """Read the exact newly saved active local schedule for foreground speech."""
+    if (
+        task.get("kind") != "action"
+        or task.get("state") != "verified"
+        or task.get("epoch") != account["epoch"]
+        or task.get("args", {}).get("name") != KIND
+        or db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='studio_reminders'").fetchone() is None
+    ):
+        return None
+    row = db.execute(
+        "SELECT * FROM studio_reminders WHERE action_id=? AND account_id=? AND epoch=? AND state='scheduled'",
+        (task["id"], account["id"], account["epoch"]),
+    ).fetchone()
+    if (
+        row is None
+        or row["action_digest"] != task["action_digest"]
+        or type(row["created_at"]) not in (int, float)
+        or type(row["due_at"]) not in (int, float)
+        or not math.isfinite(row["created_at"])
+        or not math.isfinite(row["due_at"])
+        or not received_at <= row["created_at"] <= now + 1
+        or not now < row["due_at"]
+        or _payload(db, row) is None
+    ):
+        return None
+    wording = schedule_status("reminder", True, row["due_at"], row["created_at"], account["timezone"])
+    return (
+        wording + " It can appear here in Studio when you're connected. No text or call is scheduled.",
+        utc(row["created_at"]),
+    )
+
+
 def _transition(db, row, state, now):
     due = now if state == "due" else None
     terminal = None if state == "due" else now

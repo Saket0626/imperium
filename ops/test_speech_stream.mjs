@@ -82,6 +82,14 @@ for(const corrupt of [packet(1),packet(0,new Array(2049).fill(1)),{type:'speech-
   for(let i=0;i<235;i++)wire.receive(packet(i,block)); // exceeds 480,000 samples
   assert.deepEqual(events,[['failed',false]]);
 }
+{
+  const grant='a'.repeat(32);
+  const common={key:'fixture-grant',generation:7,start:0,end:9,live:()=>true,onStart(){},onSignal(){},onDone(){},onFailure(){}};
+  assert.equal(client.start({...common,workGrant:'wrong'}),null);
+  const session=client.start({...common,workGrant:grant}),wire=sockets.at(-1);wire.open();
+  assert.deepEqual(wire.sent,[{type:'render',protocol:'vance-local-pcm-v1',key:'fixture-grant',generation:7,start:0,end:9,work_grant:grant}]);
+  session.stop();
+}
 client.shutdown();assert.equal(client.ready(),false);
 
 let Worklet,workletMessages=[];

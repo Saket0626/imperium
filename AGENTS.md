@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Opt-in expressive work speech has a separate one-use exact current work
+  grant, never primary reply/approval ACK. Current task, lease, receipt,
+  scope, protected revocation and generation checks fence all media. Stop
+  audio is not external cancellation; no lost-proof or partial replay.
+  Reviewed local reminders use exact local-visual-only schedule proof.
+  Preserve actual muted Pocket/Chrome evidence and separate physical hearing.
+
 - Telegram is a separate private, opt-in app-to-app fallback, not the owner
   number, SMS/RCS/iMessage or a live handset proof. Pair only exact verified
   bot/private human route via a short challenge, protected finite grant and

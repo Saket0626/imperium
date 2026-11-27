@@ -69,6 +69,7 @@ from .voice_interruption import InterruptionGate, VERSION as INTERRUPTION_VERSIO
 from .voice_activity import SpeechActivity, SileroActivity, VERSION as ACTIVITY_VERSION
 from .voice_endpoint import EndpointPolicy, VERSION as ENDPOINT_VERSION
 from .work_status import ForegroundWorkResult, capture_spoken_status
+from .work_speech import PROTOCOL as WORK_SPEECH_MEDIA_PROTOCOL, WorkSpeechGrant
 
 
 SCHEMA = """
@@ -784,11 +785,25 @@ class LocalVoiceSession:
                 "next_generation": self.interrupt(),
             }
 
-    def work_progress(self, work, *, follow_earlier=False, include_result=False):
+    def work_progress(self, work, *, follow_earlier=False, include_result=False, read_timeout=0, current_delivery=None):
         from .work_status import foreground_progress
 
         earlier = (self._carrier_live is not None or follow_earlier) and work.generation != self.generation
-        with self.store.read_db(timeout=0) as db:
+        with self.store.read_db(timeout=read_timeout) as db:
+            if current_delivery is not None:
+                from .presence import current_db
+
+                # Media requires the currently visible browser delivery as
+                # well as the originating work's scoped proof. Read both in
+                # one snapshot rather than opening extra databases per PCM.
+                event_id = self.event_id
+                if (
+                    current_delivery != (self.generation, self.request_id)
+                    or event_id is None
+                    or not current_db(db, self.account_id, event_id)
+                    or voice_capture_policy(self.store, self.account_id, db=db)[1]
+                ):
+                    return False, None
             if self.owner_offline:
                 from .offline_owner import review_task_current
 
@@ -1209,6 +1224,32 @@ class BrowserVoiceLab:
         self.speech_slot = threading.Lock()
         self.speech_media_lock = threading.Lock()
         self.speech_media = None
+        self.work_speech_grant: WorkSpeechGrant | None = None
+
+    def _replace_work_speech_grant(self, grant):
+        with self.speech_media_lock:
+            previous, self.work_speech_grant = self.work_speech_grant, grant
+        if previous is not None:
+            previous.retire()
+
+    def _claim_work_speech(self, token, generation, start, end):
+        with self.speech_media_lock:
+            grant = self.work_speech_grant
+        if grant is None:
+            return None, None
+        message = grant.claim(token, generation, start, end)
+        if message is None:
+            return None, None
+        with self.speech_media_lock:
+            if self.work_speech_grant is not grant:
+                grant.retire()
+                return None, None
+        return grant, message
+
+    def _work_speech_current(self, grant):
+        with self.speech_media_lock:
+            owned = self.work_speech_grant is grant
+        return owned and grant.current()
 
     def stock_voice_snapshot(self, voice_settings):
         renderer = self.speech_renderer
@@ -1283,6 +1324,7 @@ class BrowserVoiceLab:
 
         stream = getattr(self.speech_renderer, "stream", None)
         acquired = False
+        work_grant = None
 
         def error(reason):
             connection.send(json.dumps({"type": "speech-error", "reason": reason}))
@@ -1295,7 +1337,13 @@ class BrowserVoiceLab:
                 auth = json.loads(raw)
                 if (
                     type(auth) is not dict
-                    or set(auth) != {"type", "protocol", "key", "generation", "start", "end"}
+                    or set(auth) not in (
+                        {"type", "protocol", "key", "generation", "start", "end"},
+                        {"type", "protocol", "key", "generation", "start", "end", "work_grant"},
+                    )
+                    or ("work_grant" in auth and (
+                        type(auth["work_grant"]) is not str or not re.fullmatch(r"[a-f0-9]{32}", auth["work_grant"])
+                    ))
                     or auth["type"] != "render"
                     or auth["protocol"] != SPEECH_STREAM_PROTOCOL
                     or type(auth["key"]) is not str
@@ -1317,29 +1365,32 @@ class BrowserVoiceLab:
             if session is None:
                 error("stale")
                 return
-            with session.lock:
-                reply = session.reply
-                if not session.current(generation) or reply is None or end > len(reply):
-                    error("stale")
-                    return
-                aliases = session.reply_aliases
-                try:
-                    rendered = render_range(reply, aliases, start, end) if aliases else reply[start:end]
-                except ValueError:
-                    error("invalid-range")
-                    return
+            token = auth.get("work_grant")
+            reply, aliases, rendered = None, (), None
+            if token is None:
+                with session.lock:
+                    reply = session.reply
+                    if not session.current(generation) or reply is None or end > len(reply):
+                        error("stale")
+                        return
+                    aliases = session.reply_aliases
+                    try:
+                        rendered = render_range(reply, aliases, start, end) if aliases else reply[start:end]
+                    except ValueError:
+                        error("invalid-range")
+                        return
 
             def current():
                 assert session is not None
                 with self.speech_media_lock:
                     owned = self.speech_media is connection
+                if not (owned and connection.state is State.OPEN and self.clock() < self.expires and self.session is session):
+                    return False
+                if work_grant is not None:
+                    return self._work_speech_current(work_grant)
                 with session.lock:
                     return (
-                        owned
-                        and connection.state is State.OPEN
-                        and self.clock() < self.expires
-                        and self.session is session
-                        and session.reply == reply
+                        session.reply == reply
                         and session.reply_aliases == aliases
                         and session.current(generation)
                     )
@@ -1348,6 +1399,11 @@ class BrowserVoiceLab:
             if not acquired:
                 error("busy")
                 return
+            if token is not None:
+                work_grant, rendered = self._claim_work_speech(token, generation, start, end)
+                if work_grant is None:
+                    error("stale")
+                    return
             with self.speech_media_lock:
                 self.speech_media = connection
             if not current():
@@ -1415,6 +1471,8 @@ class BrowserVoiceLab:
         except ConnectionClosed:
             pass
         finally:
+            if work_grant is not None:
+                work_grant.retire()
             with self.speech_media_lock:
                 if self.speech_media is connection:
                     self.speech_media = None
@@ -1422,9 +1480,8 @@ class BrowserVoiceLab:
                 self.speech_slot.release()
 
     def _speech_request(self, connection, request):
-        # The URL contains offsets only, never the text, shared session token,
-        # account identity, or provider credentials. A separate ephemeral grant
-        # is issued through the authenticated WebSocket.
+        # Offset-only primary speech, or a one-use exact work-media grant. No
+        # text, shared session token, account identity, or provider credentials.
         key = request.headers.get("X-Vance-Speech-Key", "")
         session = self.session
         if (
@@ -1438,9 +1495,15 @@ class BrowserVoiceLab:
         ):
             return connection.respond(HTTPStatus.FORBIDDEN, "Unavailable")
         try:
-            query = parse_qs(urlsplit(request.path).query, strict_parsing=True, max_num_fields=3)
-            if set(query) != {"generation", "start", "end"}:
+            query = parse_qs(urlsplit(request.path).query, strict_parsing=True, max_num_fields=4)
+            if set(query) not in ({"generation", "start", "end"}, {"generation", "start", "end", "work_grant"}):
                 raise ValueError
+            token = None
+            if "work_grant" in query:
+                item = query["work_grant"]
+                if len(item) != 1 or not re.fullmatch(r"[a-f0-9]{32}", item[0]):
+                    raise ValueError
+                token = item[0]
             values = []
             for name in ("generation", "start", "end"):
                 item = query[name]
@@ -1452,23 +1515,28 @@ class BrowserVoiceLab:
                 raise ValueError
         except ValueError:
             return connection.respond(HTTPStatus.BAD_REQUEST, "Invalid range")
-        with session.lock:
-            reply = session.reply
-            if not session.current(generation) or reply is None or end > len(reply):
-                return connection.respond(HTTPStatus.CONFLICT, "Reply changed")
-            aliases = session.reply_aliases
-            try:
-                rendered = render_range(reply, aliases, start, end) if aliases else reply[start:end]
-            except ValueError:
-                return connection.respond(HTTPStatus.BAD_REQUEST, "Invalid pronunciation range")
+        work_grant = None
+        reply, aliases, rendered = None, (), None
+        if token is None:
+            with session.lock:
+                reply = session.reply
+                if not session.current(generation) or reply is None or end > len(reply):
+                    return connection.respond(HTTPStatus.CONFLICT, "Reply changed")
+                aliases = session.reply_aliases
+                try:
+                    rendered = render_range(reply, aliases, start, end) if aliases else reply[start:end]
+                except ValueError:
+                    return connection.respond(HTTPStatus.BAD_REQUEST, "Invalid pronunciation range")
 
         def current():
             assert session is not None
+            if self.clock() >= self.expires or self.session is not session:
+                return False
+            if work_grant is not None:
+                return self._work_speech_current(work_grant)
             with session.lock:
                 return (
-                    self.clock() < self.expires
-                    and self.session is session
-                    and session.reply == reply
+                    session.reply == reply
                     and session.reply_aliases == aliases
                     and session.current(generation)
                 )
@@ -1476,6 +1544,10 @@ class BrowserVoiceLab:
         if not self.speech_slot.acquire(blocking=False):
             return connection.respond(HTTPStatus.CONFLICT, "Speech busy")
         try:
+            if token is not None:
+                work_grant, rendered = self._claim_work_speech(token, generation, start, end)
+                if work_grant is None:
+                    return connection.respond(HTTPStatus.CONFLICT, "Work changed")
             try:
                 audio = self.speech_renderer.render(rendered, current=current)
             except LocalSpeechError:
@@ -1494,6 +1566,8 @@ class BrowserVoiceLab:
             response.headers["X-Content-Type-Options"] = "nosniff"
             return response
         finally:
+            if work_grant is not None:
+                work_grant.retire()
             self.speech_slot.release()
 
     def request(self, connection, request):
@@ -1789,10 +1863,13 @@ class BrowserVoiceLab:
                 and delivery == work.browser_delivery == (session.generation, session.request_id)
             )
 
-        def observe_work(work):
+        def observe_work(work, *, read_timeout=0, current_delivery=None):
             assert session is not None
             try:
-                return session.work_progress(work, follow_earlier=True, include_result=work_results)
+                return session.work_progress(
+                    work, follow_earlier=True, include_result=work_results, read_timeout=read_timeout,
+                    current_delivery=current_delivery,
+                )
             except sqlite3.OperationalError as error:
                 if not _sqlite_busy(error):
                     raise
@@ -1905,7 +1982,44 @@ class BrowserVoiceLab:
                     _, message, as_of = progress
                 work_echo = (delivery[0], message)
                 kind = "work-result-playback" if result else "work-playback"
-                send(value | {"type": kind, "message": message, "as_of": as_of})
+                grant = None
+                if work_media_enabled and 0 < len(message) <= MAX_TEXT:
+
+                    def current_work():
+                        # Recheck before and after the read without holding the
+                        # work lock across journal I/O in the speech worker.
+                        if not work_is_current(work, delivery):
+                            return False
+                        # Media is off the foreground control thread. Give a
+                        # brief SQLite writer collision one bounded retry;
+                        # never reuse the preceding proof or stream while it
+                        # is uncertain. Ordinary work polling remains no-wait.
+                        latest = observe_work(work, read_timeout=CONTROL_WRITE_TIMEOUT / 2, current_delivery=delivery)
+                        if latest is None and work_is_current(work, delivery):
+                            latest = observe_work(work, read_timeout=CONTROL_WRITE_TIMEOUT / 2, current_delivery=delivery)
+                        if latest is None or not work_is_current(work, delivery):
+                            return False
+                        _, proof = latest
+                        if result:
+                            return work.result_offer is offer and proof == offer
+                        return (
+                            work.visible and work.result_offer is None and isinstance(proof, tuple)
+                            and proof[0] == lease and proof[1] == message
+                        )
+
+                    try:
+                        grant = WorkSpeechGrant(
+                            generation=delivery[0], request=delivery[1], action_id=work.action_id,
+                            result=result, message=message, current=current_work, clock=self.clock,
+                        )
+                    except ValueError:
+                        pass  # Unrenderable work stays on the existing text/installed-voice path.
+                    self._replace_work_speech_grant(grant)
+                elif work_media_enabled:
+                    self._replace_work_speech_grant(None)
+                send(value | {"type": kind, "message": message, "as_of": as_of} | (
+                    {"work_speech_grant": grant.token} if grant is not None else {}
+                ))
 
         def publish_reply(reply, generation, request_id):
             nonlocal echo_reply, foreground_work
@@ -2356,6 +2470,7 @@ class BrowserVoiceLab:
                     "playback_protocol",
                     "work_progress_protocol",
                     "work_result_protocol",
+                    "work_speech_media_protocol",
                     "company_status_protocol",
                     "crew_heartbeat_protocol",
                     "studio_protocol",
@@ -2366,6 +2481,8 @@ class BrowserVoiceLab:
                 or auth.get("work_progress_protocol", WORK_PROGRESS_PROTOCOL) != WORK_PROGRESS_PROTOCOL
                 or auth.get("work_result_protocol", WORK_RESULT_PROTOCOL) != WORK_RESULT_PROTOCOL
                 or ("work_result_protocol" in auth and "work_progress_protocol" not in auth)
+                or auth.get("work_speech_media_protocol", WORK_SPEECH_MEDIA_PROTOCOL) != WORK_SPEECH_MEDIA_PROTOCOL
+                or ("work_speech_media_protocol" in auth and "work_progress_protocol" not in auth)
                 or auth.get("company_status_protocol", COMPANY_STATUS_PROTOCOL) != COMPANY_STATUS_PROTOCOL
                 or auth.get("crew_heartbeat_protocol", CREW_HEARTBEAT_PROTOCOL) != CREW_HEARTBEAT_PROTOCOL
                 or auth.get("studio_protocol", STUDIO_PROTOCOL) != STUDIO_PROTOCOL
@@ -2381,6 +2498,7 @@ class BrowserVoiceLab:
             status_playback = "playback_protocol" in auth
             work_updates = "work_progress_protocol" in auth
             work_results = "work_result_protocol" in auth
+            work_media_enabled = "work_speech_media_protocol" in auth and self.speech_renderer is not None
             company_status = "company_status_protocol" in auth
             studio = "studio_protocol" in auth
             acquired = self.slot.acquire(blocking=False)
@@ -2509,6 +2627,7 @@ class BrowserVoiceLab:
                     "work_progress_protocol": WORK_PROGRESS_PROTOCOL,
                     "work_speech": work_updates,
                     "work_results": work_results,
+                    **({"work_speech_media_protocol": WORK_SPEECH_MEDIA_PROTOCOL} if work_media_enabled else {}),
                     "presentation_protocol": PRESENTATION_PROTOCOL,
                     "display_protocol": DISPLAY_PROTOCOL,
                     **(
@@ -3580,6 +3699,8 @@ class BrowserVoiceLab:
                     self.cleanup_stats[name] = "failed"
 
             if session:
+                if owns_session:
+                    self._replace_work_speech_grant(None)
                 cleanup("session", session.close)
                 self.cleanup_stats["session_persisted"] = session.close_persisted
                 self.cleanup_stats["generation_journal"] = session.generation_cleanup

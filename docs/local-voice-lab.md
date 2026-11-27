@@ -369,8 +369,9 @@ The browser uses the configured expressive voice for English narration;
 explicit accent or unsupported language overrides retain the installed renderer.
 Saved literal pronunciation guides are bound to the exact response's
 [original ranges](studio-expressive-pronunciation.md).
-The user can toggle the expressive voice off. Foreground work
-announcements still use the established browser voice.
+The user can toggle the expressive voice off. Opt-in bounded foreground
+work announcements now use the same compatible expressive voice through a
+[separate exact work-media grant](studio-expressive-work-speech.md).
 
 The authenticated WebSocket issues a separate ephemeral render grant.
 The browser requests only a generation and character range (no text in
