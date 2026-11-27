@@ -3,10 +3,12 @@
 from contextlib import ExitStack, closing
 import hashlib
 import json
+import socket
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -15,6 +17,126 @@ import run_shared_voice_studio as studio
 
 
 class StudioLauncherTests(unittest.TestCase):
+    def test_actual_loopback_delayed_close_gives_bounded_per_role_proof(self):
+        listeners = []
+        try:
+            for _ in range(2):
+                peer = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                peer.bind(("127.0.0.1", 0))
+                peer.listen(16)
+                listeners.append(peer)
+            delayed, immediately = listeners
+            delayed_port, immediate_port = (peer.getsockname()[1] for peer in listeners)
+            self.assertEqual(studio.loopback_port_state(delayed_port), "open")
+            immediately.close()
+            timer = threading.Timer(0.12, delayed.close)
+            timer.start()
+            try:
+                result = studio.confirm_port_cleanup(
+                    {"model": delayed_port, "browser-voice": immediate_port, "speech": None},
+                    budget=1.5,
+                    interval=0.04,
+                )
+            finally:
+                timer.join(2)
+            self.assertTrue(result["closed"], result)
+            self.assertEqual(result["roles"]["model"]["first_state"], "open")
+            self.assertEqual(result["roles"]["model"]["status"], "closed-after-wait")
+            self.assertTrue(result["roles"]["model"]["observed_open"])
+            self.assertGreaterEqual(result["roles"]["model"]["consecutive_closed"], 2)
+            self.assertIn(result["roles"]["browser-voice"]["first_state"], {"absent", "refused"})
+            self.assertEqual(result["roles"]["speech"]["status"], "not-started")
+            self.assertEqual(result["roles"]["speech"]["attempts"], 0)
+            self.assertLess(result["wait_ms"], 1500)
+        finally:
+            for peer in listeners:
+                peer.close()
+
+    @unittest.skipUnless(
+        studio.sys.platform == "win32" and socket.has_ipv6, "Windows IPv6 listener table required"
+    )
+    def test_actual_ipv6_same_port_listener_is_conservatively_present(self):
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as peer:
+            try:
+                peer.bind(("::1", 0))
+                peer.listen(2)
+            except OSError:
+                self.skipTest("Local IPv6 unavailable")
+            port = peer.getsockname()[1]
+            self.assertIs(studio._windows_listener_present(port), True)
+            self.assertEqual(studio.loopback_port_state(port), "open")
+            result = studio.confirm_port_cleanup({"voice": port}, budget=0.15, interval=0.05)
+            self.assertFalse(result["closed"])
+            self.assertEqual(result["roles"]["voice"]["status"], "listener-present-unattributed")
+        result = studio.confirm_port_cleanup({"voice": port}, budget=1, interval=0.04)
+        self.assertTrue(result["closed"], result)
+
+    def test_persistent_listener_is_not_attributed_or_killed_after_deadline(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as peer:
+            peer.bind(("127.0.0.1", 0))
+            peer.listen(32)
+            port = peer.getsockname()[1]
+            started = time.monotonic()
+            result = studio.confirm_port_cleanup({"model": port, "speech": None}, budget=0.25, interval=0.05)
+            self.assertFalse(result["closed"])
+            self.assertEqual(result["roles"]["model"]["status"], "listener-present-unattributed")
+            self.assertEqual(studio.loopback_port_state(port), "open")
+            self.assertLess(time.monotonic() - started, 1)
+
+    def test_reappearing_or_indeterminate_ports_require_stable_refusal(self):
+        now = [0.0]
+
+        def clock():
+            return now[0]
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        observed = {
+            1: iter(["refused", "open", "refused", "refused"]),
+            2: iter(["indeterminate", "refused", "refused", "refused"]),
+        }
+
+        def probe(port, *, timeout):
+            return next(observed[port], "refused")
+
+        result = studio.confirm_port_cleanup(
+            {"model": 1, "voice": 2}, budget=1, interval=0.1, probe=probe, clock=clock, sleep=sleep
+        )
+        self.assertTrue(result["closed"])
+        self.assertTrue(result["roles"]["model"]["reopened_after_closed"])
+        self.assertEqual(result["roles"]["model"]["attempts"], 4)
+        self.assertEqual(result["roles"]["voice"]["first_state"], "indeterminate")
+        now[0] = 0
+
+        def unknown(port, *, timeout):
+            return "indeterminate"
+
+        failed = studio.confirm_port_cleanup(
+            {"model": 1, "voice": 2}, budget=0.3, interval=0.1, probe=unknown, clock=clock, sleep=sleep
+        )
+        self.assertFalse(failed["closed"])
+        self.assertTrue(all(row["status"] == "closure-unverified" for row in failed["roles"].values()))
+        self.assertEqual(failed["roles"]["model"]["attempts"], failed["roles"]["voice"]["attempts"])
+
+    def test_socket_error_not_misrepresented_as_closed(self):
+        with (
+            patch.object(studio, "_windows_listener_present", return_value=None),
+            patch.object(studio.socket, "socket") as factory,
+        ):
+            peer = factory.return_value.__enter__.return_value
+            for code, expected in (
+                (0, "open"),
+                (10061, "refused"),
+                (10060, "indeterminate"),
+                (10035, "indeterminate"),
+            ):
+                peer.connect_ex.return_value = code
+                self.assertEqual(studio.loopback_port_state(1234), expected)
+                self.assertEqual(studio.socket_closed(1234), expected == "refused")
+            peer.connect_ex.side_effect = OSError("synthetic")
+            self.assertEqual(studio.loopback_port_state(1234), "indeterminate")
+
     def test_isolated_environment_rejects_provider_keys_and_proxy_routing(self):
         source = {
             "Path": "test-path",
@@ -165,6 +287,7 @@ class StudioLauncherTests(unittest.TestCase):
             patches.enter_context(patch.object(studio, "acquire_model_lease", return_value=lease))
             ports = patches.enter_context(patch.object(studio, "ports", return_value=[23001, 23002]))
             patches.enter_context(patch.object(studio, "socket_closed", return_value=True))
+            patches.enter_context(patch.object(studio, "loopback_port_state", return_value="refused"))
             patches.enter_context(patch.object(studio, "private_url", return_value=None))
             patches.enter_context(
                 patch.object(studio, "wait_until", side_effect=[True, True, "fixture-link"])
@@ -179,6 +302,9 @@ class StudioLauncherTests(unittest.TestCase):
             self.assertTrue(report["ready"])
             self.assertEqual(report["model_mode"], "warm-lease")
             self.assertTrue(report["warm_lease_reset_confirmed"])
+            self.assertTrue(report["ports_closed"])
+            self.assertEqual(report["port_cleanup"]["roles"]["speech"]["status"], "not-started")
+            self.assertEqual(report["port_cleanup"]["roles"]["model-lease"]["status"], "closed-immediately")
             self.assertEqual(
                 report["warm_lease_preflight"]["inference_probe"], "reused-same-owned-host-proof"
             )
@@ -192,6 +318,55 @@ class StudioLauncherTests(unittest.TestCase):
                 self.assertIsNot(call.args[0], lease)
             lease.close.assert_called_once_with()
             life.return_value.close.assert_called_once_with()
+
+    def test_warm_launch_unattributed_port_does_not_disarm_process_job(self):
+        with TemporaryDirectory() as raw, ExitStack() as patches:
+            state = Path(raw).resolve()
+            lease = Mock(port=23000, key="x" * 48, closed=False)
+            lease.poll.side_effect = lambda: 1 if lease.closed else None
+
+            def release():
+                lease.closed = True
+                return True
+
+            lease.close.side_effect = release
+            voice = Mock(returncode=0)
+            voice.poll.return_value = 0
+            patches.enter_context(patch.object(studio, "STUDIO", state / "studio"))
+            patches.enter_context(patch.object(studio, "check_model_mode"))
+            patches.enter_context(
+                patch.object(studio, "profile_state", return_value=(state, "crew-test", False))
+            )
+            patches.enter_context(patch.object(studio, "owner_review_settings", return_value=({}, {})))
+            patches.enter_context(patch.object(studio, "private_file", side_effect=lambda path: path))
+            patches.enter_context(patch.object(studio, "acquire_model_lease", return_value=lease))
+            patches.enter_context(patch.object(studio, "ports", return_value=[23001, 23002]))
+            patches.enter_context(patch.object(studio, "socket_closed", return_value=True))
+            patches.enter_context(patch.object(studio, "private_url", return_value=None))
+            patches.enter_context(
+                patch.object(studio, "wait_until", side_effect=[True, True, "fixture-link"])
+            )
+            patches.enter_context(patch.object(studio, "start_process", return_value=voice))
+            patches.enter_context(patch.object(studio, "stop_process"))
+            cleanup = {
+                "closed": False,
+                "wait_ms": 4000,
+                "roles": {"browser-voice": {"status": "listener-present-unattributed"}},
+            }
+            confirm = patches.enter_context(
+                patch.object(studio, "confirm_port_cleanup", return_value=cleanup)
+            )
+            life = patches.enter_context(patch("imperium.pilot.model_runtime.WindowsLifetime"))
+            args = studio.parser().parse_args(["--warm-model", "--ephemeral", "--no-expressive-speech"])
+            report = {}
+            with self.assertRaisesRegex(studio.StudioError, "owned-studio-cleanup-unverified"):
+                studio.launch(args, threading.Event(), report)
+            self.assertTrue(report["children_reaped"])
+            self.assertFalse(report["ports_closed"])
+            self.assertEqual(report["port_cleanup"], cleanup)
+            self.assertTrue(report["warm_lease_reset_confirmed"])
+            confirm.assert_called_once_with({"model-lease": 23000, "speech": None, "browser-voice": 23002})
+            life.return_value.close.assert_not_called()
 
     def test_offline_child_option_is_explicit_not_inferred_from_empty_config(self):
         preview = studio.parser().parse_args([])

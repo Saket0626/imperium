@@ -9,6 +9,7 @@ An explicit owner review mode may enable the existing saved Google grant.
 from __future__ import annotations
 
 import argparse
+import errno
 from contextlib import ExitStack
 import hashlib
 import http.client
@@ -194,10 +195,182 @@ def ports(count=3):
     return values
 
 
+def _windows_listener_present(port):
+    """Read Windows LISTEN tables, return a selected-port boolean only.
+
+    A short loopback connect on this Windows build yields WSAEWOULDBLOCK
+    for about two seconds even when nothing is listening. The OS table is
+    immediate and independent of TCP's refusal timer. Inspect neither the
+    names nor the identities of unrelated processes; any same-port listener
+    on IPv4 or IPv6 is conservatively present, not attributable to Studio.
+    """
+    import ctypes
+
+    dword = ctypes.c_uint32
+
+    class Row4(ctypes.Structure):
+        _fields_ = [
+            (name, dword)
+            for name in ("state", "local_addr", "local_port", "remote_addr", "remote_port", "pid")
+        ]
+
+    class Row6(ctypes.Structure):
+        _fields_ = [
+            ("local_addr", ctypes.c_ubyte * 16),
+            ("local_scope", dword),
+            ("local_port", dword),
+            ("remote_addr", ctypes.c_ubyte * 16),
+            ("remote_scope", dword),
+            ("remote_port", dword),
+            ("state", dword),
+            ("pid", dword),
+        ]
+
+    try:
+        # LOAD_LIBRARY_SEARCH_SYSTEM32 avoids the working-directory DLL path.
+        api = ctypes.WinDLL("iphlpapi.dll", winmode=0x800).GetExtendedTcpTable
+        api.argtypes = (ctypes.c_void_p, ctypes.POINTER(dword), ctypes.c_int32, dword, ctypes.c_int32, dword)
+        api.restype = dword
+        for family, row_type in ((socket.AF_INET, Row4), (socket.AF_INET6, Row6)):
+
+            class Header(ctypes.Structure):
+                _fields_ = [("count", dword), ("first", row_type)]
+
+            size = dword(0)
+            # TCP_TABLE_OWNER_PID_LISTENER = 3; reserved argument must be zero.
+            if api(None, ctypes.byref(size), False, family, 3, 0) not in (0, 122):
+                return None
+            buffer = None
+            for _ in range(3):
+                if not 4 <= size.value <= 8 * 1024 * 1024:
+                    return None
+                buffer = ctypes.create_string_buffer(size.value)
+                result = api(buffer, ctypes.byref(size), False, family, 3, 0)
+                if result == 0:
+                    break
+                if result != 122:
+                    return None
+                buffer = None
+            if buffer is None or result != 0:
+                return None
+            count = dword.from_buffer_copy(buffer).value
+            offset, stride = Header.first.offset, ctypes.sizeof(row_type)
+            if offset > len(buffer) or count > (len(buffer) - offset) // stride:
+                return None
+            for index in range(count):
+                row = row_type.from_buffer_copy(buffer, offset + index * stride)
+                if row.state == 2 and socket.ntohs(row.local_port & 0xFFFF) == port:
+                    return True
+        return False
+    except (AttributeError, OSError, ValueError, OverflowError):
+        return None
+
+
+def loopback_port_state(port, *, timeout=0.2):
+    """OS listener absence or explicit refusal proves a selected port closed.
+
+    A timeout or other socket error is not closure. No arbitrary network
+    addresses, external provider requests or process termination.
+    """
+    if type(port) is not int or not 1 <= port <= 65535 or timeout <= 0:
+        return "indeterminate"
+    if sys.platform == "win32":
+        present = _windows_listener_present(port)
+        if present is not None:
+            return "open" if present else "absent"
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            result = sock.connect_ex(("127.0.0.1", port))
+    except OSError:
+        return "indeterminate"
+    if result == 0:
+        return "open"
+    if result in (errno.ECONNREFUSED, getattr(errno, "WSAECONNREFUSED", 10061)):
+        return "refused"
+    return "indeterminate"
+
+
 def socket_closed(port):
-    with socket.socket() as sock:
-        sock.settimeout(0.2)
-        return sock.connect_ex(("127.0.0.1", port)) != 0
+    return loopback_port_state(port) in {"absent", "refused"}
+
+
+def confirm_port_cleanup(
+    roles, *, budget=4.0, interval=0.1, probe=None, clock=time.monotonic, sleep=time.sleep
+):
+    """Bounded per-role shutdown proof after every owned process handle exited.
+
+    Two consecutive listener-absence/refusal observations per started role, in a complete pass,
+    distinguish a brief shutdown lag from a persistent or reappearing listener.
+    The latter may be a reused port; this probe cannot attribute ownership and
+    never kills anything. Unstarted reservations are explicitly excluded.
+    """
+    probe = loopback_port_state if probe is None else probe
+    started = clock()
+    deadline = started + budget
+    detail = {
+        name: {
+            "port": port,
+            "attempts": 0,
+            "first_state": None,
+            "last_state": None,
+            "consecutive_closed": 0,
+            "observed_open": False,
+            "observed_indeterminate": False,
+            "observed_closed": False,
+            "reopened_after_closed": False,
+            "status": "not-started" if port is None else "unverified",
+        }
+        for name, port in roles.items()
+    }
+    active = {name: port for name, port in roles.items() if port is not None}
+    complete = not active
+    while active:
+        checked = 0
+        for name, port in active.items():
+            remaining = deadline - clock()
+            if remaining <= 0:
+                break
+            row = detail[name]
+            state = probe(port, timeout=min(0.2, remaining))
+            if state not in {"absent", "refused", "open", "indeterminate"}:
+                state = "indeterminate"
+            if row["attempts"] == 0:
+                row["first_state"] = state
+            row["attempts"] += 1
+            row["last_state"] = state
+            if state in {"absent", "refused"}:
+                row["observed_closed"] = True
+                row["consecutive_closed"] += 1
+            else:
+                row["consecutive_closed"] = 0
+                if state == "open":
+                    row["observed_open"] = True
+                    if row["observed_closed"]:
+                        row["reopened_after_closed"] = True
+                else:
+                    row["observed_indeterminate"] = True
+            checked += 1
+        if checked == len(active) and all(detail[name]["consecutive_closed"] >= 2 for name in active):
+            complete = True
+            break
+        remaining = deadline - clock()
+        if remaining <= 0:
+            break
+        sleep(min(interval, remaining))
+    for name in active:
+        row = detail[name]
+        if row["consecutive_closed"] >= 2:
+            row["status"] = (
+                "closed-immediately"
+                if not row["observed_open"] and not row["observed_indeterminate"]
+                else "closed-after-wait"
+            )
+        elif row["last_state"] == "open":
+            row["status"] = "listener-present-unattributed"
+        else:
+            row["status"] = "closure-unverified"
+    return {"closed": complete, "wait_ms": round((clock() - started) * 1000), "roles": detail}
 
 
 def wait_until(check, children, stop, seconds, error_code):
@@ -844,12 +1017,35 @@ def launch(args, stop, report):
             finally:
                 # Only disarm the process job if all owned handles and private
                 # listeners are demonstrably closed. Crash remains kill-on-close.
-                report["ports_closed"] = all(
-                    socket_closed(port) for port in (model_port, speech_port, voice_port)
-                )
+                roles = {
+                    "model-lease" if lease is not None else "model": (model, model_port),
+                    "speech": (speech, speech_port),
+                    "browser-voice": (voice, voice_port),
+                }
+                report["child_reap_status"] = {
+                    role: "not-started"
+                    if child is None
+                    else "reaped"
+                    if child.poll() is not None
+                    else "still-running"
+                    for role, (child, _) in roles.items()
+                }
                 report["children_reaped"] = all(
-                    child is None or child.poll() is not None for child in (voice, speech, model)
+                    status != "still-running" for status in report["child_reap_status"].values()
                 )
+                if report["children_reaped"]:
+                    cleanup = confirm_port_cleanup(
+                        {role: port if child is not None else None for role, (child, port) in roles.items()}
+                    )
+                    report["port_cleanup"] = cleanup
+                    report["ports_closed"] = cleanup["closed"]
+                else:
+                    report["port_cleanup"] = {
+                        "closed": False,
+                        "reason": "owned-child-not-reaped",
+                        "roles": {},
+                    }
+                    report["ports_closed"] = False
                 if report["ports_closed"] and report["children_reaped"]:
                     lifetime.close()
                 else:

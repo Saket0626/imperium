@@ -79,7 +79,12 @@
     text('step-count',`${index+1} of ${steps.length}`);
     text('setup-next',index===0?'Get started →':index===steps.length-1?'Open workspace →':'Continue →');
     $('setup-back').hidden=index===0;
-    if(focus)steps[index].querySelector('h1').focus();
+    if(focus){
+      // A new page starts at its illustration, even when Next/Back was
+      // reached by scrolling down on a short mobile viewport.
+      window.scrollTo({top:0,left:0,behavior:'instant'});
+      steps[index].querySelector('h1').focus({preventScroll:true});
+    }
   }
   function openRoom({apply=false,remember=true,focus=true}={}) {
     stopChecks();
@@ -95,7 +100,7 @@
     $('studio-art').hidden=true;
     $('studio-onboarding').hidden=true;
     $('studio-room').hidden=false;
-    if(focus)$('text').focus({preventScroll:true});
+    if(focus){window.scrollTo({top:0,left:0,behavior:'instant'});$('text').focus({preventScroll:true});}
     syncControls();
   }
   function mayRevisit() {

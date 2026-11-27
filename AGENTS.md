@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Preserve the three approved onboarding assets and original Studio identity.
+  Mobile footer/safe-area and stage reset should retain actual visible art,
+  mic/rhythm controls, keyboard and reduced-motion paths. Owner Studio
+  cleanup requires owned children reaped and bounded successive listener
+  absence/refusal (not timeout), no arbitrary process kill; independent warm
+  lease reset remains separate. Native n-gram recipe was slower, rejected.
+
 - Slack exact independent read grant is public, member, same-workspace bot
   channel metadata / one ≤15 event history page only. No arbitrary URL,
   cross-workspace/private/DM/write, automatic refresh, new egress or false

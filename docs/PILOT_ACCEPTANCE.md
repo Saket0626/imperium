@@ -25,6 +25,11 @@ remain open. None supplies a live connected provider or deployment proof.
 The [expressive voice choices](local-stock-voices.md) have real local pinned
 Pocket PCM, actual Chromium onboarding sample and independent preview/save/
 reset/rejoin evidence; Vosk results are machine-only, not human listening.
+[Responsive onboarding](studio-onboarding-responsive.md) has actual desktop
+and short-phone browser evidence, original art unchanged. Latest actual
+owner-offline [shutdown proof](studio-shutdown-verification.md) confirms all
+owned listeners closed and four stock voices authenticated, but recognition
+was unavailable; do not count as a complete voice conversation.
 [Text-only conversation continuity](studio-text-display.md) has an actual
 browser context-dependent follow-up without falsely marking the reply heard
 or a consequential draft approved. Carrier, human, Hume and live gates remain.

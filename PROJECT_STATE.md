@@ -1,5 +1,35 @@
 # VANCE project state
 
+## Responsive onboarding, native shutdown proof and model study
+
+- Original approved CAD/hand, speaker/mic and rhythm images unchanged;
+  mobile sticky Continue/Back, safe-area and keyboard scroll margins, fresh
+  stage scroll/focus, compact short-phone proportions. Actual 26 Chromium
+  views across six sizes including 320×568: visible mobile CTA 5/12→12/12,
+  entire new illustration 8/12→12/12, actual mic test/first rhythm option
+  visible, reduced motion and keyboard/simulated safe inset. Desktop and
+  mobile screenshots inspected, existing full Studio UI fixture pass.
+  [Responsive setup](docs/studio-onboarding-responsive.md).
+- Native owner Studio shutdown now proves selected IPv4/IPv6 listener
+  absence or explicit refusal, not any nonzero socket status; reaps owned
+  children first and waits boundedly for successive absences. Actual owner
+  offline recheck authenticated four stock voices, exact local review and
+  reminder availability, no carrier/external execution. First launch had
+  unverified cleanup; second all children reaped, model listener released
+  after 3.016s confirmed, both others absent. Recognition still unavailable
+  on that run; separate fault investigation underway and no mic-ready claim.
+  25 focused launcher tests; [shutdown proof](docs/studio-shutdown-verification.md).
+- Pinned Qwen3-4B Vulkan self-speculative n-gram study rejected, not runtime
+  enabled: 17 rows per arm, same 14/17 grades, warm median 5.735s→6.438s,
+  paired 12 successful warm turns +179.5ms/+2.53% slower, native draft
+  accepted 43/240 (17.9%). Original report and corrected log parser analysis
+  retained; no extrapolated latency or human quality claim. Six driver
+  fixture checks. [Measured negative study](docs/local-ngram-recipe-study.md).
+  Frozen package: **217** byte-identical runtime paths, **31** archive
+  launcher/benchmark tests (3.297s) and actual archived Studio UI fixture
+  regression passed. No model/runtime speculation promotion, live provider
+  or spend.
+
 ## Scoped Slack reads and honest disconnected dialogue
 
 - Seventh implemented connection family: separate Slack bot grant for one
