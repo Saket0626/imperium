@@ -16,6 +16,7 @@ READER = ROOT / "ops/vance-provider-secret-reader.ps1"
 REFS = {
     "notion": "VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "microsoft_todo": "VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "slack": "VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google": "VANCE_GOOGLE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "canvas": "VANCE_CANVAS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_workspace": "VANCE_WORKSPACE_STUDIO_FIXTURE_ENCRYPTION_KEY",
@@ -29,6 +30,8 @@ EXTRAS = {
     "VANCE_NOTION_STUDIO_FIXTURE_CLIENT_ID": "synthetic-oauth-client-id",
     "VANCE_NOTION_STUDIO_FIXTURE_CLIENT_SECRET": "synthetic-oauth-client-secret",
     "VANCE_MICROSOFT_TODO_ACCESS_TOKEN": "synthetic-provider-access-token",
+    "VANCE_SLACK_ACCESS_TOKEN": "synthetic-slack-token",
+    "VANCE_SLACK_CLIENT_SECRET": "synthetic-slack-client-secret",
     "VANCE_NOTION_ACCESS_TOKEN": "synthetic-notion-access-token",
     "VANCE_TWILIO_AUTH_TOKEN": "synthetic-carrier-token",
     "VANCE_LOCAL_MODEL_KEY": "synthetic-model-key",
@@ -55,7 +58,7 @@ OS_ENV = (
 )
 PROTECT = r"""
 $ErrorActionPreference='Stop'
-foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
+foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
   $value=[Environment]::GetEnvironmentVariable($name,'Process')
   if(-not $value){continue}
   $raw=[Text.Encoding]::UTF8.GetBytes($value)
@@ -168,10 +171,12 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def recorded(self):
         return json.loads(self.result.read_text(encoding="utf-8"))
 
-    def test_existing_dpapi_both_and_other_provider_process_keys_preserved_no_oauth(self):
+    def test_existing_dpapi_three_and_other_provider_process_keys_preserved_no_oauth(self):
         self.write_config(*REFS)
-        self.save_keys("notion", "microsoft_todo")
-        others = {REFS[name]: KEYS[REFS[name]] for name in REFS if name not in {"notion", "microsoft_todo"}}
+        self.save_keys("notion", "microsoft_todo", "slack")
+        others = {
+            REFS[name]: KEYS[REFS[name]] for name in REFS if name not in {"notion", "microsoft_todo", "slack"}
+        }
         result = self.launch("-WarmModel", "-Device", "vulkan", "-OpenBrowser", process_keys=others)
         self.assertEqual(result.returncode, 0, result.stderr)
         record = self.recorded()
@@ -182,6 +187,21 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         for path in self.secrets.glob("*.dpapi"):
             for key in KEYS.values():
                 self.assertNotIn(key.encode(), path.read_bytes())
+
+    def test_slack_only_missing_key_and_process_precedence_no_extra_credentials(self):
+        self.write_config("slack")
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("existing-protected-slack-key-unavailable", result.stderr)
+        self.assertFalse(self.result.exists())
+        self.save_keys("slack")
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["slack"]])
+        (self.secrets / (REFS["slack"].lower() + ".dpapi")).write_bytes(b"fixture-not-dpapi")
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["slack"]])
 
     def test_process_precedence_no_dpapi_required_and_only_configured_key(self):
         self.write_config("notion")

@@ -203,6 +203,26 @@ class OfflineOwnerTests(unittest.TestCase):
         self.assertEqual(self.model.calls, [])
         self.assertTrue(online.current(online.generation))
 
+    def test_direct_disconnected_requests_do_not_invoke_model_but_drafts_and_questions_do(self):
+        self.build_offline()
+        for request, expected in (
+            ("What is the title of the last email in my inbox?", "access your inbox"),
+            ("Email sam@example.test saying hello", "send emails"),
+            ("Am I free Thursday at noon?", "calendar"),
+            ("Read 5 Slack messages", "connected apps"),
+        ):
+            with self.subTest(request=request):
+                answer = self.turn(request)
+                self.assertIn(expected, answer["text"])
+                self.assertEqual(answer["timing"]["planning_path"], "local-capability-unavailable")
+        self.assertFalse(self.model.calls)
+        self.model.plan = {"reply": "Draft: Hi Sam, let's catch up next week.", "action": None}
+        self.assertEqual(self.turn("Draft an email to Sam")["text"], self.model.plan["reply"])
+        self.model.plan = {"reply": "A local model reply.", "action": None}
+        for request in ("How do I check my email?", "What is a calendar invite?"):
+            self.assertEqual(self.turn(request)["text"], "A local model reply.")
+        self.assertEqual(len(self.model.calls), 3)
+
     def test_local_reminder_and_briefing_still_exact_without_external_worker(self):
         self.build_offline()
         self.model.plan = {

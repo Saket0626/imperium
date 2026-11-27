@@ -45,6 +45,8 @@ _REVIEW_FIELDS = {
     "github.issue.get": {"repository": "GitHub repository", "number": "Issue number"},
     "github.pull.get": {"repository": "GitHub repository", "number": "Pull request number"},
     "notion.page.read": {"page_id": "Notion page ID"},
+    "slack.channel.get": {"channel_id": "Slack channel ID"},
+    "slack.messages.recent": {"channel_id": "Slack channel ID", "max_results": "Result limit"},
     "microsoft.todo.tasks.list": {
         "selector_type": "List selector type",
         "selector": "Exact task list",
@@ -652,6 +654,10 @@ def render_receipt(
         from .notion_provider import render_notion_receipt
 
         return render_notion_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability in {"slack.channel.get", "slack.messages.recent"}:
+        from .slack_provider import render_slack_receipt
+
+        return render_slack_receipt(capability, args, evidence, profile=profile) or fallback
     if capability in {"microsoft.todo.lists.list", "microsoft.todo.tasks.list"}:
         from .microsoft_todo_provider import render_microsoft_todo_receipt
 

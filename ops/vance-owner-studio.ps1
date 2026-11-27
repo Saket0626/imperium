@@ -56,8 +56,9 @@ try {
     $vanceGitHubConfigured = -not $Offline -and $vanceConfig['github'] -is [Collections.IDictionary] -and $vanceConfig['github']['enabled'] -eq $true
     $vanceNotionConfigured = -not $Offline -and $vanceConfig['notion'] -is [Collections.IDictionary] -and $vanceConfig['notion']['enabled'] -eq $true
     $vanceTodoConfigured = -not $Offline -and $vanceConfig['microsoft_todo'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_todo']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured) {
+    $vanceSlackConfigured = -not $Offline -and $vanceConfig['slack'] -is [Collections.IDictionary] -and $vanceConfig['slack']['enabled'] -eq $true
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -83,6 +84,13 @@ try {
         $vanceFailure = 'existing-protected-microsoft-todo-key-unavailable'
         $vanceProviderKeys[$vanceTodoEnv] = Get-VanceProviderSecret $vanceTodoEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceTodoEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Microsoft To Do key required' }
+    }
+    if ($vanceSlackConfigured) {
+        $vanceSlackEnv = $vanceConfig['slack']['encryption_key_env']
+        if ($vanceSlackEnv -cnotmatch '^VANCE_SLACK_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Slack key reference' }
+        $vanceFailure = 'existing-protected-slack-key-unavailable'
+        $vanceProviderKeys[$vanceSlackEnv] = Get-VanceProviderSecret $vanceSlackEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceSlackEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Slack key required' }
     }
     if ($vanceGitHubConfigured) {
         $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']

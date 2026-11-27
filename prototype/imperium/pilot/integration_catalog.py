@@ -499,6 +499,8 @@ def default_catalog(
     include_notion=False,
     microsoft_todo_enabled=False,
     include_microsoft_todo=False,
+    slack_enabled=False,
+    include_slack=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -756,6 +758,59 @@ def default_catalog(
                     implementation="pilot" if microsoft_todo_enabled is True else "candidate",
                 )
                 for name, aliases, fields, exact_id in todo_contracts
+            ),
+        )
+    if slack_enabled is True or include_slack is True:
+        from .slack_provider import CAPABILITIES as SLACK_CAPABILITIES, CHANNEL_GET, MESSAGES_RECENT
+
+        slack = AppContract("slack", "slack", "Slack", ("slack",))
+        apps = (*apps, slack)
+        slack_common = (
+            "account_id",
+            "slack_subject",
+            "team_id",
+            "bot_id",
+            "channel_id",
+            "channel",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "untrusted_content",
+            "source",
+            "identity_before",
+            "identity_after",
+            "channel_before",
+        )
+        slack_contracts = (
+            (
+                CHANNEL_GET,
+                ("metadata", "channel details", "channel information", "channel info"),
+                slack_common,
+            ),
+            (
+                MESSAGES_RECENT,
+                ("message", "messages", "history"),
+                (*slack_common, "messages", "coverage", "max_results", "response", "channel_after"),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    slack,
+                    SLACK_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact admitted same-workspace public channel, authenticated bot and member identity, and bounded one-page coverage; source text is untrusted activity data.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if slack_enabled is True else "candidate",
+                )
+                for name, aliases, fields in slack_contracts
             ),
         )
     return IntegrationCatalog(apps, operations)

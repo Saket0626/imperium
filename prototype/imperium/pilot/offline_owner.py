@@ -33,14 +33,6 @@ _LOCAL_BRIEFING = re.compile(
 )
 _STATUS_UNAVAILABLE = "Earlier connected work and provider results aren't available in this offline session. Reconnect in normal Studio to review them."
 _CONNECTED_UNAVAILABLE = "I'm offline. I can talk and help with local reminders, but I can't access connected apps or send anything."
-_PROVIDER_WORDS = re.compile(
-    r"\b(?:calendar|gmail|email|inbox|message|text|sms|call|canvas|drive|docs|github|repository|issue|pull request|notion|microsoft to do|microsoft todo|ms to do|ms todo|files?)\b",
-    re.I,
-)
-_REQUEST_VERBS = re.compile(
-    r"\b(?:check|read|open|find|search|list|look up|show|send|reply|create|update|delete|cancel|schedule|book|move|verify|recheck)\b",
-    re.I,
-)
 _REMINDER_INTENT = re.compile(
     r"\b(?:remind me|(?:set|create|make|add)(?: me)? (?:a |my |the )?(?:local )?reminder)\b", re.I
 )
@@ -472,8 +464,15 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
     if control is not None:
         return control, None
     reminder_intent = bool(_REMINDER_INTENT.search(text))
-    if not reminder_intent and _REQUEST_VERBS.search(text) and _PROVIDER_WORDS.search(text):
-        return _CONNECTED_UNAVAILABLE, None
+    if not reminder_intent:
+        from .capability_truth import record_timing, unavailable_reply
+
+        limitation = unavailable_reply(text, prefs, local_only=runtime_current(pilot), offline=True)
+        if limitation is not None:
+            if not current():
+                raise ProviderError("voice-turn-interrupted")
+            record_timing(timings, text)
+            return limitation, None
     from .quick_replies import answer, record_timing
 
     quick = answer(text, prefs, channel="voice", now=store.clock(), timezone_name=account["timezone"])

@@ -510,6 +510,16 @@ def respond(
         revisions.awaiting_details(pilot.store, revision)
         return revisions.clarification_reply(revision, clarify, trusted=True), None
     if revision is None:
+        from .capability_truth import proven_local_only, record_timing, unavailable_reply
+
+        limitation = unavailable_reply(
+            text, preferences, local_only=proven_local_only(pilot, account, carrier_provider=carrier_provider)
+        )
+        if limitation is not None:
+            if not current():
+                raise ProviderError("voice-turn-interrupted")
+            record_timing(timings, text)
+            return limitation, None
         from .calendar_plan import arrival_date_question
 
         if question := arrival_date_question(pilot, account, event_id, text):

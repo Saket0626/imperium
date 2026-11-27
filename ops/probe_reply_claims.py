@@ -29,6 +29,15 @@ class FixtureModel:
         return {"action": None, "reply": self.reply}, {"total_tokens": 0}
 
 
+def unavailable_fixture_connector(_account):
+    """Exercise the untrusted-model guard even when a route is configured.
+
+    This fixture proves no connector is called. The separate local-only
+    capability suite exercises early host disclosures with zero model calls.
+    """
+    raise AssertionError("reply-only claim probe must not open a connector")
+
+
 def run(suite, *, profiles=("butler", "robotic", "friend"), channels=("sms", "voice")):
     records = []
     with TemporaryDirectory(prefix="vance-claim-probe-") as directory:
@@ -47,7 +56,10 @@ def run(suite, *, profiles=("butler", "robotic", "friend"), channels=("sms", "vo
                     with store.db() as db:
                         db.execute("UPDATE accounts SET enabled=1")
                     model = FixtureModel(case["reply"])
-                    pilot = Pilot(store, reasoner=model, sms_adapter=None, daily_model_calls=10)
+                    pilot = Pilot(
+                        store, reasoner=model, sms_adapter=None,
+                        connector=unavailable_fixture_connector, daily_model_calls=10,
+                    )
                     began = time.perf_counter()
                     if channel == "voice":
                         session = LocalVoiceSession(pilot, "fixture")

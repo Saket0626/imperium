@@ -15,7 +15,7 @@ import requests
 from .contracts import ProviderError
 
 
-INSTRUCTION_VERSION = "vance-core-2026-11-23-v25"
+INSTRUCTION_VERSION = "vance-core-2026-11-27-v26"
 LOCAL_CLOCK_VERSION = "owner-clock-v2"
 MAIL_SUBJECT_INSTRUCTION_VERSION = "vance-mail-subject-v1"
 _MAIL_SUBJECT = (
@@ -99,6 +99,9 @@ Emit argument keys in the order of properties in the capability schema, even if 
 Each field must be its own JSON member. Never stuff other fields or serialized arguments into a string value.
 An explicit request to draft/prepare an exact email for approval requires the gmail.send proposal, not execution.
 The host will show and approve the payload; do not withhold a proposal just because approval has not happened yet.
+For a request only to compose wording, not to prepare an external action for approval, use action:null and return
+the actual draft, labeled "Draft:" or "Subject:". If the needed send capability is absent, you may still compose
+wording; never claim it was saved, sent or delivered. A request to send still needs an available action and review.
 
 Decision examples (synthetic; not current facts, permissions or available contacts):
 Owner: Has that note to Morgan gone out yet?

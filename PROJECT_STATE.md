@@ -1,5 +1,43 @@
 # VANCE project state
 
+## Scoped Slack reads and honest disconnected dialogue
+
+- Seventh implemented connection family: separate Slack bot grant for one
+  exact public member channel's metadata or one bounded recent-history page
+  (maximum 15). Exact provider identity, header scopes, workspace/channel and
+  current grant/review checked; no search, write, join, DM, private/shared
+  channel, auto-refresh or cursor traversal. Identity-only `auth.test` POST
+  and fixed GETs; observed Retry-After cooldown is process-local, not durable
+  commercially scaled quota enforcement. OAuth host boundary has finite
+  state, confidential-client exchange and exact registered HTTPS callback;
+  actual approved app and trusted receiver/consent remain gates. No live call.
+- Actual Chromium fixture: six independently saved grants, unadmitted
+  channel refused without model/HTTP, exact read review (2 identity POST,
+  3 GET, one history page), inert Activity, privacy/offline suppression,
+  removal cancel/confirm and fresh peer Canvas read. Seven-card directory
+  desktop/390px proof incl honest HTTPS setup dependency; no false setup or
+  horizontal overflow. 26 isolated and 16 focused workflow/directory/key
+  tests; 85/86 peer regression then the one offline-phrase case passed
+  with explicit offline wording restored. Ruff/Mypy pass. See
+  [Slack read adapter](docs/slack-portable-read.md) and
+  [owner setup](docs/slack-owner-setup.md).
+- Direct local-only inbox/availability/mail/app requests now disclose the
+  host-proven limitation without a model call. Model-generated ordinary
+  conversation and actual literal draft wording stay distinct from an
+  externally reviewed payload; v26 instructions, existing completion guards,
+  no-action inference guard and configured-route boundaries retained.
+  156/156 untrusted-model guard cases preserved with an explicit
+  non-dispatchable configured fixture, plus separate no-connector checks.
+  Targeted 10 repaired review/progress/draft/contact tests passed. Native
+  model quality remains separately measured; no live external effects.
+  Frozen integrated package verified **217** byte-identical runtime paths
+  and **117** targeted tests (202.053s), including exact Slack grants/reads,
+  provider-free dialogue, current reasoning instructions, original claim
+  corpus and copied Windows protected-key launcher. Earlier Telegram-related
+  broad source regression finally passed all 657 checks; separate browser
+  evidence remains fixture-only.
+  [Local capability disclosure](docs/local-capability-disclosure.md).
+
 ## Consistent expressive work and reminder speech
 
 - Opt-in work progress and saved results now use the same compatible pinned

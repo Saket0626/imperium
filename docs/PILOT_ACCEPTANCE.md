@@ -33,6 +33,13 @@ read paths have actual reviewed Chrome fixtures with exact identity and
 target checks, bounded retrieved evidence, offline privacy, local revocation
 and independent peer grants. Neither has actual owner consent/live provider
 traffic; this does not meet the separate live Google/phone acceptance gates.
+The [Slack read integration](slack-portable-read.md) adds an independent exact
+public member channel fixture with explicit review, inert saved evidence,
+offline privacy and peer grant continuity. Its approved app and registered
+HTTPS callback receiver/consent are still missing; no live Slack traffic.
+[Local capability disclosure](local-capability-disclosure.md) prevents direct
+disconnected current-fact requests from being falsely answered, while the
+model can still compose literal drafts. This does not establish connected data.
 The [expressive pronunciation](studio-expressive-pronunciation.md) path has
 actual synthetic Pocket/Chrome matched media and unchanged original receipt
 evidence. The [local timing-only adaptation](local-word-timing-study.md) was

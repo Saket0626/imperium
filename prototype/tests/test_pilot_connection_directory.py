@@ -58,6 +58,9 @@ class ConnectionDirectoryTests(unittest.TestCase):
         self.assertEqual(entries["notion-read"]["authorization"], "not-configured")
         self.assertEqual(entries["notion-read"]["setup_guide"], "notion")
         self.assertEqual(entries["microsoft-todo-read"]["setup_guide"], "microsoft-todo")
+        self.assertEqual(entries["slack-read"]["authorization"], "not-configured")
+        self.assertIsNone(entries["slack-read"]["setup_guide"])
+        self.assertIn("HTTPS setup host required", entries["slack-read"]["summary"])
         self.assertTrue(all(entry["reachability"] == "not-checked" for entry in entries.values()))
         for private in ("private-subject", "secret-fixture", "unknown-app"):
             self.assertNotIn(private, json.dumps(result))

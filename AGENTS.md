@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Slack exact independent read grant is public, member, same-workspace bot
+  channel metadata / one ≤15 event history page only. No arbitrary URL,
+  cross-workspace/private/DM/write, automatic refresh, new egress or false
+  live setup. Exact read scopes and protected grant, source text remains
+  inert; trusted HTTPS OAuth receiver/app consent is a distinct missing gate.
+  Direct disconnected intake discloses host-proven local capability limits;
+  ordinary dialogue, actual labeled draft composition and corrections remain
+  model-driven. A generated draft is not a saved, reviewed or sent action.
+
 - Opt-in expressive work speech has a separate one-use exact current work
   grant, never primary reply/approval ACK. Current task, lease, receipt,
   scope, protected revocation and generation checks fence all media. Stop

@@ -195,7 +195,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -299,6 +299,24 @@
       }
       if(list.children.length)section.append(list);else section.append(node('p','note','No tasks were returned.'));
       section.append(node('p','note',d.complete===true?'Bounded task metadata only; no bodies or attachments.':'Partial task coverage. Not a complete list snapshot.'));
+    }else if(result.provider==='slack'&&['slack.channel.get','slack.messages.recent'].includes(operation)){
+      if(typeof d.channel?.channel_id!=='string'||typeof d.channel?.name!=='string')return null;
+      section.append(node('p','eyebrow','SLACK · SAVED READ'),node('h3','',operation==='slack.messages.recent'?'Recent text messages':'Public channel metadata'));
+      section.append(node('p','task-meta',[d.channel.name,d.channel.channel_id,d.channel.archived===true?'Archived':'Not archived'].join(' · ')));
+      if(operation==='slack.messages.recent'){
+        if(!Array.isArray(d.messages))return null;
+        for(const message of d.messages.slice(0,15)){
+          if(!message||typeof message.text?.text!=='string')continue;
+          const label=[message.sender_id,message.ts].filter(value=>typeof value==='string').join(' · ')||'Recent message';
+          body(label,{present:true,text:message.text.text,truncated:message.text.truncated});
+        }
+        const coverage=d.coverage??{};
+        if(coverage.projected_messages===0)section.append(node('p','note','No supported recent text messages were returned.'));
+        section.append(node('p','note',`One bounded page: ${coverage.projected_messages??'Unknown'} text messages · ${coverage.skipped_events??'Unknown'} omitted events · ${coverage.truncated_texts??'Unknown'} shortened texts.`));
+        if(coverage.has_more===true||coverage.cursor_available===true)section.append(node('p','note','Slack indicated more results; they were not retrieved.'));
+        if(coverage.retention_limited===true)section.append(node('p','note','Provider retention limits omit older messages.'));
+        section.append(node('p','note','Not a full history or an atomic snapshot. Threads, files, attachments and links were not fetched. Markup remains literal text.'));
+      }else section.append(node('p','note','Exact admitted public channel metadata only; message contents were not retrieved.'));
     }else if(result.provider==='google-workspace'&&operation==='docs.read'&&typeof d.body_text==='string'){
       section.append(node('p','eyebrow','GOOGLE DOCS · SAVED READ'),node('h3','',typeof d.title==='string'&&d.title?d.title:'Untitled document'));
       body('First-tab main-body text',{present:true,text:d.body_text,truncated:d.text_truncated});
@@ -635,6 +653,7 @@
     add('google-workspace-read','work','Google Workspace','Drive and Docs · separate read access','W',studio.workspace,[['drive','Google Drive'],['docs','Google Docs']].filter(([id])=>typeof studio.workspace?.apps?.[id]==='string'));
     add('notion-read','work','Notion','Exact page direct text','N',studio.notion,[['notion','Notion']]);
     add('microsoft-todo-read','work','Microsoft To Do','Admitted lists and task metadata','T',studio.microsoft_todo,[['microsoft','Microsoft To Do']]);
+    add('slack-read','work','Slack','Exact public channel reads - HTTPS setup host required','S',studio.slack,[['slack','Slack']]);
     add('canvas','school','Canvas LMS','Courses and assignments','C',studio.canvas,[['canvas','Canvas']]);
     add('github-read','developer','GitHub','Repository, issue and pull request metadata','GH',studio.github,[['github','GitHub']]);
     return {visibility:'normal',entries,groups:defaultDirectoryGroups};
@@ -771,7 +790,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }

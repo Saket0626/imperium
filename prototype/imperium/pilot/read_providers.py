@@ -141,7 +141,27 @@ MICROSOFT_TODO = ReadProvider(
     "microsoft_todo_plan",
     ("subject", "tenant_id"),
 )
-READ_PROVIDERS = (CANVAS, WORKSPACE, GITHUB, NOTION, MICROSOFT_TODO)
+SLACK = ReadProvider(
+    "slack-read",
+    "slack",
+    "slack",
+    "slack",
+    "slack_provider",
+    "SlackReadConnector",
+    "slack_connection",
+    "SlackConnectionStore",
+    frozenset({"slack.channel.get", "slack.messages.recent"}),
+    (("slack", "Slack"),),
+    "Connected Slack account",
+    ("slack account",),
+    "slack",
+    "slack_subject",
+    ("slack", "slack-read"),
+    ("slack:%", "slack-read:%"),
+    "slack_plan",
+    ("subject", "team_id", "bot_id"),
+)
+READ_PROVIDERS = (CANVAS, WORKSPACE, GITHUB, NOTION, MICROSOFT_TODO, SLACK)
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}
 BY_OPERATION = {name: spec for spec in READ_PROVIDERS for name in spec.operations}

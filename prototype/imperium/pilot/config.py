@@ -9,7 +9,7 @@ from . import privacy
 from .contracts import ProviderError
 from .engine import Pilot
 from .reasoning import ChatReasoner, UnconfiguredReasoner
-from .read_providers import CANVAS, GITHUB, WORKSPACE, NOTION, MICROSOFT_TODO, READ_PROVIDERS
+from .read_providers import CANVAS, GITHUB, WORKSPACE, NOTION, MICROSOFT_TODO, SLACK, READ_PROVIDERS
 from .store import Store
 from ..text_channel import TwilioTextAdapter
 
@@ -322,6 +322,10 @@ def configured_microsoft_todo_capabilities(config):
     return configured_read_capabilities(config, MICROSOFT_TODO)
 
 
+def configured_slack_capabilities(config):
+    return configured_read_capabilities(config, SLACK)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -379,6 +383,10 @@ def build_notion_services(config, store):
 
 def build_microsoft_todo_services(config, store):
     return build_read_services(config, store, MICROSOFT_TODO)
+
+
+def build_slack_services(config, store):
+    return build_read_services(config, store, SLACK)
 
 
 def build(config, *, with_reasoning=True, rbm_role=None):

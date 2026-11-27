@@ -211,6 +211,8 @@ def review_text(
         "notion.page.read": "Read direct text of a Notion page",
         "microsoft.todo.lists.list": "List admitted Microsoft To Do task lists",
         "microsoft.todo.tasks.list": "Read tasks of an admitted Microsoft To Do list",
+        "slack.channel.get": "Read admitted Slack channel metadata",
+        "slack.messages.recent": "Read one recent Slack message page",
         "reminder.create": "Create a reminder",
         "briefing.schedule": "Schedule a briefing",
     }.get(name, name)
@@ -2967,13 +2969,19 @@ class Store:
         scope_params = {"scope_account": route_scope[0], "scope_binding": route_scope[1]} if scoped else {}
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            telegram_routes = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_cursors'").fetchone() is not None
+            telegram_routes = (
+                db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_cursors'"
+                ).fetchone()
+                is not None
+            )
 
             def other_route(alias):
                 return (
                     f" AND NOT EXISTS(SELECT 1 FROM telegram_cursors tc WHERE tc.account_id={alias}.account_id "
                     f"AND tc.binding=COALESCE({alias}.approval_binding,json_extract({alias}.args,'$.messages_binding'))) "
-                    if telegram_routes and not scoped else ""
+                    if telegram_routes and not scoped
+                    else ""
                 )
 
             expired = db.execute(
@@ -2989,13 +2997,21 @@ class Store:
             for task in expired:
                 if task["kind"] != "sms" or task["stage"] != "issuing":
                     continue
-                known_telegram = telegram_routes and task["binding"] is not None and db.execute(
-                    "SELECT 1 FROM telegram_cursors WHERE account_id=? AND binding=?",(task["account_id"],task["binding"])
-                ).fetchone() is not None
+                known_telegram = (
+                    telegram_routes
+                    and task["binding"] is not None
+                    and db.execute(
+                        "SELECT 1 FROM telegram_cursors WHERE account_id=? AND binding=?",
+                        (task["account_id"], task["binding"]),
+                    ).fetchone()
+                    is not None
+                )
                 if scoped or known_telegram:
                     from .telegram_channel import recover_accepted_send
 
-                    recover_accepted_send(db, task["account_id"], task["id"], route_scope[1] if scoped else task["binding"], now)
+                    recover_accepted_send(
+                        db, task["account_id"], task["id"], route_scope[1] if scoped else task["binding"], now
+                    )
                 else:
                     self._recover_bandwidth_submission(db, task["account_id"], task["id"], task["attempts"])
             for task in db.execute(
@@ -3122,7 +3138,9 @@ class Store:
         conditions = (action["id"], action["lease"], now, now, now, now)
         try:
             with self.db(timeout=0.05) as db:
-                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_cursors'").fetchone():
+                if db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_cursors'"
+                ).fetchone():
                     selection += "AND NOT EXISTS(SELECT 1 FROM telegram_cursors tc WHERE tc.account_id=t.account_id AND tc.binding=COALESCE(t.approval_binding,json_extract(t.args,'$.messages_binding'))) "
                 selection += "ORDER BY t.due,t.created,t.rowid LIMIT 1"
                 if db.execute(selection, conditions).fetchone() is None:

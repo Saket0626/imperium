@@ -19,6 +19,7 @@ _CARDS = {
     "github-read": ("developer", "GitHub", "Repository, issue and pull request metadata", "GH"),
     "notion-read": ("work", "Notion", "Exact page direct text", "N"),
     "microsoft-todo-read": ("work", "Microsoft To Do", "Admitted task lists and task metadata", "T"),
+    "slack-read": ("work", "Slack", "Exact public channel reads - HTTPS setup host required", "S"),
 }
 _SETUP_GUIDES = {"notion-read": "notion", "microsoft-todo-read": "microsoft-todo"}
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}

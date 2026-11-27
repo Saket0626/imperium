@@ -82,7 +82,7 @@ def run(chrome, output):
                         "!document.getElementById('studio-read-connections').hidden&&['studio-canvas','studio-drive','studio-github','studio-notion'].every(id=>document.getElementById(id)?.textContent==='Saved authorization')"
                     )
                 )
-                assert len(visible(js)) == 6, visible(js)
+                assert len(visible(js)) == 7, visible(js)
                 assert js("document.getElementById('studio-microsoft').textContent==='Setup needed'")
                 assert js("document.getElementById('studio-google').textContent==='Saved authorization'"), js(
                     "document.getElementById('studio-google').textContent"
@@ -103,7 +103,10 @@ def run(chrome, output):
                     "notion-read",
                 }, visible(js)
                 click('[data-connection-filter="setup"]')
-                assert visible(js) == ["microsoft-todo-read"]
+                assert set(visible(js)) == {"microsoft-todo-read", "slack-read"}
+                assert js(
+                    "document.getElementById('studio-slack').textContent==='Setup needed'&&!document.querySelector('[data-setup-guide=slack]')"
+                )
                 click('[data-connection-filter="all"]')
                 search("notion", js)
                 assert visible(js) == ["notion-read"]
@@ -111,7 +114,7 @@ def run(chrome, output):
                 assert visible(js) == []
                 assert not js("document.getElementById('studio-connection-empty').hidden")
                 search("", js)
-                assert len(visible(js)) == 6
+                assert len(visible(js)) == 7
                 click('[data-setup-guide="microsoft-todo"]')
                 assert js(
                     "!document.getElementById('studio-connection-guide').hidden&&document.getElementById('studio-connection-guide-title').textContent.includes('Microsoft To Do')"
@@ -203,7 +206,7 @@ def run(chrome, output):
         assert f.sent == [] and f.google_http.calls == []
         report = {
             "actual_authenticated_directory": True,
-            "six_real_supported_grant_families": True,
+            "seven_real_supported_grant_families": True,
             "five_saved_grants_not_live_reachability": True,
             "search_filter_and_empty": True,
             "inert_guided_setup_both_providers": True,

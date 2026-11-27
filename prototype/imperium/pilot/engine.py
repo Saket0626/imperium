@@ -150,6 +150,9 @@ class Pilot:
         microsoft_todo_manager=None,
         microsoft_todo_connector=None,
         microsoft_todo_capabilities=None,
+        slack_manager=None,
+        slack_connector=None,
+        slack_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -168,6 +171,8 @@ class Pilot:
             microsoft_todo_connector,
         )
         self.microsoft_todo_capabilities = dict(microsoft_todo_capabilities or {})
+        self.slack_manager, self.slack_connector = slack_manager, slack_connector
+        self.slack_capabilities = dict(slack_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -377,6 +382,7 @@ class Pilot:
             github_enabled=bool(self.github_capabilities),
             notion_enabled=bool(self.notion_capabilities),
             microsoft_todo_enabled=bool(self.microsoft_todo_capabilities),
+            slack_enabled=bool(self.slack_capabilities),
         ).select(route_text, scope)
         apps = {app for spec in enabled for app, _ in spec.apps}
         labels = {label for spec in enabled for _, label in spec.apps}

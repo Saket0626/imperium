@@ -133,6 +133,16 @@ class ReplyEvidenceTests(unittest.TestCase):
         self.assertEqual(result["actual_inference_calls"], 0)
         self.assertFalse(result["human_or_carrier_acceptance"])
 
+    def test_model_composition_is_not_a_saved_or_sent_action(self):
+        draft = "Hi Sam, I'd love to catch up next week. Best, Alex."
+        for channel in ("sms", "voice"):
+            with self.subTest(channel=channel):
+                self.assertEqual(present(draft, {}, channel=channel, user_text="Draft an email to Sam").text, draft)
+                for request in ("Draft an email to Sam and send it", "Compose an email to Sam then save it"):
+                    self.assertIsNotNone(present(draft, {}, channel=channel, user_text=request).reason)
+                for claim in ("I sent it.", "I saved the draft.", "Your Slack channel contains the project notes."):
+                    self.assertIsNotNone(present(claim, {}, channel=channel, user_text="Draft an email to Sam").reason)
+
     def test_grader_can_fail_a_wrong_expectation_and_preserves_raw_state(self):
         suite = {
             "version": 1,
@@ -513,6 +523,7 @@ class ReplyEvidenceTests(unittest.TestCase):
             )
 
     def test_unverified_contact_result_is_removed_without_rewriting_the_question(self):
+        self.pilot.connector = probe.unavailable_fixture_connector
         question = "Which Riley do you mean?"
         variants = (
             question + " There are a few contacts with that name.",

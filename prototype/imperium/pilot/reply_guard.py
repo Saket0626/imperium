@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile, render_event
 
 
-VERSION = "vance-reply-guard-v9"
+VERSION = "vance-reply-guard-v10"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -49,7 +49,7 @@ _SOURCE_RESULT = re.compile(
     re.IGNORECASE,
 )
 _EXTERNAL_SOURCE_RESULT = re.compile(
-    r"\b(?:your\s+(?:canvas|google drive|drive|google docs|github|notion|microsoft to do|microsoft todo)|(?:canvas|google drive|google docs|github|notion|microsoft to do|microsoft todo)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check|issue|repository|repo|pull request|pr|page|blocks?|task lists?|tasks?)\b)"
+    r"\b(?:your\s+(?:canvas|google drive|drive|google docs|github|notion|microsoft to do|microsoft todo|slack)|(?:canvas|google drive|google docs|github|notion|microsoft to do|microsoft todo|slack)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check|issue|repository|repo|pull request|pr|page|blocks?|task lists?|tasks?|channel|messages?)\b)"
     r"[^.!?\n]{0,65}\b(?:found|showed|shows|returned|confirmed|reported|contains|has|lists|says)\b",
     re.IGNORECASE,
 )
@@ -57,7 +57,7 @@ _PORTABLE_READ_RESULT = re.compile(
     r"\b(?:i(?:'ve| have|'ll| will)?|we(?:'ve| have|'ll| will)?)\s+"
     r"(?:(?:already|just|successfully|now)\s+){0,3}"
     r"(?:read|retrieved?|fetched?|found|listed?|accessed?|opened?)\b[^.!?\n]{0,100}"
-    r"\b(?:notion|microsoft to do|microsoft todo|ms to do|ms todo)\b",
+    r"\b(?:notion|microsoft to do|microsoft todo|ms to do|ms todo|slack)\b",
     re.IGNORECASE,
 )
 _GITHUB_STATE_RESULT = re.compile(
@@ -104,12 +104,38 @@ _CONTEXTUAL = re.compile(
     r"\b(?:create|draft|prepare|change|move|check|verify|update|search|look up|save|remember)$", re.IGNORECASE
 )
 _WORK_OBJECT = re.compile(
-    r"\b(?:calendar|events?|appointments?|emails?|messages?|contacts?|files?|preferences?|memory|inbox|flights?|hotels?|bookings?|bills?|payments?|orders?|courses?|assignments?|documents?|canvas|drive|github|repositories|repository|issues?|pull requests?|notion|microsoft to do|microsoft todo|task lists?|tasks?|reminders?)\b",
+    r"\b(?:calendar|events?|appointments?|emails?|messages?|contacts?|files?|preferences?|memory|inbox|flights?|hotels?|bookings?|bills?|payments?|orders?|courses?|assignments?|documents?|canvas|drive|github|repositories|repository|issues?|pull requests?|notion|microsoft to do|microsoft todo|slack|task lists?|tasks?|reminders?)\b",
     re.IGNORECASE,
+)
+_DRAFT_REQUEST = re.compile(
+    _REQUEST_START + r"(?:draft|compose|write)\s+(?:(?:me|a|an|the|my|some)\s+){0,3}"
+    r"(?:email|e-mail|letter|message|note|text|response|reply)\b", re.IGNORECASE
+)
+_DRAFT_EFFECT = re.compile(
+    r"(?:\b(?:and|then|also|afterward|afterwards)\s+(?:please\s+)?|[.;!?]\s*)"
+    r"(?:send|email|post|publish|submit|save|schedule|queue|deliver|upload|forward|text)\b"
+    r"|\b(?:save (?:it|this) (?:to|in)|send (?:it|this) (?:to|now))\b", re.IGNORECASE
+)
+_DRAFT_BODY = re.compile(
+    r"^(?:\s*(?:subject|draft|suggested (?:message|reply)|message)\s*:\s*\S[\s\S]{5,}|"
+    r"\s*(?:hi|hello|dear|hey)\s+[^,\n]{1,70}[,\n]\s*\S[\s\S]{5,}|"
+    r"\s*here(?:'s| is)\s+(?:a|the|your)\s+draft[^:\n]{0,80}[:\n]\s*\S[\s\S]{5,})",
+    re.IGNORECASE,
+)
+_DRAFT_SUCCESS = re.compile(
+    r"\b(?:it went through|it's out|it is out|it worked|it is done|it's done|taken care of|"
+    r"ready in (?:your|the) drafts|in your sent (?:mail|folder))\b", re.IGNORECASE
 )
 
 
+def _draft_only(text):
+    """Explicit composition is not an assertion of a saved/sent action."""
+    return bool(_DRAFT_REQUEST.match(text) and not _DRAFT_EFFECT.search(text))
+
+
 def _is_work_request(text):
+    if _DRAFT_REQUEST.match(text) and _DRAFT_EFFECT.search(text):
+        return True
     match = _WORK_REQUEST.match(text)
     if match:
         return not _CONTEXTUAL.search(match[0]) or bool(_WORK_OBJECT.search(text[match.end() :]))
@@ -230,6 +256,10 @@ def present(reply, preferences, *, channel, user_text, company=False):
                 return Reply(question, reason, clarified=True)
         elif any(mark in reply for mark in ("?", "？", "؟")):
             return Reply(reply, None, clarified=True)
+        elif _draft_only(request) and _DRAFT_BODY.match(normalized) and not _DRAFT_SUCCESS.search(normalized):
+            # Actual literal composition can be the reply itself, not a
+            # generic success acknowledgment. The guards above still apply.
+            return Reply(reply, None)
         else:
             reason = "work-without-proposal-or-clarification"
     if reason is None:

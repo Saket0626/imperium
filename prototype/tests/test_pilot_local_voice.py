@@ -158,6 +158,25 @@ class LocalVoiceTests(unittest.TestCase):
         generation, event_id, token = self.session.begin(text)
         return self.session.generate(text, generation, event_id, token)
 
+    def configured_review_fixture(self):
+        # These review/progress fixtures represent a configured connector,
+        # but never execute it. Keep genuinely disconnected fixtures separate.
+        def never_dispatch(_account):
+            raise AssertionError("review presentation must not open a connector")
+
+        self.pilot.connector = never_dispatch
+
+    def test_local_preview_direct_unavailable_request_and_ordinary_dialogue(self):
+        answer = self.turn("What is the title of the last email in my inbox?")
+        self.assertIn("inbox", answer["text"])
+        self.assertEqual(answer["timing"]["planning_path"], "local-capability-unavailable")
+        self.assertFalse(self.model.contexts)
+        self.assertTrue(self.session.acknowledge(answer["generation"], len(answer["text"]), complete=True))
+        self.model.plan = {"reply": "Draft: Hi Sam, I'd love to catch up next week.", "action": None}
+        draft = self.turn("Draft an email to Sam")
+        self.assertEqual(draft["text"], self.model.plan["reply"])
+        self.assertEqual(len(self.model.contexts), 1)
+
     def test_latest_briefing_binds_and_withdraws_voice_playback_on_preference_change(self):
         self.store.set_preferences("owner", {"briefing_categories": ["completed"]})
         briefing_id = self.store.enqueue("owner", "briefing", {}, "fixture-voice-briefing")
@@ -380,6 +399,7 @@ class LocalVoiceTests(unittest.TestCase):
         self.assertIn(prefix, transcript)
 
     def test_shared_pronunciation_stays_separate_from_text_history_and_work(self):
+        self.configured_review_fixture()
         self.assertEqual(
             self.store.receive("owner", "set-pronunciation", "voice pronunciation set Zoë as ZOH ee"),
             "accepted",
@@ -613,6 +633,7 @@ class LocalVoiceTests(unittest.TestCase):
         self.assertEqual([row["role"] for row in self.store.history("owner")], ["user"])
 
     def test_foreground_progress_requires_this_turn_and_a_current_worker_lease(self):
+        self.configured_review_fixture()
         self.model.plan = {
             "reply": "",
             "action": {"name": "calendar.create", "arguments": {"summary": "Fixture review"}},
@@ -671,6 +692,7 @@ class LocalVoiceTests(unittest.TestCase):
     def test_foreground_calendar_result_rejects_unusable_receipts_and_cancelled_work(self):
         from imperium.pilot.google import CAPABILITIES
 
+        self.configured_review_fixture()
         self.pilot.capabilities = CAPABILITIES
         reply = self.turn("When am I free tomorrow from 9 AM to 10 AM?")
         action = reply["action_id"]
@@ -704,6 +726,7 @@ class LocalVoiceTests(unittest.TestCase):
         except ImportError:
             self.skipTest("optional voice-lab dependency not installed")
 
+        self.configured_review_fixture()
         self.pilot.capabilities = CAPABILITIES
         lab = BrowserVoiceLab(self.pilot, "owner", port=0)
         with (
@@ -772,6 +795,7 @@ class LocalVoiceTests(unittest.TestCase):
                 self.assertTrue(lab.idle.wait(3))
 
     def test_loopback_work_update_follows_side_question_after_playback_interruption(self):
+        self.configured_review_fixture()
         from imperium.pilot.local_voice import WORK_PROGRESS_PROTOCOL
 
         try:
