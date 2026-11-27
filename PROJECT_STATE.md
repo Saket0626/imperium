@@ -1,5 +1,37 @@
 # VANCE project state
 
+## Guided Notion and Microsoft To Do owner-local setup
+
+- Notion exact loopback OAuth callback, provider-native page picker, expiring
+  state and Basic-auth exchange; separate read-content-only/no-template
+  portal review, verified bot/workspace/owner and exact page metadata before
+  and after final local review, encrypted grant CAS, finite expiry and no
+  automatic token refresh. Actual synthetic local callback/HTTP + protected
+  DPAPI wrapper fixtures: 32 Notion tests, 16 setup/launcher checks. Official
+  docs do not independently prove this portal accepts HTTP loopback or can
+  introspect absence of write capability; real registration/consent remain
+  gating. [Guided Notion setup](docs/notion-owner-setup.md).
+- Microsoft To Do desktop public-client authorization-code PKCE/OIDC,
+  exact callback, fixed issuer/JWKS and cryptographically verified RS256 ID
+  token via pinned PyJWT optional dependency already present in environment,
+  exact user/tenant/Graph scopes, opaque access token, owned selected list
+  metadata and final digest/expiry/CAS. Actual disposable local callback,
+  synthetic signed token, fixture Graph metadata and DPAPI launcher tests;
+  36 To Do tests, 3 copied Windows setup wrapper checks. No new package
+  installation, no real app/consent. [Guided To Do setup](docs/microsoft-todo-setup.md).
+- Normal Studio Windows wrapper unlocks only configured Notion/To Do
+  independent encryption keys from existing process or CurrentUser DPAPI;
+  other four provider key semantics retained. OAuth/client/token/carrier
+  ambient secrets aren't sent to its child; offline bypasses provider key
+  loading. Four actual copied-wrapper fixture checks, seven combined To Do/
+  Studio launcher checks; warm/cold shortcut plan preserved. Setup itself
+  passes the frozen wheel gate: **206** byte-identical runtime paths and
+  **107** targeted packaged tests (57.447s), including actual copied DPAPI
+  wrapper fixtures. Setup itself
+  opens no owner session, creates no real grant/key, performs no live OAuth
+  or provider request and spends $0. Both require real portal registration,
+  exact owner consent and live reviewed read evidence; not yet connected.
+
 ## Expressive pronunciation guides and a rejected local timing cue
 
 - Saved literal pronunciation guides no longer force an otherwise compatible

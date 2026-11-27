@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Explicit Notion and To Do owner-local setup verifies actual provider
+  identity, scope/capability review, exact resources, current epoch and final
+  CAS. No callback secret in logs, auto-consent/refresh/write, token in chat,
+  or public ingress. Normal Windows Studio loads only the selected protected
+  encryption keys; offline never opens them. Provider registration and real
+  consent remain separate unverified gates. See current project state.
+
 - Expressive pronunciation uses negotiated original-offset aliases bound to
   exact reply and frozen settings. Preserve literal receipts, no arbitrary
   renderer text or split alias ACK; unmatched guides retain Pocket. Local

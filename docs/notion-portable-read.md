@@ -31,7 +31,8 @@ Official API references consulted:
 
 ## Grant and operation
 
-Host-only protected grant namespace: notion-read. Connect setup must first
+Host-only protected grant namespace: notion-read. The [guided owner OAuth
+setup](notion-owner-setup.md) now has fixture verification. Connect setup must first
 verify owner consent, exact bot UUID, workspace UUID, read-only provider
 capability, page sharing and exact page IDs selected by the owner. Then
 publish the closed grant payload:
@@ -50,7 +51,8 @@ checks use the exact revision/epoch and bot/workspace pins. Local grant
 removal does not itself remotely revoke a token or alter Notion sharing.
 No token acquisition, refresh, introspection or remote revoke is provided;
 successful read responses cannot prove that an actual token lacks write
-capability. Host-side verified setup is therefore a future gate.
+capability. The provider portal's read-only capability confirmation and real
+owner consent remain live setup gates; the host workflow is implemented.
 
 Only operation: notion.page.read, with one page_id in its closed schema.
 Example owner literal: Read Notion page ID <exact UUID>. Compact UUIDs

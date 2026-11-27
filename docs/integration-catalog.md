@@ -12,6 +12,13 @@ owner consent, correct scoped grant publication and live verification remain
 separate prerequisites. No provider write capability is offered for these
 two services.
 
+The guided [Notion owner setup](notion-owner-setup.md) and [Microsoft To Do
+owner setup](microsoft-todo-setup.md) now provide actual fixture-verified
+host-local OAuth and exact selected resource review/CAS, plus protected
+Windows key loading for normal Studio. They require the owner's registered
+provider app and real consent; no credentials need to pass through chat,
+model, or browser Studio. These are not live grants or onboarding results.
+
 November 26 continuation: [GitHub](github-portable-read.md) is the third
 independently admitted read provider, with repository metadata, exact issue
 and PR reads through the same shared executor and read-only activity. A

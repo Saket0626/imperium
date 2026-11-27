@@ -13,6 +13,7 @@ dependencies = ["requests>=2.32,<3", "twilio>=9,<10", "cryptography>=44", "googl
 dev = ["ruff>=0.11", "mypy>=1.15", "types-requests"]
 expression = ["websockets==15.0.1"]
 mac-messages = ["pytypedstream==0.1.0"]
+microsoft-todo-setup = ["PyJWT[crypto]==2.15.1"]
 voice-lab = ["websockets==15.0.1", "vosk==0.3.45", "numpy==2.4.6"]
 voice-activity = ["numpy==2.4.6", "onnxruntime==1.32.0"]
 

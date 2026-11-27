@@ -4,8 +4,10 @@
 Start private shared VANCE Studio with exact local owner reviews or offline mode.
 .DESCRIPTION
 Unlocks the existing CurrentUser-protected Google encryption key when configured.
-An optional expressly configured Canvas profile uses its own already-provided
-protected encryption-key environment. Does not initialize keys or grants, enable
+Configured Notion and Microsoft To Do use their existing independent CurrentUser
+DPAPI encryption keys (or the exact process key). Other provider key mechanisms
+are unchanged. No OAuth credentials or unrelated secrets enter Studio. Offline
+mode loads no provider keys. Does not initialize keys or grants, enable
 an account, load carrier secrets, run a provider worker or approve external work.
 Keep the private local link private; use the displayed stop file to close it.
 WarmModel explicitly leases an already-running matching local model host.
@@ -27,7 +29,8 @@ param(
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')] [string]$KeyName = 'google-token-key',
     [string]$ReportFile,
     [string]$UrlFile,
-    [string]$StopFile
+    [string]$StopFile,
+    [string]$ProviderSecretDirectory
 )
 
 Set-StrictMode -Version Latest
@@ -35,6 +38,7 @@ $ErrorActionPreference = 'Stop'
 $vanceKeyBytes = $null
 $vanceKey = $null
 $vanceKeyEnv = $null
+$vanceProviderKeys = @{}
 $vanceStart = $null
 $vanceProcess = $null
 $vanceFailure = 'invalid-owner-studio-configuration'
@@ -53,35 +57,53 @@ try {
     $vanceNotionConfigured = -not $Offline -and $vanceConfig['notion'] -is [Collections.IDictionary] -and $vanceConfig['notion']['enabled'] -eq $true
     $vanceTodoConfigured = -not $Offline -and $vanceConfig['microsoft_todo'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_todo']['enabled'] -eq $true
     if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured) {
+        # Match the owner setup wrappers' DPAPI format and default names.
+        # Offline mode never imports the reader, inspects a file or loads a key.
+        . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
+        $vanceDefaultSecretRoot = [IO.Path]::GetFullPath((Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'Vance\secrets'))
+        $vanceProviderRoot = if ($ProviderSecretDirectory) { [IO.Path]::GetFullPath($ProviderSecretDirectory) } else { $vanceDefaultSecretRoot }
+        $vanceStateValue = if ($vanceConfig['state_directory']) { [string]$vanceConfig['state_directory'] } else { '.vance' }
+        $vanceState = [IO.Path]::GetFullPath($vanceStateValue,[IO.Path]::GetDirectoryName($vanceConfigPath))
+        foreach ($vanceBase in @($vanceRepo,$vanceState)) {
+            $vanceBasePrefix = $vanceBase.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
+            if ($vanceProviderRoot.Equals($vanceBase,[StringComparison]::OrdinalIgnoreCase) -or $vanceProviderRoot.StartsWith($vanceBasePrefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Protected secrets must be outside checkout and state' }
+        }
+    }
     if ($vanceNotionConfigured) {
         $vanceNotionEnv = $vanceConfig['notion']['encryption_key_env']
         if ($vanceNotionEnv -cnotmatch '^VANCE_NOTION_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Notion key reference' }
         $vanceFailure = 'existing-protected-notion-key-unavailable'
-        if ([Environment]::GetEnvironmentVariable($vanceNotionEnv,'Process') -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Notion key required' }
+        $vanceProviderKeys[$vanceNotionEnv] = Get-VanceProviderSecret $vanceNotionEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceNotionEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Notion key required' }
     }
     if ($vanceTodoConfigured) {
         $vanceTodoEnv = $vanceConfig['microsoft_todo']['encryption_key_env']
         if ($vanceTodoEnv -cnotmatch '^VANCE_MICROSOFT_TODO_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Microsoft To Do key reference' }
         $vanceFailure = 'existing-protected-microsoft-todo-key-unavailable'
-        if ([Environment]::GetEnvironmentVariable($vanceTodoEnv,'Process') -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Microsoft To Do key required' }
+        $vanceProviderKeys[$vanceTodoEnv] = Get-VanceProviderSecret $vanceTodoEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceTodoEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Microsoft To Do key required' }
     }
     if ($vanceGitHubConfigured) {
         $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']
         if ($vanceGitHubEnv -cnotmatch '^VANCE_GITHUB_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid GitHub key reference' }
         $vanceFailure = 'existing-protected-github-key-unavailable'
-        if ([Environment]::GetEnvironmentVariable($vanceGitHubEnv,'Process') -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing GitHub key required' }
+        $vanceProviderKeys[$vanceGitHubEnv] = [Environment]::GetEnvironmentVariable($vanceGitHubEnv,'Process')
+        if ($vanceProviderKeys[$vanceGitHubEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing GitHub key required' }
     }
     if ($vanceWorkspaceConfigured) {
         $vanceWorkspaceEnv = $vanceConfig['google_workspace']['encryption_key_env']
         if ($vanceWorkspaceEnv -cnotmatch '^VANCE_WORKSPACE_[A-Z0-9_]*(?:ENCRYPTION_KEY|KEY)$') { throw 'Invalid Workspace key reference' }
         $vanceFailure='existing-protected-workspace-key-unavailable'
-        if ([Environment]::GetEnvironmentVariable($vanceWorkspaceEnv,'Process') -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Workspace key required' }
+        $vanceProviderKeys[$vanceWorkspaceEnv] = [Environment]::GetEnvironmentVariable($vanceWorkspaceEnv,'Process')
+        if ($vanceProviderKeys[$vanceWorkspaceEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Workspace key required' }
     }
     if ($vanceCanvasConfigured) {
         $vanceCanvasEnv = $vanceConfig['canvas']['encryption_key_env']
         if ($vanceCanvasEnv -cnotmatch '^VANCE_CANVAS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Canvas key reference' }
         $vanceFailure = 'existing-protected-canvas-key-unavailable'
-        if ([Environment]::GetEnvironmentVariable($vanceCanvasEnv, 'Process') -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Canvas key required' }
+        $vanceProviderKeys[$vanceCanvasEnv] = [Environment]::GetEnvironmentVariable($vanceCanvasEnv,'Process')
+        if ($vanceProviderKeys[$vanceCanvasEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Canvas key required' }
     }
     if ($vanceGoogleConfigured) {
         $vanceKeyEnv = $vanceConfig['google']['encryption_key_env']
@@ -108,6 +130,7 @@ try {
         if ($vanceKeyBytes.Length -ne 32) { throw 'Invalid key length' }
         $vanceKey = [Convert]::ToBase64String($vanceKeyBytes).Replace('+', '-').Replace('/', '_')
       } elseif ($vanceKey -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Invalid encryption key' }
+      $vanceProviderKeys[$vanceKeyEnv] = $vanceKey
     }
     $vanceFailure = 'owner-studio-launch-failed'
     $vanceStart = [Diagnostics.ProcessStartInfo]::new($vancePython)
@@ -126,7 +149,16 @@ try {
     if ($RecognitionReview) { $vanceArguments += '--asr-final-review' }
     if ($WarmModel) { $vanceArguments += '--warm-model' }
     foreach ($vanceArgument in $vanceArguments) { $vanceStart.ArgumentList.Add($vanceArgument) }
-    if ($vanceKeyEnv) { $vanceStart.Environment[$vanceKeyEnv] = $vanceKey }
+    # The supervisor itself receives only the OS environment and the exact
+    # selected encryption keys. It will narrow these further for its children.
+    # No inherited OAuth credentials, provider tokens, carrier or model keys.
+    $vanceStart.Environment.Clear()
+    foreach ($vanceName in @('SystemRoot','WINDIR','SYSTEMDRIVE','PATH','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA','COMSPEC','HOMEDRIVE','HOMEPATH','PROGRAMFILES','PROGRAMFILES(X86)','PROGRAMDATA','PATHEXT')) {
+        $vanceValue = [Environment]::GetEnvironmentVariable($vanceName,'Process')
+        if ($vanceValue) { $vanceStart.Environment[$vanceName] = $vanceValue }
+    }
+    $vanceStart.Environment['PYTHONNOUSERSITE'] = '1'
+    foreach ($vanceRef in $vanceProviderKeys.Keys) { $vanceStart.Environment[$vanceRef] = $vanceProviderKeys[$vanceRef] }
     $vanceProcess = [Diagnostics.Process]::Start($vanceStart)
     $vanceProcess.WaitForExit()
     $vanceExitCode = $vanceProcess.ExitCode
@@ -137,7 +169,8 @@ try {
         if (-not $vanceProcess.HasExited) { $vanceProcess.Kill($true) }
         $vanceProcess.Dispose()
     }
-    if ($vanceStart -and $vanceKeyEnv) { [void]$vanceStart.Environment.Remove($vanceKeyEnv) }
+    if ($vanceStart) { foreach ($vanceRef in $vanceProviderKeys.Keys) { [void]$vanceStart.Environment.Remove($vanceRef) } }
+    $vanceProviderKeys.Clear()
     if ($vanceKeyBytes) { [Array]::Clear($vanceKeyBytes, 0, $vanceKeyBytes.Length) }
     $vanceKey = $null
 }

@@ -1,0 +1,232 @@
+"""Real disposable DPAPI normal Studio supervisor inheritance; no actual Studio."""
+
+import base64
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+WRAPPER = ROOT / "ops/vance-owner-studio.ps1"
+READER = ROOT / "ops/vance-provider-secret-reader.ps1"
+REFS = {
+    "notion": "VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "microsoft_todo": "VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "google": "VANCE_GOOGLE_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "canvas": "VANCE_CANVAS_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "google_workspace": "VANCE_WORKSPACE_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "github": "VANCE_GITHUB_STUDIO_FIXTURE_ENCRYPTION_KEY",
+}
+KEYS = {
+    reference: base64.urlsafe_b64encode(bytes([i] * 32)).decode()
+    for i, reference in enumerate(REFS.values(), 10)
+}
+EXTRAS = {
+    "VANCE_NOTION_STUDIO_FIXTURE_CLIENT_ID": "synthetic-oauth-client-id",
+    "VANCE_NOTION_STUDIO_FIXTURE_CLIENT_SECRET": "synthetic-oauth-client-secret",
+    "VANCE_MICROSOFT_TODO_ACCESS_TOKEN": "synthetic-provider-access-token",
+    "VANCE_NOTION_ACCESS_TOKEN": "synthetic-notion-access-token",
+    "VANCE_TWILIO_AUTH_TOKEN": "synthetic-carrier-token",
+    "VANCE_LOCAL_MODEL_KEY": "synthetic-model-key",
+    "VANCE_UNSELECTED_ENCRYPTION_KEY": "synthetic-unselected-provider-key",
+    "HTTPS_PROXY": "http://example.test:1",
+}
+OS_ENV = (
+    "SystemRoot",
+    "WINDIR",
+    "SYSTEMDRIVE",
+    "PATH",
+    "TEMP",
+    "TMP",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMDATA",
+    "COMSPEC",
+    "PATHEXT",
+)
+PROTECT = r"""
+$ErrorActionPreference='Stop'
+foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
+  $value=[Environment]::GetEnvironmentVariable($name,'Process')
+  if(-not $value){continue}
+  $raw=[Text.Encoding]::UTF8.GetBytes($value)
+  try {
+    $encrypted=[Security.Cryptography.ProtectedData]::Protect($raw,[Text.Encoding]::UTF8.GetBytes('VANCE provider secret v1'),[Security.Cryptography.DataProtectionScope]::CurrentUser)
+    [IO.File]::WriteAllBytes((Join-Path $env:VANCE_FIXTURE_SECRET_ROOT ($name.ToLowerInvariant()+'.dpapi')),$encrypted)
+  } finally { [Array]::Clear($raw,0,$raw.Length) }
+}
+"""
+STUB = """
+import os, json, sys
+from pathlib import Path
+keys = FIXTURE_KEYS
+config_path = Path(sys.argv[sys.argv.index('--owner-config')+1])
+config = json.loads(config_path.read_text(encoding='utf-8'))
+refs = FIXTURE_REFS
+expected = {} if '--owner-offline' in sys.argv else {ref:keys[ref] for name,ref in refs.items() if config.get(name,{}).get('enabled') or name=='google' and config.get('google')}
+actual={name:value for name,value in os.environ.items() if name.startswith('VANCE_')}
+assert actual == expected
+assert 'HTTPS_PROXY' not in os.environ
+assert 'PYTHONNOUSERSITE' in os.environ
+assert '--owner-local-review' in sys.argv
+Path(__file__).with_name('fixture-result.json').write_text(json.dumps({'key_names': sorted(actual), 'args':sys.argv[1:]}),encoding='utf-8')
+""".replace("FIXTURE_KEYS", repr(KEYS)).replace("FIXTURE_REFS", repr(REFS))
+
+
+@unittest.skipUnless(
+    sys.platform == "win32" and shutil.which("pwsh"), "Windows DPAPI and PowerShell 7 required"
+)
+class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory(prefix="vance-owner-studio-key-fixture-")
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name).resolve()
+        self.repo = self.base / "copied-repo"
+        self.state = self.repo / "state"
+        self.state.mkdir(parents=True)
+        self.secrets = self.base / "private-protected-fixtures"
+        self.secrets.mkdir()
+        ops = self.repo / "ops"
+        ops.mkdir()
+        self.wrapper = ops / WRAPPER.name
+        self.reader = ops / READER.name
+        shutil.copyfile(WRAPPER, self.wrapper)
+        shutil.copyfile(READER, self.reader)
+        self.result = ops / "fixture-result.json"
+        (ops / "run_shared_voice_studio.py").write_text(STUB, encoding="utf-8")
+        self.config = self.repo / "owner.json"
+        self.write_config("notion", "microsoft_todo")
+        interpreter = Path(sys.executable)
+        venv_cfg = interpreter.parent.parent / "pyvenv.cfg"
+        if not venv_cfg.is_file():
+            self.skipTest("Run with existing VANCE project venv")
+        fixture_python = self.repo / ".vance/activity-env/Scripts/python.exe"
+        fixture_python.parent.mkdir(parents=True)
+        shutil.copyfile(interpreter, fixture_python)
+        shutil.copyfile(venv_cfg, fixture_python.parent.parent / "pyvenv.cfg")
+        self.environment = {key: os.environ[key] for key in OS_ENV if key in os.environ}
+
+    def write_config(self, *providers, extra=None):
+        config = {"version": 1, "state_directory": "state"}
+        for provider in providers:
+            config[provider] = {"enabled": True, "encryption_key_env": REFS[provider]}
+        if extra:
+            config.update(extra)
+        self.config.write_text(json.dumps(config), encoding="utf-8")
+
+    def save_keys(self, *names):
+        env = (
+            self.environment
+            | {"VANCE_FIXTURE_SECRET_ROOT": str(self.secrets)}
+            | {REFS[name]: KEYS[REFS[name]] for name in names}
+        )
+        result = subprocess.run(
+            ["pwsh", "-NoProfile", "-NonInteractive", "-Command", PROTECT],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, "Synthetic protected key fixture failed")
+
+    def launch(self, *extra, process_keys=None, root=None):
+        if self.result.exists():
+            self.result.unlink()
+        environment = self.environment | EXTRAS | (process_keys or {})
+        args = [
+            "pwsh",
+            "-NoProfile",
+            "-NonInteractive",
+            "-File",
+            str(self.wrapper),
+            "-Account",
+            "owner",
+            "-Config",
+            str(self.config),
+            "-ProviderSecretDirectory",
+            str(root or self.secrets),
+            "-Minutes",
+            "1",
+        ]
+        result = subprocess.run(
+            args + list(extra), env=environment, capture_output=True, text=True, timeout=25, check=False
+        )
+        for secret in [*KEYS.values(), *EXTRAS.values()]:
+            self.assertNotIn(secret, result.stdout + result.stderr)
+        return result
+
+    def recorded(self):
+        return json.loads(self.result.read_text(encoding="utf-8"))
+
+    def test_existing_dpapi_both_and_other_provider_process_keys_preserved_no_oauth(self):
+        self.write_config(*REFS)
+        self.save_keys("notion", "microsoft_todo")
+        others = {REFS[name]: KEYS[REFS[name]] for name in REFS if name not in {"notion", "microsoft_todo"}}
+        result = self.launch("-WarmModel", "-Device", "vulkan", "-OpenBrowser", process_keys=others)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = self.recorded()
+        self.assertEqual(record["key_names"], sorted(REFS.values()))
+        self.assertIn("--warm-model", record["args"])
+        self.assertIn("--open-browser", record["args"])
+        self.assertEqual(record["args"][record["args"].index("--device") + 1], "vulkan")
+        for path in self.secrets.glob("*.dpapi"):
+            for key in KEYS.values():
+                self.assertNotIn(key.encode(), path.read_bytes())
+
+    def test_process_precedence_no_dpapi_required_and_only_configured_key(self):
+        self.write_config("notion")
+        # Corrupt fallback is never opened when the exact configured env exists.
+        (self.secrets / (REFS["notion"].lower() + ".dpapi")).write_bytes(b"fixture-not-dpapi")
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["notion"]])
+
+    def test_offline_does_not_even_import_reader_or_forward_any_provider_secret(self):
+        self.write_config(*REFS)
+        self.reader.unlink()
+        result = self.launch("-Offline", "-WarmModel", process_keys=KEYS, root=self.state)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = self.recorded()
+        self.assertEqual(record["key_names"], [])
+        self.assertIn("--owner-offline", record["args"])
+        self.assertIn("--warm-model", record["args"])
+
+    def test_missing_invalid_key_reference_and_protected_path_refuse_before_launch(self):
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.result.exists())
+        self.save_keys("notion", "microsoft_todo")
+        result = self.launch(process_keys={REFS["microsoft_todo"]: "invalid-process-key"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.result.exists())
+        result = self.launch(root=self.state)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.result.exists())
+        self.write_config(
+            "notion",
+            extra={
+                "notion": {"enabled": True, "encryption_key_env": "VANCE_NOTION_STUDIO_FIXTURE_CLIENT_SECRET"}
+            },
+        )
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.result.exists())
+        self.write_config("notion", "microsoft_todo")
+        (self.secrets / (REFS["microsoft_todo"].lower() + ".dpapi")).write_bytes(b"invalid-dpapi-fixture")
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.result.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
