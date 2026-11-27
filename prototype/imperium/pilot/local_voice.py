@@ -2,7 +2,7 @@
 
 The local CLI authorizes one ephemeral owner session. Transcripts are input, never
 permissions. Uses the same Store, profiles, reasoner and exact action proposals as
-phone voice. Browser playback acknowledgments alone enter assistant history.
+phone voice. Browser playback and separate text-display acknowledgments enter assistant history.
 """
 
 from __future__ import annotations
@@ -45,6 +45,7 @@ from .studio_state import PROTOCOL as STUDIO_PROTOCOL, snapshot as studio_snapsh
 from .model_readiness import available, guard as model_readiness_guard
 from .presence import _COMPANY_ON, _conversation_reasoner, bind_turn
 from .profiles import render_event, validate_communication
+from .pocket_voice_catalog import STOCK_VOICES, StockVoiceBank, installed_voices
 from .reasoning import Cancellation, ChatReasoner
 from .recognition import RecognitionError, RecognitionWorker
 from .revisions import DROP_CONTROLS, control_name, control_text
@@ -85,6 +86,7 @@ CREW_HEARTBEAT_PROTOCOL = "vance-crew-heartbeat-v1"
 PLAYBACK_PROTOCOL = "vance-status-playback-v1"
 BROWSER_STATUS_POLL_SECONDS = 0.1
 PRESENTATION_PROTOCOL = "vance-reply-presentation-v1"
+DISPLAY_PROTOCOL = "vance-reply-display-v1"
 WORK_PROGRESS_PROTOCOL = "vance-foreground-work-v1"
 WORK_RESULT_PROTOCOL = "vance-foreground-result-v1"
 COMPANY_STATUS_PROTOCOL = "vance-company-status-v1"
@@ -798,14 +800,70 @@ class LocalVoiceSession:
             except ProviderError:
                 return False, None
 
-    def _save_prefix(self, db, prefix):
-        if prefix.content:
+    def _save_reply_text(self, db, event_id, content, journal_reply):
+        if content:
             db.execute(
                 "INSERT INTO messages(account_id,event_id,role,content,created,journal_reply) "
                 "VALUES(?,?,'assistant',?,?,?) ON CONFLICT(account_id,event_id,role) "
                 "DO UPDATE SET content=excluded.content,journal_reply=excluded.journal_reply",
-                (self.account_id, prefix.event_id, prefix.content, self.store.clock(), prefix.journal_reply),
+                (self.account_id, event_id, content, self.store.clock(), journal_reply),
             )
+
+    def _save_prefix(self, db, prefix):
+        self._save_reply_text(db, prefix.event_id, prefix.content, prefix.journal_reply)
+
+    def acknowledge_displayed(self, generation, request, characters):
+        """Save exact action-free browser text, never an audible or approval receipt."""
+        from .presence import current_db
+
+        if type(generation) is not int or type(characters) is not int:
+            return False
+        with self.lock:
+            if (
+                self._carrier_live is not None
+                or self.closed
+                or generation != self.generation
+                or request != self.request_id
+                or not self.event_id
+                or not self.reply
+                or characters != len(self.reply)
+                or self._pending_prefix is not None
+                or self.playback_offer is not None
+            ):
+                return False
+            try:
+                with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if not self._valid(db) or not current_db(db, self.account_id, self.event_id):
+                        return False
+                    _, muted, _ = voice_capture_policy(self.store, self.account_id, db=db)
+                    if muted or (
+                        self.crew_profile and local_crew_mute_pending(self.store, db, self.account_id)
+                    ):
+                        return False
+                    row = db.execute(
+                        "SELECT v.state,v.heard,v.action_id FROM local_voice_turns v JOIN messages m "
+                        "ON m.account_id=v.account_id AND m.event_id=v.event_id AND m.role='user' "
+                        "WHERE v.event_id=? AND v.session_id=? AND v.account_id=? AND v.generation=?",
+                        (self.event_id, self.id, self.account_id, generation),
+                    ).fetchone()
+                    if row is None or row["state"] != "ready" or row["heard"] or row["action_id"] is not None:
+                        return False
+                    self._save_reply_text(db, self.event_id, self.reply, self.reply_uses_journal)
+                    db.execute(
+                        "UPDATE local_voice_turns SET state='displayed',reply=NULL WHERE event_id=?",
+                        (self.event_id,),
+                    )
+            except sqlite3.OperationalError as error:
+                if not _sqlite_busy(error):
+                    raise
+                # No text replay buffer at disconnect or after retirement.
+                self.history_persisted = False
+                return False
+            self.history_persisted = True
+            self.reply = None
+            self.browser_status = None
+            return True
 
     def _recover_prefix(self, db, prefix):
         from .presence import current_db
@@ -926,11 +984,21 @@ class LocalVoiceSession:
             return True
 
     def select_voice(self, voice_id, language):
+        return self._select_voice_fields({"voice_id": voice_id, "language": language})
+
+    def select_stock_voice(self, voice_id):
+        return self._select_voice_fields({"stock_voice_id": voice_id})
+
+    def _select_voice_fields(self, fields):
         try:
             with self.lock, self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
                 db.execute("BEGIN IMMEDIATE")
                 if not self._valid(db):
                     raise ProviderError("voice-session-expired")
+                if "stock_voice_id" in fields:
+                    _, muted, review_required = voice_capture_policy(self.store, self.account_id, db=db)
+                    if muted or review_required:
+                        raise ProviderError("voice-preferences-unavailable")
                 # Read and write under one session fence and transaction.
                 from .profiles import update_preferences
 
@@ -941,7 +1009,7 @@ class LocalVoiceSession:
                 )
                 prefs = update_preferences(
                     preferences,
-                    {"communication": {"voice": {"voice_id": voice_id, "language": language}}},
+                    {"communication": {"voice": fields}},
                 )
                 db.execute(
                     "UPDATE accounts SET preferences=? WHERE id=?", (json.dumps(prefs), self.account_id)
@@ -1106,6 +1174,68 @@ class BrowserVoiceLab:
         self.speech_slot = threading.Lock()
         self.speech_media_lock = threading.Lock()
         self.speech_media = None
+
+    def stock_voice_snapshot(self, voice_settings):
+        renderer = self.speech_renderer
+        if not isinstance(renderer, PocketSpeech) or not renderer.stock_voices:
+            return None
+        return {
+            "voices": [{"id": voice, "label": STOCK_VOICES[voice].label} for voice in renderer.stock_voices],
+            "active": renderer.stock_voice,
+            "saved": voice_settings["stock_voice_id"],
+        }
+
+    def _stock_preview_request(self, connection, request):
+        """Fixed reference only; never turns into a conversation or a play ACK."""
+        key = request.headers.get("X-Vance-Speech-Key", "")
+        renderer, session = self.speech_renderer, self.session
+        if (
+            not isinstance(renderer, PocketSpeech)
+            or session is None
+            or self.speech_key is None
+            or not isinstance(key, str)
+            or not key.isascii()
+            or not secrets.compare_digest(key, self.speech_key)
+        ):
+            return connection.respond(HTTPStatus.FORBIDDEN, "Unavailable")
+        voice_id = urlsplit(request.path).query.removeprefix("voice=")
+        if request.path != f"/stock-preview?voice={voice_id}" or voice_id not in renderer.stock_voices:
+            return connection.respond(HTTPStatus.BAD_REQUEST, "Unknown stock voice")
+        with session.lock:
+            generation = session.generation
+            with session.store.read_db() as db:
+                context, muted, review = voice_capture_policy(session.store, session.account_id, db=db)
+            if muted or review or not session.current(generation) or session.busy:
+                return connection.respond(HTTPStatus.CONFLICT, "Session changed")
+
+        def current():
+            return (
+                self.session is session
+                and self.clock() < self.expires
+                and session.current(generation)
+                and session.analysis_preferences(expected_context=context) is not None
+            )
+
+        if not self.speech_slot.acquire(blocking=False):
+            return connection.respond(HTTPStatus.CONFLICT, "Speech busy")
+        try:
+            try:
+                audio = renderer.preview(voice_id, current=current)
+            except LocalSpeechError:
+                return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, "Preview unavailable")
+            if not current():
+                return connection.respond(HTTPStatus.CONFLICT, "Session changed")
+            response = connection.respond(HTTPStatus.OK, "")
+            response.body = audio
+            del response.headers["Content-Type"]
+            del response.headers["Content-Length"]
+            response.headers["Content-Type"] = "audio/wav"
+            response.headers["Content-Length"] = str(len(audio))
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            return response
+        finally:
+            self.speech_slot.release()
 
     def _stream_speech(self, connection):
         """Media-only socket, authorized against the current exact reply.
@@ -1331,6 +1461,8 @@ class BrowserVoiceLab:
             return None
         if urlsplit(request.path).path == "/speech":
             return self._speech_request(connection, request)
+        if urlsplit(request.path).path == "/stock-preview":
+            return self._stock_preview_request(connection, request)
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/voice.js": ("voice.js", "text/javascript; charset=utf-8"),
@@ -2299,6 +2431,16 @@ class BrowserVoiceLab:
             next_playback_recovery = self.clock()
             idle_poll = 0.05 if session.crew_profile else (0.1 if self.activity_factory or shadow else 1)
             studio_ready = studio_snapshot(session, external_execution=external_execution) if studio else None
+            voice_settings = validate_communication(
+                self.pilot.store.account(self.account_id)["preferences"].get("communication", {})
+            )["voice"]
+            if isinstance(self.speech_renderer, PocketSpeech):
+                saved_stock = voice_settings["stock_voice_id"]
+                if saved_stock in self.speech_renderer.stock_voices:
+                    self.speech_renderer.select_stock_voice(saved_stock)
+                elif "pocket-george" in self.speech_renderer.stock_voices:
+                    self.speech_renderer.select_stock_voice("pocket-george")
+            stock_snapshot = self.stock_voice_snapshot(voice_settings)
             send(
                 {
                     "type": "ready",
@@ -2313,6 +2455,7 @@ class BrowserVoiceLab:
                     "work_speech": work_updates,
                     "work_results": work_results,
                     "presentation_protocol": PRESENTATION_PROTOCOL,
+                    "display_protocol": DISPLAY_PROTOCOL,
                     "activity": {
                         "protocol": ACTIVITY_VERSION,
                         "mode": "shadow" if self.activity_factory else "off",
@@ -2324,6 +2467,7 @@ class BrowserVoiceLab:
                     **({"company_availability": availability} if company_status else {}),
                     **({"priority_pending": priority_id} if priority_id != saved_priority else {}),
                     **({"local_speech_key": self.speech_key} if self.speech_renderer is not None else {}),
+                    **({"stock_voice": stock_snapshot} if stock_snapshot else {}),
                     **(
                         {"local_speech_stream": SPEECH_STREAM_PROTOCOL}
                         if callable(getattr(self.speech_renderer, "stream", None))
@@ -2343,9 +2487,7 @@ class BrowserVoiceLab:
                         else {}
                     ),
                     "external_execution": bool(studio_ready and studio_ready["external_execution"]),
-                    "voice": validate_communication(
-                        self.pilot.store.account(self.account_id)["preferences"].get("communication", {})
-                    )["voice"],
+                    "voice": voice_settings,
                     "expires_in": max(0, self.expires - self.clock()),
                 }
             )
@@ -3085,6 +3227,31 @@ class BrowserVoiceLab:
                                 session.browser_status = None
                     if value["mode"] == "text" and watch is not None and watch_generation == generation:
                         watch.contaminated = False
+                elif kind == "reply-displayed" and set(value) == {
+                    "type",
+                    "generation",
+                    "request",
+                    "characters",
+                }:
+                    generation = value["generation"]
+                    if (
+                        type(generation) is not int
+                        or presentation != (generation, "text")
+                        or echo_reply is None
+                        or echo_reply[0] != generation
+                        or generation != session.generation
+                        or value["request"] != session.request_id
+                    ):
+                        continue
+                    session.acknowledge_displayed(generation, value["request"], value["characters"])
+                    if not session.history_persisted:
+                        send(
+                            {
+                                "type": "history-unavailable",
+                                "generation": generation,
+                                "message": "I couldn't save that displayed reply to context.",
+                            }
+                        )
                 elif kind == "played" and set(value) == played_fields:
                     playback_generation = value["generation"]
                     if presentation == (playback_generation, "text"):
@@ -3104,6 +3271,42 @@ class BrowserVoiceLab:
                                 "message": "I couldn't save the played portion of that reply to context.",
                             }
                         )
+                elif kind == "stock-voice-select" and set(value) == {"type", "voice_id"}:
+                    renderer = self.speech_renderer
+                    voice_id = value["voice_id"]
+                    if (
+                        not isinstance(renderer, PocketSpeech)
+                        or not isinstance(voice_id, str)
+                        or voice_id not in renderer.stock_voices
+                        or session.busy
+                        or not self.speech_slot.acquire(blocking=False)
+                    ):
+                        send(
+                            {
+                                "type": "stock-voice-error",
+                                "message": "That voice is unavailable or speech is busy.",
+                            }
+                        )
+                        continue
+                    try:
+                        voice = session.select_stock_voice(voice_id)
+                        renderer.select_stock_voice(voice_id)
+                        send(
+                            {
+                                "type": "stock-voice-selected",
+                                "voice": voice,
+                                "stock_voice": self.stock_voice_snapshot(voice),
+                            }
+                        )
+                    except (ProviderError, LocalSpeechError):
+                        send(
+                            {
+                                "type": "stock-voice-error",
+                                "message": "I couldn't save the voice change. Try again when the session is ready.",
+                            }
+                        )
+                    finally:
+                        self.speech_slot.release()
                 elif kind == "voice-select" and set(value) == {"type", "voice_id", "language"}:
                     try:
                         voice = session.select_voice(value["voice_id"], value["language"])
@@ -3386,6 +3589,8 @@ def main(argv=None):
     parser.add_argument(
         "--local-speech-port", type=int, help="Optional already configured loopback Pocket TTS renderer"
     )
+    parser.add_argument("--stock-voice-root", type=Path, help="Host-owned local public stock asset directory")
+    parser.add_argument("--stock-george", type=Path, help="Pinned default public stock embedding")
     parser.add_argument(
         "--owner-local-review",
         action="store_true",
@@ -3407,6 +3612,10 @@ def main(argv=None):
         parser.error("Use a port above 1023 and a duration of 1–30 minutes")
     if args.local_speech_port is not None and not 1024 <= args.local_speech_port <= 65535:
         parser.error("Local speech port must be above 1023")
+    if (args.stock_voice_root is None) != (args.stock_george is None) or (
+        args.stock_voice_root is not None and args.local_speech_port is None
+    ):
+        parser.error("Stock voice assets require the configured local speech renderer and both asset paths")
     if args.no_model and args.model_readiness_state is not None:
         parser.error("Model readiness state requires an inference endpoint")
     if args.final_review_model is not None and args.asr_model is None:
@@ -3495,6 +3704,11 @@ def main(argv=None):
         except LocalAsrReviewError:
             parser.error("Pinned local alternate recognizer unavailable; omit final review to use Vosk only")
     activity_model = SileroActivity(args.activity_model) if args.activity_model else None
+    stock_bank = None
+    if args.stock_voice_root is not None and args.stock_george is not None:
+        assets = installed_voices(args.stock_voice_root, args.stock_george)
+        if "pocket-george" in assets:
+            stock_bank = StockVoiceBank(assets)
     lab = BrowserVoiceLab(
         pilot,
         args.account,
@@ -3503,7 +3717,9 @@ def main(argv=None):
         model=model,
         analysis_fixture=args.analysis_fixture,
         activity_factory=activity_model.stream if activity_model else None,
-        speech_renderer=PocketSpeech(args.local_speech_port) if args.local_speech_port else None,
+        speech_renderer=PocketSpeech(args.local_speech_port, stock_bank=stock_bank)
+        if args.local_speech_port
+        else None,
         local_reviews=args.owner_local_review,
         transcript_shadow_decoder=transcript_shadow_decoder,
     )
@@ -3530,7 +3746,7 @@ def main(argv=None):
         bound.close()
         pilot.close()
         raise
-    with server:
+    with server, stock_bank if stock_bank is not None else nullcontext():
         with args.url_file.open("x", encoding="utf-8") as output:
             output.write(lab.origin + "/#" + lab.token)
         print(

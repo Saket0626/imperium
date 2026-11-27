@@ -15,11 +15,14 @@ import threading
 from urllib.parse import urlencode
 import wave
 
+from .pocket_voice_catalog import StockVoiceBank
+
 SAMPLE_RATE = 24000
 MAX_SECONDS = 20
 MAX_TEXT = 180
 PCM_FRAME_BYTES = 4096
 STREAM_PROTOCOL = "vance-local-pcm-v1"
+STOCK_PREVIEW_TEXT = "Good morning. I'm Vance. We can get some work done, or just take a moment to talk."
 
 
 class LocalSpeechError(RuntimeError):
@@ -29,13 +32,31 @@ class LocalSpeechError(RuntimeError):
 class PocketSpeech:
     """One bounded, non-generative-text request to a loopback speech renderer."""
 
-    def __init__(self, port: int):
+    def __init__(self, port: int, *, stock_bank: StockVoiceBank | None = None):
         if type(port) is not int or not 1024 <= port <= 65535:
             raise ValueError("invalid-local-speech-port")
         self.port = port
         self._reader_slot = threading.Lock()
+        self._stock_bank = stock_bank
+        self._stock_voice = "pocket-george"
+        self._selection_lock = threading.Lock()
 
-    def stream(self, text: str, *, current):
+    @property
+    def stock_voices(self):
+        return self._stock_bank.available if self._stock_bank is not None else ()
+
+    @property
+    def stock_voice(self):
+        with self._selection_lock:
+            return self._stock_voice
+
+    def select_stock_voice(self, voice_id: str):
+        if voice_id not in self.stock_voices:
+            raise LocalSpeechError("stock-voice-unavailable")
+        with self._selection_lock:
+            self._stock_voice = voice_id
+
+    def stream(self, text: str, *, current, _preview_voice=None):
         """Yield bounded, aligned PCM without buffering a complete utterance.
 
         A retired session or media socket stops the media queue immediately.
@@ -47,8 +68,14 @@ class PocketSpeech:
             raise LocalSpeechError("invalid-local-speech-text")
         if not current():
             raise LocalSpeechError("stale-local-speech")
+        if _preview_voice is not None and _preview_voice not in self.stock_voices:
+            raise LocalSpeechError("stock-voice-unavailable")
         if not self._reader_slot.acquire(blocking=False):
             raise LocalSpeechError("local-speech-busy")
+        # Bind each render to exactly the selected local stock identity. A new
+        # preference cannot modify already-running synthesis or its PCM frames.
+        with self._selection_lock:
+            voice_id = self._stock_voice if _preview_voice is None else _preview_voice
         queue: Queue[bytes | LocalSpeechError | None] = Queue(maxsize=2)
         cancelled = threading.Event()
 
@@ -62,7 +89,9 @@ class PocketSpeech:
 
         def read_pcm():
             try:
-                with closing(self._read_pcm(text, current=lambda: not cancelled.is_set())) as chunks:
+                with closing(
+                    self._read_pcm(text, voice_id=voice_id, current=lambda: not cancelled.is_set())
+                ) as chunks:
                     for chunk in chunks:
                         publish(chunk)
                         if cancelled.is_set():
@@ -99,8 +128,16 @@ class PocketSpeech:
             cancelled.set()
             reader.join(0.1)
 
-    def _read_pcm(self, text, *, current):
-        form = urlencode({"text": text}).encode("ascii")
+    def _read_pcm(self, text, *, voice_id, current):
+        fields = {"text": text}
+        if voice_id != "pocket-george":
+            if self._stock_bank is None:
+                raise LocalSpeechError("stock-voice-unavailable")
+            try:
+                fields["voice_url"] = self._stock_bank.url_for(voice_id)
+            except ValueError:
+                raise LocalSpeechError("stock-voice-unavailable") from None
+        form = urlencode(fields).encode("ascii")
         finished = threading.Event()
         monitor = None
         transport = None
@@ -189,7 +226,16 @@ class PocketSpeech:
                 transport.close()
 
     def render(self, text: str, *, current) -> bytes:
-        pcm = b"".join(self.stream(text, current=current))
+        return self._closed_wav(b"".join(self.stream(text, current=current)))
+
+    def preview(self, voice_id: str, *, current) -> bytes:
+        """Render a fixed reference without changing a saved voice or chat."""
+        return self._closed_wav(
+            b"".join(self.stream(STOCK_PREVIEW_TEXT, current=current, _preview_voice=voice_id))
+        )
+
+    @staticmethod
+    def _closed_wav(pcm: bytes) -> bytes:
         # Pocket streams with placeholder WAV lengths. Return a closed, valid
         # container rather than trusting those header fields in the browser.
         result = BytesIO()

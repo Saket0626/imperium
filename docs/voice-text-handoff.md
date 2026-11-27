@@ -5,8 +5,9 @@ pilot queues a short note using the owner's bound RCS or iMessage thread when
 configured, or the configured SMS pair. A native binding remains the only route
 for that handoff. The note contains no transcript, contact name, task payload or
 review code. The next authenticated text uses the existing conversation history
-and permissions. Local voice contributes only the spoken reply prefix that
-playback acknowledged.
+and permissions. Spoken local voice contributes only the acknowledged playback
+prefix. A [separate text-display receipt](studio-text-display.md) can retain an
+action-free Studio reply while speech is disabled; it is never proof of playback.
 
 The handoff is an explicit host control. It requires an enabled, provisioned
 account, the current authenticated turn and an allowed contact policy. A private

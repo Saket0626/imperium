@@ -750,15 +750,17 @@ after a proposal has persisted or dispatch begun now have a shared
 [state-aware correction contract](action-corrections.md), with local Google
 connector/HTTP-fixture evidence. Real owner/handset correction acceptance remains open.
 
-Only browser-acknowledged played prefixes enter assistant history. Word-boundary
+Only browser-acknowledged played prefixes enter spoken assistant history. Word-boundary
 indices are converted from UTF-16 to Unicode code points; without boundary events,
 only completed chunks are retained. Full unplayed replies stay in RAM and are
 cleared on completion, interruption or close; an abrupt process loss cannot write
 their tail into shared history. The journal retains state/counts/action references.
 Disconnection/revocation/expiry fence responses. Forget clears shared history,
 pending reply copies and expires local sessions. Browser reports are playback
-evidence, not proof that a particular human heard the sound. Text-only generated
-replies are visible but currently do not enter the heard assistant history.
+evidence, not proof that a particular human heard the sound. In text-only mode,
+a separate exact display acknowledgment can admit an action-free reply to the
+conversation history without changing its heard count or completing playback.
+See [text-only conversation continuity](studio-text-display.md).
 
 ## Observed local evidence
 

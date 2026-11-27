@@ -22,6 +22,13 @@ local startup, first-answer and native slot-reset evidence; fresh-session
 uncertainty wording is not verified, and physical hearing and phone gates
 remain open. None supplies a live connected provider or deployment proof.
 
+The [expressive voice choices](local-stock-voices.md) have real local pinned
+Pocket PCM, actual Chromium onboarding sample and independent preview/save/
+reset/rejoin evidence; Vosk results are machine-only, not human listening.
+[Text-only conversation continuity](studio-text-display.md) has an actual
+browser context-dependent follow-up without falsely marking the reply heard
+or a consequential draft approved. Carrier, human, Hume and live gates remain.
+
 The [handset checkpoint](bandwidth-provider.md#november-16-owner-handset-checkpoint)
 preserves the original uncertain SMS and the later distinct rejection.
 The [shared Studio checkpoint](local-voice-lab.md#shared-vance-studio-and-exact-local-owner-work)

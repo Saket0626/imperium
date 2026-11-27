@@ -53,6 +53,7 @@ DEFAULT_COMMUNICATION: dict[str, Any] = {
     "analysis": {"enabled": False, "provider": "none"},
     "voice": {
         "voice_id": None,
+        "stock_voice_id": "pocket-george",
         "accent": None,
         "language": None,
         "speed": 1.0,
@@ -125,6 +126,11 @@ def validate_communication(value) -> dict[str, Any]:
         raise ValueError("invalid-voice-setting")
     for name in ("voice_id", "accent", "language"):
         _text(result["voice"][name], 96, nullable=True)
+    from .pocket_voice_catalog import STOCK_VOICES
+
+    stock = result["voice"]["stock_voice_id"]
+    if not isinstance(stock, str) or stock not in STOCK_VOICES:
+        raise ValueError("invalid-stock-voice")
     _number(result["voice"]["speed"], 0.5, 2.0)
     _number(result["voice"]["expressiveness"], 0.0, 1.0)
     patience = result["voice"]["patience_ms"]

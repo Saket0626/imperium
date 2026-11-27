@@ -50,7 +50,8 @@
     speakerContext=null;
     $('speaker-check').disabled=ended||muted;
   }
-  function stopChecks(){stopMicCheck();stopSpeakerCheck();}
+  function stopChecks(){stopMicCheck();stopSpeakerCheck();window.vanceStopStockPreview?.();}
+  window.vanceStopSetupChecks=stopChecks;
   function stage(index, focus=true) {
     if(index<0||index>=steps.length)return;
     stopChecks();
@@ -156,7 +157,7 @@
   button('mic-check',testMic);
   button('speaker-check',async()=>{
     if(ended||muted)return;
-    stopSpeakerCheck();
+    stopSpeakerCheck();window.vanceStopStockPreview?.();
     const epoch=++speakerEpoch;
     $('speaker-check').disabled=true;
     let context;

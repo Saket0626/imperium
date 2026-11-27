@@ -1,5 +1,37 @@
 # VANCE project state
 
+## Stock expressive voices and exact text-only conversation continuity
+
+- Actual private Pocket stock voice choice now appears in Studio. Audio
+  setup plays a live local reference and stops on navigation; workspace
+  Preview, Use this voice, and Reset are independent of wording and the
+  system voice. George plus optional hash-verified public Alba, Anna and
+  Marius; no cloning or runtime downloads. Actual native Pocket/Chromium
+  sample, cancellation, save, selected dialogue render, rejoin, missing
+  optional asset fallback without changing stored choice, reset, and
+  390px mobile width passed. Actual single-renderer 24 matched clips:
+  median first PCM George/Alba/Anna/Marius 148.5/117.5/140.5/109.5ms,
+  Vosk exact 6/5/4/1 of six. George remains default. Recognizer-only,
+  no human listening or carrier evidence. See [stock voices](docs/local-stock-voices.md).
+- Text-only Studio replies were previously displayed but not retained as
+  assistant context. Separate authenticated exact display acknowledgment
+  persists only current action-free, fully displayed text with distinct
+  `displayed` state and heard=0. Consequential proposals and heard-prefix
+  approval/receipt rules remain separate. Actual Chromium verified two
+  visible turns including context-dependent follow-up; hidden, stopped
+  and altered displays rejected, reminder review remained unapproved.
+  Scoped/rejoin/offline and contention unit tests pass. See
+  [displayed-text contract](docs/studio-text-display.md).
+- Frozen staged wheel verified **196** byte-identical runtime paths and
+  **145** targeted package tests (61.884s), including exact speech/media,
+  display continuity, offline owner, local review, warm launcher, and
+  saved preferences. The tracked Vosk grader reproduced all 24 scores.
+- Previous checkpoint optional warm host shortcuts installed and exact
+  per-user link targets/arguments verified (nine total, existing five
+  preserved); actual installed device is Vulkan matching existing Studio.
+  No host, Studio, or automatic service started. Full handset, live
+  provider reconsent, Hume and physical listening gates remain open; $0.
+
 ## Private offline owner projection, connection removal and optional warm model
 
 - Normal Studio's saved read connections now have an exact local removal

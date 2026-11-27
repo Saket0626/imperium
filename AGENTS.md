@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Public hash-pinned Pocket stock voices are separate from wording and OS
+  voice preferences. Only exact host-local stock ID routes; no cloning,
+  runtime downloads, arbitrary URL, or preview conversation/approval ACK.
+  Preserve explicit missing-asset fallback and George default. Text-only
+  Studio continuity saves exact visible action-free replies with heard=0;
+  never mark a provider review or speech playback delivered from display.
+  See current project state and respective evidence.
+
 - Explicit owner offline sessions with saved connected mirrors use only
   same-session local history and proven explicit owner facts; no provider
   managers, secret loads, imported memory, prior receipts, or external task

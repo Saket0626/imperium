@@ -282,7 +282,14 @@ def voice_child_options(args, owner, speech_port):
     if args.asr_final_review:
         options += ["--final-review-model", str(WHISPER_FINAL)]
     if speech_port is not None:
-        options += ["--local-speech-port", str(speech_port)]
+        options += [
+            "--local-speech-port",
+            str(speech_port),
+            "--stock-voice-root",
+            str(PRIVATE),
+            "--stock-george",
+            str(POCKET_VOICE),
+        ]
     return options
 
 
