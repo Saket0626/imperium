@@ -1029,7 +1029,7 @@ def _effective_action(action, source_text, anchor, owner_timezone, *, version=VE
 
 _TURN_SOURCE = (
     "SELECT m.content,m.created,m.intake_timezone,m.id,m.prior_message_id,m.event_id,"
-    "COALESCE(r.bandwidth_created_at,r.rcs_sent_at,r.imessage_sent_at) AS provider_time "
+    "COALESCE(r.bandwidth_created_at,r.rcs_sent_at,r.imessage_sent_at,r.telegram_sent_at) AS provider_time "
     "FROM messages m LEFT JOIN receipts r ON r.account_id=m.account_id AND r.event_id=m.event_id "
     "WHERE m.account_id=? AND m.role='user'"
 )

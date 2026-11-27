@@ -336,7 +336,7 @@ CREATE TABLE IF NOT EXISTS accounts (
 );
 CREATE TABLE IF NOT EXISTS receipts (
  account_id TEXT NOT NULL REFERENCES accounts(id), event_id TEXT NOT NULL,
- digest TEXT NOT NULL, created REAL NOT NULL, bandwidth_created_at REAL, rcs_sent_at REAL, imessage_sent_at REAL,
+ digest TEXT NOT NULL, created REAL NOT NULL, bandwidth_created_at REAL, rcs_sent_at REAL, imessage_sent_at REAL, telegram_sent_at REAL,
  PRIMARY KEY(account_id,event_id)
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -472,6 +472,7 @@ class Store:
                 ("receipts", "bandwidth_created_at", "REAL"),
                 ("receipts", "rcs_sent_at", "REAL"),
                 ("receipts", "imessage_sent_at", "REAL"),
+                ("receipts", "telegram_sent_at", "REAL"),
                 ("company_state", "selected_at", "REAL"),
                 ("company_state", "link_changed_at", "REAL"),
                 ("home_drafts", "edit_revision", "INTEGER NOT NULL DEFAULT 0"),
@@ -506,6 +507,10 @@ class Store:
             db.execute(
                 "CREATE INDEX IF NOT EXISTS receipts_imessage_time ON receipts(account_id,imessage_sent_at) "
                 "WHERE imessage_sent_at IS NOT NULL"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS receipts_telegram_time ON receipts(account_id,telegram_sent_at) "
+                "WHERE telegram_sent_at IS NOT NULL"
             )
             repair_google_reply_caches(db)
             repair_checkin_routes(db)
@@ -827,13 +832,23 @@ class Store:
         bandwidth_created_at=_NO_PROVIDER_TIME,
         rcs_sent_at=_NO_PROVIDER_TIME,
         imessage_sent_at=_NO_PROVIDER_TIME,
+        telegram_sent_at=_NO_PROVIDER_TIME,
     ):
         """Only call after channel signature and exact account/sender/number validation."""
         from .company_controls import is_stop_text
 
         if not isinstance(text, str) or not text.strip() or len(text) > 1600 or "\x00" in text:
             return "refused"
-        if imessage_sent_at is not _NO_PROVIDER_TIME:
+        if telegram_sent_at is not _NO_PROVIDER_TIME:
+            if (
+                messages_binding is None
+                or bandwidth_created_at is not _NO_PROVIDER_TIME
+                or rcs_sent_at is not _NO_PROVIDER_TIME
+                or imessage_sent_at is not _NO_PROVIDER_TIME
+            ):
+                return "refused"
+            column, provider_time = "telegram_sent_at", telegram_sent_at
+        elif imessage_sent_at is not _NO_PROVIDER_TIME:
             if (
                 messages_binding is None
                 or bandwidth_created_at is not _NO_PROVIDER_TIME
@@ -908,6 +923,7 @@ class Store:
                         "bandwidth_created_at": "bandwidth-stale-input",
                         "rcs_sent_at": "rcs-stale-input",
                         "imessage_sent_at": "imessage-stale-input",
+                        "telegram_sent_at": "telegram-stale-input",
                     }[column]
                     if reordered_stop:
                         activity = "company-stop-reordered"
@@ -1102,7 +1118,7 @@ class Store:
                 detail["contact_channels"] = channels
                 if provider_time is not None:
                     latest = db.execute(
-                        "SELECT MAX(MIN(a.created,COALESCE(r.bandwidth_created_at,r.rcs_sent_at,r.imessage_sent_at,a.created))) "
+                        "SELECT MAX(MIN(a.created,COALESCE(r.bandwidth_created_at,r.rcs_sent_at,r.imessage_sent_at,r.telegram_sent_at,a.created))) "
                         "FROM activity a LEFT JOIN receipts r ON r.account_id=a.account_id "
                         "AND r.event_id=json_extract(a.detail,'$.source') "
                         "WHERE a.account_id=? AND a.event='preferences-updated' AND a.created>=? AND ("
@@ -2003,7 +2019,7 @@ class Store:
         if event_id is None:
             return (None if complete else "unavailable"), now
         approval = db.execute(
-            "SELECT created,bandwidth_created_at,rcs_sent_at,imessage_sent_at FROM receipts "
+            "SELECT created,bandwidth_created_at,rcs_sent_at,imessage_sent_at,telegram_sent_at FROM receipts "
             "WHERE account_id=? AND event_id=?",
             (account_id, event_id),
         ).fetchone()
@@ -2011,6 +2027,22 @@ class Store:
             return "unavailable", now
         earliest = min(now, approval["created"])
         approval_clock = None
+        if transport == "Telegram":
+            # The Bot API has no general handset delivery notification. An
+            # exact authenticated private reply-to relation may establish the
+            # review was referenced, including an approval in that same reply.
+            # Preserve actual observation time instead of backdating delivery.
+            from .telegram_channel import review_reply_precedes_approval
+
+            sent_at = approval["telegram_sent_at"]
+            if not fresh_provider_time(sent_at, now):
+                return "unavailable", now
+            earliest = min(earliest, sent_at)
+            if not complete or not review_reply_precedes_approval(
+                db, account_id, task_id, event_id, earliest, sent_at
+            ):
+                return "review_delivery_unconfirmed", earliest
+            return None, earliest
         if transport == "RCS":
             approval_clock = "rcs_sent_at"
         elif transport == "iMessage" and (
@@ -2917,32 +2949,65 @@ class Store:
             result[key] = json.loads(result[key]) if result[key] is not None else None
         return result
 
-    def claim(self, lease_seconds=120, *, action_slots=None, active_action_accounts=()):
+    def claim(self, lease_seconds=120, *, action_slots=None, active_action_accounts=(), route_scope=None):
         """A managed connector job shares its account with ordinary text."""
         now = self.clock()
+        scoped = route_scope is not None
+        if scoped and (
+            type(route_scope) is not tuple
+            or len(route_scope) != 2
+            or any(type(value) is not str or not value for value in route_scope)
+        ):
+            raise ValueError("invalid-worker-route-scope")
+        scope = (
+            " AND account_id=:scope_account AND COALESCE(approval_binding,json_extract(args,'$.messages_binding'))=:scope_binding"
+            if scoped
+            else ""
+        )
+        scope_params = {"scope_account": route_scope[0], "scope_binding": route_scope[1]} if scoped else {}
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            telegram_routes = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_cursors'").fetchone() is not None
+
+            def other_route(alias):
+                return (
+                    f" AND NOT EXISTS(SELECT 1 FROM telegram_cursors tc WHERE tc.account_id={alias}.account_id "
+                    f"AND tc.binding=COALESCE({alias}.approval_binding,json_extract({alias}.args,'$.messages_binding'))) "
+                    if telegram_routes and not scoped else ""
+                )
+
             expired = db.execute(
                 "UPDATE tasks SET state=CASE WHEN stage='issuing' AND rcs_submit_phase='reserved' THEN 'failed' "
                 "WHEN stage='issuing' THEN 'uncertain' WHEN attempts>=3 THEN 'failed' ELSE 'waiting' END,"
                 "error=CASE WHEN stage='issuing' AND rcs_submit_phase='reserved' THEN 'rcs-request-not-started' "
                 "ELSE 'worker-interrupted' END,lease=NULL "
-                "WHERE state='running' AND lease_until<=? RETURNING id,account_id,kind,stage,attempts",
-                (now,),
+                "WHERE state='running' AND lease_until<=:now"
+                + scope
+                + " RETURNING id,account_id,kind,stage,attempts,json_extract(args,'$.messages_binding') AS binding",
+                {"now": now, **scope_params},
             ).fetchall()
             for task in expired:
                 if task["kind"] != "sms" or task["stage"] != "issuing":
                     continue
-                self._recover_bandwidth_submission(db, task["account_id"], task["id"], task["attempts"])
+                known_telegram = telegram_routes and task["binding"] is not None and db.execute(
+                    "SELECT 1 FROM telegram_cursors WHERE account_id=? AND binding=?",(task["account_id"],task["binding"])
+                ).fetchone() is not None
+                if scoped or known_telegram:
+                    from .telegram_channel import recover_accepted_send
+
+                    recover_accepted_send(db, task["account_id"], task["id"], route_scope[1] if scoped else task["binding"], now)
+                else:
+                    self._recover_bandwidth_submission(db, task["account_id"], task["id"], task["attempts"])
             for task in db.execute(
                 "SELECT account_id,id FROM tasks WHERE kind='sms' AND state='uncertain' "
-                "AND rcs_submit_phase='authorized' AND lease_until<=?",
-                (now,),
+                "AND rcs_submit_phase='authorized' AND lease_until<=:now" + scope,
+                {"now": now, **scope_params},
             ).fetchall():
                 self._settle_rcs_submission(db, task["account_id"], task["id"])
             db.execute(
-                "UPDATE tasks SET state='failed',error='expired' WHERE state IN ('waiting','proposed') AND expires<=?",
-                (now,),
+                "UPDATE tasks SET state='failed',error='expired' WHERE state IN ('waiting','proposed') AND expires<=:now"
+                + scope,
+                {"now": now, **scope_params},
             )
             lead_schedule = (
                 "AND NOT EXISTS(SELECT 1 FROM lead_actions l WHERE l.task_id=t.id "
@@ -2962,6 +3027,12 @@ class Store:
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.state='waiting' AND t.due<=:now AND a.enabled=1 AND a.sms_provider!='local' "
                 "AND json_type(t.args,'$.local_review') IS NULL "
+                + (
+                    "AND t.account_id=:scope_account AND COALESCE(t.approval_binding,json_extract(t.args,'$.messages_binding'))=:scope_binding "
+                    if scoped
+                    else ""
+                )
+                + other_route("t")
                 + lead_schedule
                 + f"AND (:allow_actions OR NOT {candidate}) "
                 f"AND ({text_lane} OR t.account_id NOT IN (SELECT value FROM json_each(:active))) "
@@ -2979,6 +3050,7 @@ class Store:
                     "allow_actions": action_slots is None or action_slots > 0,
                     "active": encode(active_action_accounts),
                     "parallel": action_slots is not None,
+                    **scope_params,
                 },
             ).fetchone()
             if row is None:
@@ -2986,11 +3058,20 @@ class Store:
             task_id = row["id"]
             if row["kind"] == "action" and row["attempts"] == 0 and row["epoch"] == row["live_epoch"]:
                 notice = db.execute(
-                    "SELECT id FROM tasks WHERE account_id=? AND epoch=? AND kind='sms' "
-                    "AND state='waiting' AND due<=? AND expires>? AND attempts=0 AND sms_previous IS NULL "
-                    "AND COALESCE(json_extract(args,'$.queued_action'),json_extract(args,'$.approval_for'))=? "
+                    "SELECT id FROM tasks WHERE account_id=:account AND epoch=:epoch AND kind='sms' "
+                    "AND state='waiting' AND due<=:now AND expires>:now AND attempts=0 AND sms_previous IS NULL "
+                    "AND COALESCE(json_extract(args,'$.queued_action'),json_extract(args,'$.approval_for'))=:action "
+                    + scope
+                    + other_route("tasks")
+                    + " "
                     "ORDER BY due,created,rowid LIMIT 1",
-                    (row["account_id"], row["epoch"], now, now, task_id),
+                    {
+                        "account": row["account_id"],
+                        "epoch": row["epoch"],
+                        "now": now,
+                        "action": task_id,
+                        **scope_params,
+                    },
                 ).fetchone()
                 if notice:
                     task_id = notice["id"]
@@ -3005,6 +3086,19 @@ class Store:
         if action_slots is not None and task_id == row["id"] and row["connector_lane"]:
             task["connector_lane"] = True
         return task
+
+    def defer_telegram_pacing(self, task, binding, due):
+        """No provider POST or used attempt when the documented chat pacing applies."""
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            changed = db.execute(
+                "UPDATE tasks SET state='waiting',due=?,error='telegram-pacing-deferred',lease=NULL,lease_until=NULL,"
+                "attempts=MAX(0,attempts-1) WHERE id=? AND account_id=? AND lease=? AND state='running' "
+                "AND stage='ready' AND kind='sms' AND json_extract(args,'$.messages_binding')=? "
+                "AND epoch=(SELECT epoch FROM accounts WHERE id=? AND enabled=1)",
+                (due, task["id"], task["account_id"], task["lease"], binding, task["account_id"]),
+            ).rowcount
+            return bool(changed)
 
     def claim_status_for(self, action, lease_seconds=120):
         """Claim one bound status request or reply while this exact action owns its lease."""
@@ -3024,11 +3118,13 @@ class Store:
             "AND r.id!=work.id AND r.state='running') "
             "AND (t.sms_previous IS NULL OR EXISTS(SELECT 1 FROM tasks p WHERE p.id=t.sms_previous "
             "AND p.account_id=t.account_id AND p.state IN ('submitted','delivered'))) "
-            "ORDER BY t.due,t.created,t.rowid LIMIT 1"
         )
         conditions = (action["id"], action["lease"], now, now, now, now)
         try:
             with self.db(timeout=0.05) as db:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_cursors'").fetchone():
+                    selection += "AND NOT EXISTS(SELECT 1 FROM telegram_cursors tc WHERE tc.account_id=t.account_id AND tc.binding=COALESCE(t.approval_binding,json_extract(t.args,'$.messages_binding'))) "
+                selection += "ORDER BY t.due,t.created,t.rowid LIMIT 1"
                 if db.execute(selection, conditions).fetchone() is None:
                     return None  # Poll without reserving a write lock.
                 row = db.execute(

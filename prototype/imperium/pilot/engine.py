@@ -1817,6 +1817,12 @@ class Pilot:
         if channel is None:
             raise ProviderError("imessage-binding-unavailable")
         binding = task["args"]["messages_binding"]
+        if channel.transport == "Telegram":
+            due = channel.next_send_at()
+            if due is not None and self.store.clock() < due:
+                if not channel.current(binding) or not self.store.defer_telegram_pacing(task, binding, due):
+                    raise ProviderError("telegram-pacing-defer-unverified")
+                return
         provider_message_id = channel.provider_message_id(task["id"])
         require_native_receipt = getattr(channel, "require_native_receipt", False)
         decision = None
@@ -1872,6 +1878,11 @@ class Pilot:
             return
         if accepted is not True:
             raise ProviderError(channel.transport.lower() + "-submission-uncertain", uncertain=True)
+        if channel.transport == "Telegram":
+            receipt = channel.accepted_receipt(task["id"])
+            if receipt is None:
+                raise ProviderError("telegram-acceptance-unverified", uncertain=True)
+            provider_message_id = str(receipt["provider_message_id"])
         self.store.finish(
             task,
             "submitted",
@@ -1928,6 +1939,21 @@ class Pilot:
 
     def run_once(self):
         task = self._claim()
+        if task is None:
+            return False
+        self._run_task(task)
+        return True
+
+    def run_telegram_once(self, account_id):
+        """Bounded dedicated fallback worker; never claim old carrier work or schedules."""
+        channel = self.messages.get(account_id)
+        if channel is None or channel.transport != "Telegram" or self.owner_offline:
+            return False
+        binding = channel.binding()
+        if binding is None:
+            return False
+        self.store.heartbeat()
+        task = self.store.claim(route_scope=(account_id, binding))
         if task is None:
             return False
         self._run_task(task)

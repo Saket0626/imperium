@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- Telegram is a separate private, opt-in app-to-app fallback, not the owner
+  number, SMS/RCS/iMessage or a live handset proof. Pair only exact verified
+  bot/private human route via a short challenge, protected finite grant and
+  final local review. Scoped worker and general worker must never claim each
+  other's route-bound tasks. Persist exact API acceptance before finishing;
+  no ambiguous resend, paid broadcasts or public ingress. Owner reply-to of
+  the exact native review is causal provider evidence, not physical delivery.
+  Keep the original Bandwidth uncertain SMS and 403 unchanged. See
+  `docs/telegram-owner-launch.md` for the bounded warm-host launch and gates.
+
 - Studio connection directory projects only closed implemented families and
   current metadata status; no fabricated integrations or reachability.
   Exact local grant removal and inert host setup guidance only. Clear all

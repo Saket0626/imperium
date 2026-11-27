@@ -1,5 +1,16 @@
 # Native messaging direction
 
+## Optional zero-cost private app fallback while native routes are gated
+
+The [Telegram owner-local fallback](telegram-owner-launch.md) is a separate
+explicit private bot route over outbound-only authenticated long polling.
+It shares the existing conversation, reviewed actions and exact receipts,
+with a bounded route-only worker, protected pairing and durable cursor/send
+proof. Actual disposable transport and Gmail fixture acceptance passed;
+no real bot, message, device delivery or provider effect. This is not the
+dedicated SMS number or iMessage/RCS and does not satisfy native handset
+acceptance. The original Bandwidth uncertain SMS and 403 remain unchanged.
+
 ## Settle early RCS receipts after the send attempt
 
 A signed delivery or expiry receipt can arrive after the final send

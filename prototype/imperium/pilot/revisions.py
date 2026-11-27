@@ -167,7 +167,7 @@ def out_of_order_text_correction(db, account_id, text, sent_at):
         db.execute(
             "SELECT 1 FROM messages m LEFT JOIN receipts r ON r.account_id=m.account_id "
             "AND r.event_id=m.event_id WHERE m.account_id=? AND m.role='user' AND m.created>? "
-            "AND COALESCE(r.bandwidth_created_at,r.rcs_sent_at,r.imessage_sent_at,m.created)>? LIMIT 1",
+            "AND COALESCE(r.bandwidth_created_at,r.rcs_sent_at,r.imessage_sent_at,r.telegram_sent_at,m.created)>? LIMIT 1",
             (account_id, sent_at, sent_at),
         ).fetchone()
         is not None

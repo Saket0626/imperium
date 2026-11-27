@@ -1,5 +1,34 @@
 # VANCE project state
 
+## Private Telegram fallback and dedicated route worker
+
+- A separate bounded Telegram-app transport connects the shared assistant,
+  persistent context, exact action review and verified results. No carrier
+  number change, public listener, automatic bot creation or paid broadcast.
+  Explicit five-minute private owner pairing, bot identity verification,
+  encrypted finite local admission, durable cursor/lease/dedup, exact sender,
+  reply-to and route fencing. Missing or retired grants cannot send. General
+  and dedicated worker claims are isolated; persisted accepted receipt
+  recovery does not resend, and ambiguous submission stays uncertain.
+- Actual disposable provider-shaped HTTP verified two-turn shared context,
+  exact accepted message ID/body proof, owner reply-to approval, wrong/plain
+  approval rejection and one verified Gmail fixture send with exact Sent
+  recipient, subject and body. Duplicate approval, crash recovery, old carrier
+  task exclusion, per-chat pacing and old-offset recovery exercised. An
+  owner-referenced native reply proves a provider-observed reference, not
+  physical handset receipt. No live Telegram, Google action, new account,
+  credentials, money or native carrier evidence.
+- Protected Windows `pair`, `run`, `revoke` launchers reuse the opt-in pinned
+  local warm model without loading carrier keys/public ingress. Real owner
+  bot, explicit pairing and device-observed conversation remain gates.
+  Frozen wheel verified **210** byte-identical runtime paths and **224**
+  targeted package tests (397.243s under concurrent local verification);
+  two focused source rechecks also pass, including general-worker exclusion
+  across the exact review/action path and persisted acceptance recovery.
+  Ruff and Mypy checks passed. The current original SMS uncertainty and
+  later 403 were not retried.
+  [Telegram owner launcher and evidence](docs/telegram-owner-launch.md).
+
 ## Searchable connection directory in the actual Studio
 
 - Consolidates repeated provider rows into a compact grouped searchable

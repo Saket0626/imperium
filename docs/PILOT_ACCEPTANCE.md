@@ -41,6 +41,12 @@ no claimed Hume benefit or human listening result.
 
 The [handset checkpoint](bandwidth-provider.md#november-16-owner-handset-checkpoint)
 preserves the original uncertain SMS and the later distinct rejection.
+The [private Telegram fallback](telegram-owner-launch.md) has an independent
+owner-pairing boundary, actual provider-shaped loopback HTTP, shared context,
+exact reviewed Gmail fixture send, route-scoped dispatch and durable accepted
+receipt recovery. This is an app-to-app alternative; no real bot pairing,
+provider traffic or device reply has been observed. It does not close the
+dedicated-number, RCS or iMessage acceptance gates.
 The [shared Studio checkpoint](local-voice-lab.md#shared-vance-studio-and-exact-local-owner-work)
 now verifies the actual local user interface, offline Qwen/Pocket/Vosk
 runtime, exact local reviewed Gmail/Calendar fixture effects, trusted
