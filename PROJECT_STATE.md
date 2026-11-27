@@ -1,5 +1,39 @@
 # VANCE project state
 
+## Exact Google Sheets reads and optional Quick start
+
+- Eighth implemented connection family, separate Google Sheets read-only
+  admission (distinct sensitive OAuth scope and verified subject, finite
+  expiry, exact admitted spreadsheet allowlist; existing Workspace untouched).
+  Literal metadata or one quoted GRID tab's bounded A1 rectangle, exact
+  file/tab/offset, ≤200 cells, typed **user-entered** literal values/formula
+  source, no calculated values, evaluation, links, implicit ranges or write.
+  Exact review, provider identity, fixed GET, grant recheck, receipt hash/time,
+  explicit omitted/truncated/no-entered-value and non-atomic snapshot limits.
+  Protected owner desktop OAuth PKCE/loopback with two identity/metadata
+  reviews and final CAS; actual new consent not performed.
+- Real third Chromium fixture: seven independent saved grants, wrong
+  spreadsheet refused before model/provider, exact range review, escaped
+  formula/markup in saved Activity, offline zero model/network, exact
+  cancel/confirm local removal, peer grants unchanged and fresh Canvas read.
+  Four loopback Sheets GETs, zero real calls/carrier sends. Earlier two
+  review readiness timeouts preserved, third passed bounded wait. 26 Sheets
+  focused and 95 final cross-provider tests pass; no live Google consent.
+  [Sheets adapter and setup](docs/google-sheets-portable-read.md).
+- New opt-in Quick start selects the exact matching, fresh, idle warm host
+  **only if already active**, otherwise the existing cold path when no host
+  is held. Busy/stale/mismatched/insufficient-lifetime host fails explicitly;
+  no retry as overlapping cold or default change, no auto-host/service/consent.
+  Two optional Start Menu definitions (normal/offline), prior entries intact.
+  Six choice + existing launcher/warm liveness fixture checks: 48 combined;
+  six copied owner protected-key fixtures include Sheets and offline key
+  exclusion, PowerShell syntax/PlanOnly CPU+Vulkan pass. Actual shortcut
+  installation and exact packaged rerun are still pending under measured
+  host contention. This source/browser-verified checkpoint is preserved
+  without claiming final packaged or installed acceptance; the staged
+  source snapshot is exact and its newer snooze/UI changes are isolated.
+  [Quick start](docs/studio-model-preference.md).
+
 ## Warm lease continuity, cross-channel history and draft grounding
 
 - Actual warm Studio got one true model answer then retired with

@@ -501,6 +501,8 @@ def default_catalog(
     include_microsoft_todo=False,
     slack_enabled=False,
     include_slack=False,
+    sheets_enabled=False,
+    include_sheets=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -811,6 +813,64 @@ def default_catalog(
                     implementation="pilot" if slack_enabled is True else "candidate",
                 )
                 for name, aliases, fields in slack_contracts
+            ),
+        )
+    if sheets_enabled is True or include_sheets is True:
+        from .google_sheets_provider import CAPABILITIES as SHEETS_CAPABILITIES, METADATA, RANGE_READ
+
+        sheets = AppContract("sheets", "google-sheets", "Google Sheets", ("google sheets", "sheets"))
+        apps = (*apps, sheets)
+        common = (
+            "account_id",
+            "google_subject",
+            "spreadsheet_id",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "untrusted_content",
+            "source",
+            "responses",
+        )
+        contracts = (
+            (
+                METADATA,
+                ("metadata", "tab metadata", "tab details"),
+                (*common, "title", "sheets", "total_sheets", "omitted_sheets", "content_retrieved"),
+            ),
+            (
+                RANGE_READ,
+                ("range", "cell values", "entered values", "cells"),
+                (
+                    *common,
+                    "sheet_id",
+                    "sheet_title",
+                    "range",
+                    "requested_cells",
+                    "entered_cells",
+                    "formula_cells",
+                    "truncated_cells",
+                    "cells",
+                ),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    sheets,
+                    SHEETS_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact admitted file, literal selected range and stable tab metadata; user-entered formulas and text are inert Activity data, never calculated values.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if sheets_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
             ),
         )
     return IntegrationCatalog(apps, operations)

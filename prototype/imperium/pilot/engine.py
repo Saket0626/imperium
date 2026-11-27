@@ -153,6 +153,9 @@ class Pilot:
         slack_manager=None,
         slack_connector=None,
         slack_capabilities=None,
+        google_sheets_manager=None,
+        google_sheets_connector=None,
+        google_sheets_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -173,6 +176,11 @@ class Pilot:
         self.microsoft_todo_capabilities = dict(microsoft_todo_capabilities or {})
         self.slack_manager, self.slack_connector = slack_manager, slack_connector
         self.slack_capabilities = dict(slack_capabilities or {})
+        self.google_sheets_manager, self.google_sheets_connector = (
+            google_sheets_manager,
+            google_sheets_connector,
+        )
+        self.google_sheets_capabilities = dict(google_sheets_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -383,6 +391,7 @@ class Pilot:
             notion_enabled=bool(self.notion_capabilities),
             microsoft_todo_enabled=bool(self.microsoft_todo_capabilities),
             slack_enabled=bool(self.slack_capabilities),
+            sheets_enabled=bool(self.google_sheets_capabilities),
         ).select(route_text, scope)
         apps = {app for spec in enabled for app, _ in spec.apps}
         labels = {label for spec in enabled for _, label in spec.apps}

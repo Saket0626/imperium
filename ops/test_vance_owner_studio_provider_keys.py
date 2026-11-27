@@ -17,6 +17,7 @@ REFS = {
     "notion": "VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "microsoft_todo": "VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "slack": "VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "google_sheets": "VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google": "VANCE_GOOGLE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "canvas": "VANCE_CANVAS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_workspace": "VANCE_WORKSPACE_STUDIO_FIXTURE_ENCRYPTION_KEY",
@@ -32,6 +33,8 @@ EXTRAS = {
     "VANCE_MICROSOFT_TODO_ACCESS_TOKEN": "synthetic-provider-access-token",
     "VANCE_SLACK_ACCESS_TOKEN": "synthetic-slack-token",
     "VANCE_SLACK_CLIENT_SECRET": "synthetic-slack-client-secret",
+    "VANCE_GOOGLE_SHEETS_ACCESS_TOKEN": "synthetic-sheets-access-token",
+    "VANCE_GOOGLE_SHEETS_CLIENT_SECRET": "synthetic-sheets-client-secret",
     "VANCE_NOTION_ACCESS_TOKEN": "synthetic-notion-access-token",
     "VANCE_TWILIO_AUTH_TOKEN": "synthetic-carrier-token",
     "VANCE_LOCAL_MODEL_KEY": "synthetic-model-key",
@@ -58,7 +61,7 @@ OS_ENV = (
 )
 PROTECT = r"""
 $ErrorActionPreference='Stop'
-foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
+foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
   $value=[Environment]::GetEnvironmentVariable($name,'Process')
   if(-not $value){continue}
   $raw=[Text.Encoding]::UTF8.GetBytes($value)
@@ -171,11 +174,13 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def recorded(self):
         return json.loads(self.result.read_text(encoding="utf-8"))
 
-    def test_existing_dpapi_three_and_other_provider_process_keys_preserved_no_oauth(self):
+    def test_existing_dpapi_four_and_other_provider_process_keys_preserved_no_oauth(self):
         self.write_config(*REFS)
-        self.save_keys("notion", "microsoft_todo", "slack")
+        self.save_keys("notion", "microsoft_todo", "slack", "google_sheets")
         others = {
-            REFS[name]: KEYS[REFS[name]] for name in REFS if name not in {"notion", "microsoft_todo", "slack"}
+            REFS[name]: KEYS[REFS[name]]
+            for name in REFS
+            if name not in {"notion", "microsoft_todo", "slack", "google_sheets"}
         }
         result = self.launch("-WarmModel", "-Device", "vulkan", "-OpenBrowser", process_keys=others)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -202,6 +207,25 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         result = self.launch(process_keys=KEYS)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.recorded()["key_names"], [REFS["slack"]])
+
+    def test_sheets_only_protected_key_and_preferred_mode_no_unrelated_credentials(self):
+        self.write_config("google_sheets")
+        result = self.launch("-PreferWarmModel")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("existing-protected-google-sheets-key-unavailable", result.stderr)
+        self.assertFalse(self.result.exists())
+        self.save_keys("google_sheets")
+        result = self.launch("-PreferWarmModel")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        recorded = self.recorded()
+        self.assertEqual(recorded["key_names"], [REFS["google_sheets"]])
+        self.assertIn("--prefer-warm-model", recorded["args"])
+        self.assertNotIn("--warm-model", recorded["args"])
+        self.assertNotIn("--reconnect-google", recorded["args"])
+        (self.secrets / (REFS["google_sheets"].lower() + ".dpapi")).write_bytes(b"fixture-not-dpapi")
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["google_sheets"]])
 
     def test_process_precedence_no_dpapi_required_and_only_configured_key(self):
         self.write_config("notion")

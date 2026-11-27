@@ -4,14 +4,16 @@
 Start private shared VANCE Studio with exact local owner reviews or offline mode.
 .DESCRIPTION
 Unlocks the existing CurrentUser-protected Google encryption key when configured.
-Configured Notion and Microsoft To Do use their existing independent CurrentUser
-DPAPI encryption keys (or the exact process key). Other provider key mechanisms
+Configured Notion, Microsoft To Do, Slack and Google Sheets use their existing
+independent CurrentUser DPAPI encryption keys (or the exact process key). Other provider key mechanisms
 are unchanged. No OAuth credentials or unrelated secrets enter Studio. Offline
 mode loads no provider keys. Does not initialize keys or grants, enable
 an account, load carrier secrets, run a provider worker or approve external work.
 Keep the private local link private; use the displayed stop file to close it.
 WarmModel explicitly leases an already-running matching local model host.
 It does not start, stop or change that model-only supervisor.
+PreferWarmModel opts into the existing matching idle warm host when verified,
+otherwise cold only when no warm host is held; no automatic warm startup.
 #>
 [CmdletBinding()]
 param(
@@ -26,6 +28,7 @@ param(
     [switch]$Offline,
     [switch]$RecognitionReview,
     [switch]$WarmModel,
+    [switch]$PreferWarmModel,
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')] [string]$KeyName = 'google-token-key',
     [string]$ReportFile,
     [string]$UrlFile,
@@ -50,6 +53,7 @@ try {
     $vanceConfig = Get-Content -LiteralPath $vanceConfigPath -Raw | ConvertFrom-Json -AsHashtable
     if ($vanceConfig.version -ne 1) { throw 'Owner configuration required' }
     if ($Offline -and $ReconnectGoogle) { throw 'Offline and provider reconnect are mutually exclusive' }
+    if ($WarmModel -and $PreferWarmModel) { $vanceFailure = 'owner-studio-model-mode-conflict'; throw 'WarmModel and PreferWarmModel are mutually exclusive' }
     $vanceGoogleConfigured = -not $Offline -and $vanceConfig['google'] -is [Collections.IDictionary] -and $vanceConfig['google'].Count -gt 0
     $vanceCanvasConfigured = -not $Offline -and $vanceConfig['canvas'] -is [Collections.IDictionary] -and $vanceConfig['canvas']['enabled'] -eq $true
     $vanceWorkspaceConfigured = -not $Offline -and $vanceConfig['google_workspace'] -is [Collections.IDictionary] -and $vanceConfig['google_workspace']['enabled'] -eq $true
@@ -57,8 +61,9 @@ try {
     $vanceNotionConfigured = -not $Offline -and $vanceConfig['notion'] -is [Collections.IDictionary] -and $vanceConfig['notion']['enabled'] -eq $true
     $vanceTodoConfigured = -not $Offline -and $vanceConfig['microsoft_todo'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_todo']['enabled'] -eq $true
     $vanceSlackConfigured = -not $Offline -and $vanceConfig['slack'] -is [Collections.IDictionary] -and $vanceConfig['slack']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured) {
+    $vanceSheetsConfigured = -not $Offline -and $vanceConfig['google_sheets'] -is [Collections.IDictionary] -and $vanceConfig['google_sheets']['enabled'] -eq $true
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -91,6 +96,13 @@ try {
         $vanceFailure = 'existing-protected-slack-key-unavailable'
         $vanceProviderKeys[$vanceSlackEnv] = Get-VanceProviderSecret $vanceSlackEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceSlackEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Slack key required' }
+    }
+    if ($vanceSheetsConfigured) {
+        $vanceSheetsEnv = $vanceConfig['google_sheets']['encryption_key_env']
+        if ($vanceSheetsEnv -cnotmatch '^VANCE_GOOGLE_SHEETS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Google Sheets key reference' }
+        $vanceFailure = 'existing-protected-google-sheets-key-unavailable'
+        $vanceProviderKeys[$vanceSheetsEnv] = Get-VanceProviderSecret $vanceSheetsEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceSheetsEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Google Sheets key required' }
     }
     if ($vanceGitHubConfigured) {
         $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']
@@ -156,6 +168,7 @@ try {
     if ($Offline) { $vanceArguments += '--owner-offline' }
     if ($RecognitionReview) { $vanceArguments += '--asr-final-review' }
     if ($WarmModel) { $vanceArguments += '--warm-model' }
+    if ($PreferWarmModel) { $vanceArguments += '--prefer-warm-model' }
     foreach ($vanceArgument in $vanceArguments) { $vanceStart.ArgumentList.Add($vanceArgument) }
     # The supervisor itself receives only the OS environment and the exact
     # selected encryption keys. It will narrow these further for its children.

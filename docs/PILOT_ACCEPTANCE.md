@@ -50,6 +50,12 @@ The [Slack read integration](slack-portable-read.md) adds an independent exact
 public member channel fixture with explicit review, inert saved evidence,
 offline privacy and peer grant continuity. Its approved app and registered
 HTTPS callback receiver/consent are still missing; no live Slack traffic.
+The [Google Sheets path](google-sheets-portable-read.md) has exact bounded
+read-only metadata/entered-cell fixture, independent protected admission,
+actual reviewed browser and peer/offline isolation; no evaluated formulas,
+write or actual Google consent/live result. [Quick start](studio-model-preference.md)
+provides opt-in exact warm/cold selection with unchanged existing defaults,
+not unattended deployment or a live provider worker.
 [Local capability disclosure](local-capability-disclosure.md) prevents direct
 disconnected current-fact requests from being falsely answered, while the
 model can still compose literal drafts. This does not establish connected data.

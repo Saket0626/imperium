@@ -213,6 +213,8 @@ def review_text(
         "microsoft.todo.tasks.list": "Read tasks of an admitted Microsoft To Do list",
         "slack.channel.get": "Read admitted Slack channel metadata",
         "slack.messages.recent": "Read one recent Slack message page",
+        "sheets.metadata.get": "Read exact spreadsheet metadata",
+        "sheets.range.read": "Read bounded spreadsheet entered values",
         "reminder.create": "Create a reminder",
         "briefing.schedule": "Schedule a briefing",
     }.get(name, name)

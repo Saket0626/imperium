@@ -117,10 +117,16 @@ def parser():
         help="Use the pinned opt-in Intel Vulkan runtime; CPU remains the default and fallback",
     )
     cli.add_argument("--context-size", type=int, default=8192, choices=(2048, 4096, 8192))
-    cli.add_argument(
+    model_mode = cli.add_mutually_exclusive_group()
+    model_mode.add_argument(
         "--warm-model",
         action="store_true",
         help="Explicitly lease the existing pinned local warm model with the same recipe; never start a second model",
+    )
+    model_mode.add_argument(
+        "--prefer-warm-model",
+        action="store_true",
+        help="Opt in to reusing a verified matching idle warm host when present; otherwise cold only if no host is held",
     )
     cli.add_argument("--url-file", type=Path, help="New private URL file under .vance, removed on shutdown")
     cli.add_argument("--stop-file", type=Path, help="New path under .vance; create this file to stop")
@@ -424,6 +430,21 @@ def check_model_mode(args):
 
     # Called under the same Studio lock that warm-host startup briefly claims.
     # Do not silently fall back to an extra native process or adopt an old one.
+    if args.prefer_warm_model:
+        if args.warm_model:
+            raise StudioError("warm-model-mode-conflict")
+        from imperium.pilot.studio_model_preference import observe_preferred_model
+        from imperium.pilot.studio_warm_model import WarmModelError, recipe_fingerprint
+
+        try:
+            recipe = model_configuration(STUDIO, 1, args.threads, args.context_size, args.device)
+            selected = observe_preferred_model(STUDIO / "warm-model", recipe_fingerprint(recipe), args.minutes)
+        except WarmModelError as error:
+            raise StudioError(str(error)) from None
+        # One selection under the launch guard. Subsequent lease acquisition
+        # and authenticated idle preflight can still fail; never retry as cold.
+        args.warm_model = selected == "warm"
+        return
     active = warm_host_active(STUDIO / "warm-model")
     if args.warm_model and not active:
         raise StudioError("warm-model-not-running")
@@ -769,6 +790,8 @@ def launch(args, stop, report):
             raise StudioError("another-owned-studio-is-running")
         guards.callback(guard.close)
         check_model_mode(args)
+        if args.prefer_warm_model:
+            report["model_preference"] = "verified-warm-selected" if args.warm_model else "cold-no-warm-host"
         run_directory = STUDIO / "runs" / uuid4().hex
         run_directory.mkdir(parents=True, exist_ok=False)
         state, account, owner = profile_state(args, run_directory, guards)

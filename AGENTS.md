@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Sheets is an independent exact read-only grant, not Drive/Docs extension:
+  verify identity, allowed spreadsheet and literal bounded GRID title/range,
+  entered-value projection/formula source only, explicit partial coverage,
+  no formula evaluation, write, arbitrary URLs or broader scope. Real app
+  and consent gate separate. Optional Quick start chooses matching idle warm
+  host only when held and proven, cold only when no host held; fail closed
+  on stale/busy/recipe/race. No automatic host startup/stop or default change.
+
 - An already admitted warm lease may retain exact last proof only inside its
   original TTL and expiry on classified transient descriptor read, never
   new authority, new session, stale extension or terminal resurrection.

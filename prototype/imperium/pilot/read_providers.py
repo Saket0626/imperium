@@ -161,7 +161,26 @@ SLACK = ReadProvider(
     "slack_plan",
     ("subject", "team_id", "bot_id"),
 )
-READ_PROVIDERS = (CANVAS, WORKSPACE, GITHUB, NOTION, MICROSOFT_TODO, SLACK)
+SHEETS = ReadProvider(
+    "google-sheets-read",
+    "google-sheets",
+    "google_sheets",
+    "google_sheets",
+    "google_sheets_provider",
+    "GoogleSheetsConnector",
+    "google_sheets_connection",
+    "SheetsConnectionStore",
+    frozenset({"sheets.metadata.get", "sheets.range.read"}),
+    (("sheets", "Google Sheets"),),
+    "Connected Google Sheets account",
+    ("sheets account",),
+    "sheets",
+    "google_subject",
+    ("sheets", "google-sheets", "google-sheets-read"),
+    ("sheets:%", "google-sheets:%", "google-sheets-read:%"),
+    "google_sheets_plan",
+)
+READ_PROVIDERS = (CANVAS, WORKSPACE, GITHUB, NOTION, MICROSOFT_TODO, SLACK, SHEETS)
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}
 BY_OPERATION = {name: spec for spec in READ_PROVIDERS for name in spec.operations}

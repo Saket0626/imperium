@@ -20,8 +20,18 @@ _CARDS = {
     "notion-read": ("work", "Notion", "Exact page direct text", "N"),
     "microsoft-todo-read": ("work", "Microsoft To Do", "Admitted task lists and task metadata", "T"),
     "slack-read": ("work", "Slack", "Exact public channel reads - HTTPS setup host required", "S"),
+    "google-sheets-read": (
+        "work",
+        "Google Sheets",
+        "Exact spreadsheet metadata and entered-value range",
+        "GS",
+    ),
 }
-_SETUP_GUIDES = {"notion-read": "notion", "microsoft-todo-read": "microsoft-todo"}
+_SETUP_GUIDES = {
+    "notion-read": "notion",
+    "microsoft-todo-read": "microsoft-todo",
+    "google-sheets-read": "google-sheets",
+}
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 
 

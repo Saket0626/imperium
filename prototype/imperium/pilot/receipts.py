@@ -11,7 +11,7 @@ import re
 import unicodedata
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .contracts import Evidence
+from .contracts import Evidence, ProviderError
 from .profiles import timezone_label
 
 
@@ -47,6 +47,12 @@ _REVIEW_FIELDS = {
     "notion.page.read": {"page_id": "Notion page ID"},
     "slack.channel.get": {"channel_id": "Slack channel ID"},
     "slack.messages.recent": {"channel_id": "Slack channel ID", "max_results": "Result limit"},
+    "sheets.metadata.get": {"spreadsheet_id": "Spreadsheet ID"},
+    "sheets.range.read": {
+        "spreadsheet_id": "Spreadsheet ID",
+        "sheet_title": "Exact tab title",
+        "range": "A1 range",
+    },
     "microsoft.todo.tasks.list": {
         "selector_type": "List selector type",
         "selector": "Exact task list",
@@ -658,6 +664,28 @@ def render_receipt(
         from .slack_provider import render_slack_receipt
 
         return render_slack_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability in {"sheets.metadata.get", "sheets.range.read"}:
+        from .google_sheets_provider import render_sheets_receipt, canonical_arguments, RANGE_READ
+
+        try:
+            selected = canonical_arguments(capability, args)
+            receipt = Evidence(**evidence) if type(evidence) is dict else evidence
+            if (
+                type(receipt) is not Evidence
+                or receipt.operation != capability
+                or receipt.external_id != selected["spreadsheet_id"]
+                or (
+                    capability == RANGE_READ
+                    and (
+                        receipt.data.get("range") != selected["range"]
+                        or receipt.data.get("sheet_title") != selected["sheet_title"]
+                    )
+                )
+            ):
+                return fallback
+            return render_sheets_receipt(receipt, profile=profile) or fallback
+        except (ProviderError, TypeError, ValueError, AttributeError):
+            return fallback
     if capability in {"microsoft.todo.lists.list", "microsoft.todo.tasks.list"}:
         from .microsoft_todo_provider import render_microsoft_todo_receipt
 

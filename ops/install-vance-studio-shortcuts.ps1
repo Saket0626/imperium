@@ -7,7 +7,9 @@ Does not start Studio, sign in, install a service, modify credentials or spend m
 Existing unrelated shortcuts are never overwritten. The reconnect shortcut is
 an explicit owner-initiated consent operation, not an automatic login.
 WarmModel optionally adds separate model-host start/stop and warm Studio
-shortcuts with a matching recipe. PlanOnly returns the shortcut plan without
+shortcuts with a matching recipe. PreferWarmModel adds two separate Quick start
+shortcuts that choose a verified matching idle host only when already running.
+PlanOnly returns the shortcut plan without
 touching the Start Menu or launching anything.
 #>
 [CmdletBinding()]
@@ -16,6 +18,7 @@ param(
     [string]$Config = (Join-Path $PSScriptRoot '..\pilot.local.json'),
     [ValidateSet('cpu','vulkan')] [string]$Device = 'cpu',
     [switch]$WarmModel,
+    [switch]$PreferWarmModel,
     [switch]$PlanOnly
 )
 
@@ -61,6 +64,12 @@ if ($WarmModel) {
     $vanceActions+=@{Name='VANCE - Stop warm local model'; Target=$vanceWarmPython; Script=$vanceWarmRunner; Arguments=('"'+$vanceWarmRunner+'" --stop'); WindowStyle=1; Description='Request the exact current local model supervisor to stop; no account action.'}
     $vanceActions+=@{Name='VANCE Studio - Warm'; Target=$vancePowerShell; Script=$vanceLauncher; Arguments=$vanceWarmOwnerArguments; WindowStyle=7; Description='Lease the already-running local model for private owner Studio; existing review protections still apply.'}
     $vanceActions+=@{Name='VANCE Studio - Warm Offline'; Target=$vancePowerShell; Script=$vanceLauncher; Arguments=($vanceWarmOwnerArguments+' -Offline'); WindowStyle=7; Description='Lease the already-running local model without provider credentials.'}
+}
+if ($PreferWarmModel) {
+    # No new service and no changes to any existing cold/warm shortcut.
+    $vanceQuickArguments=$vanceCommon+' -Threads 6 -ContextSize 4096 -PreferWarmModel'
+    $vanceActions+=@{Name='VANCE Studio - Quick start'; Target=$vancePowerShell; Script=$vanceLauncher; Arguments=$vanceQuickArguments; WindowStyle=7; Description='Open VANCE using a verified matching idle warm model when already available, or cold when no warm host is held.'}
+    $vanceActions+=@{Name='VANCE Studio - Quick start Offline'; Target=$vancePowerShell; Script=$vanceLauncher; Arguments=($vanceQuickArguments+' -Offline'); WindowStyle=7; Description='Open existing local owner context without provider credentials, preferring the verified matching idle warm model.'}
 }
 if ($PlanOnly) {
     foreach ($vanceAction in $vanceActions) {

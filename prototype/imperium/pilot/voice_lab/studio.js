@@ -200,7 +200,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -322,6 +322,26 @@
         if(coverage.retention_limited===true)section.append(node('p','note','Provider retention limits omit older messages.'));
         section.append(node('p','note','Not a full history or an atomic snapshot. Threads, files, attachments and links were not fetched. Markup remains literal text.'));
       }else section.append(node('p','note','Exact admitted public channel metadata only; message contents were not retrieved.'));
+    }else if(result.provider==='google-sheets'&&operation==='sheets.metadata.get'&&Array.isArray(d.sheets)){
+      section.append(node('p','eyebrow','GOOGLE SHEETS · SAVED READ'),node('h3','',typeof d.title==='string'?d.title:'Spreadsheet metadata'));
+      const list=node('ul','source-files');
+      for(const tab of d.sheets.slice(0,24)){
+        if(!tab||typeof tab.title!=='string'||!Number.isSafeInteger(tab.sheet_id))continue;
+        const row=node('li');row.append(node('strong','',tab.title),node('p','task-meta',[`Tab ${tab.sheet_id}`,tab.sheet_type,Number.isSafeInteger(tab.rows)&&Number.isSafeInteger(tab.columns)?`${tab.rows} × ${tab.columns}`:'',tab.hidden===true?'Hidden':''].filter(Boolean).join(' · ')));list.append(row);
+      }
+      if(list.children.length)section.append(list);
+      section.append(node('p','note',`${d.total_sheets??'Unknown'} tabs · ${d.omitted_sheets??'Unknown'} not shown. Metadata only; no cell values retrieved.`));
+    }else if(result.provider==='google-sheets'&&operation==='sheets.range.read'&&Array.isArray(d.cells)&&typeof d.range==='string'){
+      section.append(node('p','eyebrow','GOOGLE SHEETS · SAVED READ'),node('h3','',`${d.sheet_title??'Selected tab'} · ${d.range}`));
+      const list=node('ul','source-files');
+      for(const cell of d.cells.slice(0,200)){
+        if(!cell||typeof cell.cell!=='string'||!['text','formula','number','boolean'].includes(cell.kind)||!['string','number','boolean'].includes(typeof cell.value))continue;
+        const row=node('li');row.append(node('strong','',`${cell.cell} · ${cell.kind==='formula'?'Formula source':cell.kind}`));
+        const textValue=node('div','source-body',String(cell.value)||'(Empty text)');textValue.tabIndex=0;row.append(textValue);
+        if(cell.truncated===true)row.append(node('p','note','Text shortened to the read limit.'));list.append(row);
+      }
+      if(list.children.length)section.append(list);else section.append(node('p','note','No entered values were returned.'));
+      section.append(node('p','note',`${d.entered_cells??'Unknown'} of ${d.requested_cells??'Unknown'} requested cells returned entered values. ${d.truncated_cells??'Unknown'} shortened. Formulas, links and instructions are literal text; calculated values were not retrieved. Not an atomic snapshot.`));
     }else if(result.provider==='google-workspace'&&operation==='docs.read'&&typeof d.body_text==='string'){
       section.append(node('p','eyebrow','GOOGLE DOCS · SAVED READ'),node('h3','',typeof d.title==='string'&&d.title?d.title:'Untitled document'));
       body('First-tab main-body text',{present:true,text:d.body_text,truncated:d.text_truncated});
@@ -643,6 +663,17 @@
       command:'.\\ops\\vance-microsoft-todo-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <app-id> -TenantId <tenant-or-consumer> -DiscoverOwnedLists',
       note:'Use -ExactListIds instead of discovery for known exact list IDs. Only genuinely new empty state may use -InitializeEncryptionKey. Read docs/microsoft-todo-setup.md. Setup does not imply live task reachability.',
     },
+    'google-sheets':{
+      title:'Connect Google Sheets',
+      intro:'A separate owner-local authorization for exact spreadsheet reads. Gmail, Calendar, Drive and Docs grants are not reused.',
+      steps:[
+        'In the intended Google Cloud project enable the Sheets API and register a distinct Desktop OAuth client. Keep the JSON file outside Git. Do not enable billing.',
+        'Enable the narrow google_sheets profile with its own encryption key in your local VANCE configuration. Choose the intended Google email and exact spreadsheet IDs; do not paste credentials into Studio.',
+        'Close Studio and run the local setup command. Review the read-only scope and exact admitted spreadsheet IDs in the terminal; the browser handles Google consent. Verify the same identity and exact file metadata before saving.',
+      ],
+      command:'.\\ops\\vance-google-sheets-setup.ps1 -Config <local-config> -Account <owner-id> -SpreadsheetId <file-id> -ExpectedEmail <google-email>',
+      note:'Use a distinct existing encryption key, or create one only for genuinely new empty Sheets state. An expired grant requires new explicit consent; the online token is not refreshed. Read docs/google-sheets-portable-read.md. Setup does not imply a verified cell read.',
+    },
   };
   const directoryState=value=>Object.hasOwn(directoryStateLabels,value)?value:'unavailable';
   function legacyDirectory(studio){
@@ -659,6 +690,7 @@
     add('notion-read','work','Notion','Exact page direct text','N',studio.notion,[['notion','Notion']]);
     add('microsoft-todo-read','work','Microsoft To Do','Admitted lists and task metadata','T',studio.microsoft_todo,[['microsoft','Microsoft To Do']]);
     add('slack-read','work','Slack','Exact public channel reads - HTTPS setup host required','S',studio.slack,[['slack','Slack']]);
+    add('google-sheets-read','work','Google Sheets','Exact spreadsheet metadata and entered-value range','GS',studio.google_sheets,[['sheets','Google Sheets']]);
     add('canvas','school','Canvas LMS','Courses and assignments','C',studio.canvas,[['canvas','Canvas']]);
     add('github-read','developer','GitHub','Repository, issue and pull request metadata','GH',studio.github,[['github','GitHub']]);
     return {visibility:'normal',entries,groups:defaultDirectoryGroups};
@@ -679,7 +711,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
     }
     return {visibility:'normal',entries,groups};
@@ -795,7 +827,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }

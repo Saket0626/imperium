@@ -1,7 +1,8 @@
 """Launcher boundary tests: no live provider credentials or requests."""
 
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, redirect_stderr
 import hashlib
+from io import StringIO
 import json
 import socket
 from pathlib import Path
@@ -263,6 +264,184 @@ class StudioLauncherTests(unittest.TestCase):
             lease.assert_called_once_with(
                 studio.STUDIO / "warm-model", recipe_fingerprint(config), warm.minutes, stop=stop
             )
+
+    def test_preferred_warm_choice_preserves_recipe_and_explicit_modes(self):
+        from imperium.pilot.studio_warm_model import WarmModelError, recipe_fingerprint
+
+        default = studio.parser().parse_args([])
+        self.assertFalse(default.prefer_warm_model)
+        self.assertFalse(default.warm_model)
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            studio.parser().parse_args(["--warm-model", "--prefer-warm-model"])
+        for selection in ("warm", "cold"):
+            args = studio.parser().parse_args(
+                [
+                    "--prefer-warm-model",
+                    "--device",
+                    "vulkan",
+                    "--threads",
+                    "6",
+                    "--context-size",
+                    "4096",
+                    "--minutes",
+                    "5",
+                ]
+            )
+            config = studio.model_configuration(Path("C:/fixture/model"), 12345, 6, 4096, "vulkan")
+            with patch(
+                "imperium.pilot.studio_model_preference.observe_preferred_model", return_value=selection
+            ) as observe:
+                studio.check_model_mode(args)
+                observe.assert_called_once_with(studio.STUDIO / "warm-model", recipe_fingerprint(config), 5)
+            self.assertEqual(args.warm_model, selection == "warm")
+            self.assertFalse(args.reconnect_google)
+        args = studio.parser().parse_args(["--prefer-warm-model"])
+        with (
+            patch(
+                "imperium.pilot.studio_model_preference.observe_preferred_model",
+                side_effect=WarmModelError("warm-model-preference-host-unverified"),
+            ),
+            self.assertRaisesRegex(studio.StudioError, "host-unverified"),
+        ):
+            studio.check_model_mode(args)
+        self.assertFalse(args.warm_model)
+
+    def test_preferred_warm_and_absent_cold_use_existing_paths_under_same_launch_guard(self):
+        from imperium.pilot.supervision import RuntimeLock
+
+        for selection in ("warm", "cold"):
+            with self.subTest(selection=selection), TemporaryDirectory() as raw, ExitStack() as patches:
+                state = Path(raw).resolve()
+                lease = Mock(port=23000, key="x" * 48, closed=False)
+                lease.poll.side_effect = lambda: 1 if lease.closed else None
+                lease.liveness_snapshot.return_value = {
+                    "state": "active",
+                    "reason": "fresh-binding",
+                    "transient_observations": 0,
+                    "recoveries": 0,
+                }
+
+                def release():
+                    lease.closed = True
+                    return True
+
+                lease.close.side_effect = release
+                voice, native = Mock(returncode=0), Mock(returncode=0)
+                voice.poll.return_value = native.poll.return_value = 0
+                patches.enter_context(patch.object(studio, "STUDIO", state / "studio"))
+
+                def observe(*_args):
+                    guard = RuntimeLock(studio.STUDIO / "studio.lock")
+                    try:
+                        self.assertFalse(guard.acquire())
+                    finally:
+                        guard.close()
+                    return selection
+
+                chooser = patches.enter_context(
+                    patch(
+                        "imperium.pilot.studio_model_preference.observe_preferred_model", side_effect=observe
+                    )
+                )
+                patches.enter_context(
+                    patch.object(studio, "profile_state", return_value=(state, "crew-test", False))
+                )
+                patches.enter_context(patch.object(studio, "owner_review_settings", return_value=({}, {})))
+                patches.enter_context(patch.object(studio, "private_file", side_effect=lambda path: path))
+                acquire = patches.enter_context(
+                    patch.object(studio, "acquire_model_lease", return_value=lease)
+                )
+                ports = patches.enter_context(
+                    patch.object(
+                        studio,
+                        "ports",
+                        return_value=[23001, 23002] if selection == "warm" else [23000, 23001, 23002],
+                    )
+                )
+                patches.enter_context(patch.object(studio, "socket_closed", return_value=True))
+                patches.enter_context(patch.object(studio, "loopback_port_state", return_value="refused"))
+                patches.enter_context(patch.object(studio, "private_url", return_value=None))
+                patches.enter_context(
+                    patch.object(
+                        studio,
+                        "wait_until",
+                        side_effect=[True, True, "fixture-link"]
+                        if selection == "warm"
+                        else [True, "fixture-link"],
+                    )
+                )
+                start = patches.enter_context(
+                    patch.object(
+                        studio,
+                        "start_process",
+                        side_effect=[voice] if selection == "warm" else [native, voice],
+                    )
+                )
+                patches.enter_context(patch.object(studio, "stop_process"))
+                patches.enter_context(patch("imperium.pilot.model_runtime.WindowsLifetime"))
+                probe = patches.enter_context(
+                    patch.object(studio, "probe_with_stop", return_value={"fixture": True})
+                )
+                reconnect = patches.enter_context(patch.object(studio, "prepare_owner_reconnect"))
+                args = studio.parser().parse_args(
+                    ["--prefer-warm-model", "--ephemeral", "--no-expressive-speech"]
+                )
+                report = {}
+                studio.launch(args, threading.Event(), report)
+                chooser.assert_called_once()
+                reconnect.assert_not_called()
+                self.assertTrue(report["ready"])
+                self.assertEqual(report["provider_workers_started"], 0)
+                self.assertEqual(
+                    report["model_preference"],
+                    "verified-warm-selected" if selection == "warm" else "cold-no-warm-host",
+                )
+                if selection == "warm":
+                    self.assertEqual(report["model_mode"], "warm-lease")
+                    self.assertTrue(report["warm_lease_reset_confirmed"])
+                    acquire.assert_called_once()
+                    ports.assert_called_once_with(2)
+                    probe.assert_not_called()
+                    start.assert_called_once()
+                    self.assertNotIn("model-run", start.call_args.args[0])
+                    lease.close.assert_called_once()
+                else:
+                    self.assertEqual(report["model_mode"], "cold-owned")
+                    acquire.assert_not_called()
+                    ports.assert_called_once_with()
+                    probe.assert_called_once()
+                    self.assertEqual(start.call_count, 2)
+                    self.assertIn("model-run", start.call_args_list[0].args[0])
+                    lease.close.assert_not_called()
+
+    def test_preferred_warm_join_race_failure_never_retries_as_cold(self):
+        with TemporaryDirectory() as raw, ExitStack() as patches:
+            state = Path(raw).resolve()
+            patches.enter_context(patch.object(studio, "STUDIO", state / "studio"))
+            choose = patches.enter_context(
+                patch("imperium.pilot.studio_model_preference.observe_preferred_model", return_value="warm")
+            )
+            patches.enter_context(
+                patch.object(studio, "profile_state", return_value=(state, "crew-test", False))
+            )
+            patches.enter_context(patch.object(studio, "owner_review_settings", return_value=({}, {})))
+            patches.enter_context(patch.object(studio, "private_file", side_effect=lambda path: path))
+            acquire = patches.enter_context(
+                patch.object(
+                    studio, "acquire_model_lease", side_effect=studio.StudioError("warm-model-join-timeout")
+                )
+            )
+            start = patches.enter_context(patch.object(studio, "start_process"))
+            args = studio.parser().parse_args(
+                ["--prefer-warm-model", "--ephemeral", "--no-expressive-speech"]
+            )
+            report = {}
+            with self.assertRaisesRegex(studio.StudioError, "warm-model-join-timeout"):
+                studio.launch(args, threading.Event(), report)
+            self.assertEqual(report["model_preference"], "verified-warm-selected")
+            choose.assert_called_once()
+            acquire.assert_called_once()
+            start.assert_not_called()
 
     def test_warm_launch_owns_only_voice_process_and_releases_instead_of_killing_model(self):
         with TemporaryDirectory() as raw, ExitStack() as patches:

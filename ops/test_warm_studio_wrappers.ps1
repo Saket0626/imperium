@@ -68,10 +68,24 @@ $warmTestColdArgs=@(Get-Content -LiteralPath $warmTestArgPath -Raw | ConvertFrom
 Assert-WarmFixture (!($warmTestColdArgs -ccontains '--warm-model')) 'default stays cold'
 Assert-WarmFixture ($warmTestColdArgs[([array]::IndexOf($warmTestColdArgs,'--device')+1)] -ceq 'cpu') 'default stays CPU'
 
+& $warmTestShell -NoProfile -File $warmTestCopiedOwner -Account 'warm-fixture' -Config $warmTestConfig -Offline -PreferWarmModel -Device vulkan -OpenBrowser -Minutes 1
+Assert-WarmFixture ($LASTEXITCODE -eq 0) 'preferred warm wrapper exit'
+$warmTestPreferredArgs=@(Get-Content -LiteralPath $warmTestArgPath -Raw | ConvertFrom-Json)
+Assert-WarmFixture (@($warmTestPreferredArgs | Where-Object {$_ -ceq '--prefer-warm-model'}).Count -eq 1) 'explicit preferred warm argument'
+Assert-WarmFixture (!($warmTestPreferredArgs -ccontains '--warm-model')) 'no forced warm lease'
+Assert-WarmFixture (!($warmTestPreferredArgs -ccontains '--reconnect-google')) 'no automatic reconnect'
+Assert-WarmFixture ($warmTestPreferredArgs -ccontains '--owner-offline') 'preferred offline preserved'
+Assert-WarmFixture ($warmTestPreferredArgs[([array]::IndexOf($warmTestPreferredArgs,'--device')+1)] -ceq 'vulkan') 'preferred device unchanged'
+Assert-WarmFixture (!($warmTestColdArgs -ccontains '--prefer-warm-model')) 'default unchanged, not preferred'
+Remove-Item -LiteralPath $warmTestArgPath
+& $warmTestShell -NoProfile -File $warmTestCopiedOwner -Account 'warm-fixture' -Config $warmTestConfig -Offline -WarmModel -PreferWarmModel -Minutes 1 2>$null
+Assert-WarmFixture ($LASTEXITCODE -ne 0) 'conflicting model options rejected'
+Assert-WarmFixture (!(Test-Path -LiteralPath $warmTestArgPath)) 'conflict has no child launch'
+
 # The installer PlanOnly path returns the real intended .lnk properties
 # before touching the Start Menu or constructing a COM shortcut object.
 $warmTestColdPlan=@(& $warmTestInstaller -Account 'warm-fixture' -Config $warmTestConfig -PlanOnly)
-Assert-WarmFixture (@($warmTestColdPlan | Where-Object {$_.Name -match 'Warm'}).Count -eq 0) 'no default warm shortcuts'
+Assert-WarmFixture (@($warmTestColdPlan | Where-Object {$_.Name -match 'Warm|Quick start'}).Count -eq 0) 'no default warm or quick shortcuts'
 $warmTestExpectedCold=@('VANCE Studio','VANCE Studio - Offline','VANCE Studio - Enhanced recognition','Reconnect Google and open VANCE')
 foreach ($warmTestName in $warmTestExpectedCold) {
     Assert-WarmFixture (@($warmTestColdPlan | Where-Object {$_.Name -ceq $warmTestName}).Count -eq 1) ('preserved '+$warmTestName)
@@ -93,6 +107,20 @@ foreach ($warmTestDevice in @('cpu','vulkan')) {
     $warmTestRetained=@($warmTestPlan | Where-Object {$_.Name -notmatch 'Warm'})
     $warmTestBase=@(& $warmTestInstaller -Account 'warm-fixture' -Config $warmTestConfig -Device $warmTestDevice -PlanOnly)
     Assert-WarmFixture (($warmTestRetained | ConvertTo-Json -Depth 3 -Compress) -ceq ($warmTestBase | ConvertTo-Json -Depth 3 -Compress)) 'existing non-warm shortcut definitions unchanged'
+    $warmTestQuickPlan=@(& $warmTestInstaller -Account 'warm-fixture' -Config $warmTestConfig -Device $warmTestDevice -PreferWarmModel -PlanOnly)
+    $warmTestQuick=@($warmTestQuickPlan | Where-Object {$_.Name -match 'Quick start'})
+    Assert-WarmFixture ($warmTestQuick.Count -eq 2) 'exactly two opt-in quick shortcuts'
+    $warmTestQuickReview=@($warmTestQuick | Where-Object {$_.Name -ceq 'VANCE Studio - Quick start'})[0]
+    $warmTestQuickOffline=@($warmTestQuick | Where-Object {$_.Name -ceq 'VANCE Studio - Quick start Offline'})[0]
+    Assert-WarmFixture ($warmTestQuickReview.Arguments -match ('-Device '+$warmTestDevice+' -OpenBrowser -Threads 6 -ContextSize 4096 -PreferWarmModel$')) 'matching preferred recipe'
+    Assert-WarmFixture ($warmTestQuickOffline.Arguments -match ('-Device '+$warmTestDevice+' -OpenBrowser -Threads 6 -ContextSize 4096 -PreferWarmModel -Offline$')) 'matching preferred offline recipe'
+    Assert-WarmFixture ($warmTestQuickReview.Arguments -notmatch '-ReconnectGoogle| -WarmModel') 'no automatic reconnect or forced warm'
+    $warmTestQuickRetained=@($warmTestQuickPlan | Where-Object {$_.Name -notmatch 'Quick start'})
+    Assert-WarmFixture (($warmTestQuickRetained | ConvertTo-Json -Depth 3 -Compress) -ceq ($warmTestBase | ConvertTo-Json -Depth 3 -Compress)) 'existing default shortcuts unchanged by preferred option'
+    $warmTestBoth=@(& $warmTestInstaller -Account 'warm-fixture' -Config $warmTestConfig -Device $warmTestDevice -WarmModel -PreferWarmModel -PlanOnly)
+    Assert-WarmFixture ($warmTestBoth.Count -eq ($warmTestBase.Count+6)) 'combined explicit modes add distinct six shortcuts'
+    Assert-WarmFixture (@($warmTestBoth.Name | Sort-Object -Unique).Count -eq $warmTestBoth.Count) 'no shortcut name duplicates'
+
 }
 
 Write-Output 'Warm wrapper and shortcut plan checks passed; no actual owner data, model, browser or Start Menu installation.'
