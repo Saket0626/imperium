@@ -1,5 +1,61 @@
 # VANCE project state
 
+## Owner offline launch, durable reminders, Workspace and transcript review
+
+- Actual existing owner offline Vulkan startup/authenticated metadata
+  (81.594 s) enables local exact review/reminders, external execution false;
+  no provider keys/requests, owner messages or actions. Owned processes
+  and ports closed, URL removed. New explicit same-identity Google reconnect
+  launch (fixture: same subject/revision, wrong subject/revoke denied) opens
+  existing PKCE only after user chooses, no fresh consent attempted; separate
+  provider read remains required. `-Offline`, `-OpenBrowser`,
+  `-RecognitionReview`, `-ReconnectGoogle` launch options and Start Menu
+  shortcut installer with original V logo. Four shortcuts actually installed
+  and verified, no session or consent started. No carrier worker.
+- Exact local reminder review now binds actual owner date/AM-PM/offset or
+  relative duration, not model-guessed time. Real Chrome scheduled corrected
+  2099 proposal to owner ISO, all-day quiet held, independent due poll after
+  quiet release, private/mute clears, normal/fresh rejoin, one acknowledgment,
+  exact future cancellation. Durable separate table, no carrier schedule,
+  audible alert or SMS, no provider effect. Missed-window expiry, atomic
+  rollback, wrong scope/digest and default disabled tested. Bounded local
+  runtime, not always-on delivery. Global owner epoch still fences prior
+  local reminders.
+- Independent Workspace encrypted grant lifecycle/three read operations
+  (Drive prefix search/metadata, Docs first-tab projection), scoped planner,
+  signed SMS and actual Chromium review. 3 disposable GETs for Docs including
+  pre/post identity, correct literal body rendered inert in structured detail,
+  no untrusted instructions in model, revoke clears result/replay. Existing
+  Gmail grant and independent verified Google outcome preserved. No consent,
+  real drive/school/provider account. Canvas+Workspace concurrent admission
+  needs provider-specific epoch migration; prior provider retires safely.
+- ASR: 1,056 actual local recognitions, corrected grading preserves raw
+  transcripts and conventional attached AM/PM. Vosk 172/264 vs Whisper
+  208/264 correct critical details, noisy-phone 26/66 vs 44/66; names 0/16,
+  WER not uniformly improved. Vosk live gate remains. Actual opt-in local
+  second-review Chrome captured incorrect France/friends; primary 172 ms
+  after Finish, Whisper alternate correct at 1,234 ms. Only explicit Use
+  then Send persisted correction, Qwen answered Paris (8.156 s model) and
+  streamed Pocket. No auto replace/approval/late result or owner audio.
+  12-trial sealed first-sentence prefetch negative end-to-end result kept
+  unpromoted; no speculative speech. $0.
+- Frozen staged wheel built on November 26: all 186 runtime paths matched
+  their archived sources byte-for-byte. The first 939-case package run had
+  two harness errors (archive omitted the tracked Gmail fixture; the sealed
+  probe imported an unstaged helper). Restored the tracked fixture to the
+  archive and made the probe use the existing pinned Studio process contract;
+  the failed Gmail case and all three sealed probe tests then passed against
+  the same wheel. The one opt-in native Whisper case also passed separately
+  against that wheel. Across the run and focused repairs, 941 actual test
+  cases passed; not a single uninterrupted green run. The repaired Pocket
+  helper actually produced 29,760 frames at 24 kHz and closed its listener.
+- [Commands and evidence](docs/local-voice-lab.md#owner-offline-launch-local-reminders-independent-workspace-and-better-transcript-review).
+  Next: per-provider admission epoch (simultaneous Canvas/Drive/Docs,
+  preserve task fences), local cadence/human comfort, broader workflow
+  quality, actual Google reconnect/handset and native rich channels. Hume
+  credentials/consent/retention/free entitlement, participant listening,
+  offline analog and always-available acceptance still open. Goal active.
+
 ## Stream exact audio, recover interrupted local work, route another provider
 
 - Shared Studio now streams generation-bound exact Pocket PCM to a bounded

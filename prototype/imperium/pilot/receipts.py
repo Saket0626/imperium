@@ -38,6 +38,9 @@ _REVIEW_FIELDS = {
     "calendar.create": _CALENDAR_EVENT_FIELDS,
     "calendar.update": {**_CALENDAR_EVENT_FIELDS, "event_id": "Event ID", "etag": "Event version"},
     "canvas.assignments.list": {"course_id": "Canvas course ID"},
+    "drive.search": {"name_prefix": "Literal file name prefix", "max_results": "Maximum results"},
+    "drive.metadata.get": {"file_id": "Drive file ID"},
+    "docs.read": {"document_id": "Docs document ID"},
 }
 
 
@@ -628,6 +631,10 @@ def render_receipt(
     """
     profile = profile if type(profile) is str and profile in _PROFILES else "friend"
     fallback = _unknown(profile) if allow_fallback else None
+    if capability in {"drive.search", "drive.metadata.get", "docs.read"}:
+        from .google_workspace_provider import render_workspace_receipt
+
+        return render_workspace_receipt(capability, args, evidence, profile=profile) or fallback
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)

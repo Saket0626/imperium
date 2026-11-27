@@ -42,6 +42,8 @@ LLAMA_VULKAN = PRIVATE / "vulkan-probe-b12428/release/llama-server.exe"
 VULKAN_BACKEND_HASH = "aeea1d78ed3b8cb11acbfb282840c7fd931ca62dacd2fe28c2c73febfdbf1e61"
 QWEN = PRIVATE / "assets/models/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
 VOSK = PRIVATE / "assets/vosk-model-small-en-us-0.15"
+WHISPER_FINAL = PRIVATE / "whisper-tiny-en-d026532"
+SHERPA_REVIEW_DEPS = PRIVATE / "zipformer-lab/deps"
 POCKET = PRIVATE / "pocket-tts-v4.0.1"
 POCKET_EXE = POCKET / "pocket-tts-3.3.0-x86_64-pc-windows-msvc/pocket-tts.exe"
 SNAPSHOTS = POCKET / "hf-cache/hub/models--kyutai--pocket-tts-without-voice-cloning/snapshots"
@@ -85,8 +87,28 @@ def parser():
         action="store_true",
         help="Enable exact local review using the specified owner's independently protected provider grants",
     )
+    cli.add_argument(
+        "--reconnect-google",
+        action="store_true",
+        help="Explicitly renew the same saved Google identity via interactive consent before owner Studio startup",
+    )
+    cli.add_argument(
+        "--owner-offline",
+        action="store_true",
+        help="Use existing owner context and exact local reminders without loading any provider credentials",
+    )
+    cli.add_argument(
+        "--open-browser",
+        action="store_true",
+        help="Open the private loopback Studio in the local browser once ready",
+    )
     cli.add_argument("--minutes", type=int, default=30, choices=range(1, 31))
     cli.add_argument("--threads", type=int, default=6, choices=range(1, 17))
+    cli.add_argument(
+        "--asr-final-review",
+        action="store_true",
+        help="Opt into pinned offline Whisper alternate for manual private transcript review; Vosk remains primary",
+    )
     cli.add_argument(
         "--device",
         choices=("cpu", "vulkan"),
@@ -250,6 +272,10 @@ def profile_state(args, run_directory, guards):
         raise StudioError("owner-config-and-account-required-together")
     if args.owner_local_review and not args.owner_config:
         raise StudioError("owner-review-requires-explicit-owner-config-and-account")
+    if args.reconnect_google and not args.owner_local_review:
+        raise StudioError("google-reconnect-requires-explicit-owner-review")
+    if args.owner_offline and (not args.owner_local_review or args.reconnect_google):
+        raise StudioError("owner-offline-requires-explicit-owner-and-no-provider-reconnect")
     if args.owner_config:
         if args.ephemeral:
             raise StudioError("owner-mode-cannot-use-ephemeral-state")
@@ -281,7 +307,11 @@ def owner_review_settings(args, state, *, inherited=None):
     """Expose only explicitly configured independent provider keys to the voice child."""
     if not args.owner_local_review:
         return {}, {}
-    from imperium.pilot.config import configured_canvas_capabilities, read_config
+    from imperium.pilot.config import (
+        configured_canvas_capabilities,
+        configured_workspace_capabilities,
+        read_config,
+    )
 
     if not args.owner_config or not args.owner_account:
         raise StudioError("owner-review-requires-explicit-owner-config-and-account")
@@ -290,33 +320,81 @@ def owner_review_settings(args, state, *, inherited=None):
         config = read_config(args.owner_config)
         if Path(config["state_directory"]).resolve() != state.resolve():
             raise StudioError("owner-review-state-mismatch")
+        if args.owner_offline:
+            if args.reconnect_google:
+                raise StudioError("owner-offline-requires-no-provider-reconnect")
+            return {}, {}
         selected: dict[str, Any] = {}
         keys: dict[str, str] = {}
         for provider, enabled in (
             ("google", bool(config.get("google"))),
             ("canvas", bool(configured_canvas_capabilities({"canvas": config.get("canvas", {})}))),
+            ("google_workspace", bool(configured_workspace_capabilities(config))),
         ):
             if not enabled:
                 continue
             key_env = config[provider]["encryption_key_env"]
             # Constrain each independent provider to its own protected key
             # namespace; a config cannot select an unrelated environment variable.
-            if not isinstance(key_env, str) or not re.fullmatch(
-                rf"VANCE_{provider.upper()}_[A-Z0-9_]*ENCRYPTION_KEY", key_env
-            ):
-                raise StudioError(f"owner-review-invalid-{provider}-key-reference")
+            label = "workspace" if provider == "google_workspace" else provider
+            namespace = (
+                r"VANCE_WORKSPACE_(?:[A-Z0-9_]*ENCRYPTION_KEY|KEY)"
+                if provider == "google_workspace"
+                else rf"VANCE_{provider.upper()}_[A-Z0-9_]*ENCRYPTION_KEY"
+            )
+            if not isinstance(key_env, str) or not re.fullmatch(namespace, key_env):
+                raise StudioError(f"owner-review-invalid-{label}-key-reference")
             key = inherited.get(key_env)
             if not key:
-                raise StudioError(f"owner-review-protected-{provider}-key-unavailable")
+                raise StudioError(f"owner-review-protected-{label}-key-unavailable")
             selected[provider] = {"encryption_key_env": key_env}
-            if provider == "canvas":
-                selected[provider].update(enabled=True, operations=config["canvas"]["operations"])
+            if provider in ("canvas", "google_workspace"):
+                selected[provider].update(enabled=True, operations=config[provider]["operations"])
             keys[key_env] = key
         if not selected:
             raise StudioError("owner-review-provider-configuration-unavailable")
         return selected, keys
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise StudioError("owner-review-google-configuration-unavailable") from exc
+
+
+def voice_child_environment(args, base, review_environment):
+    """Only the voice child may load the optional local ASR or protected grants."""
+    selected = base | review_environment
+    if args.asr_final_review:
+        if not WHISPER_FINAL.is_dir() or not SHERPA_REVIEW_DEPS.is_dir():
+            raise StudioError("local-final-review-assets-unavailable")
+        selected["PYTHONPATH"] = os.pathsep.join((str(SOURCE), str(SHERPA_REVIEW_DEPS)))
+    return selected
+
+
+def prepare_owner_reconnect(args, state, account, review_config, report):
+    if not args.reconnect_google:
+        return
+    if not args.owner_local_review or not args.owner_config or "google" not in review_config:
+        raise StudioError("google-reconnect-requires-explicit-owner-review")
+    from imperium.pilot.config import read_config
+    from imperium.pilot.contracts import ProviderError
+    from imperium.pilot.store import Store
+    from imperium.pilot.studio_google_setup import reconnect_existing
+
+    config = read_config(args.owner_config)
+    began = time.monotonic()
+    print(
+        "Google reconnection requires consent in your browser. Select the same existing Google account.",
+        flush=True,
+    )
+    try:
+        result = reconnect_existing(config, Store(state / "pilot.sqlite3"), account)
+    except (ProviderError, OSError, ValueError) as exc:
+        raise StudioError("google-reconnect-not-completed") from exc
+    if result != {"connected": True, "same_identity": True, "provider_read_verified": False}:
+        raise StudioError("google-reconnect-unverified")
+    report.update(
+        google_reconnected=True,
+        google_provider_read_verified=False,
+        google_consent_ms=round((time.monotonic() - began) * 1000),
+    )
 
 
 def validate_pocket(stop):
@@ -458,6 +536,11 @@ def launch(args, stop, report):
         run_directory.mkdir(parents=True, exist_ok=False)
         state, account, owner = profile_state(args, run_directory, guards)
         review_config, review_environment = owner_review_settings(args, state)
+        if args.reconnect_google:
+            prepare_owner_reconnect(args, state, account, review_config, report)
+            started = time.monotonic()
+        if stop.is_set():
+            raise StudioStopped
         url_file = private_file(args.url_file or run_directory / "session.url")
         stop_file = private_file(args.stop_file or run_directory / "stop.request")
         if len({url_file, stop_file, args.report_file.resolve() if args.report_file else None}) != 3:
@@ -471,16 +554,20 @@ def launch(args, stop, report):
         key = secrets.token_urlsafe(36)
         environment = isolated_environment(key)
         python, child_environment = python_executable(environment)
+        voice_environment = voice_child_environment(args, child_environment, review_environment)
         report.update(
-            mode="owner-local-review"
+            mode="owner-offline"
+            if args.owner_offline
+            else "owner-local-review"
             if args.owner_local_review
             else "owner-preview"
             if owner
             else "local-profile",
-            external_execution=bool(args.owner_local_review),
+            external_execution=bool(args.owner_local_review and review_config),
             provider_workers_started=0,
             spend=0,
             model_device=args.device,
+            asr_final_review_requested=args.asr_final_review,
             ports_closed=False,
         )
         if not all(socket_closed(port) for port in (model_port, speech_port, voice_port)):
@@ -592,11 +679,13 @@ def launch(args, stop, report):
                 command += ["--crew-timezone", args.timezone]
             if args.owner_local_review:
                 command += ["--owner-local-review"]
+            if args.asr_final_review:
+                command += ["--final-review-model", str(WHISPER_FINAL)]
             if speech is not None:
                 command += ["--local-speech-port", str(speech_port)]
-            voice = start_process(command, child_environment | review_environment)
+            voice = start_process(command, voice_environment)
             children = [model, voice] + ([speech] if speech is not None else [])
-            wait_until(
+            link = wait_until(
                 lambda: private_url(url_file, voice_port),
                 children,
                 stop,
@@ -607,7 +696,19 @@ def launch(args, stop, report):
             report["ready"] = True
             # The browser credential lives in its one-time file, never in
             # process stdout/stderr or the readiness journal.
-            print(f"Private Studio session URL file: {url_file}", flush=True)
+            if args.open_browser:
+                import webbrowser
+
+                try:
+                    opened = webbrowser.open(link, new=1, autoraise=True)
+                except (OSError, webbrowser.Error):
+                    opened = False
+                if opened:
+                    print("Private Studio opened in your browser.", flush=True)
+                else:
+                    print(f"Open the private Studio URL from: {url_file}", flush=True)
+            else:
+                print(f"Private Studio session URL file: {url_file}", flush=True)
             print(f"Stop request file: {stop_file}", flush=True)
             print(
                 "Local voice and text; no live provider worker. Session link expires on server exit.",

@@ -12,12 +12,18 @@ import secrets
 
 from .google import CAPABILITIES
 from .canvas_provider import CAPABILITIES as CANVAS_CAPABILITIES
+from .google_workspace_provider import CAPABILITIES as WORKSPACE_CAPABILITIES
 from .presence import current_db, private_action
 from .privacy import blocked
 from .store import _action_digest, encode
 
 
-REVIEW_OPERATIONS = frozenset(CAPABILITIES) | frozenset(CANVAS_CAPABILITIES)
+REVIEW_OPERATIONS = (
+    frozenset(CAPABILITIES)
+    | frozenset(CANVAS_CAPABILITIES)
+    | frozenset(WORKSPACE_CAPABILITIES)
+    | {"reminder.create"}
+)
 
 
 def _marker(row):
@@ -172,6 +178,20 @@ def _row(session, db, action_id, *, require_turn):
                 args.get("name") in CANVAS_CAPABILITIES
                 and not session.pilot.canvas_binding_current(session.account_id, args.get("canvas_revision"))
             )
+            or (
+                args.get("name") in WORKSPACE_CAPABILITIES
+                and (
+                    not isinstance(args.get("external_read"), dict)
+                    or args["external_read"].get("namespace") != "google-workspace-read"
+                    or not session.pilot.external_binding_current(
+                        session.account_id, args["name"], args["external_read"].get("revision")
+                    )
+                )
+            )
+            or (
+                args.get("name") == "reminder.create"
+                and not getattr(session.pilot, "local_reminders_enabled", False)
+            )
         ):
             return None
         task["result"] = json.loads(task["result"]) if task["result"] else None
@@ -315,7 +335,12 @@ def run_approved(pilot, account_id, action_id):
     A ready retry stays waiting for an explicit scoped worker pass; an issuing
     interruption stays uncertain and is never automatically reissued.
     """
-    if pilot.connector is None and getattr(pilot, "canvas_connector", None) is None:
+    if (
+        pilot.connector is None
+        and getattr(pilot, "canvas_connector", None) is None
+        and getattr(pilot, "workspace_connector", None) is None
+        and not getattr(pilot, "local_reminders_enabled", False)
+    ):
         return False
     pilot.sync_google_disconnect(account_id)
     pilot.sync_canvas_connection(account_id)

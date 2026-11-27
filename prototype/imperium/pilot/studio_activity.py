@@ -86,9 +86,12 @@ def recover(pilot, account_id, *, action_id=None):
     store = pilot.store
     counts = {"retired": 0, "uncertain": 0, "restored": 0}
     tokens = pilot.local_token_store
-    if (tokens is None and getattr(pilot, "canvas_manager", None) is None) or (
-        action_id is not None and (type(action_id) is not str or not _ID.fullmatch(action_id))
-    ):
+    if (
+        tokens is None
+        and getattr(pilot, "canvas_manager", None) is None
+        and getattr(pilot, "workspace_manager", None) is None
+        and not getattr(pilot, "local_reminders_enabled", False)
+    ) or (action_id is not None and (type(action_id) is not str or not _ID.fullmatch(action_id))):
         return counts
     with store.db() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -173,7 +176,9 @@ def detail(session, action_id, scope):
         not getattr(session, "local_review_enabled", False)
         or session.crew_profile
         or (
-            session.pilot.local_token_store is None and getattr(session.pilot, "canvas_manager", None) is None
+            session.pilot.local_token_store is None
+            and getattr(session.pilot, "canvas_manager", None) is None
+            and getattr(session.pilot, "workspace_manager", None) is None
         )
         or type(action_id) is not str
         or not _ID.fullmatch(action_id)
@@ -201,6 +206,15 @@ def detail(session, action_id, scope):
                 if args["name"].startswith("canvas."):
                     return session.pilot.canvas_binding_current(
                         session.account_id, args.get("canvas_revision")
+                    )
+                if args["name"].startswith(("drive.", "docs.")):
+                    binding = args.get("external_read")
+                    return (
+                        type(binding) is dict
+                        and binding.get("namespace") == "google-workspace-read"
+                        and session.pilot.external_binding_current(
+                            session.account_id, args["name"], binding.get("revision")
+                        )
                     )
                 tokens = session.pilot.local_token_store
                 return tokens is not None and tokens.status(session.account_id, timeout=0.05).get("connected")

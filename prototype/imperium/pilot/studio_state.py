@@ -53,6 +53,36 @@ def _canvas_connection(session):
     return {"state": "disconnected", "reason": "No usable saved Canvas read authorization."}
 
 
+def _workspace_connection(session):
+    manager = getattr(session.pilot, "workspace_manager", None)
+    if manager is None or session.crew_profile:
+        return None
+    capabilities = getattr(session.pilot, "workspace_capabilities", {})
+    try:
+        status = manager.status(session.account_id)
+    except (ProviderError, OSError, sqlite3.Error):
+        status = {"connected": False}
+    scopes = set(status.get("scopes", [])) if status.get("connected") is True else set()
+    operations = sorted(
+        name
+        for name, contract in capabilities.items()
+        if set(contract.get("scopes", [])) <= scopes and status.get("connected") is True
+    )
+    apps = {
+        app: ("connected" if any(name.startswith(app + ".") for name in operations) else "disconnected")
+        for app in ("drive", "docs")
+        if any(name.startswith(app + ".") for name in capabilities)
+    }
+    return {
+        "state": "connected" if operations else "disconnected",
+        "reason": "Saved Workspace read authorization; provider reachability was not checked."
+        if operations
+        else "No usable saved Workspace read authorization.",
+        "apps": apps,
+        "operations": operations,
+    }
+
+
 def _context_generation(db, account_id):
     row = db.execute("SELECT generation FROM company_state WHERE account_id=?", (account_id,)).fetchone()
     return row[0] if row else 0
@@ -124,9 +154,22 @@ def snapshot(session, *, external_execution=False):
         kind = "local" if session.crew_profile else account["sms_provider"]
         connection_info = _connection(session, account, publication)
         canvas_info = _canvas_connection(session)
+        workspace_info = _workspace_connection(session)
         for task in tasks:
-            provider_info = canvas_info if task["operation"].startswith("canvas.") else connection_info
-            if provider_info is None or provider_info["state"] != "connected":
+            operation = task["operation"]
+            provider_info = (
+                canvas_info
+                if operation.startswith("canvas.")
+                else workspace_info
+                if operation.startswith(("drive.", "docs."))
+                else connection_info
+            )
+            if (
+                operation == "reminder.create"
+                or provider_info is None
+                or provider_info["state"] != "connected"
+                or (provider_info is workspace_info and operation not in workspace_info["operations"])
+            ):
                 task["details_available"] = False
         # A local owner lab may read an existing route mapping, but no handset
         # delivery is implied and it may not have an available channel adapter.
@@ -142,13 +185,22 @@ def snapshot(session, *, external_execution=False):
             "voice": voice,
             "google": connection_info,
             **({"canvas": canvas_info} if canvas_info is not None else {}),
+            **({"workspace": workspace_info} if workspace_info is not None else {}),
             "channel": {
                 "kind": kind,
                 "bound": bool(account["provisioned"]) and not session.crew_profile,
                 "available": not session.crew_profile and session.pilot.sms_adapter is not None,
             },
             "tasks": tasks,
-            "external_execution": bool(external_execution and not session.crew_profile),
+            "external_execution": bool(
+                external_execution
+                and not session.crew_profile
+                and (
+                    connection_info["state"] == "connected"
+                    or (canvas_info is not None and canvas_info["state"] == "connected")
+                    or (workspace_info is not None and workspace_info["state"] == "connected")
+                )
+            ),
         }
         # The token store is separate from SQLite. Recheck the live session
         # after reading it, so a concurrent epoch change cannot return old data.

@@ -50,11 +50,14 @@ def twilio_client(config):
 class Adapters:
     requires_bandwidth_request_authorization = True
 
-    def __init__(self, store, config, *, local_token_store=None, canvas_manager=None):
+    def __init__(
+        self, store, config, *, local_token_store=None, canvas_manager=None, external_read_managers=None
+    ):
         self.store, self.config, self.cache = store, config, {}
         self.clients = []
         self.local_token_store = local_token_store
         self.canvas_manager = canvas_manager
+        self.external_read_managers = dict(external_read_managers or {})
 
     def _check_sms_submission(self, account_id, operation):
         task = self.store.task(operation)
@@ -66,6 +69,7 @@ class Adapters:
             task,
             bandwidth_request=True,
             canvas_manager=self.canvas_manager,
+            external_read_managers=self.external_read_managers,
         )
 
     def handoff_available(self, account):
@@ -263,6 +267,64 @@ def build_canvas_services(config, store):
     return manager, connector, capabilities
 
 
+def configured_workspace_capabilities(config):
+    profile = config.get("google_workspace", {})
+    if type(profile) is not dict:
+        raise ValueError("invalid-workspace-profile")
+    if profile.get("enabled") is not True:
+        return {}
+    from .google_workspace_provider import CAPABILITIES
+
+    operations = profile.get("operations")
+    key_name = profile.get("encryption_key_env")
+    other_keys = {config.get(provider, {}).get("encryption_key_env") for provider in ("google", "canvas")}
+    if (
+        type(operations) is not list
+        or not operations
+        or any(type(name) is not str or name not in CAPABILITIES for name in operations)
+        or len(operations) != len(set(operations))
+        or type(key_name) is not str
+        or not key_name
+        or key_name in other_keys
+    ):
+        raise ValueError("invalid-workspace-profile")
+    if "rbm" in config:
+        raise ValueError("workspace-rbm-profile-not-supported")
+    return {name: CAPABILITIES[name] for name in operations}
+
+
+def build_workspace_services(config, store):
+    """Separate protected optional Workspace services; never consent or connect here."""
+    capabilities = configured_workspace_capabilities(config)
+    if not capabilities:
+        return None, None, {}
+    from .google_workspace_connection import WorkspaceConnectionStore
+    from .google_workspace_provider import GoogleWorkspaceConnector
+
+    state = Path(config["state_directory"]).resolve()
+    if Path(store.path).resolve() != state / "pilot.sqlite3":
+        raise ValueError("workspace-store-mismatch")
+    key = secret(config["google_workspace"], "encryption_key_env")
+    for provider in ("google", "canvas"):
+        other_env = config.get(provider, {}).get("encryption_key_env")
+        if other_env and os.environ.get(other_env) == key:
+            raise ValueError("workspace-key-not-independent")
+    manager = WorkspaceConnectionStore(
+        state / "google-workspace",
+        key,
+        current_epoch=store.canvas_owner_epoch,
+        on_change=store.apply_external_read_connection_change,
+        clock=store.clock,
+    )
+
+    def connector(account_id, grant):
+        return GoogleWorkspaceConnector(
+            account_id, grant.subject, grant.revision, grant.account_epoch, manager.load, clock=store.clock
+        )
+
+    return manager, connector, capabilities
+
+
 def build(config, *, with_reasoning=True, rbm_role=None):
     """Build runtime services or an explicit management-only instance.
 
@@ -325,11 +387,22 @@ def build(config, *, with_reasoning=True, rbm_role=None):
     canvas_manager, canvas_connector, canvas_capabilities = (
         build_canvas_services(config, store) if rbm_role != "ingress" else (None, None, {})
     )
+    workspace_manager, workspace_connector, workspace_capabilities = (
+        build_workspace_services(config, store) if rbm_role != "ingress" else (None, None, {})
+    )
 
     return Pilot(
         store,
         reasoner=reasoner,
-        sms_adapter=Adapters(store, config, local_token_store=token_store, canvas_manager=canvas_manager),
+        sms_adapter=Adapters(
+            store,
+            config,
+            local_token_store=token_store,
+            canvas_manager=canvas_manager,
+            external_read_managers={"google-workspace-read": workspace_manager}
+            if workspace_manager is not None
+            else {},
+        ),
         connector=connector,
         capabilities=capabilities,
         daily_model_calls=int(reasoning.get("daily_call_limit", 0)) if with_reasoning else 0,
@@ -340,6 +413,9 @@ def build(config, *, with_reasoning=True, rbm_role=None):
         canvas_manager=canvas_manager,
         canvas_connector=canvas_connector,
         canvas_capabilities=canvas_capabilities,
+        workspace_manager=workspace_manager,
+        workspace_connector=workspace_connector,
+        workspace_capabilities=workspace_capabilities,
     )
 
 

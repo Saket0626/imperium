@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile, render_event
 
 
-VERSION = "vance-reply-guard-v7"
+VERSION = "vance-reply-guard-v8"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -46,6 +46,11 @@ _SOURCE_RESULT = re.compile(
     r"(?:check|lookup|search|query|scan|review)\s+"
     r"(?:(?:is|was)\s+(?:limited|restricted)\b[^.!?\n]{0,160}[.!?]\s+(?:it|that)\s+)?"
     r"(?:found|showed|shows|returned|confirmed|reported)\b",
+    re.IGNORECASE,
+)
+_EXTERNAL_SOURCE_RESULT = re.compile(
+    r"\b(?:your\s+(?:canvas|google drive|drive|google docs)|(?:canvas|google drive|google docs)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check)\b)"
+    r"[^.!?\n]{0,65}\b(?:found|showed|shows|returned|confirmed|reported|contains|has|lists|says)\b",
     re.IGNORECASE,
 )
 _CONTACT_RESULT = re.compile(
@@ -87,7 +92,7 @@ _CONTEXTUAL = re.compile(
     r"\b(?:create|draft|prepare|change|move|check|verify|update|search|look up|save|remember)$", re.IGNORECASE
 )
 _WORK_OBJECT = re.compile(
-    r"\b(?:calendar|events?|appointments?|emails?|messages?|contacts?|files?|preferences?|memory|inbox|flights?|hotels?|bookings?|bills?|payments?|orders?)\b",
+    r"\b(?:calendar|events?|appointments?|emails?|messages?|contacts?|files?|preferences?|memory|inbox|flights?|hotels?|bookings?|bills?|payments?|orders?|courses?|assignments?|documents?|canvas|drive|reminders?)\b",
     re.IGNORECASE,
 )
 
@@ -159,6 +164,7 @@ def present(reply, preferences, *, channel, user_text, company=False):
                 ("bare-result", _BARE),
                 ("delivery", _INBOX),
                 ("source-result", _SOURCE_RESULT),
+                ("source-result", _EXTERNAL_SOURCE_RESULT),
             )
             if pattern.search(normalized)
         ),

@@ -39,6 +39,26 @@ supervisor changed.
 
 ## Earlier device evidence
 
+### Sealed first-sentence prefetch was not promoted
+
+A separate November 25 experiment overlapped local Pocket synthesis with
+Qwen's partial JSON only for preclassified fixture dialogue and withheld
+all audio until strict full response validation, exact first-range match
+and current scope. Twelve genuine Qwen SSE/Pocket trials, three prompts ×
+two modes × two repeats, all 12 candidates matched final validated JSON.
+Prefetch eliminated median post-validation synthesis wait (299.5→0 ms)
+but the strict sealed wait p95 worsened (314.8→1146.7 ms); end-to-end median
+7.5235→8.2189 s and p95 10.2102→12.2637 s. Generated length/cache order
+confounded the comparison; production PCM streaming already saves most
+synthesis delay. Prefill was substantially cached; generation remained a
+dominant bottleneck. Do **not** ship speculative audible prose or a costly
+second model pass merely to reduce a narrow timing measurement. Retain the
+validated-reply streaming architecture and evaluate concise user-controlled
+voice delivery/real model throughput instead. No provider effect, real
+owner audio or spending. Reproduce `ops/probe_sealed_dialogue_prefetch.py`
+with `--device vulkan --repeats 2`; private report
+`.vance/sealed-dialogue-prefetch-1/analysis.json`.
+
 The same Qwen3-4B weights returned work drafts faster on the existing Intel
 UHD GPU. The first reply still took over 40 seconds on both Vulkan starts.
 This is local reasoning evidence for Batch B. The owner continues using the

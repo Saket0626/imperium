@@ -151,7 +151,7 @@ def _answer_pending_clock(pilot, account, event_id, text):
     return f"{subject} {window}."
 
 
-def _canvas_voice_review(
+def _external_voice_review(
     pilot, account, text, event_id, selection, current, *, cancellation, timings, local_review
 ):
     """Apply the same bounded provider catalog to an authenticated voice/Studio turn."""
@@ -160,14 +160,28 @@ def _canvas_voice_review(
     preferences = account["preferences"]
     account_id = account["id"]
     if selection.status != "selected":
-        return pilot.canvas_selection_reply(selection), None
-    if selection.operation.name == "canvas.assignments.list" and len(pilot.canvas_course_ids(text)) != 1:
-        return "Please confirm the exact Canvas course ID before I check assignments.", None
+        return pilot.external_selection_reply(selection), None
+    if question := pilot.external_input_question(selection, text):
+        return question, None
+    operation = selection.operation.name
+    provider = (
+        "Canvas"
+        if selection.operation.provider == "canvas"
+        else "Google Drive"
+        if operation.startswith("drive.")
+        else "Google Docs"
+    )
+
+    def bound():
+        return current() and pilot.external_binding_current(
+            account_id, operation, selection.connection_revision
+        )
+
     if pilot.reasoner is None or not available(pilot.reasoner):
         return WAIT_REPLY, None
     if not pilot.store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
         raise ProviderError("reasoning-usage-limit")
-    if not current() or not pilot.canvas_binding_current(account_id, selection.connection_revision):
+    if not bound():
         raise ProviderError("voice-turn-interrupted")
     started = time.monotonic()
     try:
@@ -200,19 +214,21 @@ def _canvas_voice_review(
         latency_ms=(time.monotonic() - started) * 1000,
         outcome="completed",
     )
-    if not current() or not pilot.canvas_binding_current(account_id, selection.connection_revision):
+    if not bound():
         raise ProviderError("voice-turn-interrupted")
     action = plan.get("action")
     if action is None:
         return (
-            "I couldn't prepare the exact Canvas read. Please confirm the course or ask me to list your courses.",
+            f"I couldn't prepare the exact {provider} read. Please confirm what you want me to read.",
             None,
         )
     try:
-        name, args = pilot.check_canvas_action(selection, account_id, text, action)
+        name, args = pilot.check_external_action(selection, account_id, text, action)
     except ProviderError as error:
         if error.code == "canvas-course-id-unconfirmed":
             return "Please confirm the exact Canvas course ID before I check assignments.", None
+        if error.code == "workspace-owner-details-unconfirmed":
+            return "Please confirm the exact file name prefix or document ID before I check it.", None
         raise
     began = time.monotonic()
     action_id, transport = _propose_review(
@@ -221,18 +237,20 @@ def _canvas_voice_review(
         event_id,
         name,
         args,
-        current=lambda: current() and pilot.canvas_binding_current(account_id, selection.connection_revision),
+        current=bound,
         local_review=local_review,
-        canvas_revision=selection.connection_revision,
+        **pilot.external_proposal_kwargs(selection),
     )
     if timings is not None:
         timings["proposal_ms"] = (time.monotonic() - began) * 1000
-        timings["planning_path"] = "canvas-scoped-review"
+        timings["planning_path"] = (
+            "canvas-scoped-review" if selection.operation.provider == "canvas" else "workspace-scoped-review"
+        )
     if not action_id or transport is None:
-        return "That Canvas review is no longer available.", None
+        return f"That {provider} review is no longer available.", None
     route = "in this window" if transport == "LOCAL" else f"in your {transport} thread"
     return render_event(
-        "proposed", f"Review the exact Canvas request {route}. It has not run.", preferences, "voice"
+        "proposed", f"Review the exact {provider} request {route}. It has not run.", preferences, "voice"
     ), action_id
 
 
@@ -256,6 +274,7 @@ def respond(
     status_intake=None,
     background_recheck=False,
     local_review=False,
+    local_session=None,
 ):
     """Return verified presentation or an exact saved proposal, not model claims.
 
@@ -276,6 +295,25 @@ def respond(
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
         if normalized in _QUIET_CONTROLS or is_ending(text):
             timings["suppress_work_progress"] = True
+    if (
+        local_review
+        and local_session is not None
+        and getattr(local_session, "local_reminders_enabled", False)
+    ):
+        from .studio_reminders import status_reply
+
+        began = time.perf_counter()
+        reply = status_reply(local_session, local_session.context_generation(), text)
+        if reply is not None:
+            if not current():
+                raise ProviderError("voice-turn-interrupted")
+            if timings is not None:
+                timings.update(
+                    local_reminder_status=True,
+                    tool_state="saved-local-reminder-status",
+                    tool_ms=(time.perf_counter() - began) * 1000,
+                )
+            return reply, None
     from .work_status import home_recheck_id, is_recheck_followup, queue_spoken_recheck, recheck_spoken
 
     if is_recheck_followup(text) or home_recheck_id(text) is not None:
@@ -397,14 +435,14 @@ def respond(
     if (
         revision is None
         and not local_profile
-        and (canvas := pilot.canvas_selection(account, text)) is not None
+        and (external := pilot.external_selection(account, text)) is not None
     ):
-        return _canvas_voice_review(
+        return _external_voice_review(
             pilot,
             account,
             text,
             event_id,
-            canvas,
+            external,
             current,
             cancellation=cancellation,
             timings=timings,
@@ -751,6 +789,24 @@ def respond(
     name, args = action["name"], action["arguments"]
     if name not in pilot.capabilities:
         raise ProviderError("unknown-capability")
+    if local_review and name == "reminder.create":
+        if not getattr(pilot, "local_reminders_enabled", False):
+            return "Local reminders aren't enabled in this session.", None
+        from .studio_reminder_plan import bind, question as reminder_question
+
+        with pilot.store.read_db() as db:
+            source = db.execute(
+                "SELECT created FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+                (account_id, event_id),
+            ).fetchone()
+        if source is None or not current():
+            raise ProviderError("voice-turn-interrupted")
+        try:
+            args = bind(text, args, arrival=source["created"], timezone_name=account["timezone"])
+        except ProviderError as error:
+            return reminder_question(error), None
+        if timings is not None:
+            timings["planning_path"] = "exact-local-reminder-time"
     from .work_status import LATEST_BRIEFING_TOOL, resolve, resolve_briefing
 
     if name in {"task.status", LATEST_BRIEFING_TOOL}:

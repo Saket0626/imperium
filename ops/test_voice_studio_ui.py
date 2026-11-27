@@ -187,6 +187,17 @@ def run(chrome: Path, output: Path):
                 )
                 assert js("document.getElementById('studio-google').textContent==='Verification unavailable'")
                 assert js("document.getElementById('studio-profile').textContent==='Friend'")
+                js(
+                    "VanceStudio.onMessage({type:'studio-state',studio:{...window.summary,workspace:{state:'connected',reason:'Saved Workspace read grant; not a live provider check.',apps:{drive:'connected',docs:'disconnected'},operations:['drive.search']}}})"
+                )
+                assert js(
+                    "document.getElementById('studio-drive').textContent==='Saved authorization'&&document.getElementById('studio-docs').textContent==='Not connected'"
+                )
+                assert js(
+                    "document.getElementById('studio-connection-note').textContent.includes('not a live provider check')"
+                )
+                js("VanceStudio.onMessage({type:'studio-state',studio:window.summary})")
+                assert js("!document.getElementById('studio-drive')&&!document.getElementById('studio-docs')")
                 assert js(
                     "Array.from(document.querySelectorAll('.task-state')).map(x=>x.textContent).join(',')==='Accepted,Verified'"
                 )

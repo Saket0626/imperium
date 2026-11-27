@@ -25,6 +25,10 @@ from .sqlite_reads import read_connection
 JOURNAL_REFERENCE = "Earlier work update. Read task.status for the current saved result."
 _GOOGLE_READ_NOTICES = {"gmail.read", "gmail.search", "calendar.list", "calendar.availability"}
 _CANVAS_READ_NOTICES = {"canvas.courses.list", "canvas.assignments.list"}
+_WORKSPACE_READ_NOTICES = {"drive.search", "drive.metadata.get", "docs.read"}
+_EXTERNAL_READ_NOTICES = _CANVAS_READ_NOTICES | _WORKSPACE_READ_NOTICES
+_READ_PROVIDER_OPERATIONS = {"canvas": _CANVAS_READ_NOTICES, "google-workspace-read": _WORKSPACE_READ_NOTICES}
+_READ_PROVIDER_NAMES = {"canvas": "canvas", "google-workspace-read": "google-workspace"}
 EXACT_REVIEW_COMMAND = re.compile(r"(approve|cancel)\s+([a-f0-9]{32})", re.IGNORECASE)
 HOME_DRAFT_REFERENCE = (
     "An earlier owner turn stored a home draft. Its payload stays in the private draft view."
@@ -199,6 +203,9 @@ def review_text(
         "calendar.update": "Update a calendar event",
         "canvas.courses.list": "List Canvas courses",
         "canvas.assignments.list": "List Canvas assignments",
+        "drive.search": "Find Drive files by name prefix",
+        "drive.metadata.get": "Check Drive file metadata",
+        "docs.read": "Read a Docs first-tab body",
         "reminder.create": "Create a reminder",
         "briefing.schedule": "Schedule a briefing",
     }.get(name, name)
@@ -1420,12 +1427,64 @@ class Store:
             ).fetchone()
             return row[0] if row else None
 
-    def apply_canvas_connection_change(self, account_id, expected_epoch, revision, event):
-        """Idempotent connection-manager callback; stage is already fenced externally."""
-        from .privacy import clear_canvas_context
+    @staticmethod
+    def _read_connection(db, namespace, account_id):
+        if namespace == "canvas":
+            return db.execute(
+                "SELECT revision,epoch,event FROM canvas_connections WHERE account_id=?", (account_id,)
+            ).fetchone()
+        return db.execute(
+            "SELECT revision,epoch,event FROM external_read_connections WHERE namespace=? AND account_id=?",
+            (namespace, account_id),
+        ).fetchone()
 
+    @staticmethod
+    def _save_read_connection(db, namespace, account_id, revision, epoch, event):
+        if namespace == "canvas":
+            db.execute(
+                "INSERT OR REPLACE INTO canvas_connections(account_id,revision,epoch,event) VALUES(?,?,?,?)",
+                (account_id, revision, epoch, event),
+            )
+        else:
+            db.execute(
+                "INSERT OR REPLACE INTO external_read_connections(namespace,account_id,revision,epoch,event) VALUES(?,?,?,?,?)",
+                (namespace, account_id, revision, epoch, event),
+            )
+
+    @staticmethod
+    def _retire_read_data(db, namespace, account_id):
+        from .privacy import clear_external_read_context
+
+        operations = _READ_PROVIDER_OPERATIONS[namespace]
+        db.execute(
+            "DELETE FROM grants WHERE account_id=? AND capability IN (SELECT value FROM json_each(?))",
+            (account_id, encode(sorted(operations))),
+        )
+        clear_external_read_context(db, account_id, namespace)
+
+    def _retire_other_read_connections(self, db, namespace, account_id, epoch):
+        # The existing account epoch is a conservative cross-channel fence. An
+        # old independently admitted grant may become stale, but retiring it
+        # must not advance the epoch again and invalidate the newly connected one.
+        for other in _READ_PROVIDER_OPERATIONS.keys() - {namespace}:
+            row = self._read_connection(db, other, account_id)
+            if row and row["event"] == "connected" and row["epoch"] < epoch:
+                self._retire_read_data(db, other, account_id)
+                self._save_read_connection(db, other, account_id, row["revision"], epoch, "retired")
+
+    def apply_canvas_connection_change(self, account_id, expected_epoch, revision, event):
+        return self._apply_read_connection_change("canvas", account_id, expected_epoch, revision, event)
+
+    def apply_external_read_connection_change(self, namespace, account_id, expected_epoch, revision, event):
+        if namespace == "canvas":
+            return None  # Existing Canvas uses its already-established four-argument callback.
+        return self._apply_read_connection_change(namespace, account_id, expected_epoch, revision, event)
+
+    def _apply_read_connection_change(self, namespace, account_id, expected_epoch, revision, event):
+        """Idempotent host callback; external credential stage is already fenced."""
         if (
-            type(expected_epoch) is not int
+            namespace not in _READ_PROVIDER_OPERATIONS
+            or type(expected_epoch) is not int
             or type(revision) is not int
             or revision <= 0
             or event not in {"connected", "revoked"}
@@ -1439,9 +1498,7 @@ class Store:
             ).fetchone()
             if account is None:
                 return None
-            old = db.execute(
-                "SELECT revision,epoch,event FROM canvas_connections WHERE account_id=?", (account_id,)
-            ).fetchone()
+            old = self._read_connection(db, namespace, account_id)
             if old and old["revision"] == revision:
                 return (
                     old["epoch"]
@@ -1460,68 +1517,129 @@ class Store:
                 "UPDATE accounts SET epoch=?,number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
                 (epoch, account_id),
             )
-            # A different Canvas identity/revision is never covered by an old grant.
-            db.execute("DELETE FROM grants WHERE account_id=? AND capability LIKE 'canvas.%'", (account_id,))
-            clear_canvas_context(db, account_id)
-            db.execute(
-                "INSERT OR REPLACE INTO canvas_connections(account_id,revision,epoch,event) VALUES(?,?,?,?)",
-                (account_id, revision, epoch, event),
-            )
+            self._retire_read_data(db, namespace, account_id)
+            self._retire_other_read_connections(db, namespace, account_id, epoch)
+            self._save_read_connection(db, namespace, account_id, revision, epoch, event)
             return epoch
 
     def retire_canvas_context(self, account_id, revision, expected_epoch):
-        """Retire expired or epoch-invalid working copies, without deleting a credential."""
-        from .privacy import clear_canvas_context
+        return self.retire_external_read_context("canvas", account_id, revision, expected_epoch)
 
-        if type(revision) is not int or type(expected_epoch) is not int:
+    def retire_external_read_context(self, namespace, account_id, revision, expected_epoch):
+        """Retire expired/epoch-invalid copies without deleting a credential."""
+        if (
+            namespace not in _READ_PROVIDER_OPERATIONS
+            or type(revision) is not int
+            or type(expected_epoch) is not int
+        ):
             return False
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute(
-                "SELECT c.revision,c.event,a.epoch FROM canvas_connections c JOIN accounts a ON a.id=c.account_id "
-                "WHERE c.account_id=? AND a.enabled=1",
-                (account_id,),
+            account = db.execute(
+                "SELECT epoch FROM accounts WHERE id=? AND enabled=1", (account_id,)
             ).fetchone()
+            row = self._read_connection(db, namespace, account_id)
             if (
-                not row
+                account is None
+                or account["epoch"] != expected_epoch
+                or not row
                 or row["revision"] != revision
                 or row["event"] != "connected"
-                or row["epoch"] != expected_epoch
             ):
                 return False
-            db.execute(
-                "UPDATE accounts SET epoch=epoch+1,number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
+            epoch = expected_epoch + int(row["epoch"] == expected_epoch)
+            if epoch != expected_epoch:
+                db.execute(
+                    "UPDATE accounts SET epoch=?,number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
+                    (epoch, account_id),
+                )
+            self._retire_read_data(db, namespace, account_id)
+            self._retire_other_read_connections(db, namespace, account_id, epoch)
+            self._save_read_connection(db, namespace, account_id, revision, epoch, "retired")
+            return True
+
+    def retire_stale_read_stage(self, namespace, account_id, revision, stage_epoch):
+        """Fence a staged credential whose original owner epoch is no longer valid.
+
+        A callback which already advanced to the current epoch remains eligible
+        for exact recovery. An unapplied older stage cannot be revived by that
+        recovery, even if its protected credential is still pending.
+        """
+        if (
+            namespace not in _READ_PROVIDER_OPERATIONS
+            or type(revision) is not int
+            or revision <= 0
+            or type(stage_epoch) is not int
+        ):
+            return False
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            account = db.execute(
+                "SELECT epoch FROM accounts WHERE id=? AND enabled=1 AND provisioned=1 AND sms_provider!='local'",
                 (account_id,),
-            )
-            db.execute("DELETE FROM grants WHERE account_id=? AND capability LIKE 'canvas.%'", (account_id,))
-            clear_canvas_context(db, account_id)
-            db.execute(
-                "UPDATE canvas_connections SET event='retired',epoch=? WHERE account_id=?",
-                (expected_epoch + 1, account_id),
-            )
+            ).fetchone()
+            if not account or account["epoch"] <= stage_epoch:
+                return False
+            row = self._read_connection(db, namespace, account_id)
+            if row and row["revision"] > revision:
+                return False
+            if row and row["revision"] == revision:
+                if row["event"] == "retired":
+                    return True
+                if row["epoch"] == account["epoch"]:
+                    return False  # Shared callback won; exact manager recovery is still due.
+            self._retire_read_data(db, namespace, account_id)
+            self._save_read_connection(db, namespace, account_id, revision, account["epoch"], "retired")
             return True
 
     @staticmethod
+    def external_read_binding(arguments):
+        name = arguments.get("name")
+        if type(name) is not str:
+            return None
+        if name in _CANVAS_READ_NOTICES:
+            revision = arguments.get("canvas_revision")
+            if "external_read" not in arguments and type(revision) is int and revision > 0:
+                return "canvas", revision
+        elif name in _WORKSPACE_READ_NOTICES:
+            binding = arguments.get("external_read")
+            if (
+                "canvas_revision" not in arguments
+                and type(binding) is dict
+                and set(binding) == {"namespace", "revision"}
+                and binding["namespace"] == "google-workspace-read"
+                and type(binding["revision"]) is int
+                and binding["revision"] > 0
+            ):
+                return binding["namespace"], binding["revision"]
+        return None
+
+    @staticmethod
     def canvas_action_current(db, account_id, arguments):
-        name, revision = arguments.get("name"), arguments.get("canvas_revision")
-        if not isinstance(name, str) or not name.startswith("canvas."):
-            return "canvas_revision" not in arguments
-        return (
-            name in _CANVAS_READ_NOTICES
-            and type(revision) is int
-            and revision > 0
-            and db.execute(
-                "SELECT 1 FROM canvas_connections c JOIN accounts a ON a.id=c.account_id "
-                "WHERE c.account_id=? AND c.revision=? AND c.event='connected' AND c.epoch=a.epoch "
-                "AND a.enabled=1 AND a.provisioned=1 AND a.sms_provider!='local'",
-                (account_id, revision),
-            ).fetchone()
-            is not None
+        # Compatibility entry point: both old Canvas and new external bindings.
+        name = arguments.get("name")
+        if not isinstance(name, str) or not name.startswith(("canvas.", "drive.", "docs.")):
+            return "canvas_revision" not in arguments and "external_read" not in arguments
+        binding = Store.external_read_binding(arguments)
+        if binding is None:
+            return False
+        namespace, revision = binding
+        row = Store._read_connection(db, namespace, account_id)
+        account = db.execute(
+            "SELECT epoch FROM accounts WHERE id=? AND enabled=1 AND provisioned=1 AND sms_provider!='local'",
+            (account_id,),
+        ).fetchone()
+        return bool(
+            row
+            and account
+            and row["revision"] == revision
+            and row["event"] == "connected"
+            and row["epoch"] == account["epoch"]
         )
 
     @staticmethod
     def canvas_source_current(db, account_id, task_id, arguments):
-        if arguments.get("name") not in _CANVAS_READ_NOTICES:
+        if arguments.get("name") not in _EXTERNAL_READ_NOTICES:
             return True
         from .presence import current_db, private_action
 
@@ -1531,6 +1649,28 @@ class Store:
                 "SELECT event_id FROM owner_action_links WHERE account_id=? AND action_id=?",
                 (account_id, task_id),
             )
+        )
+
+    @staticmethod
+    def external_read_receipt_current(db, account_id, epoch, arguments, receipt):
+        binding = Store.external_read_binding(arguments)
+        if (
+            binding is None
+            or not Store.canvas_action_current(db, account_id, arguments)
+            or type(receipt) is not dict
+            or type(receipt.get("data")) is not dict
+        ):
+            return False
+        namespace, revision = binding
+        data = receipt["data"]
+        return (
+            receipt.get("provider") == _READ_PROVIDER_NAMES[namespace]
+            and receipt.get("operation") == arguments["name"]
+            and receipt.get("verified") is True
+            and data.get("connection_revision") == revision
+            and data.get("account_id") == account_id
+            and data.get("account_epoch") == epoch
+            and (namespace == "canvas" or data.get("grant_namespace") == namespace)
         )
 
     def permitted(self, account_id, capability, args, *, _db=None):
@@ -2038,6 +2178,7 @@ class Store:
         mail_recipient_answer=None,
         local_review=False,
         canvas_revision=None,
+        external_read=None,
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
@@ -2053,7 +2194,9 @@ class Store:
                 return None
             if not account or not account[0] or not current():
                 return None
-            canvas_binding = {"canvas_revision": canvas_revision} if canvas_revision is not None else {}
+            canvas_binding = ({"canvas_revision": canvas_revision} if canvas_revision is not None else {}) | (
+                {"external_read": external_read} if external_read is not None else {}
+            )
             if not self.canvas_action_current(db, account_id, {"name": name, **canvas_binding}):
                 return None
             from .contacts import bind, bind_answer
@@ -2456,6 +2599,7 @@ class Store:
         require_review=False,
         mail_repair=False,
         canvas_revision=None,
+        external_read=None,
     ):
         """Commit the exact action, review text and conversation result as one transaction."""
         if len(name + encode(args)) > 1000:
@@ -2469,7 +2613,9 @@ class Store:
             ).fetchone()
             if not active or (source_current is not None and not source_current()):
                 return False
-            canvas_binding = {"canvas_revision": canvas_revision} if canvas_revision is not None else {}
+            canvas_binding = ({"canvas_revision": canvas_revision} if canvas_revision is not None else {}) | (
+                {"external_read": external_read} if external_read is not None else {}
+            )
             if not self.canvas_action_current(db, task["account_id"], {"name": name, **canvas_binding}):
                 return False
             from .contacts import bind, bind_answer, short_contact
@@ -3415,7 +3561,7 @@ class Store:
             "AND json_extract(t.args,'$.name') IN "
             "('gmail.send','gmail.reply','calendar.create','calendar.update',"
             "'gmail.read','gmail.search','calendar.list','calendar.availability',"
-            "'canvas.courses.list','canvas.assignments.list') "
+            "'canvas.courses.list','canvas.assignments.list','drive.search','drive.metadata.get','docs.read') "
             "AND EXISTS(SELECT 1 FROM activity a WHERE a.task_id=t.id AND a.account_id=t.account_id "
             "AND a.event='verified')",
             (action_id, account_id, task["epoch"]),
@@ -3450,15 +3596,9 @@ class Store:
             != task["args"].get("messages_binding")
         ):
             return missing
-        read = args["name"] in (_GOOGLE_READ_NOTICES | _CANVAS_READ_NOTICES)
-        if args["name"] in _CANVAS_READ_NOTICES and (
-            not self.canvas_action_current(db, account_id, args)
-            or not isinstance(receipt, dict)
-            or receipt.get("provider") != "canvas"
-            or not isinstance(receipt.get("data"), dict)
-            or receipt["data"].get("connection_revision") != args.get("canvas_revision")
-            or receipt["data"].get("account_id") != account_id
-            or receipt["data"].get("account_epoch") != task["epoch"]
+        read = args["name"] in (_GOOGLE_READ_NOTICES | _EXTERNAL_READ_NOTICES)
+        if args["name"] in _EXTERNAL_READ_NOTICES and not self.external_read_receipt_current(
+            db, account_id, task["epoch"], args, receipt
         ):
             return missing
         received = parse_provider_time(receipt.get("retrieved_at")) if isinstance(receipt, dict) else None
@@ -3667,19 +3807,11 @@ class Store:
                 return False
             if (
                 task["kind"] == "action"
-                and task["args"].get("name") in _CANVAS_READ_NOTICES
+                and task["args"].get("name") in _EXTERNAL_READ_NOTICES
                 and state == "verified"
             ):
-                if (
-                    not self.canvas_action_current(db, task["account_id"], task["args"])
-                    or type(result) is not dict
-                    or result.get("provider") != "canvas"
-                    or result.get("verified") is not True
-                    or result.get("operation") != task["args"]["name"]
-                    or type(result.get("data")) is not dict
-                    or result["data"].get("connection_revision") != task["args"].get("canvas_revision")
-                    or result["data"].get("account_id") != task["account_id"]
-                    or result["data"].get("account_epoch") != task["epoch"]
+                if not self.external_read_receipt_current(
+                    db, task["account_id"], task["epoch"], task["args"], result
                 ):
                     return False
             pending = (
@@ -3789,14 +3921,15 @@ class Store:
                         and state == "verified"
                         and (result or {}).get("provider") == "google"
                     )
-                    verified_canvas_reply = (
+                    verified_external_reply = (
                         task["kind"] == "action"
                         and state == "verified"
-                        and (result or {}).get("provider") == "canvas"
+                        and task["args"].get("name") in _EXTERNAL_READ_NOTICES
+                        and (result or {}).get("provider") in _READ_PROVIDER_NAMES.values()
                     )
                     if (
                         verified_google_reply and task["args"].get("name") in _GOOGLE_READ_NOTICES
-                    ) or verified_canvas_reply:
+                    ) or verified_external_reply:
                         metadata["read_receipt_digest"] = _reply_digest(encode(result))
                     self._enqueue_reply(
                         db,
@@ -3805,7 +3938,7 @@ class Store:
                         task["id"] + ":reply",
                         metadata=metadata,
                         expires=reply_expires,
-                        literal_sms=verified_google_reply or verified_canvas_reply,
+                        literal_sms=verified_google_reply or verified_external_reply,
                     )
             return True
 

@@ -1,7 +1,7 @@
 #Requires -Version 7.2
 <#
 .SYNOPSIS
-Start the private shared VANCE Studio with exact owner-local Google reviews.
+Start private shared VANCE Studio with exact local owner reviews or offline mode.
 .DESCRIPTION
 Unlocks the existing CurrentUser-protected Google encryption key when configured.
 An optional expressly configured Canvas profile uses its own already-provided
@@ -17,6 +17,10 @@ param(
     [ValidateRange(1,16)] [int]$Threads = 6,
     [ValidateSet(2048,4096,8192)] [int]$ContextSize = 4096,
     [ValidateSet('cpu','vulkan')] [string]$Device = 'cpu',
+    [switch]$OpenBrowser,
+    [switch]$ReconnectGoogle,
+    [switch]$Offline,
+    [switch]$RecognitionReview,
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')] [string]$KeyName = 'google-token-key',
     [string]$ReportFile,
     [string]$UrlFile,
@@ -38,9 +42,17 @@ try {
     $vanceConfigPath = [IO.Path]::GetFullPath($Config, $vanceRepo)
     $vanceConfig = Get-Content -LiteralPath $vanceConfigPath -Raw | ConvertFrom-Json -AsHashtable
     if ($vanceConfig.version -ne 1) { throw 'Owner configuration required' }
-    $vanceGoogleConfigured = $vanceConfig['google'] -is [Collections.IDictionary] -and $vanceConfig['google'].Count -gt 0
-    $vanceCanvasConfigured = $vanceConfig['canvas'] -is [Collections.IDictionary] -and $vanceConfig['canvas']['enabled'] -eq $true
-    if (-not $vanceGoogleConfigured -and -not $vanceCanvasConfigured) { throw 'Owner provider configuration required' }
+    if ($Offline -and $ReconnectGoogle) { throw 'Offline and provider reconnect are mutually exclusive' }
+    $vanceGoogleConfigured = -not $Offline -and $vanceConfig['google'] -is [Collections.IDictionary] -and $vanceConfig['google'].Count -gt 0
+    $vanceCanvasConfigured = -not $Offline -and $vanceConfig['canvas'] -is [Collections.IDictionary] -and $vanceConfig['canvas']['enabled'] -eq $true
+    $vanceWorkspaceConfigured = -not $Offline -and $vanceConfig['google_workspace'] -is [Collections.IDictionary] -and $vanceConfig['google_workspace']['enabled'] -eq $true
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceWorkspaceConfigured) {
+        $vanceWorkspaceEnv = $vanceConfig['google_workspace']['encryption_key_env']
+        if ($vanceWorkspaceEnv -cnotmatch '^VANCE_WORKSPACE_[A-Z0-9_]*(?:ENCRYPTION_KEY|KEY)$') { throw 'Invalid Workspace key reference' }
+        $vanceFailure='existing-protected-workspace-key-unavailable'
+        if ([Environment]::GetEnvironmentVariable($vanceWorkspaceEnv,'Process') -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Workspace key required' }
+    }
     if ($vanceCanvasConfigured) {
         $vanceCanvasEnv = $vanceConfig['canvas']['encryption_key_env']
         if ($vanceCanvasEnv -cnotmatch '^VANCE_CANVAS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Canvas key reference' }
@@ -84,6 +96,10 @@ try {
     if ($ReportFile) { $vanceArguments += @('--report-file',$ReportFile) }
     if ($UrlFile) { $vanceArguments += @('--url-file',$UrlFile) }
     if ($StopFile) { $vanceArguments += @('--stop-file',$StopFile) }
+    if ($OpenBrowser) { $vanceArguments += '--open-browser' }
+    if ($ReconnectGoogle) { $vanceArguments += '--reconnect-google' }
+    if ($Offline) { $vanceArguments += '--owner-offline' }
+    if ($RecognitionReview) { $vanceArguments += '--asr-final-review' }
     foreach ($vanceArgument in $vanceArguments) { $vanceStart.ArgumentList.Add($vanceArgument) }
     if ($vanceKeyEnv) { $vanceStart.Environment[$vanceKeyEnv] = $vanceKey }
     $vanceProcess = [Diagnostics.Process]::Start($vanceStart)

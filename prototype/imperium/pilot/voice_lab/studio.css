@@ -230,6 +230,11 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .voice-controls button:first-child { flex: 1; min-width: 160px; }
 .transcript { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; color: #504a3f; }
 .transcript:empty { display: none; }
+.transcript-shadow { margin:0 0 12px; padding:11px 13px; background:#f3eee5; border:1px solid var(--line); }
+.transcript-shadow .eyebrow { margin:0 0 7px; font-size:10px; }
+.transcript-shadow .transcript { margin:0; font-weight:500; }
+.transcript-shadow .note { margin:7px 0 9px; }
+.transcript-shadow button { font-size:11px; padding:6px 10px; }
 .work-progress { margin: 0 0 12px; padding: 10px 12px; border-left: 3px solid #b84014; background: #f5eee7; color: #514338; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .conversation-foot > .note { margin-top: 10px; }
 .room-detail { border-top: 1px solid var(--line); padding: 14px 22px; }
@@ -266,6 +271,17 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .task-detail-toggle { margin-top: 8px; padding: 6px 10px; font-size: 11px; }
 .task-detail { margin-top: 8px; padding: 10px; border: 1px solid var(--line); background: var(--surface, #fcfaf6); overflow-wrap: anywhere; }
 .task-detail .action-payload { margin: 8px 0; }
+.reminder-count { display:inline-block; vertical-align: middle; font-size: 11px; font-weight: 600; line-height: 1.5; color:#855119; background:#f2e6d3; padding:2px 6px; border-radius:3px; }
+.reminder-count[hidden] { display:none; }
+.reminder-list .reminder-text { margin: 7px 0 4px; color:var(--ink); font-size:13px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+.reminder-list .task-state[data-state="due"] { color:#8c4c19; background:#f6eade; }
+.reminder-list .task-state[data-state="acknowledged"] { color:#405936; background:#e4ecde; }
+.reminder-list .controls { margin-top:9px; }
+.reminder-list .controls button { padding:6px 10px; font-size:11px; }
+.reminder-history { margin-top:16px; border-top:1px solid var(--line); padding-top:12px; }
+.reminder-history h3 { font-size:13px; margin:0; }
+.reminder-paging { margin-top:10px; }
+.reminder-paging button { font-size:11px; padding:6px 9px; }
 .activity-receipt { font-size: 12px; line-height: 1.5; color: var(--ink); }
 .settings-panel summary { cursor: pointer; font-size: 16px; font-weight: 600; }
 .settings-panel[open] summary { margin-bottom: 15px; }

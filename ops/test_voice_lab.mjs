@@ -447,6 +447,30 @@ function reviewTranscript(capture,text){
   vm.runInContext(`awaitingTranscript='${capture}'`,context);
   receive({type:'transcript',capture,text,final:true,review_required:true});
 }
+// Optional second recognizer never replaces the authenticated user's draft
+// automatically, and a local edit/stop/context change retires the result.
+vm.runInContext('transcriptShadowEnabled=true;connected=true;closed=false;companyMuted=false;browserMute=false;priorityPending=null',context);
+const shadowCapture='a'.repeat(24),shadowGeneration=vm.runInContext('generation',context);
+const primary='Meet Jo on Friday.',alternate='Meet Joe on Friday.';
+reviewTranscript(shadowCapture,primary);
+const shadowFrame={type:'transcript-shadow',capture:shadowCapture,generation:shadowGeneration,primary,alternate,comparison:'different',elapsed_ms:120};
+receive({...shadowFrame,capture:'b'.repeat(24)});assert.equal(element('transcript-shadow').hidden,true);
+receive({...shadowFrame,generation:shadowGeneration+1});assert.equal(element('transcript-shadow').hidden,true);
+receive(shadowFrame);assert.equal(element('transcript-shadow').hidden,false);assert.equal(element('text').value,primary);
+assert.equal(element('transcript-shadow-text').textContent,alternate);
+const beforeSelect=events.length;element('transcript-shadow-use').onclick();
+assert.equal(element('text').value,alternate);assert.equal(element('transcript-shadow').hidden,true);
+assert.deepEqual(events.slice(beforeSelect),[{type:'transcript-review-dismiss',capture:shadowCapture,generation:shadowGeneration}]);
+receive(shadowFrame);assert.equal(element('transcript-shadow').hidden,true);
+element('form').onsubmit({preventDefault(){}});assert.equal(events.at(-1).text,alternate);assert.equal(events.at(-1).review,shadowCapture);
+const editedCapture='b'.repeat(24),editedGeneration=vm.runInContext('generation',context);
+reviewTranscript(editedCapture,primary);element('text').value='Meet Joseph on Friday.';element('text').oninput();
+receive({...shadowFrame,capture:editedCapture,generation:editedGeneration});assert.equal(element('transcript-shadow').hidden,true);
+assert.equal(element('text').value,'Meet Joseph on Friday.');assert.equal(events.at(-1).type,'transcript-review-dismiss');
+const stoppedCapture='9'.repeat(24),stoppedGeneration=vm.runInContext('generation',context);
+reviewTranscript(stoppedCapture,primary);receive({...shadowFrame,capture:stoppedCapture,generation:stoppedGeneration});assert.equal(element('transcript-shadow').hidden,false);
+element('stop').onclick();assert.equal(element('transcript-shadow').hidden,true);receive({...shadowFrame,capture:stoppedCapture,generation:stoppedGeneration});assert.equal(element('transcript-shadow').hidden,true);
+vm.runInContext('clearTranscriptReview();transcriptShadowEnabled=false',context);
 const roomCapture='c'.repeat(24);
 reviewTranscript(roomCapture,'Company offline');
 element('text').value='Company offline.';

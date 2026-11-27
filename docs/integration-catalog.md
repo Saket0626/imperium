@@ -47,8 +47,17 @@ $env:PYTHONPATH='prototype;prototype/tests;ops'
 
 The original scale probe below describes the baseline; further providers must
 pass the same explicit operation, identity, consent, effect and deletion gates.
-Next value: Drive/Docs read workflows without expanding existing consent until
-the owner authorizes it. Do not count catalog entries or fictional integrations.
+Drive/Docs are now another optional shared read workflow with separate grant,
+actual signed fixture and Studio review, exact file/document ID or literal
+prefix, identity before/after, bounded metadata/body evidence, disconnect and
+retention tests. See [Workspace evidence](google-workspace-portable-read.md).
+They are not live owner-connected. The next architecture task is simultaneous
+external provider admission: separate provider admission epochs from the global
+context/task epoch, retain exact revisions, and fence owner identity changes.
+Currently connecting Workspace conservatively retires an older Canvas grant;
+do not count simultaneous access or silently rebind it. Existing Gmail/Calendar
+authorization scope was not expanded. Do not count catalog entries or fictional
+integrations.
 
 The portable pilot uses a single provider factory. Production routes
 Gmail and Calendar through the Google connector and shared OAuth grant.

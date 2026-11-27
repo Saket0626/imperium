@@ -1,0 +1,637 @@
+"""Durable, local visual-only reminders for an authenticated normal Studio.
+
+This journal is intentionally separate from the carrier schedules table: the
+general worker must never interpret a Studio notification as an outbound SMS,
+call, or briefing. Nothing here runs an external provider or speaks audio.
+"""
+
+from datetime import datetime
+from contextlib import contextmanager
+import json
+import math
+import re
+import sqlite3
+from zoneinfo import ZoneInfo
+
+from .contracts import ProviderError
+from .local_review import dispatch_approved
+from .policy import contact_decision, schedule_status, unquoted_instructions
+from .presence import private_action
+from .privacy import blocked
+from .profiles import effective_profile
+from .store import _action_digest, encode, utc
+
+
+KIND = "reminder.create"
+PROVIDER = "local-studio"
+MAX_LATE_SECONDS = 24 * 60 * 60
+MAX_FUTURE_SECONDS = 366 * 24 * 60 * 60
+MAX_ACTIVE = 100
+_ID = re.compile(r"[a-f0-9]{32}\Z")
+_DIGEST = re.compile(r"[a-f0-9]{64}\Z")
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS studio_reminders (
+  action_id TEXT PRIMARY KEY REFERENCES tasks(id),
+  account_id TEXT NOT NULL REFERENCES accounts(id), epoch INTEGER NOT NULL,
+  action_digest TEXT NOT NULL, created_at REAL NOT NULL,
+  due_at REAL NOT NULL, notify_until REAL NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('scheduled','due','acknowledged','cancelled','expired','invalidated')),
+  due_recorded_at REAL, settled_at REAL,
+  CHECK(notify_until > due_at)
+)
+"""
+
+
+def _schema(db):
+    db.execute(_SCHEMA)
+    db.execute("CREATE INDEX IF NOT EXISTS studio_reminders_due ON studio_reminders(account_id,state,due_at)")
+
+
+def initialize(store):
+    """Idempotent startup migration; no worker, timer, or contact is started."""
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        _schema(db)
+
+
+def _arguments(value):
+    if type(value) is not dict or set(value) != {"at", "text"}:
+        raise ProviderError("invalid-reminder")
+    instant, text = value["at"], value["text"]
+    if (
+        type(instant) is not str
+        or len(instant) > 64
+        or type(text) is not str
+        or not text.strip()
+        or not 1 <= len(text) <= 1200
+        or any(ord(char) < 32 and char not in "\t\n\r" for char in text)
+    ):
+        raise ProviderError("invalid-reminder")
+    try:
+        at = datetime.fromisoformat(instant.replace("Z", "+00:00"))
+        if at.tzinfo is None or at.utcoffset() is None:
+            raise ValueError
+        due = at.timestamp()
+        text.encode("utf-8")
+        if not math.isfinite(due):
+            raise ValueError
+    except (ValueError, OverflowError, OSError, UnicodeError):
+        raise ProviderError("invalid-reminder") from None
+    return due, text
+
+
+def _record(db, account_id, action_id, event, now, detail=None):
+    db.execute(
+        "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,?,?,?)",
+        (account_id, action_id, "studio-reminder-" + event, encode(detail or {}), now),
+    )
+
+
+def commit_approved(pilot, task):
+    """Atomically schedule exactly one already-approved local review action.
+
+    Call from the scoped local executor, instead of its normal reminder path.
+    A cancelled, changed, unapproved, expired or stale action cannot create
+    a schedule, even when supplied a syntactically valid reminder payload.
+    """
+    store = pilot.store
+    if (
+        getattr(pilot, "local_reminders_enabled", False) is not True
+        or type(task) is not dict
+        or task.get("kind") != "action"
+        or type(task.get("args")) is not dict
+        or task["args"].get("name") != KIND
+        or "local_review" not in task["args"]
+    ):
+        raise ProviderError("local-reminder-review-required")
+    due, _text = _arguments(task["args"].get("arguments"))
+    with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        _schema(db)
+        now = store.clock()
+        if not dispatch_approved(db, task, now) or not store.current(task, _db=db):
+            raise ProviderError("local-reminder-review-required")
+        store.require_action_deadline(task, _db=db)
+        context = db.execute(
+            "SELECT enabled,muted FROM company_state WHERE account_id=?", (task["account_id"],)
+        ).fetchone()
+        if context and (context["enabled"] or context["muted"]):
+            raise ProviderError("local-reminder-review-required")
+        if not now < due < now + MAX_FUTURE_SECONDS:
+            raise ProviderError("invalid-reminder")
+        account_id, action_id = task["account_id"], task["id"]
+        account = db.execute("SELECT timezone FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if (
+            account is None
+            or db.execute("SELECT 1 FROM studio_reminders WHERE action_id=?", (action_id,)).fetchone()
+        ):
+            raise ProviderError("local-reminder-conflict")
+        active = db.execute(
+            "SELECT COUNT(*) FROM studio_reminders WHERE account_id=? AND epoch=? AND state IN ('scheduled','due')",
+            (account_id, task["epoch"]),
+        ).fetchone()[0]
+        if active >= MAX_ACTIVE:
+            raise ProviderError("local-reminder-capacity")
+        db.execute(
+            "INSERT INTO studio_reminders(action_id,account_id,epoch,action_digest,created_at,due_at,notify_until,state) "
+            "VALUES(?,?,?,?,?,?,?,'scheduled')",
+            (action_id, account_id, task["epoch"], task["action_digest"], now, due, due + MAX_LATE_SECONDS),
+        )
+        receipt = {
+            "provider": PROVIDER,
+            "operation": KIND,
+            "verified": True,
+            "schedule_id": action_id,
+            "next_at": utc(due),
+            "notification": "local-visual-only",
+            "notify_until": utc(due + MAX_LATE_SECONDS),
+        }
+        wording = schedule_status("reminder", True, due, now, account["timezone"])
+        reply = wording + " It can appear here in Studio when you're connected. No text or call is scheduled."
+        if not store.finish(task, "verified", result=receipt, reply=reply, _db=db):
+            raise ProviderError("local-reminder-authority-changed")
+        _record(db, account_id, action_id, "scheduled", now)
+    return receipt
+
+
+def _session_state(session, db, scope=None):
+    """Read identity, current normal/private scope and contact policy together."""
+    if (
+        getattr(session.pilot, "local_reminders_enabled", False) is not True
+        or getattr(session, "local_reminders_enabled", False) is not True
+        or getattr(session, "_carrier_live", None) is not None
+        or getattr(session, "crew_profile", False)
+        or session._active_session(db) is None
+    ):
+        return None
+    account = db.execute(
+        "SELECT epoch,preferences FROM accounts WHERE id=? AND enabled=1 AND epoch=?",
+        (session.account_id, session.epoch),
+    ).fetchone()
+    if account is None:
+        return None
+    state = db.execute(
+        "SELECT generation,enabled,muted FROM company_state WHERE account_id=?", (session.account_id,)
+    ).fetchone()
+    generation = state["generation"] if state else 0
+    if scope is not None and (type(scope) is not int or scope != generation):
+        return None
+    normal = not state or (not state["enabled"] and not state["muted"])
+    prefs = json.loads(account["preferences"])
+    # Text-equivalent contact policy governs unsolicited local visual notices.
+    # Calling this policy with 'sms' is not a request to any carrier.
+    allowed = normal and contact_decision(prefs, session.store.clock(), channel="sms")["allowed"]
+    return {"scope": generation, "normal": normal, "allowed": allowed}
+
+
+def _payload(db, row):
+    """Read exact content only from the original task; fail closed on erasure."""
+    raw = db.execute(
+        "SELECT t.args,t.action_digest,t.result,t.epoch,t.state FROM tasks t JOIN accounts a ON a.id=t.account_id "
+        "WHERE t.id=? AND t.account_id=? AND t.kind='action' AND t.epoch=a.epoch AND a.enabled=1",
+        (row["action_id"], row["account_id"]),
+    ).fetchone()
+    if raw is None or raw["state"] != "verified" or raw["epoch"] != row["epoch"]:
+        return None
+    try:
+        task_args = json.loads(raw["args"])
+        result = json.loads(raw["result"])
+        due, text = _arguments(task_args["arguments"])
+        if (
+            task_args.get("name") != KIND
+            or "local_review" not in task_args
+            or raw["action_digest"] != row["action_digest"]
+            or row["action_digest"] != _action_digest(row["account_id"], row["action_id"], task_args)
+            or due != row["due_at"]
+            or row["notify_until"] != due + MAX_LATE_SECONDS
+            or result.get("provider") != PROVIDER
+            or result.get("verified") is not True
+            or result.get("operation") != KIND
+            or result.get("schedule_id") != row["action_id"]
+            or result.get("next_at") != utc(due)
+            or result.get("notification") != "local-visual-only"
+            or result.get("notify_until") != utc(row["notify_until"])
+            or blocked(db, row["account_id"], row["action_id"])
+            or private_action(db, row["account_id"], row["action_id"])
+        ):
+            return None
+        return text
+    except (ValueError, TypeError, KeyError, AttributeError, ProviderError, OverflowError):
+        return None
+
+
+def _transition(db, row, state, now):
+    due = now if state == "due" else None
+    terminal = None if state == "due" else now
+    changed = db.execute(
+        "UPDATE studio_reminders SET state=?,due_recorded_at=COALESCE(?,due_recorded_at),settled_at=? "
+        "WHERE action_id=? AND account_id=? AND state=?",
+        (state, due, terminal, row["action_id"], row["account_id"], row["state"]),
+    ).rowcount
+    if changed:
+        _record(db, row["account_id"], row["action_id"], state, now)
+    return bool(changed)
+
+
+@contextmanager
+def _session_lock(session):
+    """A background notice never blocks the live voice control loop."""
+    if not session.lock.acquire(timeout=0.02):
+        raise TimeoutError
+    try:
+        yield
+    finally:
+        session.lock.release()
+
+
+def tick(session):
+    """Journal at most one due occurrence per valid local reminder.
+
+    Called periodically by the bounded Studio host, independently of chat or
+    speech. Reconnect can surface unread due notices, but cannot clone them.
+    Late or suppressed notices expire rather than sending a catch-up burst.
+    """
+    counts = {"due": 0, "expired": 0, "invalidated": 0}
+    try:
+        with _session_lock(session), session.store.db(timeout=0.05) as db:
+            db.execute("BEGIN IMMEDIATE")
+            state = _session_state(session, db)
+            if state is None:
+                return None
+            now = session.store.clock()
+            rows = db.execute(
+                "SELECT * FROM studio_reminders WHERE account_id=? AND state IN ('scheduled','due') "
+                "ORDER BY due_at LIMIT ?",
+                (session.account_id, MAX_ACTIVE),
+            ).fetchall()
+            for row in rows:
+                if _payload(db, row) is None:
+                    next_state = "invalidated"
+                elif now >= row["notify_until"]:
+                    next_state = "expired"
+                elif row["state"] == "scheduled" and row["due_at"] <= now and state["allowed"]:
+                    next_state = "due"
+                else:
+                    continue
+                if _transition(db, row, next_state, now):
+                    counts[next_state] += 1
+    except (sqlite3.Error, ProviderError, OSError, ValueError, TimeoutError):
+        return None
+    return counts
+
+
+def _public(row, text):
+    return {
+        "action_id": row["action_id"],
+        "digest": row["action_digest"],
+        "text": text,
+        "state": row["state"],
+        "due_at": row["due_at"],
+        "notify_until": row["notify_until"],
+        "due_recorded_at": row["due_recorded_at"],
+        "settled_at": row["settled_at"],
+    }
+
+
+def _rows(session, db, *, due_only, offset):
+    now = session.store.clock()
+    params: tuple[object, ...]
+    if due_only:
+        query = "SELECT * FROM studio_reminders WHERE account_id=? AND epoch=? AND state='due' AND due_at<=? AND notify_until>? ORDER BY due_at,action_id LIMIT 25 OFFSET ?"
+        params = (session.account_id, session.epoch, now, now, offset)
+    else:
+        query = "SELECT * FROM studio_reminders WHERE account_id=? AND epoch=? ORDER BY due_at DESC,action_id LIMIT 25 OFFSET ?"
+        params = (session.account_id, session.epoch, offset)
+    result = []
+    for row in db.execute(query, params):
+        text = _payload(db, row)
+        if text is not None:
+            result.append(_public(row, text))
+    return result
+
+
+def _list(session, scope, *, due_only, offset=0):
+    if type(scope) is not int or scope < 0 or type(offset) is not int or not 0 <= offset <= 10000:
+        return None
+    try:
+        with _session_lock(session), session.store.read_db(timeout=0.05) as db:
+            state = _session_state(session, db, scope)
+            if state is None or not state["normal"]:
+                return None
+            if due_only and not state["allowed"]:
+                return []
+            return _rows(session, db, due_only=due_only, offset=offset)
+    except (sqlite3.Error, ProviderError, OSError, ValueError, TimeoutError):
+        return None
+
+
+def notifications(session, scope, *, offset=0):
+    """Unsolicited local visual projection; respects current quiet/contact policy."""
+    return _list(session, scope, due_only=True, offset=offset)
+
+
+def projection(session):
+    """Automatic push projection with scope and content in one DB snapshot."""
+    try:
+        with _session_lock(session), session.store.read_db(timeout=0.05) as db:
+            state = _session_state(session, db)
+            if state is None:
+                return None
+            return {
+                "scope": state["scope"],
+                "notifications": (
+                    None
+                    if not state["normal"]
+                    else _rows(session, db, due_only=True, offset=0)
+                    if state["allowed"]
+                    else []
+                ),
+            }
+    except (sqlite3.Error, ProviderError, OSError, ValueError):
+        return None
+
+
+def read(session, scope, *, offset=0):
+    """User-initiated reminder list, even in quiet hours; never a private scope."""
+    return _list(session, scope, due_only=False, offset=offset)
+
+
+def _settle(session, scope, action_id, digest, target):
+    if (
+        type(scope) is not int
+        or scope < 0
+        or type(action_id) is not str
+        or not _ID.fullmatch(action_id)
+        or type(digest) is not str
+        or not _DIGEST.fullmatch(digest)
+    ):
+        return "unavailable"
+    try:
+        with _session_lock(session), session.store.db(timeout=0.05) as db:
+            db.execute("BEGIN IMMEDIATE")
+            state = _session_state(session, db, scope)
+            if state is None or not state["normal"]:
+                return "unavailable"
+            row = db.execute(
+                "SELECT * FROM studio_reminders WHERE action_id=? AND account_id=? AND epoch=? AND action_digest=?",
+                (action_id, session.account_id, session.epoch, digest),
+            ).fetchone()
+            if row is None or _payload(db, row) is None:
+                return "unavailable"
+            if row["state"] == target:
+                return target
+            now = session.store.clock()
+            if row["state"] in {"scheduled", "due"} and now >= row["notify_until"]:
+                _transition(db, row, "expired", now)
+                return "expired"
+            if target == "acknowledged" and (row["state"] != "due" or now < row["due_at"]):
+                return "unavailable"
+            if target == "cancelled" and row["state"] not in {"scheduled", "due"}:
+                return "unavailable"
+            return target if _transition(db, row, target, now) else "unavailable"
+    except (sqlite3.Error, ProviderError, OSError, ValueError, TimeoutError):
+        return "unavailable"
+
+
+def acknowledge(session, scope, action_id, digest):
+    """Mark an exact due notification read, without external effects."""
+    return _settle(session, scope, action_id, digest, "acknowledged")
+
+
+def cancel(session, scope, action_id, digest):
+    """Explicitly stop this local reminder; never change any external task."""
+    return _settle(session, scope, action_id, digest, "cancelled")
+
+
+# An exact, local-journal query contract, not a general conversational intent
+# table. Mixed requests and quoted recipient-facing text are not commands.
+_REMINDER_FILTER = r"due|upcoming|scheduled|pending|active|saved|all|past|expired|missed"
+_REMINDER_QUERIES = (
+    re.compile(
+        rf"(?:list|show|read)(?: me)?(?: my| the| any)?(?: (?P<filter>{_REMINDER_FILTER}))? (?:local )?reminders?"
+    ),
+    re.compile(
+        rf"(?:what|which) (?:local )?reminders? (?:do i have|did i (?:save|set)|are (?P<filter>{_REMINDER_FILTER}))"
+    ),
+    re.compile(
+        rf"(?:do i have|have i got|have i set)(?: any)?(?: (?P<filter>{_REMINDER_FILTER}))? (?:local )?reminders?"
+    ),
+    re.compile(rf"any (?P<filter>{_REMINDER_FILTER}) (?:local )?reminders?"),
+    re.compile(r"what(?:'s| is) on my (?:local )?reminder list"),
+)
+_NEXT_REMINDER = re.compile(r"(?:when|what) (?:is|'s) my next (?:local )?reminder")
+_CANCEL_REMINDER = re.compile(
+    r"(?:cancel|delete|remove|dismiss|mark read) (?:my |the |this |that |all )?(?:next |last |due |local )?reminders?(?: (?:for|about|called|with|on|at|to) .+)?"
+)
+_READ_REMINDER_CONTROL = re.compile(
+    r"mark (?:my |the |this |that )?(?:next |last |due |local )?reminders? (?:as )?read"
+)
+
+
+def reminder_request(text):
+    """Recognize only explicit local reminders list, status or UI controls."""
+    if type(text) is not str or not 1 <= len(text) <= 2000:
+        return None
+    wording = " ".join(unquoted_instructions(text).casefold().replace("’", "'").split()).strip(" .!?")
+    wording = re.sub(r"^(?:vance[, :]+)?(?:please )?(?:(?:can|could|would) you (?:please )?)?", "", wording)
+    wording = re.sub(r"(?:,? please)$", "", wording).strip(" .!?")
+    if (
+        _NEXT_REMINDER.fullmatch(wording)
+        or wording == "what's my next reminder"
+        or wording == "when's my next reminder"
+    ):
+        return "next"
+    if _CANCEL_REMINDER.fullmatch(wording) or _READ_REMINDER_CONTROL.fullmatch(wording):
+        return "manage"
+    for pattern in _REMINDER_QUERIES:
+        match = pattern.fullmatch(wording)
+        if match:
+            selected = match.groupdict().get("filter")
+            if selected in {"due"}:
+                return "due"
+            if selected in {"upcoming", "scheduled"}:
+                return "upcoming"
+            if selected in {"expired", "missed"}:
+                return "expired"
+            if selected == "past":
+                return "past"
+            if selected in {"saved", "all"}:
+                return "history"
+            return "active"
+    return None
+
+
+_UNAVAILABLE = {
+    "butler": "I'm unable to access your local reminders in this session.",
+    "robotic": "Local reminders are unavailable in this session.",
+    "friend": "I can't access your local reminders in this session.",
+}
+_MANAGE = {
+    "butler": "To change a reminder, please open Reminders, select Manage, and use the control beside the exact item. I have not changed anything.",
+    "robotic": "Open Reminders, then Manage. Select the exact item to mark read or cancel. No change made.",
+    "friend": "Open Reminders and choose Manage. You can mark the exact reminder read or cancel it there. I haven't changed anything.",
+}
+
+
+def _spoken_date(value, zone):
+    local = datetime.fromtimestamp(value, zone)
+    clock = local.strftime("%I:%M %p %Z").lstrip("0")
+    return f"{local:%A, %B} {local.day}, {local.year} at {clock}"
+
+
+def _status_items(session, db, kind, now):
+    # Bound the active scan to the same capacity as the schedule table. For
+    # history, inspect only the newest 25 exact records; never claim total
+    # counts over older pages that were not inspected.
+    if kind == "expired":
+        rows = db.execute(
+            "SELECT * FROM studio_reminders WHERE account_id=? AND epoch=? AND (state='expired' OR (state IN ('scheduled','due') AND notify_until<=?)) ORDER BY due_at DESC,action_id LIMIT 25",
+            (session.account_id, session.epoch, now),
+        ).fetchall()
+    elif kind == "past":
+        rows = db.execute(
+            "SELECT * FROM studio_reminders WHERE account_id=? AND epoch=? AND due_at<=? ORDER BY due_at DESC,action_id LIMIT 25",
+            (session.account_id, session.epoch, now),
+        ).fetchall()
+    elif kind == "history":
+        rows = db.execute(
+            "SELECT * FROM studio_reminders WHERE account_id=? AND epoch=? ORDER BY due_at DESC,action_id LIMIT 25",
+            (session.account_id, session.epoch),
+        ).fetchall()
+    else:
+        rows = db.execute(
+            "SELECT * FROM studio_reminders WHERE account_id=? AND epoch=? AND state IN ('scheduled','due') "
+            "ORDER BY due_at,action_id LIMIT ?",
+            (session.account_id, session.epoch, MAX_ACTIVE),
+        ).fetchall()
+    items = []
+    for row in rows:
+        text = _payload(db, row)
+        if text is None:
+            continue
+        state = row["state"]
+        if state in {"scheduled", "due"}:
+            # Time can pass while Studio is offline. Reading an ended window
+            # is not a due event, a new journal write, or evidence of delivery.
+            if now >= row["notify_until"]:
+                state = "expired"
+            elif row["due_at"] <= now:
+                state = "due" if row["state"] == "due" else "due-unposted"
+            else:
+                state = "scheduled"
+        include = {
+            "active": state in {"scheduled", "due", "due-unposted"},
+            "due": state in {"due", "due-unposted"},
+            "upcoming": state == "scheduled",
+            "next": state == "scheduled",
+            "expired": state == "expired",
+            "history": True,
+            "past": True,
+        }[kind]
+        if include:
+            items.append((row, text, state))
+    return items
+
+
+def _status_wording(items, kind, profile, zone, allowed):
+    labels = {
+        "active": "active",
+        "due": "due",
+        "upcoming": "upcoming",
+        "next": "upcoming",
+        "expired": "expired",
+        "history": "saved",
+        "past": "past",
+    }
+    count = len(items)
+    if kind == "next":
+        items = items[:1]
+    else:
+        items = items[:3]
+    label = labels[kind]
+    if kind in {"history", "expired", "past"}:
+        # The count is only the bounded recent history scan, not a full total.
+        intro = {
+            "butler": f"I found {count} {label} local reminder{'s' if count != 1 else ''} in recent history.",
+            "robotic": f"Recent {label} local reminders: {count}.",
+            "friend": f"I found {count} {label} reminder{'s' if count != 1 else ''} in your recent local history.",
+        }[profile]
+    elif not count:
+        intro = {
+            "butler": f"You have no {label} local reminders.",
+            "robotic": f"No {label} local reminders.",
+            "friend": f"You don't have any {label} reminders here.",
+        }[profile]
+    elif kind == "next":
+        intro = {
+            "butler": "Your next local reminder is:",
+            "robotic": "Next local reminder:",
+            "friend": "Here's your next reminder:",
+        }[profile]
+    else:
+        intro = {
+            "butler": f"You have {count} {label} local reminder{'s' if count != 1 else ''}.",
+            "robotic": f"{label.capitalize()} local reminders: {count}.",
+            "friend": f"You've got {count} {label} reminder{'s' if count != 1 else ''} here.",
+        }[profile]
+    parts = [intro]
+    descriptions = {
+        "scheduled": "Scheduled",
+        "due": "A due notice is saved; not marked read",
+        "due-unposted": "Due; no notice has been posted yet",
+        "expired": "The local notice window ended",
+        "acknowledged": "Marked read",
+        "cancelled": "Cancelled",
+    }
+    for index, (row, text, state) in enumerate(items, 1):
+        # Keep full short literal reminder content; do not silently truncate a
+        # longer instruction into a potentially different one. The exact
+        # original text remains available in the authenticated Manage view.
+        content = (
+            f'Reminder text: "{text}"'
+            if len(text) <= 140
+            else "A longer reminder text is saved; read the exact text in Manage reminders."
+        )
+        parts.append(
+            f"{index}. {_spoken_date(row['due_at'], zone)}. {content}. {descriptions.get(state, 'Unavailable')}."
+        )
+    if not allowed and any(state in {"due", "due-unposted"} for _, _, state in items):
+        parts.append("Automatic local notices are currently held by your contact settings.")
+    if (kind != "next" and count > len(items)) or kind in {"history", "expired", "past"}:
+        parts.append("Open Reminders, then Manage, for the saved list and exact controls.")
+    return "\n".join(parts)
+
+
+def status_reply(session, scope, text):
+    """Answer an explicit local reminder question from one scoped snapshot.
+
+    ``None`` means this is not a reminder status request. An unavailable or
+    private session receives a generic response without any reminder content.
+    This path never calls tick, marks read, cancels, or dispatches anything.
+    """
+    kind = reminder_request(text)
+    if kind is None:
+        return None
+    profile = "friend"
+    if type(scope) is not int or scope < 0 or session is None:
+        return _UNAVAILABLE[profile]
+    try:
+        with _session_lock(session), session.store.read_db(timeout=0.05) as db:
+            state = _session_state(session, db, scope)
+            if state is None or not state["normal"]:
+                return _UNAVAILABLE[profile]
+            account = db.execute(
+                "SELECT preferences,timezone FROM accounts WHERE id=? AND epoch=? AND enabled=1",
+                (session.account_id, session.epoch),
+            ).fetchone()
+            if account is None:
+                return _UNAVAILABLE[profile]
+            preferences = json.loads(account["preferences"])
+            profile = effective_profile(preferences, "voice")
+            if kind == "manage":
+                return _MANAGE[profile]
+            zone = ZoneInfo(account["timezone"])
+            items = _status_items(session, db, kind, session.store.clock())
+            return _status_wording(items, kind, profile, zone, state["allowed"])
+    except (sqlite3.Error, ProviderError, OSError, ValueError, KeyError, TimeoutError):
+        return _UNAVAILABLE.get(profile, _UNAVAILABLE["friend"])

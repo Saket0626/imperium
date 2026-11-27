@@ -485,11 +485,86 @@ CANVAS_ASSIGNMENTS = OperationContract.from_capability(
 )
 
 
-def default_catalog(*, canvas_enabled=False):
+def default_catalog(*, canvas_enabled=False, workspace_enabled=False, include_workspace=False):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
 
     canvas = (CANVAS_COURSES, CANVAS_ASSIGNMENTS)
     if canvas_enabled is True:
         canvas = tuple(replace(operation, implementation="pilot") for operation in canvas)
-    return IntegrationCatalog((GMAIL, CALENDAR, CANVAS), (*_GOOGLE_OPERATIONS, *canvas))
+    apps: tuple[AppContract, ...] = (GMAIL, CALENDAR, CANVAS)
+    operations: tuple[OperationContract, ...] = (*_GOOGLE_OPERATIONS, *canvas)
+    if workspace_enabled is True or include_workspace is True:
+        from .google_workspace_provider import CAPABILITIES as WORKSPACE_CAPABILITIES
+
+        drive = AppContract("drive", "google-workspace", "Google Drive", ("drive", "google drive"))
+        docs = AppContract("docs", "google-workspace", "Google Docs", ("docs", "google docs"))
+        common = (
+            "account_id",
+            "google_subject",
+            "connection_revision",
+            "account_epoch",
+            "grant_namespace",
+            "untrusted_content",
+            "coverage",
+            "source",
+        )
+        contracts = (
+            (
+                "drive.search",
+                drive,
+                ("search", "find", "list", "name prefix"),
+                (
+                    *common,
+                    "items",
+                    "pages",
+                    "count",
+                    "coverage_complete",
+                    "provider_incomplete_search",
+                    "next_page_available",
+                    "name_prefix",
+                    "content_retrieved",
+                ),
+            ),
+            (
+                "drive.metadata.get",
+                drive,
+                ("metadata", "file details", "file id"),
+                (*common, "file", "response", "content_retrieved"),
+            ),
+            (
+                "docs.read",
+                docs,
+                ("read", "open", "show text", "document id", "doc id"),
+                (
+                    *common,
+                    "document_id",
+                    "title",
+                    "body_text",
+                    "text_truncated",
+                    "whole_document_retrieved",
+                    "suggestions_view",
+                    "response",
+                ),
+            ),
+        )
+        apps = (*apps, drive, docs)
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    app,
+                    WORKSPACE_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify independently admitted Workspace grant and provider identity before/after bounded data read; metadata/text coverage remains explicit and content untrusted.",
+                        name != "drive.search",
+                    ),
+                    aliases,
+                    implementation="pilot" if workspace_enabled is True else "candidate",
+                )
+                for name, app, aliases, fields in contracts
+            ),
+        )
+    return IntegrationCatalog(apps, operations)

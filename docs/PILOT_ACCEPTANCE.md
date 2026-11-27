@@ -30,6 +30,15 @@ second independent fixture-verified provider, not live-connected. The
 November 25 isolated support-thread read returned `google-reconnect-required`;
 new live Google evidence needs owner reconnection. The original Bandwidth
 uncertain SMS and later 403 remain unchanged. All live gates stay open.
+The [offline owner/reminders/Workspace/transcript follow-up](local-voice-lab.md#owner-offline-launch-local-reminders-independent-workspace-and-better-transcript-review)
+passes an actual authenticated owner offline metadata handshake, local
+schedule creation/due notification without a fresh chat turn, quiet/private
+suppression, read/cancel/rejoin across actual browser sessions, independent
+Workspace exact-read fixtures, and an opt-in actual second-recognizer
+correction before Qwen/Pocket. It requires no external provider or carrier.
+This is a bounded local session, not unattended 24/7 delivery or a heard
+owner conversation. Fresh Google consent, live SMS/native phone, live Hume
+and participant/analog acceptance remain open.
 [Google connector evidence](google-live-evidence.md),
 [native messaging](messaging-channels.md),
 [single-chat Mac preflight](messaging-channels.md#check-one-private-mac-imessage-route-before-enabling-a-relay),

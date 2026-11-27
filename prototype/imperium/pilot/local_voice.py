@@ -27,6 +27,8 @@ from urllib.parse import parse_qs, urlsplit
 from typing import Any
 
 from .audio import TurnBinding
+from .asr_capture_review import CaptureReviewScope, CaptureShadowCoordinator, TRANSCRIPT_SHADOW_PROTOCOL
+from .asr_final_review import FinalRecognitionReviewer
 from . import contacts
 from .contracts import ProviderError
 from .engine import Pilot
@@ -191,6 +193,7 @@ class LocalVoiceSession:
         self.request_id = None
         self.listening_context: int | None = None
         self.local_review_enabled = False
+        self.local_reminders_enabled = False
         self.pilot.sync_google_disconnect(account_id)
         self.pilot.sync_canvas_connection(account_id)
         account = self.store.account(account_id)
@@ -544,6 +547,7 @@ class LocalVoiceSession:
                     status_intake=intake[1] if intake and intake[0] == event_id else None,
                     background_recheck=background_recheck,
                     **({"local_review": True} if self.local_review_enabled else {}),
+                    **({"local_session": self} if self.local_reminders_enabled else {}),
                 )
             with self.lock:
                 if not self.current(generation):
@@ -565,7 +569,7 @@ class LocalVoiceSession:
                     if not _sqlite_busy(error):
                         raise
                     raise ProviderError("voice-journal-busy", retryable=True) from None
-                self.reply_uses_journal = "work_status" in timings
+                self.reply_uses_journal = "work_status" in timings or "local_reminder_status" in timings
                 communication = validate_communication(
                     self.store.account(self.account_id)["preferences"].get("communication", {})
                 )
@@ -1007,6 +1011,7 @@ class BrowserVoiceLab:
         activity_factory=None,
         speech_renderer=None,
         local_reviews=False,
+        transcript_shadow_decoder=None,
     ):
         self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
         self.model, self.clock = model, clock
@@ -1034,12 +1039,31 @@ class BrowserVoiceLab:
         self.activity_stats = None
         self.endpoint_stats = None
         self.speech_renderer = speech_renderer
+        if transcript_shadow_decoder is not None and (
+            model is None or not callable(transcript_shadow_decoder)
+        ):
+            raise ValueError("invalid-transcript-shadow-decoder")
+        self.transcript_shadow_decoder = transcript_shadow_decoder
         # A separately configured owner connector is required; do not turn the
         # ordinary private/no-provider voice harness into a provider worker.
-        self.local_reviews = bool(
+        self.external_reviews = bool(
             local_reviews
-            and (pilot.connector is not None or getattr(pilot, "canvas_connector", None) is not None)
+            and (
+                pilot.connector is not None
+                or getattr(pilot, "canvas_connector", None) is not None
+                or getattr(pilot, "workspace_connector", None) is not None
+            )
         )
+        self.local_reminders = bool(
+            local_reviews
+            and getattr(pilot, "local_reminders_enabled", False) is True
+            and pilot.store.account(account_id)["sms_provider"] != "local"
+        )
+        self.local_reviews = self.external_reviews or self.local_reminders
+        if self.local_reminders:
+            from . import studio_reminders
+
+            studio_reminders.initialize(pilot.store)
         self.local_review_worker = None
         self.speech_key = secrets.token_urlsafe(32) if speech_renderer is not None else None
         self.speech_slot = threading.Lock()
@@ -1317,12 +1341,16 @@ class BrowserVoiceLab:
         send_lock = threading.Lock()
         work_lock = threading.Lock()
         pending_text = None
+        last_context_scope = None
         worker_busy = False
         local_work_busy = False
         handler_done = False
         recognizer: Any = None
         analysis: Any = None
         reviewed_capture: _TranscriptReview | None = None
+        shadow: CaptureShadowCoordinator | None = None
+        shadow_scope: CaptureReviewScope | None = None
+        shadow_finished_at: float | None = None
         media: Any = None
         captures: set[str] = set()
         listening, auto = False, False
@@ -1348,6 +1376,60 @@ class BrowserVoiceLab:
         priority_id = saved_priority = cleared_priority = retired_priority = None
         priority_watch = None
         stop_priority_watch = threading.Event()
+
+        def retire_shadow(scope=None):
+            nonlocal shadow_scope, shadow_finished_at
+            if scope is not None and shadow_scope != scope:
+                return
+            if shadow is not None:
+                shadow.retire(scope)
+            shadow_scope = None
+            shadow_finished_at = None
+
+        def shadow_current(scope):
+            if (
+                session is None
+                or shadow_scope != scope
+                or reviewed_capture is None
+                or reviewed_capture.capture != scope.capture
+                or reviewed_capture.binding != scope.binding
+                or reviewed_capture.context != scope.context_generation
+                or scope.binding.session != session.id
+                or scope.epoch != session.epoch
+                or scope.generation != session.generation
+                or priority_id != cleared_priority
+            ):
+                return False
+            try:
+                context, muted, shared = voice_capture_policy(session.store, session.account_id)
+                return (
+                    context == scope.context_generation
+                    and not (muted or shared)
+                    and not session.listening_only(context)
+                    and session.current(scope.generation)
+                )
+            except (sqlite3.Error, ProviderError):
+                return False
+
+        def poll_shadow():
+            if shadow is None or shadow_scope is None or reviewed_capture is None:
+                return
+            scope, primary = shadow_scope, reviewed_capture.text
+            result = shadow.poll(scope, primary, current=shadow_current)
+            if result is not None and shadow_current(scope):
+                # Only the host thread speaks to the authenticated browser.
+                # The primary review and transcript stay unchanged.
+                send(
+                    {
+                        "type": "transcript-shadow",
+                        "capture": scope.capture,
+                        "generation": scope.generation,
+                        "primary": primary,
+                        "alternate": result.alternate,
+                        "comparison": result.comparison,
+                        "elapsed_ms": result.elapsed_ms,
+                    }
+                )
 
         def recognition_closed():
             with work_lock:
@@ -1396,11 +1478,15 @@ class BrowserVoiceLab:
             return snapshot
 
         def publish_context_changed(voice_session: LocalVoiceSession, **extra):
+            nonlocal last_context_scope
+            retire_shadow()
+            current_company = company_view(voice_session.store, self.account_id)
+            last_context_scope = current_company.get("scope")
             send(
                 {
                     "type": "context-changed",
                     "generation": voice_session.generation,
-                    "company": company_view(voice_session.store, self.account_id),
+                    "company": current_company,
                     **extra,
                 }
             )
@@ -1666,7 +1752,10 @@ class BrowserVoiceLab:
             if session is None:
                 return
             for frame in frames:
-                recognizer.offer(media.capture, frame)
+                admitted = recognizer.offer(media.capture, frame)
+                if shadow is not None and shadow_scope is not None:
+                    if not admitted or not shadow.offer(shadow_scope, frame):
+                        retire_shadow()
                 if activity is not None and media is not None and activity.binding == media.binding:
                     activity.offer(frame)
                     poll_activity()
@@ -1796,6 +1885,11 @@ class BrowserVoiceLab:
                                     "timing": result.timing,
                                 }
                             )
+                            if shadow is not None and shadow_scope is not None:
+                                if text and not auto and shadow_finished_at is not None:
+                                    shadow.finish(shadow_scope, text, completed_at=shadow_finished_at)
+                                else:
+                                    retire_shadow()
                             intake, capture_finish_intake = capture_finish_intake, None
                             finishing_capture = None
                             if text and auto:
@@ -1810,6 +1904,7 @@ class BrowserVoiceLab:
         def abandon():
             nonlocal media, listening, reviewed_capture, fragments, watch, confirmed_capture, endpoint
             nonlocal finishing_capture, capture_finish_intake, capture_context
+            retire_shadow()
             if media:
                 media.stop()
                 self.capture_stats = media.snapshot()
@@ -2043,6 +2138,7 @@ class BrowserVoiceLab:
                     "company_status_protocol",
                     "crew_heartbeat_protocol",
                     "studio_protocol",
+                    "transcript_shadow_protocol",
                 }
                 or auth.get("playback_protocol", PLAYBACK_PROTOCOL) != PLAYBACK_PROTOCOL
                 or auth.get("work_progress_protocol", WORK_PROGRESS_PROTOCOL) != WORK_PROGRESS_PROTOCOL
@@ -2051,6 +2147,8 @@ class BrowserVoiceLab:
                 or auth.get("company_status_protocol", COMPANY_STATUS_PROTOCOL) != COMPANY_STATUS_PROTOCOL
                 or auth.get("crew_heartbeat_protocol", CREW_HEARTBEAT_PROTOCOL) != CREW_HEARTBEAT_PROTOCOL
                 or auth.get("studio_protocol", STUDIO_PROTOCOL) != STUDIO_PROTOCOL
+                or auth.get("transcript_shadow_protocol", TRANSCRIPT_SHADOW_PROTOCOL)
+                != TRANSCRIPT_SHADOW_PROTOCOL
                 or type(auth["token"]) is not str
                 or not secrets.compare_digest(auth["token"], self.token)
                 or self.clock() >= self.expires
@@ -2092,6 +2190,35 @@ class BrowserVoiceLab:
                 browser_live=lambda: connection.state is State.OPEN,
             )
             session.local_review_enabled = bool(studio and self.local_reviews and not session.crew_profile)
+            session.local_reminders_enabled = bool(
+                studio and self.local_reminders and not session.crew_profile
+            )
+            external_execution = bool(session.local_review_enabled and self.external_reviews)
+            from . import studio_reminders
+
+            next_reminder_poll = self.clock()
+            last_reminder_projection = None
+
+            def poll_reminders(force=False):
+                nonlocal next_reminder_poll, last_reminder_projection
+                if not session.local_reminders_enabled or (not force and self.clock() < next_reminder_poll):
+                    return
+                next_reminder_poll = self.clock() + 1
+                studio_reminders.tick(session)
+                projection = studio_reminders.projection(session) or {"scope": None, "notifications": None}
+                if (
+                    type(projection["scope"]) is int
+                    and projection["scope"] != last_context_scope
+                    and session.event_id is None
+                    and pending_text is None
+                ):
+                    # An idle session has no active turn from which to infer
+                    # the scope change; retire its old private presentation.
+                    publish_context_changed(session)
+                if force or projection != last_reminder_projection:
+                    last_reminder_projection = projection
+                    send({"type": "studio-reminders", **projection})
+
             owns_session = True
             activity = self.activity
             self.cleanup_stats = {}
@@ -2111,6 +2238,11 @@ class BrowserVoiceLab:
                     OfflineRecognizer(self.model), clock=lambda: self.clock(), on_closed=recognition_closed
                 )
                 self.recognition = recognizer
+            if self.transcript_shadow_decoder is not None and "transcript_shadow_protocol" in auth:
+                shadow = CaptureShadowCoordinator(
+                    FinalRecognitionReviewer(self.transcript_shadow_decoder, clock=self.clock),
+                    clock=self.clock,
+                )
             readiness = recognizer.readiness() if recognizer else {"state": "unavailable", "elapsed_ms": None}
             recognition_state = readiness["state"]
             if session.crew_profile:
@@ -2120,18 +2252,21 @@ class BrowserVoiceLab:
                 priority_id = read_request(signal_path) or saved_priority
                 cleared_priority = retired_priority = saved_priority
             company = company_view(self.pilot.store, self.account_id)
+            last_context_scope = company.get("scope")
             availability = company_availability(company) if company_status else None
             heartbeat = session.crew_profile and "crew_heartbeat_protocol" in auth
             next_availability_poll = self.clock() + 1
             next_status_poll = self.clock()
             next_playback_recovery = self.clock()
-            idle_poll = 0.05 if session.crew_profile else (0.1 if self.activity_factory else 1)
+            idle_poll = 0.05 if session.crew_profile else (0.1 if self.activity_factory or shadow else 1)
+            studio_ready = studio_snapshot(session, external_execution=external_execution) if studio else None
             send(
                 {
                     "type": "ready",
                     "asr": readiness["state"] == "ready",
                     "recognition": readiness,
                     "capture_protocol": PROTOCOL,
+                    **({"transcript_shadow_protocol": TRANSCRIPT_SHADOW_PROTOCOL} if shadow else {}),
                     "interruption_protocol": INTERRUPTION_VERSION,
                     "endpoint_protocol": ENDPOINT_VERSION,
                     "playback_protocol": PLAYBACK_PROTOCOL,
@@ -2157,21 +2292,21 @@ class BrowserVoiceLab:
                     ),
                     **(
                         {
-                            "studio": studio_snapshot(
-                                session, external_execution=session.local_review_enabled
-                            ),
+                            "studio": studio_ready,
                             "local_review": session.local_review_enabled,
+                            "local_reminders": session.local_reminders_enabled,
                         }
                         if studio
                         else {}
                     ),
-                    "external_execution": session.local_review_enabled,
+                    "external_execution": bool(studio_ready and studio_ready["external_execution"]),
                     "voice": validate_communication(
                         self.pilot.store.account(self.account_id)["preferences"].get("communication", {})
                     )["voice"],
                     "expires_in": max(0, self.expires - self.clock()),
                 }
             )
+            poll_reminders(force=True)
             if session.crew_profile:
                 priority_watch = threading.Thread(
                     target=watch_priority,
@@ -2279,12 +2414,14 @@ class BrowserVoiceLab:
                     if snapshot != availability:
                         availability = snapshot
                         send({"type": "company-availability", **snapshot})
+                poll_reminders()
                 if message is None:
                     now = self.clock()
                     if now >= next_playback_recovery:
                         session.retry_stopped_playback()
                         next_playback_recovery = now + PLAYBACK_RECOVERY_SECONDS
                     poll_activity()
+                    poll_shadow()
                     continue
                 if priority_id != cleared_priority:
                     # The browser sends this only after applying the matching
@@ -2311,15 +2448,77 @@ class BrowserVoiceLab:
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
-                if kind == "studio-state" and studio and set(value) == {"type"}:
+                if (
+                    kind == "transcript-review-dismiss"
+                    and shadow is not None
+                    and set(value) == {"type", "capture", "generation"}
+                ):
+                    if (
+                        shadow_scope is not None
+                        and value["capture"] == shadow_scope.capture
+                        and type(value["generation"]) is int
+                        and value["generation"] == shadow_scope.generation
+                    ):
+                        retire_shadow(shadow_scope)
+                elif kind == "studio-state" and studio and set(value) == {"type"}:
                     send(
                         {
                             "type": "studio-state",
-                            "studio": studio_snapshot(
-                                session, external_execution=session.local_review_enabled
-                            ),
+                            "studio": studio_snapshot(session, external_execution=external_execution),
                         }
                     )
+                    # A manual refresh may also settle missed/expired local
+                    # reminders; there is no external worker or contact.
+                    poll_reminders(force=True)
+                elif kind == "studio-reminder-list" and studio and session.local_reminders_enabled:
+                    scope, offset = value.get("scope"), value.get("offset")
+                    if (
+                        set(value) != {"type", "scope", "offset"}
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(offset) is not int
+                        or not 0 <= offset <= 10000
+                    ):
+                        continue
+                    studio_reminders.tick(session)
+                    send(
+                        {
+                            "type": kind,
+                            "scope": scope,
+                            "offset": offset,
+                            "reminders": studio_reminders.read(session, scope, offset=offset),
+                        }
+                    )
+                elif (
+                    kind in {"studio-reminder-ack", "studio-reminder-cancel"}
+                    and studio
+                    and session.local_reminders_enabled
+                ):
+                    scope, action_id, digest = value.get("scope"), value.get("action_id"), value.get("digest")
+                    if (
+                        set(value) != {"type", "scope", "action_id", "digest"}
+                        or type(scope) is not int
+                        or scope < 0
+                        or not isinstance(action_id, str)
+                        or not re.fullmatch(r"[a-f0-9]{32}", action_id)
+                        or not isinstance(digest, str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                    ):
+                        continue
+                    operation = "ack" if kind == "studio-reminder-ack" else "cancel"
+                    settle = studio_reminders.acknowledge if operation == "ack" else studio_reminders.cancel
+                    result = settle(session, scope, action_id, digest)
+                    send(
+                        {
+                            "type": "studio-reminder-result",
+                            "scope": scope,
+                            "action_id": action_id,
+                            "digest": digest,
+                            "operation": operation,
+                            "status": result,
+                        }
+                    )
+                    poll_reminders(force=True)
                 elif kind == "studio-action-detail" and studio and session.local_review_enabled:
                     from . import studio_activity
 
@@ -2567,6 +2766,7 @@ class BrowserVoiceLab:
                         if reviewed_capture and ("review" in value or exact_review)
                         else None
                     )
+                    retire_shadow()
                     reviewed_capture = None
                     if media:
                         media.stop()
@@ -2764,6 +2964,20 @@ class BrowserVoiceLab:
                     if self.analysis_fixture:
                         send({"type": "capture", "capture": binding.turn, "analysis": analysis.snapshot()})
                     listening, auto = True, value["auto"] and not review_required
+                    # Dry-crew/shared, watch, listen-only and automatic
+                    # submission never retain alternate-review PCM.
+                    if (
+                        shadow is not None
+                        and not auto
+                        and watch is None
+                        and not review_required
+                        and not session.listening_only(capture_context)
+                    ):
+                        candidate = CaptureReviewScope(
+                            binding, capture, session.generation, capture_context, session.epoch
+                        )
+                        if shadow.begin(candidate):
+                            shadow_scope = candidate
                     if self.activity_factory:
                         if activity is None or activity.done.is_set():
                             activity = SpeechActivity(
@@ -2851,6 +3065,8 @@ class BrowserVoiceLab:
                                 self.pilot.store.intake_context(session.account_id),
                             )
                             feed_frames(media.finish(value["capture"]), communication)
+                            if shadow_scope is not None:
+                                shadow_finished_at = self.clock()
                             endpoint.cancel_pending()
                             finishing_capture = media.capture
                             recognizer.finish(media.capture)
@@ -2883,6 +3099,8 @@ class BrowserVoiceLab:
                 cleanup("session", session.close)
                 self.cleanup_stats["session_persisted"] = session.close_persisted
                 self.cleanup_stats["generation_journal"] = session.generation_cleanup
+            if shadow is not None:
+                cleanup("transcript_shadow", shadow.close)
             if media:
                 cleanup("media", media.stop)
                 cleanup("capture_stats", lambda: setattr(self, "capture_stats", media.snapshot()))
@@ -2930,6 +3148,11 @@ def main(argv=None):
     )
     parser.add_argument("--asr-model", type=Path)
     parser.add_argument(
+        "--final-review-model",
+        type=Path,
+        help="Explicit pinned local English Whisper alternate for manual private transcript review only",
+    )
+    parser.add_argument(
         "--activity-model",
         type=Path,
         help="Pinned local speech-timing graph; shadow only, no playback control",
@@ -2958,6 +3181,8 @@ def main(argv=None):
         parser.error("Local speech port must be above 1023")
     if args.no_model and args.model_readiness_state is not None:
         parser.error("Model readiness state requires an inference endpoint")
+    if args.final_review_model is not None and args.asr_model is None:
+        parser.error("Alternate transcript review requires the primary local ASR model")
     from .config import read_config
     from .google import CAPABILITIES
     from websockets.sync.server import serve
@@ -3000,10 +3225,12 @@ def main(argv=None):
         from . import studio_activity
 
         try:
-            pilot = build_owner_pilot(config, store, reasoner, args.account, daily_model_calls=daily_calls)
+            pilot = build_owner_pilot(
+                config, store, reasoner, args.account, daily_model_calls=daily_calls, allow_local_only=True
+            )
         except (ValueError, ProviderError, OSError):
             parser.error(
-                "Explicit owner review requires an enabled/provisioned owner and saved protected provider authorization"
+                "Explicit owner review requires an enabled/provisioned owner and valid local configuration"
             )
         # Journal recovery only: it never submits, retries, or contacts a provider.
         with suppress(sqlite3.Error, ProviderError, OSError):
@@ -3023,6 +3250,14 @@ def main(argv=None):
 
         SetLogLevel(-1)
         model = Model(str(args.asr_model.resolve()))
+    transcript_shadow_decoder = None
+    if args.final_review_model is not None:
+        from .asr_final_review import LocalAsrReviewError, PinnedWhisperFinal
+
+        try:
+            transcript_shadow_decoder = PinnedWhisperFinal(args.final_review_model).transcribe
+        except LocalAsrReviewError:
+            parser.error("Pinned local alternate recognizer unavailable; omit final review to use Vosk only")
     activity_model = SileroActivity(args.activity_model) if args.activity_model else None
     lab = BrowserVoiceLab(
         pilot,
@@ -3034,6 +3269,7 @@ def main(argv=None):
         activity_factory=activity_model.stream if activity_model else None,
         speech_renderer=PocketSpeech(args.local_speech_port) if args.local_speech_port else None,
         local_reviews=args.owner_local_review,
+        transcript_shadow_decoder=transcript_shadow_decoder,
     )
     logger = logging.getLogger("vance.voice-lab.silent")
     logger.addHandler(logging.NullHandler())

@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Latest owner local Studio: explicit offline owner profile loads no provider
+  secrets. Local exact reminder journal is not generic carrier scheduling;
+  validated owner date/time, quiet/private, due/rejoin/ack/cancel visual-only.
+  Workspace separate protected read grant now shares scoped review/receipt;
+  no live consent, and independent external simultaneous admission migration
+  remains needed. Optional local Whisper final suggestion never changes or
+  submits the Vosk transcript automatically; no hearing/clinical claim. Existing
+  Google reconnect must be same verified identity and explicit PKCE consent,
+  original Bandwidth uncertain send/403 preserved. No external worker/spend.
+  See newest PROJECT_STATE and linked evidence, keep meaningful batches going.
+
 - Current next batch: authorized exact speech streams on the shared Studio
   media-only socket with bounded PCM, terminal validation and complete-range
   acknowledgment; physical hearing remains unverified. Keep CPU default,

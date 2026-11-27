@@ -496,3 +496,70 @@ No raw PCM is written.
 The next experiment needs to grade a reversible playback handoff against
 more echo, homophones and natural speakers. The 300 ms goal, actual
 speaker timing and live handset delivery remain open. Owner disabled, $0.
+## November 25 matched final-recognition replay
+
+The previous actual Studio France recording was incorrectly recognized as
+"friend(s)" by Vosk. A reproducible matched local corpus used 33 synthetic
+source recordings (SAPI voices, existing local neural samples, the original
+France waveform, silence, names, times, hesitations and interruption/echo
+cases), four mic/8 kHz phone/noise variants and two repeats: **1,056 actual
+recognitions** across four already-installed engines (264 per engine).
+These are synthetic recordings, not real owner audio, diverse human accent
+acceptance or actual carrier delivery.
+
+| Engine | Correct critical fields / 264 | Exact transcripts | WER |
+| --- | ---: | ---: | ---: |
+| Vosk baseline | 172 | 127 | 16.7% |
+| Whisper Tiny English, final-only | 208 | 128 | 17.4% |
+| Zipformer chunk 16 | 174 | 138 | 16.5% |
+| Zipformer 20M | 86 | — | — |
+
+Whisper recovered the existing France waveform, including noisy phone
+variant, and had 44/66 correct critical phone-noise cases vs Vosk 26/66.
+Overall exact text and WER were not uniformly better (20 Vosk-only
+correct, 56 Whisper-only, 36 both wrong; names failed all 16 tests for
+all engines). Whole disagreement caught 90/92 Vosk critical errors, with
+62 benign disagreements where both were critical-correct; weak-confidence
+Vosk caught 80/92. Corrected scoring handles attached `8am`/`2.30pm` as
+conventional time notation; original faulty grade preserved and regraded
+the same 1,056 raw transcripts without re-running inference. Vosk actual
+gate 150/152 (two noisy echo false stops); chunk 16 152/152 here, but slower
+source median and prior failures. Vosk remains the live recognition and
+interrupt authority; no automatic substitution by Whisper.
+
+`--asr-final-review` is an opt-in local final-only candidate. It stores
+bounded contiguous PCM in RAM, runs one pinned Whisper decoder only after
+manual final Vosk capture, binds exact session/capture/generation/context/
+epoch/primary text, and presents an alternate only while that exact review
+remains open. Edit, submit, interruption, private/mute, expiry, reconnect
+or revocation drops the alternate, with no durable raw audio or scores.
+It cannot choose a recipient, approve/run work or control end-of-turn.
+
+Actual isolated Vulkan Studio + Chrome + Vosk + Whisper + Pocket: the
+original synthetic France question yielded Vosk `what did the capital of
+friends` 172 ms after Finish; Whisper `What is the capital of France?`
+was visible 1,234 ms after Finish. Composer remained unchanged and thread
+empty. Explicit Use copied only, still no submit; explicit Send passed
+only the corrected text to actual Qwen (Paris, model 8.156 s) and streamed
+Pocket speech. The isolated DB contained only the corrected user text,
+no unsubmitted original, no tasks or non-model usage. All child processes,
+ports and one-time URL closed. Startup 94 s for this run, not a general
+latency measurement. Actual browser synthetic capture and muted render,
+not acoustic listening or owner consent evidence. $0.
+
+Reproduce with existing pinned local assets:
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests;ops;.vance/zipformer-lab/deps'
+& .vance/activity-env/Scripts/python.exe ops/benchmark_asr_quality.py --output .vance/asr-quality-replay --repeat 2
+$env:VANCE_ASR_NATIVE_FIXTURE='1'
+& .vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_asr_final_review test_pilot_asr_capture_review
+Remove-Item Env:VANCE_ASR_NATIVE_FIXTURE
+& .vance/activity-env/Scripts/python.exe ops/run_shared_voice_studio.py --device vulkan --asr-final-review --context-size 4096 --minutes 30
+```
+
+Private evidence `.vance/asr-quality-matched-1/report.json` (prior
+grading), `.vance/asr-quality-matched-1-regraded/report.json` (corrected),
+`.vance/studio-shadow-browser-1/report.json`, `journal.json` and screenshots,
+`.vance/studio-shadow-live-1.json`. Do not confuse word/field results with
+physical listening, speaker identity or clinical/emotional assessment.

@@ -231,6 +231,181 @@ class StudioLauncherTests(unittest.TestCase):
             with self.assertRaisesRegex(studio.StudioError, "invalid-canvas-key-reference"):
                 studio.owner_review_settings(args, state, inherited=source)
 
+    def test_workspace_owner_review_forwards_only_enabled_profile_and_independent_key(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            config = root / "owner.json"
+            state = root / "state"
+            google_key = "VANCE_GOOGLE_ENCRYPTION_KEY"
+            canvas_key = "VANCE_CANVAS_ENCRYPTION_KEY"
+            for key in ("VANCE_WORKSPACE_ENCRYPTION_KEY", "VANCE_WORKSPACE_KEY"):
+                profile = {
+                    "enabled": True,
+                    "operations": ["drive.search", "docs.read"],
+                    "encryption_key_env": key,
+                }
+                config.write_text(
+                    json.dumps(
+                        {
+                            "version": 1,
+                            "state_directory": "state",
+                            "google": {"encryption_key_env": google_key},
+                            "canvas": {
+                                "enabled": True,
+                                "operations": ["canvas.courses.list"],
+                                "encryption_key_env": canvas_key,
+                            },
+                            "google_workspace": profile | {"other_private_field": "omit"},
+                            "hume": {"api_key_env": "HUME_KEY"},
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                args = studio.parser().parse_args(
+                    ["--owner-config", str(config), "--owner-account", "owner", "--owner-local-review"]
+                )
+                source = {
+                    key: "workspace-fixture",
+                    google_key: "google-fixture",
+                    canvas_key: "canvas-fixture",
+                    "HUME_KEY": "unrelated",
+                }
+                settings, environment = studio.owner_review_settings(args, state, inherited=source)
+                self.assertEqual(settings["google_workspace"], profile)
+                self.assertEqual(
+                    environment,
+                    {key: "workspace-fixture", google_key: "google-fixture", canvas_key: "canvas-fixture"},
+                )
+                self.assertNotIn(key, studio.isolated_environment(inherited=source))
+                self.assertNotIn("HUME_KEY", environment)
+                with self.assertRaisesRegex(studio.StudioError, "workspace-key-unavailable"):
+                    studio.owner_review_settings(
+                        args, state, inherited={google_key: "google", canvas_key: "canvas"}
+                    )
+                offline = studio.parser().parse_args(
+                    [
+                        "--owner-config",
+                        str(config),
+                        "--owner-account",
+                        "owner",
+                        "--owner-local-review",
+                        "--owner-offline",
+                    ]
+                )
+                self.assertEqual(studio.owner_review_settings(offline, state, inherited={}), ({}, {}))
+            profile["encryption_key_env"] = "HUME_KEY"
+            config.write_text(
+                json.dumps({"version": 1, "state_directory": "state", "google_workspace": profile}),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(studio.StudioError, "invalid-workspace-key-reference"):
+                studio.owner_review_settings(args, state, inherited={"HUME_KEY": "not-an-encryption-key"})
+
+    def test_final_asr_review_is_opt_in_and_only_changes_voice_child_path(self):
+        base = studio.isolated_environment("owned-model-key", inherited={"Path": "fixture"})
+        default = studio.parser().parse_args([])
+        self.assertFalse(default.asr_final_review)
+        self.assertEqual(studio.voice_child_environment(default, base, {}), base)
+        selected = studio.parser().parse_args(["--asr-final-review"])
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            model = root / "whisper"
+            deps = root / "deps"
+            model.mkdir()
+            deps.mkdir()
+            with patch.multiple(studio, WHISPER_FINAL=model, SHERPA_REVIEW_DEPS=deps):
+                voice = studio.voice_child_environment(selected, base, {"VANCE_WORKSPACE_KEY": "fixture"})
+                self.assertEqual(voice["PYTHONPATH"], studio.os.pathsep.join((str(studio.SOURCE), str(deps))))
+                self.assertEqual(voice["VANCE_WORKSPACE_KEY"], "fixture")
+                self.assertEqual(base["PYTHONPATH"], str(studio.SOURCE))
+                self.assertNotIn("VANCE_WORKSPACE_KEY", base)
+
+    def test_reconnect_is_explicit_owner_setup_not_model_or_default_launch(self):
+        with TemporaryDirectory() as raw, ExitStack() as guards:
+            root = Path(raw).resolve()
+            state = root / "state"
+            config = root / "owner.json"
+            config.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "state_directory": "state",
+                        "google": {"encryption_key_env": "VANCE_GOOGLE_ENCRYPTION_KEY"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            review = {"google": {"encryption_key_env": "VANCE_GOOGLE_ENCRYPTION_KEY"}}
+            regular = studio.parser().parse_args(
+                ["--owner-config", str(config), "--owner-account", "owner", "--owner-local-review"]
+            )
+            with patch(
+                "imperium.pilot.studio_google_setup.reconnect_existing",
+                return_value={"connected": True, "same_identity": True, "provider_read_verified": False},
+            ) as consent:
+                report = {}
+                studio.prepare_owner_reconnect(regular, state, "owner", review, report)
+                consent.assert_not_called()
+                with self.assertRaisesRegex(studio.StudioError, "explicit-owner-review"):
+                    studio.profile_state(studio.parser().parse_args(["--reconnect-google"]), root, guards)
+                reconnect = studio.parser().parse_args(
+                    [
+                        "--owner-config",
+                        str(config),
+                        "--owner-account",
+                        "owner",
+                        "--owner-local-review",
+                        "--reconnect-google",
+                        "--open-browser",
+                    ]
+                )
+                with self.assertRaisesRegex(studio.StudioError, "explicit-owner-review"):
+                    studio.prepare_owner_reconnect(reconnect, state, "owner", {}, report)
+                consent.assert_not_called()
+                studio.prepare_owner_reconnect(reconnect, state, "owner", review, report)
+                self.assertEqual(consent.call_args.args[2], "owner")
+                self.assertTrue(report["google_reconnected"])
+                self.assertFalse(report["google_provider_read_verified"])
+                consent.return_value = {
+                    "connected": True,
+                    "same_identity": False,
+                    "provider_read_verified": False,
+                }
+                with self.assertRaisesRegex(studio.StudioError, "reconnect-unverified"):
+                    studio.prepare_owner_reconnect(reconnect, state, "owner", review, {})
+
+    def test_offline_owner_mode_never_loads_configured_provider_keys(self):
+        with TemporaryDirectory() as raw, ExitStack() as guards:
+            root = Path(raw).resolve()
+            config = root / "owner.json"
+            state = root / "state"
+            config.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "state_directory": "state",
+                        "google": {"encryption_key_env": "VANCE_GOOGLE_ENCRYPTION_KEY"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            args = studio.parser().parse_args(
+                [
+                    "--owner-config",
+                    str(config),
+                    "--owner-account",
+                    "owner",
+                    "--owner-local-review",
+                    "--owner-offline",
+                ]
+            )
+            self.assertEqual(studio.owner_review_settings(args, state, inherited={}), ({}, {}))
+            with self.assertRaisesRegex(studio.StudioError, "owner-offline"):
+                studio.profile_state(studio.parser().parse_args(["--owner-offline"]), root, guards)
+            args.reconnect_google = True
+            with self.assertRaisesRegex(studio.StudioError, "no-provider-reconnect"):
+                studio.owner_review_settings(args, state, inherited={})
+
     def test_offline_pocket_config_and_pinned_assets(self):
         with TemporaryDirectory() as raw:
             directory = Path(raw)

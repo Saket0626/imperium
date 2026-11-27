@@ -209,6 +209,77 @@ def run_streaming_mixed(cdp, proof, output, fake):
     proof["session_ended"] = True
 
 
+def run_shadow_review(cdp, proof, output, fake):
+    """Actual primary/alternate recognition with an explicit user edit."""
+    evaluate = cdp.evaluate
+    if not evaluate("transcriptShadowEnabled===true"):
+        raise RuntimeError("Optional shadow review not negotiated")
+    cdp.click("#mic")
+    wait_for(lambda: evaluate("!document.querySelector('#finish').disabled"), 20, "Microphone not started")
+    with wave.open(str(fake), "rb") as fixture:
+        time.sleep(fixture.getnframes() / fixture.getframerate() + 0.75)
+    proof["partial_transcript"] = evaluate("document.querySelector('#partial').textContent")
+    started = time.monotonic()
+    cdp.click("#finish")
+    primary = wait_for(
+        lambda: evaluate(
+            "document.querySelector('#status').textContent.includes('Review the transcript') && document.querySelector('#text').value"
+        ),
+        15,
+        "Missing primary Vosk review",
+    )
+    proof["primary_transcript"] = primary
+    proof["primary_review_ms"] = round((time.monotonic() - started) * 1000)
+    alternate = wait_for(
+        lambda: evaluate(
+            "!document.querySelector('#transcript-shadow').hidden && document.querySelector('#transcript-shadow-text').textContent"
+        ),
+        5,
+        "Optional local final suggestion unavailable",
+    )
+    proof["alternate_transcript"] = alternate
+    proof["alternate_visible_ms_after_finish"] = round((time.monotonic() - started) * 1000)
+    if "france" not in alternate.lower() or "france" in primary.lower():
+        raise RuntimeError("Preserved France misrecognition fixture did not demonstrate correction")
+    proof["primary_not_replaced"] = evaluate(
+        f"document.querySelector('#text').value==={json.dumps(primary)} && document.querySelectorAll('#thread .entry').length===0"
+    )
+    if not proof["primary_not_replaced"]:
+        raise RuntimeError("Alternate unexpectedly replaced or submitted original transcript")
+    cdp.screenshot(output / "alternate-offered.png")
+    cdp.click("#transcript-shadow-use")
+    proof["explicit_selection_only"] = evaluate(
+        f"document.querySelector('#text').value==={json.dumps(alternate)} && document.querySelector('#transcript-shadow').hidden && document.querySelectorAll('#thread .entry').length===0"
+    )
+    if not proof["explicit_selection_only"]:
+        raise RuntimeError("Alternate selection did not remain an unsubmitted edit")
+    cdp.screenshot(output / "alternate-selected.png")
+    cdp.click("#send")
+    answer = wait_for(
+        lambda: evaluate(
+            "Array.from(document.querySelectorAll('#thread .entry')).map(x=>x.textContent).find(x=>/VANCE.*Paris/i.test(x))"
+        ),
+        85,
+        "Actual model did not answer reviewed correction",
+    )
+    proof["explicitly_submitted_model_reply"] = answer
+    wait_for(lambda: evaluate("qa.finished>0 || qa.mediaEnded>0"), 35, "Local speech reply did not finish")
+    proof["model_timing"] = evaluate("JSON.parse(document.querySelector('#metrics').textContent).at(-1)")
+    if not proof["model_timing"].get("model_ms"):
+        raise RuntimeError("Actual model timing absent")
+    cdp.screenshot(output / "reviewed-model-reply.png")
+    cdp.click("#leave")
+    wait_for(
+        lambda: evaluate("document.querySelector('#studio-header-state').textContent==='Session ended'"),
+        8,
+        "Private session did not end",
+    )
+    proof["session_ended"] = True
+    proof["evidence"] = (
+        "Actual local Vosk and pinned Whisper final review, explicit browser selection and submission to actual Qwen; synthetic microphone only, no external provider or automatic replacement."
+    )
+
+
 def run(args):
     from run_shared_voice_studio import private_url
 
@@ -351,6 +422,9 @@ def run(args):
                 if args.scenario == "mixed-streaming":
                     run_streaming_mixed(cdp, proof, output, fake)
                     return proof
+                if args.scenario == "shadow-review":
+                    run_shadow_review(cdp, proof, output, fake)
+                    return proof
                 started = time.monotonic()
                 evaluate(
                     "document.querySelector('#text').value='What is eight plus three? Answer in one short sentence.';document.querySelector('#send').click();true"
@@ -472,5 +546,9 @@ if __name__ == "__main__":
     cli.add_argument("--url-file", type=Path, required=True)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--input", type=Path, default=PRIVATE / "smart-turn/fixtures/complete.wav")
-    cli.add_argument("--scenario", choices=("buffered-review", "mixed-streaming"), default="buffered-review")
+    cli.add_argument(
+        "--scenario",
+        choices=("buffered-review", "mixed-streaming", "shadow-review"),
+        default="buffered-review",
+    )
     print(json.dumps(run(cli.parse_args()), indent=2))

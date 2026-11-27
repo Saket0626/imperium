@@ -116,6 +116,26 @@ class StudioOwnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "local-owner-route-not-verified"):
             build_owner_pilot(dict(self.config, state_directory=str(crew_dir)), crew, None, "crew-fixture")
 
+    def test_explicit_offline_owner_has_local_tasks_without_provider_authority(self):
+        config = {"state_directory": str(self.path)}
+        pilot = build_owner_pilot(config, self.store, None, "owner", allow_local_only=True)
+        self.addCleanup(pilot.close)
+        self.assertTrue(pilot.local_reminders_enabled)
+        self.assertIsNone(pilot.connector)
+        self.assertIsNone(pilot.canvas_connector)
+        self.assertIsNone(pilot.local_token_store)
+        self.assertIsNone(pilot.sms_adapter)
+        self.assertIn("reminder.create", pilot.model_capabilities("owner"))
+        self.assertFalse(
+            any(
+                name.startswith(("gmail.", "calendar.", "canvas."))
+                for name in pilot.model_capabilities("owner")
+            )
+        )
+        session = LocalVoiceSession(pilot, "owner")
+        self.addCleanup(session.close)
+        self.assertFalse(snapshot(session, external_execution=True)["external_execution"])
+
     def test_independent_canvas_owner_mode_requires_saved_scoped_grant(self):
         key_env = "VANCE_CANVAS_FIXTURE_ENCRYPTION_KEY"
         config = {

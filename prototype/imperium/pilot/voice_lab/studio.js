@@ -16,6 +16,8 @@
   let refresh = null, sendText = null, reviewRequest = null, mediaIdle = null, detailRequest = null;
   let refreshTimer = null, currentReview = null, reviewPending = false, localReview = false;
   let activityTasks = [], detailSelection = null;
+  let remindersEnabled=false, reminderRequest=null, reminderScope=-1, reminderAvailable=false;
+  let dueReminders=[], savedReminders=[], manageReminders=false, reminderOffset=0, reminderListPending=null, reminderMutation=null;
   let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
   let speakerContext = null, speakerEpoch = 0;
   let lastProfile = null, latestScope = -1;
@@ -188,7 +190,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -201,6 +203,7 @@
     text('studio-account-note',message);
     for(const id of ['studio-profile','studio-zone','studio-google','studio-channel']){text(id,'Unavailable');$(id).dataset.good='false';}
     $('studio-canvas')?.parentElement?.remove();
+    $('studio-drive')?.parentElement?.remove();$('studio-docs')?.parentElement?.remove();
     text('studio-connection-note','');
     text('studio-execution','Action availability depends on the authenticated session.');
     text('studio-task-note','Task history unavailable.');$('studio-tasks').replaceChildren();
@@ -213,6 +216,7 @@
     if(Number.isSafeInteger(scope)&&scope<latestScope)return;
     if(scope!==latestScope)detailSelection=null;
     if(Number.isSafeInteger(scope))latestScope=Math.max(latestScope,scope);
+    if(reminderScope>=0&&scope>reminderScope)clearReminders();
     const account=studio.account_kind==='owner'?'Owner':studio.account_kind==='local'?'Local profile':'Session';
     text('studio-account-note',`${account}${studio.enabled===false?' · disabled':studio.enabled===true?' · enabled':''}${studio.provisioned===true?' · provisioned':''}`);
     const profile=studio.wording_profile;
@@ -227,12 +231,20 @@
       if(!$('studio-canvas')){const row=node('div');const value=node('dd');value.id='studio-canvas';row.append(node('dt','','Canvas'),value);$('studio-google').parentElement.after(row);}
       text('studio-canvas',googleLabels[studio.canvas.state]||'Unavailable');$('studio-canvas').dataset.good=String(studio.canvas.state==='connected');
     }else $('studio-canvas')?.parentElement?.remove();
+    let workspaceAnchor=$('studio-canvas')||$('studio-google');
+    for(const [key,label] of [['drive','Drive'],['docs','Docs']]){
+      const id=`studio-${key}`,state=studio.workspace?.apps?.[key];
+      if(studio.workspace&&typeof state==='string'){
+        if(!$(id)){const row=node('div'),value=node('dd');value.id=id;row.append(node('dt','',label),value);workspaceAnchor.parentElement.after(row);}
+        text(id,googleLabels[state]||'Unavailable');$(id).dataset.good=String(state==='connected');workspaceAnchor=$(id);
+      }else $(id)?.parentElement?.remove();
+    }
     const channel=studio.channel;
     const channels={sms:'SMS',rcs:'RCS',imessage:'iMessage',bandwidth:'Bandwidth',twilio:'Twilio',local:'Local',local_only:'Local only',local_profile:'Local profile'};
     text('studio-channel',channel?.bound===true?`${channels[channel.kind]||'Channel'} · bound`:channel?.bound===false?`${channels[channel.kind]||'Messaging'} · not bound`:'Unavailable');
     $('studio-channel').dataset.good=String(channel?.bound===true);
     const reason=typeof studio.google?.reason==='string'?studio.google.reason:'';
-    text('studio-connection-note',[reason,typeof studio.canvas?.reason==='string'?studio.canvas.reason:'',channel?.available===false?'No messaging transport is available to this session.':''].filter(Boolean).join(' '));
+    text('studio-connection-note',[reason,typeof studio.canvas?.reason==='string'?studio.canvas.reason:'',typeof studio.workspace?.reason==='string'?studio.workspace.reason:'',channel?.available===false?'No messaging transport is available to this session.':''].filter(Boolean).join(' '));
     const review=localReview?'Exact in-app review available.':'Actions require a configured review channel.';
     text('studio-execution',`${studio.external_execution===true?'External execution available.':studio.external_execution===false?'No external execution in this session.':'Execution availability unverified.'} ${review}`);
     if(!Array.isArray(studio.tasks)){text('studio-task-note','Task history unavailable.');activityTasks=[];detailSelection=null;renderTasks();return;}
@@ -345,7 +357,7 @@
     if(review.error)region.append(node('p','note',`Recorded error: ${String(review.error)}`));
     if(review.receipt!==undefined&&review.receipt!==null){
       const output=node('section','action-result');
-      output.append(node('h4','',review.verified===true?'Verified receipt':'Recorded receipt'));
+      output.append(node('h4','',review.verified===true?(review.operation==='reminder.create'?'Saved local schedule':'Verified receipt'):'Recorded receipt'));
       output.append(typeof review.receipt==='string'?node('p','',review.receipt):node('pre','',JSON.stringify(review.receipt,null,2)));region.append(output);
     }
     if(review.result!==undefined&&review.result!==null){
@@ -393,6 +405,110 @@
       currentReview={...currentReview,status:typeof value.status==='string'?value.status:'Status unavailable'};
     }
     reviewPending=false;renderReview();scheduleRefresh();
+    if(currentReview?.operation==='reminder.create'&&currentReview?.verified===true&&manageReminders)requestReminderList(reminderOffset);
+  }
+
+  const reminderLabels={scheduled:'Scheduled',due:'Due',acknowledged:'Read',cancelled:'Cancelled',expired:'Expired',invalidated:'Unavailable'};
+  function validReminder(value){
+    return value&&typeof value.action_id==='string'&&/^[a-f0-9]{32}$/.test(value.action_id)&&
+      typeof value.digest==='string'&&/^[a-f0-9]{64}$/.test(value.digest)&&
+      typeof value.text==='string'&&value.text.length>0&&value.text.length<=2400&&
+      Object.hasOwn(reminderLabels,value.state)&&Number.isFinite(value.due_at)&&Number.isFinite(value.notify_until);
+  }
+  function clearReminders(){
+    reminderAvailable=false;dueReminders=[];savedReminders=[];manageReminders=false;reminderOffset=0;
+    reminderListPending=null;reminderMutation=null;
+    $('studio-reminders-panel').hidden=true;
+    $('studio-reminder-due').replaceChildren();$('studio-reminder-saved').replaceChildren();
+    $('studio-reminder-history').hidden=true;$('studio-reminder-count').hidden=true;
+    $('studio-reminder-manage').textContent='Manage';$('studio-reminder-manage').setAttribute('aria-expanded','false');
+    text('studio-reminder-status','');text('studio-reminder-history-note','');
+  }
+  function reminderControlsLive(){return remindersEnabled&&reminderAvailable&&ready&&!muted&&!ended&&typeof reminderRequest==='function';}
+  function reminderItem(row){
+    const item=node('li'),line=node('div','task-line'),title=node('span','task-name','Local reminder');
+    const badge=node('span','task-state',reminderLabels[row.state]);badge.dataset.state=row.state;line.append(title,badge);
+    item.dataset.actionId=row.action_id;item.append(line,node('p','reminder-text',row.text),node('p','task-meta',`Scheduled for ${formatDate(row.due_at)}`));
+    if(row.state==='expired')item.append(node('p','note','The local notice window ended without a read acknowledgment.'));
+    if(row.state==='due'&&row.due_recorded_at)item.append(node('p','task-meta',`Due notice saved ${formatDate(row.due_recorded_at)}`));
+    const controls=node('div','controls');
+    function add(label,operation){
+      const control=node('button','',label);control.type='button';control.disabled=!reminderControlsLive()||!!reminderMutation;
+      const scope=reminderScope;
+      control.onclick=()=>{
+        if(!control.isConnected||!reminderControlsLive()||reminderMutation||scope!==reminderScope)return;
+        if(![...dueReminders,...savedReminders].some(r=>r.action_id===row.action_id&&r.digest===row.digest&&r.state===row.state))return;
+        reminderMutation={operation,scope,action_id:row.action_id,digest:row.digest};
+        text('studio-reminder-status','Updating local reminder…');renderReminders();
+        if(reminderRequest(reminderMutation)===false){reminderMutation=null;text('studio-reminder-status','This reminder is unavailable in the current session.');renderReminders();}
+      };
+      controls.append(control);
+    }
+    if(row.state==='due')add('Mark read','ack');
+    if(row.state==='scheduled'||row.state==='due')add('Cancel reminder','cancel');
+    if(controls.childElementCount)item.append(controls);
+    return item;
+  }
+  function renderReminders(){
+    if(!remindersEnabled||!reminderAvailable||!ready||muted||ended){clearReminders();return;}
+    $('studio-reminders-panel').hidden=false;
+    const count=$('studio-reminder-count');count.hidden=!dueReminders.length;count.textContent=dueReminders.length===25?'25+':String(dueReminders.length);
+    text('studio-reminder-note',dueReminders.length?'Due notices':'No visible due notices. Quiet hours may hold reminders.');
+    $('studio-reminder-due').replaceChildren(...dueReminders.map(reminderItem));
+    const manage=$('studio-reminder-manage');manage.disabled=!reminderControlsLive();manage.textContent=manageReminders?'Close':'Manage';
+    manage.setAttribute('aria-expanded',String(manageReminders));
+    $('studio-reminder-history').hidden=!manageReminders;
+    $('studio-reminder-saved').replaceChildren(...savedReminders.map(reminderItem));
+    $('studio-reminder-refresh').disabled=!reminderControlsLive()||!!reminderListPending;
+    $('studio-reminder-prev').disabled=!reminderControlsLive()||!!reminderListPending||reminderOffset===0;
+    $('studio-reminder-next').disabled=!reminderControlsLive()||!!reminderListPending||savedReminders.length<25||reminderOffset>=10000;
+  }
+  function requestReminderList(offset){
+    if(!manageReminders||!reminderControlsLive()||reminderListPending||!Number.isSafeInteger(offset)||offset<0||offset>10000)return;
+    reminderListPending={scope:reminderScope,offset};text('studio-reminder-history-note','Reading saved reminders…');renderReminders();
+    if(reminderRequest({operation:'list',...reminderListPending})===false){reminderListPending=null;text('studio-reminder-history-note','Saved reminders unavailable.');renderReminders();}
+  }
+  button('studio-reminder-manage',()=>{
+    if(!reminderControlsLive())return;
+    manageReminders=!manageReminders;savedReminders=[];reminderOffset=0;reminderListPending=null;
+    renderReminders();if(manageReminders)requestReminderList(0);
+  });
+  button('studio-reminder-refresh',()=>requestReminderList(reminderOffset));
+  button('studio-reminder-prev',()=>requestReminderList(Math.max(0,reminderOffset-25)));
+  button('studio-reminder-next',()=>requestReminderList(reminderOffset+25));
+  function readReminderProjection(value){
+    if(!remindersEnabled||!ready||muted||ended)return;
+    if(value.scope===null){clearReminders();return;}
+    if(!Number.isSafeInteger(value.scope)||value.scope<latestScope||value.scope<reminderScope)return;
+    if(value.scope!==reminderScope){clearReminders();reminderScope=value.scope;}
+    if(!Array.isArray(value.notifications)){clearReminders();return;}
+    const previous=JSON.stringify(dueReminders.map(r=>[r.action_id,r.digest,r.due_recorded_at]));
+    reminderAvailable=true;dueReminders=value.notifications.slice(0,25).filter(r=>validReminder(r)&&r.state==='due');
+    // An explicitly opened history may stay visible while a due notice
+    // arrives. Match the same exact action rather than showing it both
+    // "Scheduled" and "Due" until the next manual refresh.
+    savedReminders=savedReminders.map(row=>dueReminders.find(r=>r.action_id===row.action_id&&r.digest===row.digest)||row);
+    renderReminders();
+    if(manageReminders&&previous!==JSON.stringify(dueReminders.map(r=>[r.action_id,r.digest,r.due_recorded_at])))requestReminderList(reminderOffset);
+  }
+  function readReminderList(value){
+    if(!reminderControlsLive()||!manageReminders||!reminderListPending||value.scope!==reminderScope||value.offset!==reminderListPending.offset)return;
+    reminderListPending=null;reminderOffset=value.offset;
+    savedReminders=Array.isArray(value.reminders)?value.reminders.slice(0,25).filter(validReminder):[];
+    text('studio-reminder-history-note',Array.isArray(value.reminders)?savedReminders.length?`Showing saved reminders ${reminderOffset+1}–${reminderOffset+savedReminders.length}.`:'No saved reminders on this page.':'Saved reminders unavailable in this context.');
+    renderReminders();
+  }
+  function reminderResult(value){
+    const pending=reminderMutation;
+    if(!pending||!reminderControlsLive()||value.scope!==reminderScope||value.operation!==pending.operation||value.action_id!==pending.action_id||value.digest!==pending.digest)return;
+    reminderMutation=null;
+    const status={acknowledged:'Marked read.',cancelled:'Local reminder cancelled.',expired:'This reminder’s notice window has ended.'}[value.status]||'The reminder could not be updated. Check its saved status.';
+    text('studio-reminder-status',status);
+    if(['acknowledged','cancelled','expired'].includes(value.status)){
+      dueReminders=dueReminders.filter(r=>r.action_id!==value.action_id);
+      savedReminders=savedReminders.map(r=>r.action_id===value.action_id?{...r,state:value.status}:r);
+    }
+    renderReminders();if(manageReminders)requestReminderList(reminderOffset);
   }
   function syncControls(){
     // Muting/exit immediately hides the UI's retained private proposal and
@@ -400,7 +516,7 @@
     const status=$('status').textContent;
     text('setup-status',status);
     if(/Muted for human communication|Paused for human communication/i.test(status)){
-      if(!muted){muted=true;stopChecks();clearReview();clearSummary('Session muted.');}
+      if(!muted){muted=true;stopChecks();clearReview();clearReminders();clearSummary('Session muted.');}
     }
     if(/Private session ended/i.test(status)&&!ended)end();
     if(ready&&!ended){text('studio-header-state',muted?'Session muted':'Private local session');$('studio-ready-dot').className=muted?'':'ready';}
@@ -411,7 +527,7 @@
     $('setup-exit').disabled=$('leave').disabled;
   }
   function end(){
-    ready=false;ended=true;muted=false;localReview=false;stopChecks();clearReview();clearSummary('Private session ended.');
+    ready=false;ended=true;muted=false;localReview=false;remindersEnabled=false;stopChecks();clearReview();clearReminders();clearSummary('Private session ended.');
     clearTimeout(refreshTimer);refreshTimer=null;
     text('studio-header-state','Session ended');$('studio-ready-dot').className='offline';
     $('studio-refresh').disabled=true;
@@ -419,7 +535,7 @@
   }
   // Capture phase ensures review details disappear immediately on an explicit
   // mute/exit even if the existing controller's transport response is delayed.
-  $('priority').addEventListener('click',()=>{muted=true;stopChecks();clearReview();clearSummary('Session muted.');},true);
+  $('priority').addEventListener('click',()=>{muted=true;stopChecks();clearReview();clearReminders();clearSummary('Session muted.');},true);
   $('leave').addEventListener('click',end,true);
   const observer=new MutationObserver(syncControls);
   observer.observe($('status'),{childList:true,characterData:true,subtree:true});
@@ -431,6 +547,7 @@
     setSend(callback){sendText=callback;syncControls();},
     setReview(callback){reviewRequest=callback;renderReview();},
     setDetail(callback){detailRequest=callback;renderTasks();},
+    setReminders(callback){reminderRequest=callback;renderReminders();},
     setMediaIdle(callback){mediaIdle=callback;syncControls();},
     onMessage(value){
       if(!value||typeof value.type!=='string')return;
@@ -439,6 +556,7 @@
       if(value.type==='ready'){
         ready=true;muted=value.company?.muted===true;latestScope=-1;
         localReview=value.local_review===true||value.studio?.local_review===true;
+        remindersEnabled=value.local_reminders===true;reminderScope=-1;clearReminders();
         text('studio-header-state','Private local session');$('studio-ready-dot').className='ready';
         if(!muted)renderSummary(value.studio);else clearSummary('Session muted.');
       }else if(value.type==='studio-state'){
@@ -446,15 +564,18 @@
       }else if(value.type==='context-changed'||value.type==='priority-stop'){
         muted=value.type==='priority-stop'||value.company?.muted===true;
         if(Number.isSafeInteger(value.company?.scope))latestScope=Math.max(latestScope,value.company.scope);
-        clearReview();clearSummary(muted?'Session muted.':'Conversation context changed.');
+        clearReview();clearReminders();clearSummary(muted?'Session muted.':'Conversation context changed.');
         if(muted)stopChecks();else scheduleRefresh();
       }else if(value.type==='turn'){
         if(currentReview?.state==='proposed')clearReview();
       }else if(value.type==='local-review'){readReview(value);}
       else if(value.type==='local-review-result'){reviewResult(value);}
       else if(value.type==='studio-action-detail'){readDetail(value);}
+      else if(value.type==='studio-reminders'){readReminderProjection(value);}
+      else if(value.type==='studio-reminder-list'){readReminderList(value);}
+      else if(value.type==='studio-reminder-result'){reminderResult(value);}
       else if(value.type==='reply'||value.type==='work-result'||value.type==='work-progress'){
-        if(value.company?.muted===true){muted=true;clearReview();clearSummary('Session muted.');stopChecks();}
+        if(value.company?.muted===true){muted=true;clearReview();clearReminders();clearSummary('Session muted.');stopChecks();}
         else if(value.company?.muted===false&&muted){muted=false;}
         scheduleRefresh();
       }

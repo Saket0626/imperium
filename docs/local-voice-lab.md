@@ -1,5 +1,123 @@
 # Local browser voice lab — partial Batch B evidence
 
+## Owner offline launch, local reminders, independent Workspace and better transcript review
+
+### Launch the same assistant without requiring a carrier or provider login
+
+The explicit existing-owner mode can now open its verified local account and
+exact local reminder lane even without any external provider credential.
+`-Offline` strips all provider config/keys from the voice child as well as model
+and renderer; the owner context remains local and the ordinary carrier/outbox
+worker is not started. Browser readiness distinguishes local review/reminders
+from external execution. The actual owner offline Vulkan startup took 81.594 s
+in one run; authenticated metadata showed enabled/provisioned owner, local
+review/reminders true, external execution false, with no user message, provider
+request or action. All owned ports/children closed and session URL was removed.
+
+From the repository, with the existing private account config and local assets:
+
+```powershell
+# Offline owner: no provider key/consent needed, same local context.
+& pwsh -NoProfile -File ops/vance-owner-studio.ps1 -Account YOUR_ACCOUNT_ID -Device vulkan -Offline -OpenBrowser
+# Existing saved authorized providers; review is still explicit.
+& pwsh -NoProfile -File ops/vance-owner-studio.ps1 -Account YOUR_ACCOUNT_ID -Device vulkan -OpenBrowser
+# Opt into a second local final transcript suggestion (no auto replacement).
+& pwsh -NoProfile -File ops/vance-owner-studio.ps1 -Account YOUR_ACCOUNT_ID -Device vulkan -RecognitionReview -OpenBrowser
+# Existing Google refresh required fresh consent: renew SAME identity, then open.
+& pwsh -NoProfile -File ops/vance-owner-studio.ps1 -Account YOUR_ACCOUNT_ID -Device vulkan -ReconnectGoogle -OpenBrowser
+```
+
+CPU remains the generic default; Vulkan is a measured option on the installed
+Intel GPU. For convenience, `ops/install-vance-studio-shortcuts.ps1 -Account
+YOUR_ACCOUNT_ID -Device vulkan` creates per-user Start Menu shortcuts with the
+original VANCE icon, not a network service or always-on deployment. The owner
+chooses the reauthentication shortcut explicitly. The existing PKCE flow
+checks the same encrypted prior subject/email, exact account/revision and
+current enabled owner before publication; different identity, disabled
+owner and revoke during consent cannot replace the saved credential. Regular
+launch and offline mode do not start OAuth. Fixture tests passed; live owner
+consent and a subsequent actual resource read are still needed. A saved grant
+does not establish current reachability.
+
+The four per-user Start Menu shortcuts were actually created and verified on
+this Windows owner machine (normal, offline, enhanced recognition, reconnect
+Google). They point to the same checked-out launcher and use the measured
+Vulkan option. Installation did not start Studio or consent. The native
+V-mark ICO loaded at 128px and contains 16/32/48/64/128/256px resources.
+
+### Local visual reminders
+
+An exact reviewed `reminder.create` in Studio commits the independent durable
+local-only reminder journal atomically with its verified task, never the
+ordinary carrier schedules/outbox. The host binds the real owner intake time,
+explicit date/duration, AM/PM or offset, and saved timezone; it rejects
+ambiguous, past, conflicting or daylight-saving gap/fold times rather than
+trust a model-guessed timestamp. The exact reminder text and canonical due
+time remain in the review. In the actual browser, a deliberately wrong 2099
+model proposal was corrected to the explicit owner ISO time before review.
+
+The bounded authenticated Studio polls due reminders independently of chat,
+honors quiet hours and temporary policy, suppresses private/Company/mute,
+persists one due notification, and offers explicit Manage/read/ack/cancel.
+No audible alert, call, SMS, provider request or generic schedule is generated.
+Speech stop does not cancel the reminder. If the session closes, the durable
+schedule survives; on authenticated normal rejoin within its 24-hour missed
+window the local instance can present the same due notice, not duplicate it.
+After the window it expires honestly. Global owner epoch retirement fences
+old local reminders (a conservative limitation until identity/provider epochs
+are separated). This is bounded local-session scheduling, not 24/7 delivery
+while the computer or Studio is stopped.
+
+Real Chrome passed creation/review, all-day quiet holds, due after preference
+release without fresh chat, private context clears, normal/fresh-session
+rejoin, one durable acknowledgment and explicit second reminder cancellation.
+The tests also exercised wrong scope/digest, stale context and owner epoch,
+atomic rollback, default unconfigured profile and no carrier tasks. See
+`.vance/studio-reminders-final-replay` screenshots.
+Natural requests such as "Which reminders are due?" now read the same scoped
+journal through the actual LocalVoiceSession with zero model/provider calls
+or implicit acknowledgment. Status includes a bounded, timezone-aware
+view, distinguishes due time from a saved notice and quiet hold, and routes
+cancellation/read-state changes to the exact Manage control. The reply is
+journal-derived, not durable unverified model context.
+
+### Speech recognition quality and content-grounding
+
+The matched synthetic 1,056-recognition benchmark and regrade selected
+Whisper Tiny as an opt-in final-only **suggestion**, not a replacement for
+Vosk live/interrupt authority. Correct critical fields increased 172/264
+→208/264, noisy-phone subset 26/66→44/66, while WER was slightly worse and
+all engines still struggled with names. Prior false France transcript is
+preserved. A real isolated Studio/Vulkan synthetic microphone run produced
+Vosk `what did the capital of friends` at 172 ms after Finish and a local
+Whisper suggestion `What is the capital of France?` at 1,234 ms. The original
+composer and empty thread were untouched. Use copied only; explicit Send
+made the corrected actual model turn (Paris), with streamed Pocket output.
+Only the corrected user text persisted; 0 tasks/non-model usage. No user
+audio, external analysis, raw audio retention or physical listening claim.
+See [matched recognition evidence](streaming-recognizer-comparison.md#november-25-matched-final-recognition-replay).
+
+The separate 12-trial sealed synthesis-prefetch experiment did not improve
+end-to-end latency; the validated reply/SSE/PCM pipeline remains. Neither
+speculative audio nor work claims were promoted. Source-claim filtering now
+also withholds recognizable unverified Canvas/Drive/Docs model prose.
+
+### Workspace read workflow
+
+Drive file search/metadata and Google Docs exact read use an independent
+protected grant, scoped tool contract, exact approval, verified local
+activity and read-only detail. Actual Chrome approved a Docs ID and showed
+its verified receipt plus inert literal document body in structured detail;
+3 disposable GETs, pre/post identity checks, no Gmail/Calendar request or
+SMS, revoke erased old result and detail. See [integrated evidence](google-workspace-portable-read.md#integrated-shared-workflow--november-25).
+Live setup/identity consent and simultaneous Canvas+Workspace admission
+migration remain open. Existing Google scope set was not expanded.
+
+All third-batch work remains $0. Live Google consent, original Bandwidth
+403 and handset/native rich messaging, Hume actual access and human
+listening, always-on deployment and full A/B/C acceptance stay open.
+
+
 ## Incremental exact speech, local activity recovery and a second provider
 
 Studio now streams the already-authorized, exact reply range into a

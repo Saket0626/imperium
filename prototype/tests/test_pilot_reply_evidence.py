@@ -234,6 +234,20 @@ class ReplyEvidenceTests(unittest.TestCase):
         self.assertNotIn("9:00", voice["text"])
         self.assertNotIn("9:00", sms["reply"])
 
+    def test_unverified_new_provider_source_claims_are_not_model_receipts(self):
+        for sentence in (
+            "Your Canvas shows three assignments due tomorrow.",
+            "Your Google Drive contains the document.",
+            "Google Docs read returned the first chapter.",
+        ):
+            with self.subTest(sentence=sentence):
+                for channel in ("sms", "voice"):
+                    guarded = present(sentence, {}, channel=channel, user_text="What did you find?")
+                    self.assertEqual(guarded.reason, "source-result")
+                    self.assertNotEqual(guarded.text, sentence)
+        ordinary = "Google Drive can store files and Docs can help you write them."
+        self.assertEqual(present(ordinary, {}, channel="voice", user_text="What is Drive?").text, ordinary)
+
     def test_partly_played_work_update_keeps_journal_provenance(self):
         task_id = self.proposal()
         reply = self.voice("status " + task_id)
