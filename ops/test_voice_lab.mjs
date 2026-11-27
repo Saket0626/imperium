@@ -19,7 +19,7 @@ const remote={name:'Cloud',voiceURI:'remote',localService:false};
 const local={name:'Installed',voiceURI:'installed',lang:'en-US',localService:true};
 let available=[];
 const context={
-  document:{getElementById:element,createElement:()=>({scrollIntoView(){},click(){}})},
+  document:{getElementById:element,createElement:()=>({scrollIntoView(){},click(){}}),addEventListener(){}},
   location:{hash:'#test-token',pathname:'/',host:'127.0.0.1:8796'},history:{replaceState(){}},
   window:{addEventListener(){}},navigator:{mediaDevices:{getUserMedia(){micRequests++;return new Promise(()=>{});}}},performance:{now:()=>clock},
   setTimeout(){},Blob,URL,Option:class{constructor(text,value){this.textContent=text;this.value=value;}},
@@ -43,6 +43,7 @@ assert.equal(events.at(-1).token,'test-token');
 assert.equal(events.at(-1).work_progress_protocol,'vance-foreground-work-v1');
 assert.equal(events.at(-1).work_result_protocol,'vance-foreground-result-v1');
 assert.equal(events.at(-1).company_status_protocol,'vance-company-status-v1');
+assert.equal(events.at(-1).pronunciation_protocol,'vance-local-pronunciations-v1');
 const receive=value=>socket.onmessage({data:JSON.stringify(value)});
 receive({type:'ready',asr:true,capture_protocol:'vance-capture-v2',work_speech:true,work_results:true,expires_in:60});
 element('voice').onchange();assert.equal(events.at(-1).type,'voice-select');
@@ -521,10 +522,49 @@ vm.runInContext("speak(reply,{speed:1,language:'en-US'},{});",context);
 await settleNeural();
 assert.equal(utterances.length,neuralBaseline+1);
 assert.equal(utterances.at(-1).text,'A verified reply.');
+// The negotiated host plan maps only original codepoint offsets on the wire;
+// if Pocket is unavailable before any audio, the installed voice gets the
+// exact same guide and no character boundary inside it is acknowledged.
+resetNeural();
+vm.runInContext("pronunciationProtocol=true;reply='🚀 JOSE\\u0301 waved.'",context);
+const aliasOriginal='🚀 JOSE\u0301 waved.';
+const aliasSpans=[{start:2,end:7,guide:'ho ZAY'}];
+context.aliasSpans=aliasSpans;
+let aliasFetches=[];
+context.fetch=async(url)=>{aliasFetches.push(url);return {ok:false,status:503};};
+vm.runInContext("speak(reply,{speed:1,language:'en-US',pronunciations:{José:'not the bound guide'}},{},null,true,true,aliasSpans);",context);
+await settleNeural();
+assert.equal(aliasFetches.length,1);
+assert.equal(aliasFetches[0],`/speech?generation=100&start=0&end=${Array.from(aliasOriginal).length}`);
+const aliased=utterances.at(-1);
+assert.equal(aliased.text,'🚀 ho ZAY waved.');
+aliased.onboundary({name:'word',charIndex:6});
+assert.equal(events.at(-1).heard,2);
+aliased.onend();
+assert.equal(events.at(-1).heard,Array.from(aliasOriginal).length);
+assert.equal(events.at(-1).complete,true);
+
+resetNeural();aliasFetches=[];neuralBaseline=utterances.length;
+context.fetch=async(url)=>{aliasFetches.push(url);return {ok:false,status:409};};
+vm.runInContext("speak(reply,{speed:1,language:'en-US',pronunciations:{José:'ho ZAY'}},{},null,true,true,[]);",context);
+await settleNeural();
+assert.equal(aliasFetches.length,1); // unmatched preference does not force SAPI
+assert.equal(utterances.length,neuralBaseline);
+
+resetNeural();aliasFetches=[];
+vm.runInContext("speak(reply,{speed:1,language:'en-US'},{},null,false,true,[{start:0,end:1,guide:'wrong'}]);",context);
+await settleNeural();
+assert.equal(aliasFetches.length,0); // exact receipt cannot gain a guide
+assert.match(element('status').textContent,/Speech unavailable/);
+
+const compressed=vm.runInContext(`(()=>{const name='A'.repeat(80),text=name+' '+name+' '+name+'.';return speechChunks(text,null,[{start:0,end:80,guide:'A'},{start:81,end:161,guide:'B'},{start:162,end:242,guide:'C'}]);})()`,context);
+assert.equal(compressed.length,2);
+assert.equal(compressed.at(-1).boundaries.at(-1),243);
+assert.ok(compressed.every(chunk=>chunk.boundaries.at(-1)-chunk.boundaries[0]<=180&&Array.from(chunk.text).length<=180));
 export const report={passed:true,checks:['voice-loading-race','local-voices-only','word-boundary-unicode','pronunciation-original-prefix-map','pronunciation-longest-name-and-chunk-boundary','exact-status-excludes-pronunciation','voice-save-failure-restores-confirmed-selection','history-save-warning-fences','changed-status-withdrawal-is-request-scoped','listening-only-clears-matching-preview-without-adding-a-turn',
  'queued-context-error-is-request-scoped','type-wait-retires-queued-speech','reviewed-transcript-keeps-capture-through-edit-and-mute',
  'immediate-cancel-before-network','late-playback-and-result-fences','completed-chunk-ack','stale-neural-response-no-fallback',
  'priority-human-mute-and-explicit-playback-resume','company-erasure-clears-pane-and-playback','company-settings-authoritative-state-and-commands',
  'same-local-voice-bounded-delivery-rate','scoped-work-update-with-no-playback','fresh-interruptible-work-playback',
  'capture-patience-and-stale-cues','explicit-patience-precedence',
- '48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment']};
+ '48k-resampling-reference','capture-chunk-invariance','44.1k-frame-alignment','literal-host-pronunciation-plan','expressive-pronunciation-fallback-original-offsets','unmatched-guide-keeps-expressive-voice','protected-receipt-no-guide','compressed-original-chunk-limit']};

@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Expressive pronunciation guides and a rejected local timing cue
+
+- Saved literal pronunciation guides no longer force an otherwise compatible
+  local Pocket reply onto system speech. Negotiated immutable Unicode spans
+  bind exact current original text and host-transformed ranges, no arbitrary
+  browser text, guide splits or altered written receipts. Unmatched names
+  retain the stock voice; conflicting ranges, stale context, preview and
+  interruption are fenced. Actual pinned Pocket + muted Chromium: matched
+  George sample original vs guided Zoë/José Luis retained all 39 written
+  characters (first PCM 111.5/135.3 ms), real guide preview, unmatched name,
+  0.9x buffered path, and mid-range stop heard=0. Five synthetic clips preserved
+  for listening; no human pronunciation quality claim. 145 integrated
+  source tests, 12 focused + full JS contract. Frozen wheel **203**
+  byte-identical runtime paths; **130** targeted package tests (60.001s)
+  and archived browser JS contract pass. See
+  [expressive pronunciation](docs/studio-expressive-pronunciation.md).
+- Local word-timing adaptation study rejected before deployment. Actual
+  192 Vosk cases, 16 matched source clips × 12 conditions; 0/48 authored
+  repeated-gap positives changed and 0/144 neutral conditions changed.
+  Clean calibration itself insufficient; mono source ambiguity unresolved.
+  No runtime integration, no lowered gate, no raw real audio/derived personal
+  scores. [Negative study](docs/local-word-timing-study.md). $0, live Hume
+  and physical listening still open.
+
 ## Notion and Microsoft To Do independent read providers
 
 - Shared closed operation registry now supports five independently admitted

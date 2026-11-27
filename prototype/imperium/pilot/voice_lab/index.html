@@ -174,7 +174,7 @@
               <label class="stacked-label">Expressive voice <select id="stock-voice" aria-label="Expressive local stock voice"></select></label>
               <div class="controls"><button id="stock-voice-preview" type="button">Preview</button><button id="stock-voice-apply" type="button">Use this voice</button><button id="stock-voice-reset" class="text-button" type="button">Reset</button></div>
               <p id="stock-voice-status" class="note" role="status">Choose a public local English voice. Your wording style stays the same.</p>
-              <p class="note">Language, accent and pronunciation overrides may use your system voice instead.</p>
+              <p class="note">Unsupported language or accent settings may use your system voice instead. Saved pronunciation guides work with compatible expressive and system voices.</p>
             </div>
             <label class="toggle"><input type="checkbox" id="speak-work" disabled><span>Speak work updates</span></label>
             <label class="number-label"><span>Speaking speed (×)</span><input id="studio-voice-speed" type="number" min="0.5" max="2" value="1" step="0.05" aria-describedby="studio-voice-speed-status"></label>
@@ -184,7 +184,7 @@
               <label class="stacked-label">Name or word <input id="studio-pronunciation-name" maxlength="80" autocomplete="off" spellcheck="false" placeholder="José"></label>
               <label class="stacked-label">Say it like <input id="studio-pronunciation-guide" maxlength="160" autocomplete="off" spellcheck="false" placeholder="ho-ZAY"></label>
               <div class="controls"><button id="studio-pronunciation-save" type="button" disabled>Save</button><button id="studio-pronunciation-preview" type="button" disabled>Preview</button><button id="studio-pronunciation-reset" type="button" disabled>Reset word</button></div>
-              <p class="note" id="studio-pronunciation-status">Literal name and guide only. A pronunciation changes speech, not the spelling in your messages or actions. Compatible installed voices are used for word overrides.</p>
+              <p class="note" id="studio-pronunciation-status">Literal name and guide only. A pronunciation changes speech, not the spelling in your messages or actions. The selected compatible expressive or installed voice reads it.</p>
             </details>
             <label class="toggle"><input type="checkbox" id="auto"><span>Automatic end of turn <small>Experimental</small></span></label>
             <label class="toggle"><input type="checkbox" id="barge"><span>Keep mic open for interruption <small>Experimental</small></span></label>

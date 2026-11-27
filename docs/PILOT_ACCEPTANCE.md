@@ -33,6 +33,11 @@ read paths have actual reviewed Chrome fixtures with exact identity and
 target checks, bounded retrieved evidence, offline privacy, local revocation
 and independent peer grants. Neither has actual owner consent/live provider
 traffic; this does not meet the separate live Google/phone acceptance gates.
+The [expressive pronunciation](studio-expressive-pronunciation.md) path has
+actual synthetic Pocket/Chrome matched media and unchanged original receipt
+evidence. The [local timing-only adaptation](local-word-timing-study.md) was
+rejected (zero true adaptations and inadequate calibration/source evidence);
+no claimed Hume benefit or human listening result.
 
 The [handset checkpoint](bandwidth-provider.md#november-16-owner-handset-checkpoint)
 preserves the original uncertain SMS and the later distinct rejection.

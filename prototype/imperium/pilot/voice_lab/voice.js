@@ -21,6 +21,7 @@ let activitySamples=[];
 let endpointEnabled=false,endpointSamples=[];
 let replyPresentation=false;
 let replyDisplay=false;
+let pronunciationProtocol=false;
 let workProgressTarget=null,workUtterance=null,workSpeechSupported=false,workResultsSupported=false,watchTalkAt=-Infinity;
 let homeScope=null,homeRequest=null,homeDraft=null,homeOffset=0;
 let companyScope=0,availability=null;
@@ -355,11 +356,25 @@ function applyStockVoice(voiceId){
 }
 speechSynthesis.addEventListener('voiceschanged',loadVoices);loadVoices();
 function codepoints(text){return Array.from(text).length;}
-function speechChunks(text, pronunciations){
+const pronunciationGuide=/^\p{L}[\p{L}\p{M} '’‐‑-]*(?![\s\S])/u;
+function literalAliasPlan(text, aliases){
+  if(!Array.isArray(aliases)||aliases.length>24)return null;
+  const length=codepoints(text);let previous=0,expansion=0;
+  for(const alias of aliases){
+    if(!alias||Object.keys(alias).sort().join(',')!=='end,guide,start'||
+      !Number.isSafeInteger(alias.start)||!Number.isSafeInteger(alias.end)||
+      alias.start<previous||alias.end<=alias.start||alias.end>length||alias.end-alias.start>180||
+      typeof alias.guide!=='string'||!pronunciationGuide.test(alias.guide)||codepoints(alias.guide)>160)return null;
+    expansion+=Math.max(0,codepoints(alias.guide)-(alias.end-alias.start));
+    if(expansion>800)return null;
+    previous=alias.end;
+  }
+  return aliases;
+}
+function speechChunks(text, pronunciations, serverAliases=null){
   // Only literal words or names and plain alphabetic guides reach synthesis.
-  const guidePattern=/^\p{L}[\p{L}\p{M} '’‐‑-]*(?![\s\S])/u;
   const rules=Object.entries(pronunciations||{}).filter(([name,guide])=>
-    typeof guide==='string'&&guidePattern.test(name)&&guidePattern.test(guide)&&codepoints(name)<=80&&codepoints(guide)<=160
+    typeof guide==='string'&&pronunciationGuide.test(name)&&pronunciationGuide.test(guide)&&codepoints(name)<=80&&codepoints(guide)<=160
   ).sort(([a],[b])=>b.length-a.length);
   const adjacent="[\\p{L}\\p{M}\\p{N}\\p{Pc}@'’‐‑-]";
   const matchName=rules.length?new RegExp(
@@ -373,7 +388,7 @@ function speechChunks(text, pronunciations){
   }
   function append(piece,originalSize){
     const size=codepoints(piece);
-    if(spokenPoints+size>180)flush();
+    if(spokenPoints+size>180||originalOffset-boundaries[0]+originalSize>180)flush();
     spoken+=piece;spokenPoints+=size;
     // A boundary inside a substituted name cannot acknowledge that name.
     for(let i=1;i<piece.length;i++)boundaries.push(originalOffset);
@@ -381,6 +396,22 @@ function speechChunks(text, pronunciations){
     boundaries.push(originalOffset);
   }
   function literal(part){for(const char of part)append(char,1);}
+  if(serverAliases!==null){
+    // The host owns the name matches and original Unicode coordinates.
+    // Never re-match or normalize a substring in the browser.
+    const points=Array.from(text);let aliasIndex=0;
+    for(const sentence of text.match(/[^.!?]*[.!?]+\s*|[^.!?]+$/gu)||[text]){
+      const end=originalOffset+codepoints(sentence);
+      while(aliasIndex<serverAliases.length&&serverAliases[aliasIndex].start<end){
+        const alias=serverAliases[aliasIndex++];
+        if(alias.end>end)throw new Error('invalid-pronunciation-span');
+        literal(points.slice(originalOffset,alias.start).join(''));
+        append(alias.guide,alias.end-alias.start);
+      }
+      literal(points.slice(originalOffset,end).join(''));flush();
+    }
+    return chunks;
+  }
   for(const sentence of text.match(/[^.!?]*[.!?]+\s*|[^.!?]+$/gu)||[text]){
     let offset=0;
     if(matchName){
@@ -443,21 +474,32 @@ function stopSpeaking(notify=true,keepCapture=false,{nextTurn=false}={}){
   status('Paused. Pending work has not been cancelled.');
   return active;
 }
-function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=false,allowDisplay=true){
+function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=false,allowDisplay=true,aliasSpans=null,pronunciationConflict=false){
   stopStockPreview();
   const epoch=++playEpoch,turnSample=sample,clock=sample&&sampleClocks.get(sample);
   const voice=voices.find(v=>v.voiceURI===el('voice').value);
   const wantsNeural=!!neuralKey&&el('neural').checked;
+  const aliasPlan=pronunciationProtocol?literalAliasPlan(text,aliasSpans):null;
+  let invalidAliases=pronunciationProtocol&&(aliasPlan===null||(!applyPronunciations&&aliasPlan.length!==0));
+  let bounded=[];
+  if(!invalidAliases){
+    try{bounded=speechChunks(text,applyPronunciations&&aliasPlan===null?voiceSettings.pronunciations:null,aliasPlan);}
+    catch{invalidAliases=true;}
+    // A pathological whitespace-only remainder has no trustworthy speech
+    // receipt. Do not play a partial aliased reply and claim its whole range.
+    if(aliasPlan?.length&&bounded.some(chunk=>!chunk.text.trim()))invalidAliases=true;
+  }
   // An English, pinned expressive voice is independent of wording profile.
-  // Use the established renderer for specific accent or pronunciation overrides.
+  // Specific accents/languages still use the established installed renderer.
   const useNeural=wantsNeural&&(!voiceSettings.language||/^en(?:-|$)/i.test(voiceSettings.language))&&
-    !voiceSettings.accent&&(!applyPronunciations||!Object.keys(voiceSettings.pronunciations||{}).length);
-  const canSpeak=!companyMuted&&el('speak').checked&&(useNeural||!!voice);
+    !voiceSettings.accent&&(aliasPlan!==null||!applyPronunciations||!Object.keys(voiceSettings.pronunciations||{}).length);
+  const canSpeak=!invalidAliases&&!companyMuted&&el('speak').checked&&(useNeural||!!voice);
+  if(pronunciationConflict)el('studio-pronunciation-status').textContent='Conflicting pronunciation guides matched. VANCE will use the original spelling. Edit or reset the conflicting guides.';
   if(replyPresentation)send({type:'reply-presentation',generation,request,mode:canSpeak?'speech':'text'});
   const line=entry(canSpeak?'VANCE · generated reply':'VANCE · text only',text);
   presentedReply={request,line};
   if(!canSpeak){
-    status('Reply shown as text; no speech playback recorded.');
+    status(invalidAliases?'Speech unavailable. Reply shown as text; no speech playback recorded.':'Reply shown as text; no speech playback recorded.');
     if(replyPresentation&&replyDisplay&&allowDisplay){
       const turn=generation,binding=presentedReply,expected=`VANCE · text only: ${text}`;
       // A display receipt is only for the exact complete DOM text after a
@@ -474,7 +516,6 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
     }
     return;
   }
-  const bounded=speechChunks(text,applyPronunciations?voiceSettings.pronunciations:null);
   function next(){
     if(epoch!==playEpoch||!connected||!crewContactCurrent())return;
     const chunk=bounded.shift();if(chunk===undefined){heard=codepoints(text);acknowledge(true);status('Ready.');prepareWorkSpeech();return;}
@@ -670,7 +711,7 @@ async function microphone(){
   }
   finally{if(epoch===micEpoch)micStarting=false;}
 }
-ws.onopen=()=>{if(!closed)send({token,...(window.VanceStudio?{studio_protocol:'vance-studio-v1'}:{}),playback_protocol:'vance-status-playback-v1',work_progress_protocol:'vance-foreground-work-v1',work_result_protocol:'vance-foreground-result-v1',company_status_protocol:'vance-company-status-v1',crew_heartbeat_protocol:crewHeartbeatProtocol,transcript_shadow_protocol:'vance-transcript-shadow-v1'});token='';};
+ws.onopen=()=>{if(!closed)send({token,...(window.VanceStudio?{studio_protocol:'vance-studio-v1'}:{}),playback_protocol:'vance-status-playback-v1',work_progress_protocol:'vance-foreground-work-v1',work_result_protocol:'vance-foreground-result-v1',company_status_protocol:'vance-company-status-v1',crew_heartbeat_protocol:crewHeartbeatProtocol,transcript_shadow_protocol:'vance-transcript-shadow-v1',pronunciation_protocol:'vance-local-pronunciations-v1'});token='';};
 function studioMessage(value){
   if(window.VanceStudio&&typeof window.VanceStudio.onMessage==='function'){
     if(value.studio&&Number.isSafeInteger(value.studio.context_generation)&&value.studio.context_generation<companyScope)return;
@@ -839,6 +880,7 @@ ws.onmessage=({data})=>{
     crewPriorityControl=value.priority_control===true;
     replyPresentation=value.presentation_protocol==='vance-reply-presentation-v1';
     replyDisplay=value.display_protocol==='vance-reply-display-v1';
+    pronunciationProtocol=value.pronunciation_protocol==='vance-local-pronunciations-v1';
     workSpeechSupported=value.work_speech===true;
     workResultsSupported=value.work_results===true;
     priorityPending=value.priority_pending??null;
@@ -966,7 +1008,7 @@ ws.onmessage=({data})=>{
     if(studioLocalReview&&typeof value.action_id==='string'&&/^[a-f0-9]{32}$/.test(value.action_id)){
       studioActionId=value.action_id;send({type:'local-review-prepare',action_id:studioActionId});
     }
-    const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery,value.request??null,value.apply_pronunciations===true,value.action_id==null&&value.work_action_id==null);return;
+    const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery,value.request??null,value.apply_pronunciations===true,value.action_id==null&&value.work_action_id==null,value.pronunciation_aliases??null,value.pronunciation_conflict===true);return;
   }
   if(value.type==='error'){if(value.request&&value.request!==submittedRequest?.id)return;if(value.generation!==undefined&&value.generation!==generation)return;if(value.context_changed===true){clearPrivateMedia();companyPreference(value.company);generation=value.live_generation;}pending=false;status(value.message);}
   if(value.type==='waiting'){if(value.request&&value.request!==submittedRequest?.id)return;status(value.message);}

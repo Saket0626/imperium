@@ -12,8 +12,9 @@ language, accent, speed or pronunciations. A missing optional saved voice is
 explicitly reported while the pinned default renders; the stored preference
 is never overwritten simply because a machine lacks that asset.
 
-The system voice remains a separate fallback for unsupported language, accent
-or pronunciation settings. Choosing a stock voice does not impersonate a
+The system voice remains a separate fallback for unsupported language or accent
+settings. [Literal name pronunciation guides](studio-expressive-pronunciation.md)
+work with the selected expressive voice as well. Choosing a stock voice does not impersonate a
 person, infer an accent or authorize a provider action. Preview audio is a
 fixed non-conversational English reference, with no conversation text or
 played/displayed/approval acknowledgment written to the journal.

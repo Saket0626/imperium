@@ -45,6 +45,14 @@ from .studio_state import PROTOCOL as STUDIO_PROTOCOL, snapshot as studio_snapsh
 from .model_readiness import available, guard as model_readiness_guard
 from .presence import _COMPANY_ON, _conversation_reasoner, bind_turn
 from .profiles import render_event, validate_communication
+from .pronunciation_aliases import (
+    Alias,
+    PROTOCOL as PRONUNCIATION_PROTOCOL,
+    PronunciationConflict,
+    aliases_for,
+    render_range,
+    spoken_reference,
+)
 from .pocket_voice_catalog import STOCK_VOICES, StockVoiceBank, installed_voices
 from .reasoning import Cancellation, ChatReasoner
 from .recognition import RecognitionError, RecognitionWorker
@@ -186,6 +194,8 @@ class LocalVoiceSession:
         self.generation_cleanup = "saved"
         self.busy = False
         self.reply = None
+        self.reply_aliases: tuple[Alias, ...] = ()
+        self.browser_pronunciations = False
         self.reply_uses_journal = False
         self._pending_prefix: _PlayedPrefix | None = None
         self.playback_offer: tuple[str, dict[str, Any]] | None = None
@@ -315,6 +325,7 @@ class LocalVoiceSession:
         with self.lock:
             event_id = self.event_id
             self.reply = None
+            self.reply_aliases = ()
             self.playback_offer = None
             self.browser_status = None
             self.status_intake = None
@@ -503,6 +514,7 @@ class LocalVoiceSession:
             except Exception as error:
                 self.event_id = self.request_id = None
                 self.reply = None
+                self.reply_aliases = ()
                 self.token.cancel()
                 if isinstance(error, sqlite3.OperationalError) and _sqlite_busy(error):
                     raise ProviderError("voice-journal-busy", retryable=True) from None
@@ -622,12 +634,12 @@ class LocalVoiceSession:
                     return {"type": "playback-pending", "generation": generation}
                 if analysis_delivery is not None and not self.reply_uses_journal:
                     value.update(analysis_delivery(communication))
-                # The carrier cannot acknowledge playback and owns its transient audio.
-                self.reply = reply if self._carrier_live is None else None
+                self._bind_reply(reply, value)
                 self._remember_home_status(event_id, status)
                 return value | {"text": reply}
         except Exception:
             self.reply = None
+            self.reply_aliases = ()
             try:
                 with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
                     db.execute(
@@ -675,6 +687,25 @@ class LocalVoiceSession:
                 event_id, evidence["home_draft_id"], evidence["task_id"]
             )
 
+    def _bind_reply(self, reply, value):
+        """Snapshot literal pronunciation spans with the exact published reply."""
+        # The carrier cannot acknowledge playback and owns its transient audio.
+        self.reply = reply if self._carrier_live is None else None
+        self.reply_aliases = ()
+        if not self.browser_pronunciations or self._carrier_live is not None:
+            return
+        conflict = False
+        if value["apply_pronunciations"]:
+            try:
+                self.reply_aliases = aliases_for(reply, value["voice"]["pronunciations"])
+            except PronunciationConflict:
+                # Do not silently choose an ambiguous guide or send its text.
+                conflict = True
+        value["pronunciation_aliases"] = [
+            {"start": alias.start, "end": alias.end, "guide": alias.guide} for alias in self.reply_aliases
+        ]
+        value["pronunciation_conflict"] = conflict
+
     def prepare_playback(self, generation, request_id, *, include_binding=False, monitor_browser=False):
         """Release a status once, using the latest saved state of its selected task."""
         with self.lock:
@@ -703,7 +734,6 @@ class LocalVoiceSession:
             if self.playback_offer is not offer or not self.current(generation):
                 return None
             self.playback_offer = None
-            self.reply = reply if self._carrier_live is None else None
             self._remember_home_status(event_id, evidence)
             communication = validate_communication(preferences.get("communication", {}))
             value = offer[1] | {
@@ -718,6 +748,7 @@ class LocalVoiceSession:
             }
             if include_binding:
                 value["status_target"] = offer[0]
+            self._bind_reply(reply, value)
             if monitor_browser:
                 self.browser_status = _BrowserStatus(
                     generation, request_id, event_id, offer[0], reply, evidence
@@ -862,6 +893,7 @@ class LocalVoiceSession:
                 return False
             self.history_persisted = True
             self.reply = None
+            self.reply_aliases = ()
             self.browser_status = None
             return True
 
@@ -904,6 +936,7 @@ class LocalVoiceSession:
             if (
                 not 0 <= heard <= len(self.reply)
                 or (complete and heard != len(self.reply))
+                or any(alias.start < heard < alias.end for alias in self.reply_aliases)
                 or (
                     pending is not None and pending.event_id == self.event_id and heard < len(pending.content)
                 )
@@ -947,6 +980,7 @@ class LocalVoiceSession:
                 if focus is not None and focus.event_id == self.event_id:
                     focus.played_at = self.store.clock()
                 self.reply = None
+                self.reply_aliases = ()
                 self.browser_status = None
             return True
 
@@ -956,6 +990,7 @@ class LocalVoiceSession:
             self.closed = True
             self.listening_context = None
             self.reply = None
+            self.reply_aliases = ()
             self.playback_offer = None
             self.browser_status = None
             self._home_status_focus = None
@@ -1287,6 +1322,12 @@ class BrowserVoiceLab:
                 if not session.current(generation) or reply is None or end > len(reply):
                     error("stale")
                     return
+                aliases = session.reply_aliases
+                try:
+                    rendered = render_range(reply, aliases, start, end) if aliases else reply[start:end]
+                except ValueError:
+                    error("invalid-range")
+                    return
 
             def current():
                 assert session is not None
@@ -1299,6 +1340,7 @@ class BrowserVoiceLab:
                         and self.clock() < self.expires
                         and self.session is session
                         and session.reply == reply
+                        and session.reply_aliases == aliases
                         and session.current(generation)
                     )
 
@@ -1328,7 +1370,7 @@ class BrowserVoiceLab:
             from contextlib import closing
 
             try:
-                with closing(stream(reply[start:end], current=current)) as chunks:
+                with closing(stream(rendered, current=current)) as chunks:
                     for chunk in chunks:
                         if not current():
                             error("stale")
@@ -1414,6 +1456,11 @@ class BrowserVoiceLab:
             reply = session.reply
             if not session.current(generation) or reply is None or end > len(reply):
                 return connection.respond(HTTPStatus.CONFLICT, "Reply changed")
+            aliases = session.reply_aliases
+            try:
+                rendered = render_range(reply, aliases, start, end) if aliases else reply[start:end]
+            except ValueError:
+                return connection.respond(HTTPStatus.BAD_REQUEST, "Invalid pronunciation range")
 
         def current():
             assert session is not None
@@ -1422,6 +1469,7 @@ class BrowserVoiceLab:
                     self.clock() < self.expires
                     and self.session is session
                     and session.reply == reply
+                    and session.reply_aliases == aliases
                     and session.current(generation)
                 )
 
@@ -1429,7 +1477,7 @@ class BrowserVoiceLab:
             return connection.respond(HTTPStatus.CONFLICT, "Speech busy")
         try:
             try:
-                audio = self.speech_renderer.render(reply[start:end], current=current)
+                audio = self.speech_renderer.render(rendered, current=current)
             except LocalSpeechError:
                 if not current():
                     return connection.respond(HTTPStatus.CONFLICT, "Reply changed")
@@ -1866,7 +1914,11 @@ class BrowserVoiceLab:
                 if reply is None or pending_text is not None or not session.current(generation):
                     return
                 reply["request"] = request_id
-                echo_reply = (generation, reply["text"]) if reply["type"] == "reply" else None
+                echo_reply = (
+                    (generation, spoken_reference(reply["text"], session.reply_aliases))
+                    if reply["type"] == "reply"
+                    else None
+                )
                 if work_updates and echo_reply is not None and not session.crew_profile:
                     timing, company = reply["timing"], reply["company"]
                     scope = company["scope"]
@@ -2308,6 +2360,7 @@ class BrowserVoiceLab:
                     "crew_heartbeat_protocol",
                     "studio_protocol",
                     "transcript_shadow_protocol",
+                    "pronunciation_protocol",
                 }
                 or auth.get("playback_protocol", PLAYBACK_PROTOCOL) != PLAYBACK_PROTOCOL
                 or auth.get("work_progress_protocol", WORK_PROGRESS_PROTOCOL) != WORK_PROGRESS_PROTOCOL
@@ -2318,6 +2371,7 @@ class BrowserVoiceLab:
                 or auth.get("studio_protocol", STUDIO_PROTOCOL) != STUDIO_PROTOCOL
                 or auth.get("transcript_shadow_protocol", TRANSCRIPT_SHADOW_PROTOCOL)
                 != TRANSCRIPT_SHADOW_PROTOCOL
+                or auth.get("pronunciation_protocol", PRONUNCIATION_PROTOCOL) != PRONUNCIATION_PROTOCOL
                 or type(auth["token"]) is not str
                 or not secrets.compare_digest(auth["token"], self.token)
                 or self.clock() >= self.expires
@@ -2359,6 +2413,7 @@ class BrowserVoiceLab:
                 browser_live=lambda: connection.state is State.OPEN,
             )
             session.local_review_enabled = bool(studio and self.local_reviews and not session.crew_profile)
+            session.browser_pronunciations = "pronunciation_protocol" in auth
             session.local_reminders_enabled = bool(
                 studio and self.local_reminders and not session.crew_profile
             )
@@ -2456,6 +2511,11 @@ class BrowserVoiceLab:
                     "work_results": work_results,
                     "presentation_protocol": PRESENTATION_PROTOCOL,
                     "display_protocol": DISPLAY_PROTOCOL,
+                    **(
+                        {"pronunciation_protocol": PRONUNCIATION_PROTOCOL}
+                        if session.browser_pronunciations
+                        else {}
+                    ),
                     "activity": {
                         "protocol": ACTIVITY_VERSION,
                         "mode": "shadow" if self.activity_factory else "off",

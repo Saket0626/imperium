@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Expressive pronunciation uses negotiated original-offset aliases bound to
+  exact reply and frozen settings. Preserve literal receipts, no arbitrary
+  renderer text or split alias ACK; unmatched guides retain Pocket. Local
+  word-timing adaptation rejected (zero true adaptations; source unknown),
+  study only. Do not lower thresholds just to deploy; no clinical/identity
+  inference from audio. See project state.
+
 - Notion and Microsoft To Do use independent exact read scopes and the
   common closed registry/plan hooks. No guessed page/list, provider write,
   arbitrary URL or model authority. Notion direct text omits unsupported/

@@ -131,8 +131,10 @@ and after terminal media while the browser drains the range. PCM is
 the media socket before the ordinary generation fence. Incomplete or
 stale ranges do not acknowledge history. Only fully drained ranges may
 be recorded; this is transport/render evidence, not word or hearing
-alignment. Non-default speed, accent and pronunciation paths retain
-the existing buffered/installed-voice behavior. Fallback is permitted
+alignment. Non-default speed retains the existing buffered behavior; specific
+accents and unsupported languages retain installed-voice playback. Literal
+pronunciation guides use [the same exact-range expressive transport](studio-expressive-pronunciation.md).
+Fallback is permitted
 only before receiving PCM and only for a current unavailable renderer.
 
 The pinned Pocket service was verified to use HTTP/1.1 chunked transfer,
@@ -364,7 +366,9 @@ pinned offline Pocket model, config and voice from the
 [voice comparison](hume-integration.md#reproduce-the-evi-experience).
 The sidecar binds 127.0.0.1 only and uses the existing local files.
 The browser uses the configured expressive voice for English narration;
-explicit accent/pronunciation overrides retain the installed renderer.
+explicit accent or unsupported language overrides retain the installed renderer.
+Saved literal pronunciation guides are bound to the exact response's
+[original ranges](studio-expressive-pronunciation.md).
 The user can toggle the expressive voice off. Foreground work
 announcements still use the established browser voice.
 
@@ -693,8 +697,11 @@ matches whole names case-insensitively and tries the longest match first.
 Pronunciation applies to explicit previews and eligible conversational replies.
 The browser displays the original wording. Reviews, work status and correction
 replies use their exact wording for speech too. Each match is a single unit for
-playback history. Stopping inside a guide saves only the original prefix before
-that name. A completed turn saves the original spelling.
+playback history. Stopping inside a guide saves only an acknowledged original
+prefix before that name (or the last complete expressive range). A completed
+turn saves the original spelling. The selected compatible expressive voice now
+reads the same literal guide without changing the written reply; see
+[expressive pronunciation](studio-expressive-pronunciation.md).
 
 Three isolated Chrome trials from source and three from the built wheel each
 saved a name through the text worker, previewed it through actual local
