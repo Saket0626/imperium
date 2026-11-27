@@ -45,7 +45,9 @@ def _canvas_connection(session):
         status = manager.status(session.account_id)
     except (ProviderError, OSError, sqlite3.Error):
         return {"state": "unavailable", "reason": "Saved Canvas authorization is unavailable."}
-    if status.get("connected") is True:
+    if status.get("connected") is True and session.store.read_connection_current(
+        "canvas", session.account_id, status.get("revision"), status.get("epoch")
+    ):
         return {
             "state": "connected",
             "reason": "Saved Canvas read authorization; provider reachability was not checked.",
@@ -62,11 +64,14 @@ def _workspace_connection(session):
         status = manager.status(session.account_id)
     except (ProviderError, OSError, sqlite3.Error):
         status = {"connected": False}
-    scopes = set(status.get("scopes", [])) if status.get("connected") is True else set()
+    connected = status.get("connected") is True and session.store.read_connection_current(
+        "google-workspace-read", session.account_id, status.get("revision"), status.get("epoch")
+    )
+    scopes = set(status.get("scopes", [])) if connected else set()
     operations = sorted(
         name
         for name, contract in capabilities.items()
-        if set(contract.get("scopes", [])) <= scopes and status.get("connected") is True
+        if set(contract.get("scopes", [])) <= scopes and connected
     )
     apps = {
         app: ("connected" if any(name.startswith(app + ".") for name in operations) else "disconnected")

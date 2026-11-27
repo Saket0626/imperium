@@ -501,6 +501,7 @@ class Store:
             repair_google_reply_caches(db)
             repair_checkin_routes(db)
             repair_company_context_queue(db, self.clock())
+            self._migrate_read_admissions(db)
 
     @contextmanager
     def db(self, *, timeout=None):
@@ -591,6 +592,7 @@ class Store:
                 "UPDATE accounts SET provisioned=? WHERE id=? AND sms_provider!='local'",
                 (int(verified), account_id),
             )
+            self.retire_invalid_read_connections(account_id, _db=db)
 
     def register_local(self, account_id, zone):
         """Initialize one local identity in its dedicated Store, without a phone route."""
@@ -868,6 +870,7 @@ class Store:
                     "number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
                     (account_id,),
                 )
+                self.retire_invalid_read_connections(account_id, _db=db)
                 db.execute(
                     "UPDATE tasks SET state='cancelled',error='owner-stop' WHERE account_id=? "
                     "AND state IN ('proposed','waiting','running') AND stage!='issuing'",
@@ -936,6 +939,7 @@ class Store:
                     "link_hash=NULL,link_until=NULL WHERE id=?",
                     (account_id,),
                 )
+                self.retire_invalid_read_connections(account_id, _db=db)
                 db.execute(
                     "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'number-route-verified',?,?)",
                     (
@@ -976,6 +980,7 @@ class Store:
                 db.execute(
                     "UPDATE accounts SET enabled=1,link_hash=NULL,link_until=NULL WHERE id=?", (account_id,)
                 )
+                self.retire_invalid_read_connections(account_id, _db=db)
                 self._enqueue(
                     db,
                     account_id,
@@ -1403,6 +1408,15 @@ class Store:
                     "DELETE FROM grants WHERE account_id=? AND (capability LIKE 'gmail.%' OR capability LIKE 'calendar.%')",
                     (account_id,),
                 )
+            elif capability in _READ_PROVIDER_OPERATIONS:
+                # Explicit read-provider revocation is a host admission fence;
+                # it does not need the protected key or touch another provider.
+                self._advance_read_admission(db, capability, account_id)
+                row = self._read_connection(db, capability, account_id)
+                self._retire_read_data(db, capability, account_id)
+                if row:
+                    epoch = self._read_admission_epoch(db, capability, account_id, eligible=False)
+                    self._save_read_connection(db, capability, account_id, row["revision"], epoch, "retired")
             else:
                 db.execute("DELETE FROM grants WHERE account_id=? AND capability=?", (account_id, capability))
             db.execute(
@@ -1419,13 +1433,108 @@ class Store:
                     )
             return True
 
-    def canvas_owner_epoch(self, account_id):
+    def _migrate_read_admissions(self, db):
+        """Retire legacy owner-epoch credentials instead of silently rebinding them.
+
+        Both protected stores may contain an unapplied stage absent from this
+        journal. Seeding strictly above the old global epoch fences it too.
+        Additions and route triggers are installed in the serialized migration.
+        """
+        db.executemany(
+            "INSERT OR IGNORE INTO external_read_namespaces(namespace) VALUES(?)",
+            ((namespace,) for namespace in _READ_PROVIDER_OPERATIONS),
+        )
+        for account in db.execute("SELECT id,epoch FROM accounts").fetchall():
+            account_id = account["id"]
+            retired = []
+            for namespace in _READ_PROVIDER_OPERATIONS:
+                row = self._read_connection(db, namespace, account_id)
+                epoch = max(account["epoch"], row["epoch"] if row else 0) + 1
+                added = db.execute(
+                    "INSERT OR IGNORE INTO external_read_admissions(namespace,account_id,epoch) VALUES(?,?,?)",
+                    (namespace, account_id, epoch),
+                ).rowcount
+                if added and row and row["event"] == "connected":
+                    retired.append((namespace, row["revision"], epoch))
+            if retired:
+                self._advance_read_context(db, account_id)
+                for namespace, revision, epoch in retired:
+                    self._retire_read_data(db, namespace, account_id)
+                    self._save_read_connection(db, namespace, account_id, revision, epoch, "retired")
+        # New owner rows have no prior credential. Existing owners' monotonic
+        # admissions may never return to a former route/enable/provision value.
+        db.execute(
+            "CREATE TRIGGER IF NOT EXISTS external_read_owner_insert AFTER INSERT ON accounts BEGIN "
+            "INSERT INTO external_read_admissions(namespace,account_id,epoch) "
+            "SELECT namespace,NEW.id,0 FROM external_read_namespaces; END"
+        )
+        db.execute("""CREATE TRIGGER IF NOT EXISTS external_read_owner_change
+            AFTER UPDATE OF owner,number,provider_account,sms_provider,enabled,provisioned ON accounts
+            WHEN OLD.owner IS NOT NEW.owner OR OLD.number IS NOT NEW.number
+              OR OLD.provider_account IS NOT NEW.provider_account OR OLD.sms_provider IS NOT NEW.sms_provider
+              OR OLD.enabled IS NOT NEW.enabled OR OLD.provisioned IS NOT NEW.provisioned
+            BEGIN
+              UPDATE external_read_admissions SET epoch=epoch+1 WHERE account_id=NEW.id;
+              UPDATE accounts SET epoch=epoch+1,number_verify_hash=NULL,number_verify_until=NULL
+                WHERE id=NEW.id AND OLD.epoch=NEW.epoch AND OLD.enabled=1 AND OLD.provisioned=1;
+            END""")
+
+    @staticmethod
+    def _read_admission_epoch(db, namespace, account_id, *, eligible=True):
+        row = db.execute(
+            "SELECT p.epoch FROM external_read_admissions p JOIN accounts a ON a.id=p.account_id "
+            "WHERE p.namespace=? AND p.account_id=?"
+            + (" AND a.enabled=1 AND a.provisioned=1 AND a.sms_provider!='local'" if eligible else ""),
+            (namespace, account_id),
+        ).fetchone()
+        return row[0] if row else None
+
+    def read_admission_epoch(self, namespace, account_id):
         with self.read_db() as db:
-            row = db.execute(
-                "SELECT epoch FROM accounts WHERE id=? AND enabled=1 AND provisioned=1 AND sms_provider!='local'",
-                (account_id,),
-            ).fetchone()
-            return row[0] if row else None
+            return self._read_admission_epoch(db, namespace, account_id)
+
+    def canvas_owner_epoch(self, account_id):
+        return self.read_admission_epoch("canvas", account_id)
+
+    def workspace_owner_epoch(self, account_id):
+        return self.read_admission_epoch("google-workspace-read", account_id)
+
+    @staticmethod
+    def _read_connection_current(db, namespace, account_id, revision, admission):
+        if (
+            namespace not in _READ_PROVIDER_OPERATIONS
+            or type(revision) is not int
+            or type(admission) is not int
+        ):
+            return False
+        row = Store._read_connection(db, namespace, account_id)
+        current = Store._read_admission_epoch(db, namespace, account_id)
+        return bool(
+            row
+            and current is not None
+            and row["revision"] == revision
+            and row["event"] == "connected"
+            and row["epoch"] == current == admission
+        )
+
+    def read_connection_current(self, namespace, account_id, revision, admission, *, _db=None):
+        """Require both protected grant metadata and shared journal admission."""
+        with self.read_db() if _db is None else nullcontext(_db) as db:
+            return self._read_connection_current(db, namespace, account_id, revision, admission)
+
+    @staticmethod
+    def _advance_read_context(db, account_id):
+        db.execute(
+            "UPDATE accounts SET epoch=epoch+1,number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
+            (account_id,),
+        )
+
+    @staticmethod
+    def _advance_read_admission(db, namespace, account_id):
+        db.execute(
+            "UPDATE external_read_admissions SET epoch=epoch+1 WHERE namespace=? AND account_id=?",
+            (namespace, account_id),
+        )
 
     @staticmethod
     def _read_connection(db, namespace, account_id):
@@ -1462,15 +1571,26 @@ class Store:
         )
         clear_external_read_context(db, account_id, namespace)
 
-    def _retire_other_read_connections(self, db, namespace, account_id, epoch):
-        # The existing account epoch is a conservative cross-channel fence. An
-        # old independently admitted grant may become stale, but retiring it
-        # must not advance the epoch again and invalidate the newly connected one.
-        for other in _READ_PROVIDER_OPERATIONS.keys() - {namespace}:
-            row = self._read_connection(db, other, account_id)
-            if row and row["event"] == "connected" and row["epoch"] < epoch:
-                self._retire_read_data(db, other, account_id)
-                self._save_read_connection(db, other, account_id, row["revision"], epoch, "retired")
+    def retire_invalid_read_connections(self, account_id, *, _db=None):
+        """Clean stale copies after a route fence even without a manager loaded."""
+
+        def stale(db):
+            for namespace in _READ_PROVIDER_OPERATIONS:
+                row = self._read_connection(db, namespace, account_id)
+                epoch = self._read_admission_epoch(db, namespace, account_id, eligible=False)
+                if row and row["event"] == "connected" and epoch is not None and row["epoch"] != epoch:
+                    yield namespace, row["revision"], epoch
+
+        if _db is None:
+            with self.read_db() as db:
+                if not any(stale(db)):
+                    return
+        with self.db() if _db is None else nullcontext(_db) as db:
+            if _db is None:
+                db.execute("BEGIN IMMEDIATE")
+            for namespace, revision, epoch in stale(db):
+                self._retire_read_data(db, namespace, account_id)
+                self._save_read_connection(db, namespace, account_id, revision, epoch, "retired")
 
     def apply_canvas_connection_change(self, account_id, expected_epoch, revision, event):
         return self._apply_read_connection_change("canvas", account_id, expected_epoch, revision, event)
@@ -1492,33 +1612,27 @@ class Store:
             return None
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            account = db.execute(
-                "SELECT epoch FROM accounts WHERE id=? AND enabled=1 AND provisioned=1 AND sms_provider!='local'",
-                (account_id,),
-            ).fetchone()
-            if account is None:
+            current = self._read_admission_epoch(db, namespace, account_id)
+            if current is None:
                 return None
             old = self._read_connection(db, namespace, account_id)
             if old and old["revision"] == revision:
                 return (
                     old["epoch"]
-                    if old["event"] == event and old["epoch"] == account["epoch"] == expected_epoch + 1
+                    if old["event"] == event and old["epoch"] == current == expected_epoch + 1
                     else None
                 )
             previous = old["revision"] if old else 0
             if (
-                account["epoch"] != expected_epoch
+                current != expected_epoch
                 or revision <= previous
                 or (event == "connected" and revision != previous + 1)
             ):
                 return None
             epoch = expected_epoch + 1
-            db.execute(
-                "UPDATE accounts SET epoch=?,number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
-                (epoch, account_id),
-            )
+            self._advance_read_admission(db, namespace, account_id)
+            self._advance_read_context(db, account_id)
             self._retire_read_data(db, namespace, account_id)
-            self._retire_other_read_connections(db, namespace, account_id, epoch)
             self._save_read_connection(db, namespace, account_id, revision, epoch, event)
             return epoch
 
@@ -1535,13 +1649,10 @@ class Store:
             return False
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            account = db.execute(
-                "SELECT epoch FROM accounts WHERE id=? AND enabled=1", (account_id,)
-            ).fetchone()
+            current = self._read_admission_epoch(db, namespace, account_id)
             row = self._read_connection(db, namespace, account_id)
             if (
-                account is None
-                or account["epoch"] != expected_epoch
+                current != expected_epoch
                 or not row
                 or row["revision"] != revision
                 or row["event"] != "connected"
@@ -1549,17 +1660,14 @@ class Store:
                 return False
             epoch = expected_epoch + int(row["epoch"] == expected_epoch)
             if epoch != expected_epoch:
-                db.execute(
-                    "UPDATE accounts SET epoch=?,number_verify_hash=NULL,number_verify_until=NULL WHERE id=?",
-                    (epoch, account_id),
-                )
+                self._advance_read_admission(db, namespace, account_id)
+                self._advance_read_context(db, account_id)
             self._retire_read_data(db, namespace, account_id)
-            self._retire_other_read_connections(db, namespace, account_id, epoch)
             self._save_read_connection(db, namespace, account_id, revision, epoch, "retired")
             return True
 
     def retire_stale_read_stage(self, namespace, account_id, revision, stage_epoch):
-        """Fence a staged credential whose original owner epoch is no longer valid.
+        """Fence a staged credential whose original admission is no longer valid.
 
         A callback which already advanced to the current epoch remains eligible
         for exact recovery. An unapplied older stage cannot be revived by that
@@ -1574,11 +1682,8 @@ class Store:
             return False
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            account = db.execute(
-                "SELECT epoch FROM accounts WHERE id=? AND enabled=1 AND provisioned=1 AND sms_provider!='local'",
-                (account_id,),
-            ).fetchone()
-            if not account or account["epoch"] <= stage_epoch:
+            current = self._read_admission_epoch(db, namespace, account_id, eligible=False)
+            if current is None or current <= stage_epoch:
                 return False
             row = self._read_connection(db, namespace, account_id)
             if row and row["revision"] > revision:
@@ -1586,10 +1691,11 @@ class Store:
             if row and row["revision"] == revision:
                 if row["event"] == "retired":
                     return True
-                if row["epoch"] == account["epoch"]:
+                if row["epoch"] == current:
                     return False  # Shared callback won; exact manager recovery is still due.
-            self._retire_read_data(db, namespace, account_id)
-            self._save_read_connection(db, namespace, account_id, revision, account["epoch"], "retired")
+            if row and row["event"] == "connected":
+                self._retire_read_data(db, namespace, account_id)
+            self._save_read_connection(db, namespace, account_id, revision, current, "retired")
             return True
 
     @staticmethod
@@ -1615,26 +1721,25 @@ class Store:
         return None
 
     @staticmethod
+    def _bind_read_admission(db, account_id, name, fields):
+        """Seal the admission from the shared journal, not the model or caller."""
+        binding = Store.external_read_binding({"name": name, **fields})
+        if binding is not None:
+            fields["read_admission_epoch"] = Store._read_admission_epoch(db, binding[0], account_id)
+        return fields
+
+    @staticmethod
     def canvas_action_current(db, account_id, arguments):
         # Compatibility entry point: both old Canvas and new external bindings.
         name = arguments.get("name")
         if not isinstance(name, str) or not name.startswith(("canvas.", "drive.", "docs.")):
-            return "canvas_revision" not in arguments and "external_read" not in arguments
+            return not {"canvas_revision", "external_read", "read_admission_epoch"}.intersection(arguments)
         binding = Store.external_read_binding(arguments)
         if binding is None:
             return False
         namespace, revision = binding
-        row = Store._read_connection(db, namespace, account_id)
-        account = db.execute(
-            "SELECT epoch FROM accounts WHERE id=? AND enabled=1 AND provisioned=1 AND sms_provider!='local'",
-            (account_id,),
-        ).fetchone()
-        return bool(
-            row
-            and account
-            and row["revision"] == revision
-            and row["event"] == "connected"
-            and row["epoch"] == account["epoch"]
+        return Store._read_connection_current(
+            db, namespace, account_id, revision, arguments.get("read_admission_epoch")
         )
 
     @staticmethod
@@ -1657,6 +1762,10 @@ class Store:
         if (
             binding is None
             or not Store.canvas_action_current(db, account_id, arguments)
+            or db.execute(
+                "SELECT 1 FROM accounts WHERE id=? AND epoch=? AND enabled=1", (account_id, epoch)
+            ).fetchone()
+            is None
             or type(receipt) is not dict
             or type(receipt.get("data")) is not dict
         ):
@@ -1669,8 +1778,13 @@ class Store:
             and receipt.get("verified") is True
             and data.get("connection_revision") == revision
             and data.get("account_id") == account_id
-            and data.get("account_epoch") == epoch
-            and (namespace == "canvas" or data.get("grant_namespace") == namespace)
+            and type(data.get("admission_epoch")) is int
+            and data["admission_epoch"] == arguments["read_admission_epoch"]
+            and type(data.get("account_epoch")) is int
+            and data["account_epoch"] == data["admission_epoch"]
+            and type(data.get("task_epoch")) is int
+            and data["task_epoch"] == epoch
+            and data.get("grant_namespace") == namespace
         )
 
     def permitted(self, account_id, capability, args, *, _db=None):
@@ -2197,6 +2311,7 @@ class Store:
             canvas_binding = ({"canvas_revision": canvas_revision} if canvas_revision is not None else {}) | (
                 {"external_read": external_read} if external_read is not None else {}
             )
+            self._bind_read_admission(db, account_id, name, canvas_binding)
             if not self.canvas_action_current(db, account_id, {"name": name, **canvas_binding}):
                 return None
             from .contacts import bind, bind_answer
@@ -2616,6 +2731,7 @@ class Store:
             canvas_binding = ({"canvas_revision": canvas_revision} if canvas_revision is not None else {}) | (
                 {"external_read": external_read} if external_read is not None else {}
             )
+            self._bind_read_admission(db, task["account_id"], name, canvas_binding)
             if not self.canvas_action_current(db, task["account_id"], {"name": name, **canvas_binding}):
                 return False
             from .contacts import bind, bind_answer, short_contact

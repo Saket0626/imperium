@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Provider read grants now use independent monotonic admission epochs;
+  preserve the separate global task/context epoch and receipt proof. Legacy
+  grants retire rather than rebind. Canvas/Workspace coexist in fixture
+  browser, revoke requires fresh session and review without retiring peer
+  authorization. Studio saved-fact inspection is read-only/scoped, excludes
+  provider and erased sources, clears on context/mute/end. Voice speed and
+  pronunciation use existing authenticated preference commands. Explicit
+  local reminder monitor has only generic cue, readonly journal, no worker.
+  Automatic turn ending remains opt-in, tested matched Vosk/Chrome; unsafe
+  mono overlap cadence excluded. See latest PROJECT_STATE evidence.
+
 - Latest owner local Studio: explicit offline owner profile loads no provider
   secrets. Local exact reminder journal is not generic carrier scheduling;
   validated owner date/time, quiet/private, due/rejoin/ack/cancel visual-only.

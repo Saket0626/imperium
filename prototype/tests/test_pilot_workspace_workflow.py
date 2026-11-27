@@ -1,6 +1,7 @@
 """Workspace through signed owner intake, scoped planner, durable review and disposable HTTP."""
 
 from contextlib import contextmanager
+from copy import deepcopy
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,6 +14,7 @@ from twilio.request_validator import RequestValidator
 
 from imperium.pilot import google_workspace_provider as ws
 from imperium.pilot.canvas_connection import CanvasConnectionStore
+from imperium.pilot import canvas_provider as canvas_provider
 from imperium.pilot.canvas_provider import COURSES_SCOPE
 from imperium.pilot.config import build, build_workspace_services, configured_workspace_capabilities
 from imperium.pilot.contracts import ProviderError
@@ -25,7 +27,7 @@ from imperium.pilot.google import (
 )
 from imperium.pilot.google_workspace_connection import WorkspaceConnectionStore
 from imperium.pilot.integration_catalog import AccountAccess, SelectionContext, default_catalog
-from imperium.pilot.privacy import external_read_reply_current
+from imperium.pilot.privacy import canvas_reply_current, external_read_reply_current
 from imperium.pilot.reasoning import ChatReasoner
 from imperium.pilot.store import Store
 from imperium.text_channel import TwilioTextAdapter
@@ -44,6 +46,14 @@ from test_pilot_google_workspace_provider import (
     NOW,
 )
 from test_pilot_reasoning import Response, Session
+from test_pilot_canvas_provider import (
+    COURSE_PATH,
+    ORIGIN,
+    TOKEN as CANVAS_TOKEN,
+    ServerFixture,
+    course,
+    response,
+)
 
 
 class WorkspacePilotTests(unittest.TestCase):
@@ -79,7 +89,7 @@ class WorkspacePilotTests(unittest.TestCase):
         self.manager = WorkspaceConnectionStore(
             self.path / "google-workspace",
             Fernet.generate_key(),
-            current_epoch=self.store.canvas_owner_epoch,
+            current_epoch=self.store.workspace_owner_epoch,
             on_change=self.store.apply_external_read_connection_change,
             clock=lambda: self.now,
         )
@@ -125,7 +135,7 @@ class WorkspacePilotTests(unittest.TestCase):
             **(
                 {
                     "expected_revision": self.manager.revision(self.account),
-                    "expected_epoch": self.store.canvas_owner_epoch(self.account),
+                    "expected_epoch": self.store.workspace_owner_epoch(self.account),
                     "subject": SUBJECT,
                     "scopes": ws.SCOPES,
                     "access_token": TOKEN,
@@ -139,7 +149,7 @@ class WorkspacePilotTests(unittest.TestCase):
         return self.manager.revoke(
             self.account,
             expected_revision=self.manager.revision(self.account),
-            expected_epoch=self.store.canvas_owner_epoch(self.account),
+            expected_epoch=self.store.workspace_owner_epoch(self.account),
         )
 
     def connector(self, account, grant):
@@ -499,7 +509,7 @@ class WorkspacePilotTests(unittest.TestCase):
                 profile | {"google": {"encryption_key_env": "VANCE_WORKSPACE_FIXTURE_KEY"}}
             )
 
-    def test_cross_provider_epoch_retirement_does_not_cascade_into_new_grant(self):
+    def connect_canvas(self):
         canvas = CanvasConnectionStore(
             self.path / "canvas",
             Fernet.generate_key(),
@@ -511,31 +521,194 @@ class WorkspacePilotTests(unittest.TestCase):
             self.account,
             expected_revision=0,
             expected_epoch=self.store.canvas_owner_epoch(self.account),
-            origin="https://campus.example.test",
+            origin=ORIGIN,
             canvas_user_id="888",
             scopes=(COURSES_SCOPE,),
-            access_token="fixture-canvas",
+            access_token=CANVAS_TOKEN,
             expires_at=self.now + 3600,
         )
+        self.pilot.canvas_manager = canvas
+        self.pilot.canvas_connector = lambda account, grant: canvas_provider.CanvasConnector(
+            account, grant.origin, grant.canvas_user_id, canvas.load, clock=lambda: self.now
+        )
+        self.pilot.canvas_capabilities = dict(canvas_provider.CAPABILITIES)
+        self.pilot.capabilities.update(canvas_provider.CAPABILITIES)
+        return canvas
+
+    @contextmanager
+    def canvas_server(self, responses):
+        server = ServerFixture(responses)
+        server.thread.start()
+        try:
+            with patch.object(canvas_provider.http.client, "HTTPSConnection", server.connect):
+                yield server
+            self.assertFalse(server.unexpected)
+            self.assertFalse(server.responses)
+            self.assertTrue(
+                all(
+                    method == "GET" and auth == "Bearer " + CANVAS_TOKEN
+                    for method, _, auth, _, _ in server.requests
+                )
+            )
+        finally:
+            server.close()
+
+    def test_both_read_providers_execute_then_revoke_one_without_retiring_other_grant(self):
+        canvas = self.connect_canvas()
+        self.pilot.sync_external_read_connections(self.account)
+        self.assertTrue(canvas.status(self.account)["connected"])
+        self.assertTrue(self.manager.status(self.account)["connected"])
+        self.store.grant(self.account, canvas_provider.COURSES, {}, self.now + 600)
+        self.store.grant(self.account, ws.DRIVE_METADATA, {"file_id": "file-1"}, self.now + 600)
+        with self.canvas_server(
+            [response(COURSE_PATH, [course(name="Independent Physics")])]
+        ) as provider_http:
+            canvas_action = self.plan("List my Canvas courses", canvas_provider.COURSES, {})
+            self.assertEqual(canvas_action["state"], "waiting")
+            self.drain()
+            self.assertEqual(len(provider_http.requests), 1)
+        with self.server([identity(), provider(DRIVE_PATH + "/file-1", row()), identity()]) as http:
+            workspace_action = self.plan(
+                "Check Drive metadata for file ID file-1", ws.DRIVE_METADATA, {"file_id": "file-1"}
+            )
+            self.assertEqual(workspace_action["state"], "waiting")
+            self.drain()
+            self.assertEqual(len(http.calls), 3)
+        for action, admission in (
+            (canvas_action, canvas.load(self.account).epoch),
+            (workspace_action, self.manager.load(self.account).account_epoch),
+        ):
+            saved = self.store.task(action["id"])
+            self.assertEqual(saved["state"], "verified", saved)
+            self.assertEqual(saved["args"]["read_admission_epoch"], admission)
+            self.assertEqual(saved["result"]["data"]["admission_epoch"], admission)
+            self.assertEqual(saved["result"]["data"]["task_epoch"], saved["epoch"])
+            self.assertNotEqual(admission, saved["epoch"])
+            with self.store.read_db() as db:
+                self.assertTrue(
+                    self.store.external_read_receipt_current(
+                        db, self.account, saved["epoch"], saved["args"], saved["result"]
+                    )
+                )
+                for key in ("admission_epoch", "task_epoch", "account_epoch"):
+                    forged = deepcopy(saved["result"])
+                    forged["data"][key] += 1
+                    self.assertFalse(
+                        self.store.external_read_receipt_current(
+                            db, self.account, saved["epoch"], saved["args"], forged
+                        ),
+                        key,
+                    )
+                stale = saved["args"] | {"read_admission_epoch": admission - 1}
+                self.assertFalse(self.store.canvas_action_current(db, self.account, stale))
+        pending = self.plan("List my Canvas courses", canvas_provider.COURSES, {})
+        self.assertEqual(pending["state"], "waiting")
+        canvas_epoch = self.store.canvas_owner_epoch(self.account)
+        global_epoch = self.store.account(self.account)["epoch"]
+        self.revoke()
+        self.pilot.sync_external_read_connections(self.account)
+        self.assertEqual(self.store.account(self.account)["epoch"], global_epoch + 1)
+        self.assertEqual(self.store.canvas_owner_epoch(self.account), canvas_epoch)
         self.assertTrue(canvas.status(self.account)["connected"])
         self.assertFalse(self.manager.status(self.account)["connected"])
-        self.pilot.canvas_manager = canvas
-        self.pilot.sync_external_read_connections(self.account)
-        self.assertTrue(canvas.status(self.account)["connected"])
-        self.publish()
-        epoch = self.store.canvas_owner_epoch(self.account)
-        self.pilot.sync_external_read_connections(self.account)
-        self.assertEqual(self.store.canvas_owner_epoch(self.account), epoch)
-        self.assertTrue(self.manager.status(self.account)["connected"])
-        self.assertFalse(canvas.status(self.account)["connected"])
-        self.assertEqual(self.manager.load(self.account).account_epoch, epoch)
+        self.assertEqual(self.store.task(pending["id"])["state"], "cancelled")
+        self.assertIsNone(self.store.task(workspace_action["id"])["result"])
+        old_canvas = self.store.task(canvas_action["id"])
+        self.assertIsNotNone(old_canvas["result"])
         with self.store.read_db() as db:
-            self.assertEqual(
-                db.execute(
-                    "SELECT event FROM canvas_connections WHERE account_id=?", (self.account,)
-                ).fetchone()[0],
-                "retired",
+            self.assertFalse(
+                self.store.external_read_receipt_current(
+                    db, self.account, old_canvas["epoch"], old_canvas["args"], old_canvas["result"]
+                )
             )
+        with self.canvas_server([response(COURSE_PATH, [course(name="After Workspace revoke")])]) as http:
+            fresh = self.plan("List my Canvas courses", canvas_provider.COURSES, {})
+            self.drain()
+            self.assertEqual(self.store.task(fresh["id"])["state"], "verified")
+            self.assertEqual(len(http.requests), 1)
+        self.assertEqual(Path(self.google_tokens.path).read_bytes(), self.google_raw)
+        with self.store.read_db() as db:
+            self.assertTrue(canvas_reply_current(db, canvas, self.account))
+            self.assertTrue(external_read_reply_current(db, self.pilot.external_read_managers, self.account))
+        # The symmetric manager revocation also preserves fresh Workspace work.
+        self.publish()
+        workspace_epoch = self.store.workspace_owner_epoch(self.account)
+        self.store.grant(self.account, ws.DRIVE_METADATA, {"file_id": "file-1"}, self.now + 600)
+        canvas.revoke(
+            self.account,
+            expected_revision=canvas.revision(self.account),
+            expected_epoch=self.store.canvas_owner_epoch(self.account),
+        )
+        self.pilot.sync_external_read_connections(self.account)
+        self.assertFalse(canvas.status(self.account)["connected"])
+        self.assertEqual(self.store.workspace_owner_epoch(self.account), workspace_epoch)
+        self.assertTrue(self.manager.status(self.account)["connected"])
+        with self.server([identity(), provider(DRIVE_PATH + "/file-1", row()), identity()]) as http:
+            fresh = self.plan(
+                "Check Drive metadata for file ID file-1", ws.DRIVE_METADATA, {"file_id": "file-1"}
+            )
+            self.drain()
+            self.assertEqual(self.store.task(fresh["id"])["state"], "verified")
+            self.assertEqual(len(http.calls), 3)
+
+    def test_google_disconnect_preserves_independently_admitted_read_grants(self):
+        canvas = self.connect_canvas()
+        epochs = (self.store.canvas_owner_epoch(self.account), self.store.workspace_owner_epoch(self.account))
+        self.assertTrue(self.google_tokens.revoke(self.account))
+        self.pilot.sync_google_disconnect(self.account)
+        self.pilot.sync_external_read_connections(self.account)
+        self.assertEqual(
+            (self.store.canvas_owner_epoch(self.account), self.store.workspace_owner_epoch(self.account)),
+            epochs,
+        )
+        self.assertIsNotNone(canvas.load(self.account))
+        self.assertIsNotNone(self.manager.load(self.account))
+        self.store.grant(self.account, canvas_provider.COURSES, {}, self.now + 600)
+        with self.canvas_server([response(COURSE_PATH, [course()])]) as http:
+            action = self.plan("List my Canvas courses", canvas_provider.COURSES, {})
+            self.drain()
+            self.assertEqual(self.store.task(action["id"])["state"], "verified")
+            self.assertEqual(len(http.requests), 1)
+
+    def test_owner_route_and_eligibility_changes_never_revive_either_read_grant(self):
+        canvas = self.connect_canvas()
+        canvas_epoch = self.store.canvas_owner_epoch(self.account)
+        workspace_epoch = self.store.workspace_owner_epoch(self.account)
+        for change, revert in (
+            ("owner='+15555550999'", f"owner='{self.owner}'"),
+            ("enabled=0", "enabled=1"),
+            ("provisioned=0", "provisioned=1"),
+        ):
+            with self.subTest(change=change):
+                with self.store.db() as db:
+                    db.execute(f"UPDATE accounts SET {change} WHERE id=?", (self.account,))
+                self.assertIsNone(canvas.load(self.account))
+                self.assertIsNone(self.manager.load(self.account))
+                with self.store.db() as db:
+                    db.execute(f"UPDATE accounts SET {revert} WHERE id=?", (self.account,))
+                self.assertGreater(self.store.canvas_owner_epoch(self.account), canvas_epoch)
+                self.assertGreater(self.store.workspace_owner_epoch(self.account), workspace_epoch)
+                self.assertIsNone(canvas.load(self.account))
+                self.assertIsNone(self.manager.load(self.account))
+                # Both old mirrors are cleaned even in a host without their keys.
+                self.store.retire_invalid_read_connections(self.account)
+                with self.store.read_db() as db:
+                    self.assertTrue(canvas_reply_current(db, None, self.account))
+                    self.assertTrue(external_read_reply_current(db, {}, self.account))
+                canvas.publish(
+                    self.account,
+                    expected_revision=canvas.revision(self.account),
+                    expected_epoch=self.store.canvas_owner_epoch(self.account),
+                    origin=ORIGIN,
+                    canvas_user_id="888",
+                    scopes=(COURSES_SCOPE,),
+                    access_token=CANVAS_TOKEN,
+                )
+                self.publish()
+                canvas_epoch = self.store.canvas_owner_epoch(self.account)
+                workspace_epoch = self.store.workspace_owner_epoch(self.account)
+                self.assertTrue(canvas.status(self.account)["connected"])
+                self.assertTrue(self.manager.status(self.account)["connected"])
 
     def test_exact_metadata_scope_and_expiry_retirement(self):
         self.publish(
@@ -572,34 +745,26 @@ class WorkspacePilotTests(unittest.TestCase):
             self.assertFalse(self.store.permitted(self.account, ws.DRIVE_METADATA, {"file_id": "file-1"}))
             self.assertEqual(len(http.calls), 3)
 
-    def test_stale_pending_stage_cannot_recover_into_newer_provider_epoch(self):
+    def test_pending_stage_survives_other_provider_but_not_owner_route_change(self):
         with patch.object(self.manager, "_on_change", return_value=None):
             with self.assertRaises(ProviderError):
                 self.publish()
         staged = self.manager.status(self.account)
         self.assertEqual(staged["reason"], "pending-connect")
-        canvas = CanvasConnectionStore(
-            self.path / "canvas",
-            Fernet.generate_key(),
-            current_epoch=self.store.canvas_owner_epoch,
-            on_change=self.store.apply_canvas_connection_change,
-            clock=lambda: self.now,
-        )
-        canvas.publish(
-            self.account,
-            expected_revision=0,
-            expected_epoch=self.store.canvas_owner_epoch(self.account),
-            origin="https://campus.example.test",
-            canvas_user_id="888",
-            scopes=(COURSES_SCOPE,),
-            access_token="fixture-canvas",
-            expires_at=self.now + 3600,
-        )
+        canvas = self.connect_canvas()
         epoch = self.store.canvas_owner_epoch(self.account)
-        self.pilot.canvas_manager = canvas
         self.pilot.sync_external_read_connections(self.account)
         self.assertTrue(canvas.status(self.account)["connected"])
         self.assertEqual(self.store.canvas_owner_epoch(self.account), epoch)
+        self.assertTrue(self.manager.status(self.account)["connected"])
+        with patch.object(self.manager, "_on_change", return_value=None):
+            with self.assertRaises(ProviderError):
+                self.publish()
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=0 WHERE id=?", (self.account,))
+            db.execute("UPDATE accounts SET enabled=1 WHERE id=?", (self.account,))
+        self.pilot.sync_external_read_connections(self.account)
+        self.assertIsNone(canvas.load(self.account))
         self.assertIsNone(self.manager.load(self.account))
         with self.assertRaises(ProviderError):
             self.manager.recover(self.account)
@@ -612,6 +777,149 @@ class WorkspacePilotTests(unittest.TestCase):
                 ).fetchone()[0],
                 "retired",
             )
+
+    def test_legacy_schema_does_not_rebind_connected_or_unapplied_grants(self):
+        canvas = CanvasConnectionStore(
+            self.path / "legacy-canvas",
+            Fernet.generate_key(),
+            # Before migration, the stage was bound to the global owner epoch.
+            current_epoch=lambda account: self.store.account(account)["epoch"],
+            on_change=lambda *_: None,
+            clock=lambda: self.now,
+        )
+        with self.assertRaises(ProviderError):
+            canvas.publish(
+                self.account,
+                expected_revision=0,
+                expected_epoch=self.store.account(self.account)["epoch"],
+                origin=ORIGIN,
+                canvas_user_id="888",
+                scopes=(COURSES_SCOPE,),
+                access_token=CANVAS_TOKEN,
+            )
+        legacy_workspace_epoch = self.manager.load(self.account).account_epoch
+        self.store.remember(self.account, "legacy imported", "Legacy private doc", "docs:fixture")
+        self.store.grant(self.account, ws.DOCS_READ, {}, self.now + 600)
+        # Recreate the pre-migration journal shape in the disposable DB only.
+        with self.store.db() as db:
+            db.execute("DROP TRIGGER external_read_owner_insert")
+            db.execute("DROP TRIGGER external_read_owner_change")
+            db.execute("DROP TABLE external_read_admissions")
+        migrated = Store(self.store.path, clock=lambda: self.now)
+        canvas._current_epoch = migrated.canvas_owner_epoch
+        canvas._on_change = migrated.apply_canvas_connection_change
+        self.pilot.canvas_manager = canvas
+        self.assertGreater(migrated.workspace_owner_epoch(self.account), legacy_workspace_epoch)
+        self.assertIsNone(self.manager.load(self.account))
+        self.assertIsNone(canvas.load(self.account))
+        self.assertFalse(migrated.permitted(self.account, ws.DOCS_READ, {}))
+        self.assertNotIn("Legacy private doc", json.dumps(migrated.memories(self.account)))
+        self.pilot.sync_external_read_connections(self.account)
+        with self.assertRaises(ProviderError):
+            canvas.recover(self.account)
+        with migrated.read_db() as db:
+            self.assertTrue(canvas_reply_current(db, canvas, self.account))
+            self.assertTrue(external_read_reply_current(db, self.pilot.external_read_managers, self.account))
+            self.assertEqual(
+                db.execute(
+                    "SELECT event FROM canvas_connections WHERE account_id=?", (self.account,)
+                ).fetchone()[0],
+                "retired",
+            )
+        epochs = (migrated.canvas_owner_epoch(self.account), migrated.workspace_owner_epoch(self.account))
+        reopened = Store(self.store.path, clock=lambda: self.now)
+        self.assertEqual(
+            (reopened.canvas_owner_epoch(self.account), reopened.workspace_owner_epoch(self.account)), epochs
+        )
+        # A fresh explicit publication may reconnect; merely recovering cannot.
+        self.publish()
+        self.assertTrue(self.manager.status(self.account)["connected"])
+        self.assertIsNone(canvas.load(self.account))
+
+    def test_callback_already_committed_recovers_across_peer_change_only(self):
+        prior_epoch = self.store.workspace_owner_epoch(self.account)
+        original = self.store.apply_external_read_connection_change
+
+        def committed_then_interrupted(*args):
+            self.assertEqual(original(*args), prior_epoch + 1)
+            return None  # Protected publication did not observe the callback result.
+
+        with patch.object(self.manager, "_on_change", side_effect=committed_then_interrupted):
+            with self.assertRaises(ProviderError):
+                self.publish()
+        revision = self.manager.revision(self.account)
+        self.assertEqual(self.manager.status(self.account)["reason"], "pending-connect")
+        self.assertEqual(self.store.workspace_owner_epoch(self.account), prior_epoch + 1)
+        canvas = self.connect_canvas()
+        self.pilot.sync_external_read_connections(self.account)
+        self.assertEqual(self.manager.load(self.account).revision, revision)
+        self.assertIsNotNone(canvas.load(self.account))
+        self.assertEqual(
+            original(ws.NAMESPACE, self.account, prior_epoch, revision, "connected"), prior_epoch + 1
+        )
+        # A callback which has already changed the protected revision cannot
+        # be replayed into a different owner binding, even if the route returns.
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET enabled=0 WHERE id=?", (self.account,))
+            db.execute("UPDATE accounts SET enabled=1 WHERE id=?", (self.account,))
+        self.assertIsNone(original(ws.NAMESPACE, self.account, prior_epoch, revision, "connected"))
+        self.assertIsNone(self.manager.load(self.account))
+
+    def test_explicit_host_namespace_revocation_fences_credential_without_touching_peer(self):
+        canvas = self.connect_canvas()
+        canvas_epoch = self.store.canvas_owner_epoch(self.account)
+        self.store.revoke(self.account, ws.NAMESPACE)
+        self.assertIsNone(self.manager.load(self.account))
+        self.assertIsNotNone(canvas.load(self.account))
+        self.assertEqual(self.store.canvas_owner_epoch(self.account), canvas_epoch)
+        self.publish()
+        self.assertIsNotNone(self.manager.load(self.account))
+        workspace_epoch = self.store.workspace_owner_epoch(self.account)
+        self.store.revoke(self.account, "canvas")
+        self.assertIsNone(canvas.load(self.account))
+        self.assertIsNotNone(self.manager.load(self.account))
+        self.assertEqual(self.store.workspace_owner_epoch(self.account), workspace_epoch)
+
+    def test_authenticated_stop_fences_and_purges_both_read_grants_immediately(self):
+        canvas = self.connect_canvas()
+        self.store.grant(self.account, canvas_provider.COURSES, {}, self.now + 600)
+        self.store.grant(self.account, ws.DOCS_READ, {}, self.now + 600)
+        self.store.remember(self.account, "course imported", "Private course clue", "canvas:fixture")
+        self.store.remember(self.account, "doc imported", "Private document clue", "docs:fixture")
+        self.assertEqual(self.ingest("STOP"), "opted-out")
+        self.assertIsNone(canvas.load(self.account))
+        self.assertIsNone(self.manager.load(self.account))
+        self.assertFalse(self.store.permitted(self.account, canvas_provider.COURSES, {}))
+        self.assertFalse(self.store.permitted(self.account, ws.DOCS_READ, {}))
+        self.assertNotIn("Private course clue", json.dumps(self.store.memories(self.account)))
+        self.assertNotIn("Private document clue", json.dumps(self.store.memories(self.account)))
+        with self.store.read_db() as db:
+            self.assertTrue(canvas_reply_current(db, None, self.account))
+            self.assertTrue(external_read_reply_current(db, {}, self.account))
+
+    def test_protected_only_metadata_is_not_an_admitted_connection(self):
+        canvas = self.connect_canvas()
+        # Simulate a mismatched protected/journal backup using only fixture data.
+        # Protected credentials may look current but the shared mirror cannot
+        # attest them. No action or metadata caller may promote that status.
+        with self.store.db() as db:
+            db.execute("UPDATE canvas_connections SET event='retired' WHERE account_id=?", (self.account,))
+            db.execute(
+                "UPDATE external_read_connections SET event='retired' WHERE account_id=?", (self.account,)
+            )
+        self.assertTrue(canvas.status(self.account)["connected"])
+        self.assertTrue(self.manager.status(self.account)["connected"])
+        self.assertFalse(self.pilot.canvas_binding_current(self.account, canvas.revision(self.account)))
+        self.assertFalse(
+            self.pilot.external_binding_current(
+                self.account, ws.DOCS_READ, self.manager.revision(self.account)
+            )
+        )
+        account = self.store.account(self.account)
+        for text in ("List my Canvas courses", "Read Google Docs document ID Doc-42"):
+            selection = self.pilot.external_selection(account, text)
+            self.assertIsNotNone(selection)
+            self.assertNotEqual(selection.status, "ready")
 
 
 if __name__ == "__main__":

@@ -173,3 +173,8 @@ class StudioOwnerTests(unittest.TestCase):
             self.assertEqual(state["canvas"]["state"], "connected")
             self.assertEqual(state["google"]["state"], "unavailable")
             self.assertNotIn("fixture-token-not-live", json.dumps(state))
+            with self.store.db() as db:
+                db.execute("UPDATE canvas_connections SET event='retired' WHERE account_id='owner'")
+            self.assertTrue(manager.status("owner")["connected"])
+            with self.assertRaisesRegex(ValueError, "local-owner-provider-not-connected"):
+                build_owner_pilot(config, self.store, None, "owner")

@@ -36,6 +36,18 @@ $vanceActions = @(
     @{Name='VANCE Studio - Enhanced recognition'; Extra=' -RecognitionReview'; Description='Open the same assistant with optional local alternate transcript review; no automatic replacement.'},
     @{Name='Reconnect Google and open VANCE'; Extra=' -ReconnectGoogle'; Description='Explicitly renew the existing Google identity, then open Studio.'}
 )
+foreach ($vanceAction in $vanceActions) {
+    $vanceAction.Target=$vancePowerShell
+    $vanceAction.Arguments=$vanceCommon+$vanceAction.Extra
+    $vanceAction.Script=$vanceLauncher
+    $vanceAction.WindowStyle=7
+}
+$vanceMonitor=Join-Path $vanceRepo 'ops\vance-local-reminder-monitor.py'
+$vanceMonitorPython=Join-Path $vanceRepo '.vance\activity-env\Scripts\pythonw.exe'
+if ((Test-Path -LiteralPath $vanceMonitor -PathType Leaf) -and (Test-Path -LiteralPath $vanceMonitorPython -PathType Leaf)) {
+    if ($vanceMonitor.Contains('"')) { throw 'Unsupported monitor path' }
+    $vanceActions+=@{Name='VANCE - Local reminder monitor'; Target=$vanceMonitorPython; Script=$vanceMonitor; Arguments=('"'+$vanceMonitor+'" --account "'+$Account+'" --config "'+$vanceConfig+'" --device '+$Device); WindowStyle=1; Description='Open the optional private local reminder monitor; explicitly start it to show a generic local cue.'}
+}
 $vanceShell = New-Object -ComObject WScript.Shell
 try {
     foreach ($vanceAction in $vanceActions) {
@@ -44,21 +56,21 @@ try {
             $vanceExisting=Get-Item -LiteralPath $vancePath -Force
             if ($vanceExisting.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe existing shortcut' }
             $vancePrior=$vanceShell.CreateShortcut($vancePath)
-            if ($vancePrior.TargetPath -ine $vancePowerShell -or !$vancePrior.Arguments.Contains('"'+$vanceLauncher+'"')) { throw 'Existing unrelated shortcut; no replacement' }
+            if ($vancePrior.TargetPath -ine $vanceAction.Target -or !$vancePrior.Arguments.Contains('"'+$vanceAction.Script+'"')) { throw 'Existing unrelated shortcut; no replacement' }
         }
     }
     foreach ($vanceAction in $vanceActions) {
         $vancePath=Join-Path $vanceFolder ($vanceAction.Name + '.lnk')
         $vanceShortcut=$vanceShell.CreateShortcut($vancePath)
-        $vanceShortcut.TargetPath=$vancePowerShell
-        $vanceShortcut.Arguments=$vanceCommon+$vanceAction.Extra
+        $vanceShortcut.TargetPath=$vanceAction.Target
+        $vanceShortcut.Arguments=$vanceAction.Arguments
         $vanceShortcut.WorkingDirectory=$vanceRepo
         $vanceShortcut.Description=$vanceAction.Description
         $vanceShortcut.IconLocation=$vanceIcon+',0'
-        $vanceShortcut.WindowStyle=7
+        $vanceShortcut.WindowStyle=$vanceAction.WindowStyle
         $vanceShortcut.Save()
         $vanceVerified=$vanceShell.CreateShortcut($vancePath)
-        if ($vanceVerified.TargetPath -ine $vancePowerShell -or $vanceVerified.Arguments -cne ($vanceCommon+$vanceAction.Extra)) { throw 'Shortcut verification failed' }
+        if ($vanceVerified.TargetPath -ine $vanceAction.Target -or $vanceVerified.Arguments -cne $vanceAction.Arguments) { throw 'Shortcut verification failed' }
         Write-Output ('Installed: '+$vanceAction.Name)
     }
 } finally {

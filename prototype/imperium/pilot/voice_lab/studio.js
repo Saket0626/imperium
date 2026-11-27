@@ -18,9 +18,10 @@
   let activityTasks = [], detailSelection = null;
   let remindersEnabled=false, reminderRequest=null, reminderScope=-1, reminderAvailable=false;
   let dueReminders=[], savedReminders=[], manageReminders=false, reminderOffset=0, reminderListPending=null, reminderMutation=null;
+  let memoryEnabled=false, memoryRequest=null, memoryOpen=false, memoryPending=null, memoryOffset=0, memoryMore=false, memoryContextReady=false;
   let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
   let speakerContext = null, speakerEpoch = 0;
-  let lastProfile = null, latestScope = -1;
+  let lastProfile = null, latestScope = -1, lastSpeed = null;
 
   const text = (id,value) => { $(id).textContent=value; };
   const button = (id, handler) => { $(id).addEventListener('click',handler); };
@@ -200,6 +201,8 @@
     return Number.isNaN(date.getTime())?String(value):date.toLocaleString();
   }
   function clearSummary(message='Account details unavailable.'){
+    memoryContextReady=false;
+    clearMemory();
     text('studio-account-note',message);
     for(const id of ['studio-profile','studio-zone','studio-google','studio-channel']){text(id,'Unavailable');$(id).dataset.good='false';}
     $('studio-canvas')?.parentElement?.remove();
@@ -209,19 +212,27 @@
     text('studio-task-note','Task history unavailable.');$('studio-tasks').replaceChildren();
     activityTasks=[];detailSelection=null;
     lastProfile=null;
+    lastSpeed=null;text('studio-voice-speed-status','Saved speed not yet verified.');
+    $('studio-pronunciation-name').value='';$('studio-pronunciation-guide').value='';
   }
   function renderSummary(studio){
     if(!studio||typeof studio!=='object'||ended||muted){clearSummary();return;}
     const scope=studio.scope??studio.context_generation;
     if(Number.isSafeInteger(scope)&&scope<latestScope)return;
-    if(scope!==latestScope)detailSelection=null;
+    if(scope!==latestScope){detailSelection=null;clearMemory();}
     if(Number.isSafeInteger(scope))latestScope=Math.max(latestScope,scope);
+    memoryContextReady=Number.isSafeInteger(scope);renderMemoryControls();
     if(reminderScope>=0&&scope>reminderScope)clearReminders();
     const account=studio.account_kind==='owner'?'Owner':studio.account_kind==='local'?'Local profile':'Session';
     text('studio-account-note',`${account}${studio.enabled===false?' · disabled':studio.enabled===true?' · enabled':''}${studio.provisioned===true?' · provisioned':''}`);
     const profile=studio.wording_profile;
     text('studio-profile',profiles[profile]||'Unavailable');
     if(profiles[profile]&&profile!==lastProfile){$('studio-wording').value=profile;lastProfile=profile;}
+    const speed=studio.voice?.speed;
+    if(typeof speed==='number'&&Number.isFinite(speed)&&speed>=0.5&&speed<=2){
+      if(speed!==lastSpeed){$('studio-voice-speed').value=String(speed);lastSpeed=speed;}
+      text('studio-voice-speed-status',`Saved speed: ${speed}×. Playback depends on the selected voice.`);
+    }else{lastSpeed=null;text('studio-voice-speed-status','Saved speed not verified.');}
     text('studio-zone',typeof studio.time_zone==='string'&&studio.time_zone?studio.time_zone:'Unavailable');
     const googleLabels={connected:'Saved authorization',disconnected:'Not connected',unavailable:'Verification unavailable','not-configured':'Not configured'};
     const google=studio.google?.state;
@@ -318,6 +329,25 @@
   button('studio-style-preview',()=>styleControl(`preview style ${$('studio-wording').value}`));
   button('studio-style-apply',()=>styleControl(`style ${$('studio-wording').value}`));
   button('studio-style-reset',()=>styleControl('style reset'));
+  button('studio-speed-apply',()=>{
+    const input=$('studio-voice-speed'),speed=Number(input.value);
+    if(!canSend()||!input.value||!Number.isFinite(speed)||speed<.5||speed>2){text('studio-voice-speed-status','Choose a speed from 0.5× to 2×.');return;}
+    styleControl(`voice speed ${Math.round(speed*100)/100}`);
+  });
+  button('studio-speed-normal',()=>{if(canSend()){ $('studio-voice-speed').value='1';styleControl('voice speed 1'); }});
+  function pronunciationCommand(operation){
+    if(!canSend())return;
+    const name=$('studio-pronunciation-name').value.trim(),guide=$('studio-pronunciation-guide').value.trim();
+    const literal=/^\p{L}[\p{L}\p{M} '’‐‑-]*$/u;
+    if(!literal.test(name)||/\s+as\s+/i.test(name)||(operation==='set'&&!literal.test(guide))){
+      text('studio-pronunciation-status','Use a name and a plain alphabetic pronunciation guide.');return;
+    }
+    styleControl(`voice pronunciation ${operation} ${name}${operation==='set'?` as ${guide}`:''}`);
+    text('studio-pronunciation-status','Check the reply for the saved, previewed or reset pronunciation.');
+  }
+  button('studio-pronunciation-save',()=>pronunciationCommand('set'));
+  button('studio-pronunciation-preview',()=>pronunciationCommand('preview'));
+  button('studio-pronunciation-reset',()=>pronunciationCommand('reset'));
 
   function clearReview(){
     currentReview=null;reviewPending=false;
@@ -510,6 +540,48 @@
     }
     renderReminders();if(manageReminders)requestReminderList(reminderOffset);
   }
+  function memoryLive(){return memoryEnabled&&memoryContextReady&&ready&&!muted&&!ended&&!$('send').disabled&&latestScope>=0&&typeof memoryRequest==='function';}
+  function renderMemoryControls(){
+    $('studio-memory-panel').hidden=!memoryEnabled||ended;
+    $('studio-memory-open').disabled=!memoryLive();
+    $('studio-memory-open').textContent=memoryOpen?'Hide saved facts':'Inspect saved facts';
+    $('studio-memory-open').setAttribute('aria-expanded',String(memoryOpen));
+    $('studio-memory-content').hidden=!memoryOpen;
+    $('studio-memory-prev').disabled=!memoryLive()||!!memoryPending||memoryOffset===0;
+    $('studio-memory-next').disabled=!memoryLive()||!!memoryPending||!memoryMore||memoryOffset>=10000;
+    $('studio-memory-refresh').disabled=!memoryLive()||!!memoryPending;
+  }
+  function clearMemory(){
+    memoryOpen=false;memoryPending=null;memoryOffset=0;memoryMore=false;
+    $('studio-memory-facts').replaceChildren();text('studio-memory-status','');text('studio-memory-help','');
+    renderMemoryControls();
+  }
+  function requestMemory(offset){
+    if(!memoryLive()||!memoryOpen||memoryPending||offset<0||offset>10000)return;
+    $('studio-memory-facts').replaceChildren();text('studio-memory-help','');text('studio-memory-status','Reading saved facts…');
+    const request=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
+    memoryPending={scope:latestScope,offset,request};renderMemoryControls();
+    if(memoryRequest(memoryPending)===false){memoryPending=null;text('studio-memory-status','Facts unavailable in this session.');renderMemoryControls();}
+  }
+  function readMemory(value){
+    if(!memoryLive()||!memoryOpen||!memoryPending||value.request!==memoryPending.request||value.scope!==latestScope||value.offset!==memoryPending.offset)return;
+    memoryOffset=value.offset;memoryPending=null;memoryMore=false;
+    const page=value.page;
+    if(!page||!Array.isArray(page.facts)){text('studio-memory-status','Facts unavailable in this context.');renderMemoryControls();return;}
+    const facts=page.facts.slice(0,20).filter(f=>f&&typeof f.name==='string'&&typeof f.content==='string'&&['owner-saved','local-record'].includes(f.source));
+    const label=typeof page.context==='string'?`Company · ${page.context}`:'Normal assistant';
+    text('studio-memory-status',`${label} · ${facts.length?`Saved facts ${memoryOffset+1}–${memoryOffset+facts.length}`:'No saved facts on this page'}`);
+    $('studio-memory-facts').replaceChildren(...facts.map(f=>{
+      const li=node('li');li.append(node('strong','',f.name),node('p','fact-content',f.content),node('p','task-meta',`${f.source==='owner-saved'?'Owner-saved':'Local record'} · ${formatDate(f.updated_at)}`));return li;
+    }));
+    text('studio-memory-help',typeof page.context==='string'?'Correct a fact with Remember name: new fact, or Forget name to remove it and clear this company conversation.':'To change a normal saved fact, use Remember name: new fact or Forget name in your authenticated text thread. Forget also clears conversation context.');
+    memoryMore=page.more===true;renderMemoryControls();
+  }
+  button('studio-memory-open',()=>{if(!memoryLive())return;if(memoryOpen){clearMemory();return;}memoryOpen=true;requestMemory(0);});
+  button('studio-memory-prev',()=>requestMemory(Math.max(0,memoryOffset-20)));
+  button('studio-memory-next',()=>requestMemory(memoryOffset+20));
+  button('studio-memory-refresh',()=>requestMemory(memoryOffset));
+  $('studio-memory-panel').closest('details').addEventListener('toggle',event=>{if(!event.target.open)clearMemory();});
   function syncControls(){
     // Muting/exit immediately hides the UI's retained private proposal and
     // activity. Existing voice.js also clears its conversation/media state.
@@ -523,15 +595,16 @@
     $('setup-again').disabled=!mayRevisit();
     $('setup-again').title=mayRevisit()?'':'Finish or stop the current turn and microphone before revisiting setup.';
     $('studio-refresh').disabled=!ready||ended||muted||typeof refresh!=='function';
-    for(const id of ['studio-style-preview','studio-style-apply','studio-style-reset'])$(id).disabled=!canSend();
+    for(const id of ['studio-style-preview','studio-style-apply','studio-style-reset','studio-speed-apply','studio-speed-normal','studio-pronunciation-save','studio-pronunciation-preview','studio-pronunciation-reset'])$(id).disabled=!canSend();
     $('setup-exit').disabled=$('leave').disabled;
+    renderMemoryControls();
   }
   function end(){
-    ready=false;ended=true;muted=false;localReview=false;remindersEnabled=false;stopChecks();clearReview();clearReminders();clearSummary('Private session ended.');
+    ready=false;ended=true;muted=false;localReview=false;remindersEnabled=false;memoryEnabled=false;stopChecks();clearReview();clearReminders();clearSummary('Private session ended.');
     clearTimeout(refreshTimer);refreshTimer=null;
     text('studio-header-state','Session ended');$('studio-ready-dot').className='offline';
     $('studio-refresh').disabled=true;
-    for(const id of ['studio-style-preview','studio-style-apply','studio-style-reset'])$(id).disabled=true;
+    for(const id of ['studio-style-preview','studio-style-apply','studio-style-reset','studio-speed-apply','studio-speed-normal','studio-pronunciation-save','studio-pronunciation-preview','studio-pronunciation-reset'])$(id).disabled=true;
   }
   // Capture phase ensures review details disappear immediately on an explicit
   // mute/exit even if the existing controller's transport response is delayed.
@@ -548,6 +621,7 @@
     setReview(callback){reviewRequest=callback;renderReview();},
     setDetail(callback){detailRequest=callback;renderTasks();},
     setReminders(callback){reminderRequest=callback;renderReminders();},
+    setMemory(callback){memoryRequest=callback;renderMemoryControls();},
     setMediaIdle(callback){mediaIdle=callback;syncControls();},
     onMessage(value){
       if(!value||typeof value.type!=='string')return;
@@ -557,6 +631,7 @@
         ready=true;muted=value.company?.muted===true;latestScope=-1;
         localReview=value.local_review===true||value.studio?.local_review===true;
         remindersEnabled=value.local_reminders===true;reminderScope=-1;clearReminders();
+        memoryEnabled=value.studio_memory===true;clearMemory();
         text('studio-header-state','Private local session');$('studio-ready-dot').className='ready';
         if(!muted)renderSummary(value.studio);else clearSummary('Session muted.');
       }else if(value.type==='studio-state'){
@@ -567,6 +642,7 @@
         clearReview();clearReminders();clearSummary(muted?'Session muted.':'Conversation context changed.');
         if(muted)stopChecks();else scheduleRefresh();
       }else if(value.type==='turn'){
+        clearMemory();
         if(currentReview?.state==='proposed')clearReview();
       }else if(value.type==='local-review'){readReview(value);}
       else if(value.type==='local-review-result'){reviewResult(value);}
@@ -574,6 +650,8 @@
       else if(value.type==='studio-reminders'){readReminderProjection(value);}
       else if(value.type==='studio-reminder-list'){readReminderList(value);}
       else if(value.type==='studio-reminder-result'){reminderResult(value);}
+      else if(value.type==='studio-memory-list'){readMemory(value);}
+      else if(value.type==='studio-memory-reset'){if(Number.isSafeInteger(value.scope)){memoryContextReady=false;latestScope=Math.max(latestScope,value.scope);scheduleRefresh();}clearMemory();}
       else if(value.type==='reply'||value.type==='work-result'||value.type==='work-progress'){
         if(value.company?.muted===true){muted=true;clearReview();clearReminders();clearSummary('Session muted.');stopChecks();}
         else if(value.company?.muted===false&&muted){muted=false;}

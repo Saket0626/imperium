@@ -81,9 +81,10 @@ def _record(account_id, revision, epoch, origin, canvas_user_id, scopes, access_
 class CanvasConnectionStore:
     """Encrypted grants and durable revocation tombstones, with a shared fence.
 
-    ``current_epoch(account_id)`` reads authoritative owner eligibility/epoch.
+    ``current_epoch(account_id)`` reads authoritative owner eligibility and the
+    Canvas admission epoch, which is distinct from the global task epoch.
     ``on_change(account_id, expected_epoch, revision, event)`` atomically retires
-    old derived state in the shared store and returns the resulting owner epoch.
+    old derived state in the shared store and returns the new Canvas admission.
     It MUST be replay-safe/idempotent by account/revision/event, reject a stale
     or superseded event, and return None when it cannot apply. A new connection
     must never be inferred from model output or an unverified provider payload.
@@ -288,7 +289,7 @@ class CanvasConnectionStore:
             raise ProviderError("canvas-connection-publication-pending") from None
         if (
             not _counter(published_epoch)
-            or published_epoch < previous_epoch
+            or published_epoch <= previous_epoch
             or self._epoch(account_id) != published_epoch
         ):
             raise ProviderError("canvas-connection-publication-pending")

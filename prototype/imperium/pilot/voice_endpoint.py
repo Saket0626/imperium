@@ -32,6 +32,8 @@ TRAILING = {
     "actually",
 }
 PAUSING = ("let me think", "i was thinking", "i was uh thinking", "i mean")
+_CLAUSE_TRAILING = {"if", "whether", "unless", "although", "until"}
+_OPEN_POLITE_REQUEST = re.compile(r"(?:(?:uh|um|er) )?(?:could|would|can|will) you please\Z")
 
 
 class EndpointPolicy:
@@ -122,9 +124,25 @@ class EndpointPolicy:
         return check_id, self._complete(check_id, args, result)
 
     def _decide(self, cursor, silence_ms, patience_ms, explicit, extra_ms):
+        # A check for audio before the latest text revision cannot settle a
+        # later phrase. This applies even with explicitly chosen patience.
+        if cursor < self.changed_at:
+            self.counts["stale"] += 1
+            return dict(_STALE)
         tokens = re.findall(r"[^\W_]+", self.text.casefold())
         normalized = " ".join(tokens)
-        incomplete = bool(tokens) and (tokens[-1] in TRAILING or normalized.endswith(PAUSING))
+        # Subordinate-clause openings and a bare polite modal request often
+        # precede a long internal pause ("let me know if ... Thursday works").
+        # They receive the same bounded advisory hold as conjunctions, never
+        # a longer/action-specific lock. A finished "send it please" is not
+        # a bare request. Quoting a word is a common complete lexical phrase.
+        open_clause = bool(tokens) and tokens[-1] in _CLAUSE_TRAILING and tokens[-3:-1] != ["word", "is"]
+        incomplete = bool(tokens) and (
+            tokens[-1] in TRAILING
+            or open_clause
+            or normalized.endswith(PAUSING)
+            or _OPEN_POLITE_REQUEST.fullmatch(normalized) is not None
+        )
         required = min(3000, patience_ms + (0 if explicit else extra_ms + (800 if incomplete else 0)))
         missing: float = required - silence_ms
         reason = "unfinished-phrase" if incomplete and not explicit else "silence"

@@ -278,6 +278,7 @@ class Pilot:
         self.sync_external_read_connections(account_id)
 
     def sync_external_read_connections(self, account_id):
+        self.store.retire_invalid_read_connections(account_id)
         for namespace, manager in (
             ("canvas", self.canvas_manager),
             ("google-workspace-read", self.workspace_manager),
@@ -293,7 +294,10 @@ class Pilot:
                 manager.recover(account_id)
             elif status.get("reason") in {"expired", "owner-epoch-changed"}:
                 self.store.retire_external_read_context(
-                    namespace, account_id, status.get("revision"), self.store.canvas_owner_epoch(account_id)
+                    namespace,
+                    account_id,
+                    status.get("revision"),
+                    self.store.read_admission_epoch(namespace, account_id),
                 )
 
     def external_selection(self, account, text):
@@ -310,7 +314,9 @@ class Pilot:
             if not offered or manager is None:
                 continue
             status = manager.status(owner_id)
-            if status.get("connected") is True and type(status.get("revision")) is int:
+            if status.get("connected") is True and self.store.read_connection_current(
+                namespace, owner_id, status.get("revision"), status.get("epoch")
+            ):
                 label, aliases = (
                     ("Connected Canvas account", ("school canvas account",))
                     if namespace == "canvas"
@@ -363,11 +369,13 @@ class Pilot:
             return False
         try:
             grant = manager.load(account_id)
+            admission = getattr(grant, "epoch" if namespace == "canvas" else "account_epoch", None)
             return (
                 grant is not None
                 and getattr(grant, "account_id", None) == account_id
                 and getattr(grant, "revision", None) == revision
                 and (namespace == "canvas" or getattr(grant, "namespace", None) == namespace)
+                and self.store.read_connection_current(namespace, account_id, revision, admission)
             )
         except (ProviderError, AttributeError, ValueError, TypeError, OSError):
             return False
@@ -1380,12 +1388,13 @@ class Pilot:
             factory is None
             or grant is None
             or grant.revision != revision
-            or grant_epoch != task["epoch"]
+            or grant_epoch != task["args"].get("read_admission_epoch")
             or name not in capabilities
         ):
             raise ProviderError(prefix + "-connection-changed")
         started = time.monotonic()
         connector = factory(account_id, grant)
+        connector_type: type
         if canvas:
             from .canvas_provider import CanvasConnector
 
@@ -1406,8 +1415,12 @@ class Pilot:
             or evidence.provider != provider
             or evidence.operation != name
             or evidence.data.get("account_id") != account_id
+            or evidence.data.get("grant_namespace") != namespace
             or evidence.data.get("connection_revision") != revision
-            or evidence.data.get("account_epoch") != task["epoch"]
+            or type(evidence.data.get("admission_epoch")) is not int
+            or evidence.data["admission_epoch"] != grant_epoch
+            or type(evidence.data.get("account_epoch")) is not int
+            or evidence.data.get("account_epoch") != grant_epoch  # Legacy provider admission alias.
         ):
             raise ProviderError(prefix + "-result-unverified")
         if canvas:
@@ -1416,12 +1429,12 @@ class Pilot:
                 and evidence.data.get("canvas_user_id") == grant.canvas_user_id
             )
         else:
-            matching = (
-                evidence.data.get("grant_namespace") == namespace
-                and evidence.data.get("google_subject") == grant.subject
-            )
+            matching = evidence.data.get("google_subject") == grant.subject
         if not matching:
             raise ProviderError(prefix + "-result-unverified")
+        # The provider authenticates its own admission; only this host knows
+        # the durable account task epoch and can attach it to the receipt.
+        evidence.data["task_epoch"] = task["epoch"]
         account = self.store.account(account_id)
         reply = render_receipt(
             name,

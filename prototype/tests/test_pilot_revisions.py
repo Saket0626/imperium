@@ -909,6 +909,11 @@ class RevisionTests(unittest.TestCase):
             db.execute(
                 "UPDATE accounts SET sms_provider='bandwidth',provider_account='9900000' WHERE id='owner'"
             )
+        with self.assertRaisesRegex(ProviderError, "voice-session-expired"):
+            self.session.begin("Schedule Practice")
+        self.session.close()
+        self.session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(self.session.close)
         old = self.proposal()
         self.assertFalse(self.store.approve("owner", old))
         self.retire_fixture_sms()

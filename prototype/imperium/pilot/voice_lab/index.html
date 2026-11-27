@@ -158,6 +158,15 @@
             <label class="toggle"><input type="checkbox" id="speak" checked><span>Speak replies</span></label>
             <label class="toggle" id="neural-option" hidden><input type="checkbox" id="neural"><span>Expressive local voice <small>Pocket TTS · English</small></span></label>
             <label class="toggle"><input type="checkbox" id="speak-work" disabled><span>Speak work updates</span></label>
+            <label class="number-label"><span>Speaking speed (×)</span><input id="studio-voice-speed" type="number" min="0.5" max="2" value="1" step="0.05" aria-describedby="studio-voice-speed-status"></label>
+            <div class="controls"><button id="studio-speed-apply" type="button" disabled>Apply speed</button><button id="studio-speed-normal" type="button" disabled>Normal speed</button></div>
+            <p id="studio-voice-speed-status" class="note" role="status">Saved speed not yet verified.</p>
+            <details id="studio-pronunciation" class="pronunciation-panel"><summary>Pronunciation</summary>
+              <label class="stacked-label">Name or word <input id="studio-pronunciation-name" maxlength="80" autocomplete="off" spellcheck="false" placeholder="José"></label>
+              <label class="stacked-label">Say it like <input id="studio-pronunciation-guide" maxlength="160" autocomplete="off" spellcheck="false" placeholder="ho-ZAY"></label>
+              <div class="controls"><button id="studio-pronunciation-save" type="button" disabled>Save</button><button id="studio-pronunciation-preview" type="button" disabled>Preview</button><button id="studio-pronunciation-reset" type="button" disabled>Reset word</button></div>
+              <p class="note" id="studio-pronunciation-status">Literal name and guide only. A pronunciation changes speech, not the spelling in your messages or actions. Compatible installed voices are used for word overrides.</p>
+            </details>
             <label class="toggle"><input type="checkbox" id="auto"><span>Automatic end of turn <small>Experimental</small></span></label>
             <label class="toggle"><input type="checkbox" id="barge"><span>Keep mic open for interruption <small>Experimental</small></span></label>
             <label class="number-label"><span>Silence before finishing (ms)</span><input id="patience" type="number" min="500" max="2500" value="1100" step="100"></label>
@@ -171,6 +180,17 @@
             <label class="stacked-label">Recall <select id="recall"><option value="on">Thread and saved facts</option><option value="facts">Saved facts only</option><option value="off">Current message only</option></select></label>
             <div class="controls"><button id="apply-recall" type="button" disabled>Apply recall</button><button id="checkin-preview" type="button" disabled>Preview check-in</button><button id="checkin-off" type="button" disabled>Pause all check-ins</button></div>
             <p class="note">Check-ins are optional. Set a daily or weekly time by authenticated text or local account controls. Turning recall off stops retrieval; saved copies remain until removed separately.</p>
+            <section id="studio-memory-panel" hidden aria-labelledby="studio-memory-title">
+              <h3 id="studio-memory-title">Saved facts</h3>
+              <p class="note">Inspect locally saved facts in this conversation's context, with their last saved time. This does not turn recall on or ask a model.</p>
+              <button id="studio-memory-open" type="button" aria-expanded="false" disabled>Inspect saved facts</button>
+              <div id="studio-memory-content" hidden>
+                <p id="studio-memory-status" class="note" role="status"></p>
+                <ul id="studio-memory-facts" class="memory-facts"></ul>
+                <div class="controls"><button id="studio-memory-prev" type="button" disabled>Previous</button><button id="studio-memory-next" type="button" disabled>Next</button><button id="studio-memory-refresh" type="button" disabled>Refresh</button></div>
+                <p id="studio-memory-help" class="note"></p>
+              </div>
+            </section>
             <p class="note">Type Company on personal (or another context name) for a separate conversation, Company off to return to normal assistant tasks, Company clear to remove recalled facts, conversation and local drafts, or Company erase for scoped task/outbox content and cancellation of undispatched work. Uncertain external outcomes require reconciliation. Backups and external copies remain separate.</p>
           </details>
           <details class="side-panel settings-panel"><summary>Timing evidence</summary><p class="note">No recording or automatic upload. These timings are browser observations, not proof of handset delivery or human listening.</p><pre id="metrics"></pre><button id="export" type="button">Export timing samples</button></details>

@@ -38,10 +38,15 @@ def build_owner_pilot(config, store, reasoner, account_id, *, daily_model_calls=
         google_connected = store.google_connection_change(account_id) is None and token_store.status(
             account_id
         ).get("connected")
-    canvas_connected = manager is not None and manager.status(account_id).get("connected") is True
-    workspace_connected = (
-        workspace_manager is not None and workspace_manager.status(account_id).get("connected") is True
-    )
+
+    def read_connected(namespace, read_manager):
+        status = read_manager.status(account_id) if read_manager is not None else {}
+        return status.get("connected") is True and store.read_connection_current(
+            namespace, account_id, status.get("revision"), status.get("epoch")
+        )
+
+    canvas_connected = read_connected("canvas", manager)
+    workspace_connected = read_connected("google-workspace-read", workspace_manager)
     if not google_connected and not canvas_connected and not workspace_connected and not allow_local_only:
         raise ValueError(
             "local-owner-google-not-connected"

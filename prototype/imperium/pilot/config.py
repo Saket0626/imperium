@@ -312,7 +312,7 @@ def build_workspace_services(config, store):
     manager = WorkspaceConnectionStore(
         state / "google-workspace",
         key,
-        current_epoch=store.canvas_owner_epoch,
+        current_epoch=store.workspace_owner_epoch,
         on_change=store.apply_external_read_connection_change,
         clock=store.clock,
     )

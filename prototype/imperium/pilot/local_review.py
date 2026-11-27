@@ -166,6 +166,7 @@ def _row(session, db, action_id, *, require_turn):
                 )
             )
             or task["action_digest"] != _action_digest(session.account_id, action_id, args)
+            or not session.store.canvas_action_current(db, session.account_id, args)
             or not _turn_matches(
                 db,
                 session.account_id,

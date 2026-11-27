@@ -2194,10 +2194,11 @@ class BrowserVoiceLab:
                 studio and self.local_reminders and not session.crew_profile
             )
             external_execution = bool(session.local_review_enabled and self.external_reviews)
-            from . import studio_reminders
+            from . import studio_memory, studio_reminders
 
             next_reminder_poll = self.clock()
             last_reminder_projection = None
+            memory_scope = None
 
             def poll_reminders(force=False):
                 nonlocal next_reminder_poll, last_reminder_projection
@@ -2295,6 +2296,7 @@ class BrowserVoiceLab:
                             "studio": studio_ready,
                             "local_review": session.local_review_enabled,
                             "local_reminders": session.local_reminders_enabled,
+                            "studio_memory": True,
                         }
                         if studio
                         else {}
@@ -2367,6 +2369,19 @@ class BrowserVoiceLab:
                             "company": company_view(self.pilot.store, self.account_id),
                         }
                     )
+                if memory_scope is not None:
+                    current_memory_scope = studio_memory.visible_scope(session)
+                    if memory_scope != current_memory_scope:
+                        memory_scope = None
+                        if (
+                            current_memory_scope is not None
+                            and session.event_id is None
+                            and pending_text is None
+                            and last_context_scope != current_memory_scope
+                        ):
+                            publish_context_changed(session)
+                        else:
+                            send({"type": "studio-memory-reset", "scope": current_memory_scope})
                 # Snapshot only published starts; begin/publish share this lock.
                 with work_lock:
                     pending, active_event = pending_text, session.event_id
@@ -2470,6 +2485,23 @@ class BrowserVoiceLab:
                     # A manual refresh may also settle missed/expired local
                     # reminders; there is no external worker or contact.
                     poll_reminders(force=True)
+                elif kind == "studio-memory-list" and studio:
+                    scope, offset, request_id = value.get("scope"), value.get("offset"), value.get("request")
+                    if (
+                        set(value) != {"type", "scope", "offset", "request"}
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(offset) is not int
+                        or not 0 <= offset <= studio_memory.MAX_OFFSET
+                        or not isinstance(request_id, str)
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                    ):
+                        continue
+                    page = studio_memory.read(session, scope, offset)
+                    memory_scope = scope if page is not None else None
+                    send(
+                        {"type": kind, "scope": scope, "offset": offset, "request": request_id, "page": page}
+                    )
                 elif kind == "studio-reminder-list" and studio and session.local_reminders_enabled:
                     scope, offset = value.get("scope"), value.get("offset")
                     if (

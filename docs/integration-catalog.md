@@ -1,5 +1,18 @@
 # Expanding the VANCE integration catalog
 
+## Simultaneous independent grants (November 26)
+
+The transitional one-provider-at-a-time limitation described below is
+superseded by separate provider admission epochs in the shared journal.
+Each enabled protected grant must match its own namespace/revision/admission;
+the global account epoch still fences the current conversation and task.
+Legacy grants retire instead of being silently rebound. Actual disposable
+Canvas and Workspace reads coexist in one authenticated Chrome session; a
+Workspace revoke clears its data and old session, while a fresh Canvas
+session/review executes against the same still-admitted grant. Both remain
+fixture-only, not owner-connected or live. See
+[integrated evidence](studio-memory-and-admissions.md).
+
 ## Bounded operation registry and first independent provider
 
 November 25: a metadata-only registry now declares app/provider identity,

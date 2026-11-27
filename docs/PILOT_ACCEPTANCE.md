@@ -39,6 +39,15 @@ correction before Qwen/Pocket. It requires no external provider or carrier.
 This is a bounded local session, not unattended 24/7 delivery or a heard
 owner conversation. Fresh Google consent, live SMS/native phone, live Hume
 and participant/analog acceptance remain open.
+The [independent-admission follow-up](studio-memory-and-admissions.md) verifies
+coexisting fixture providers, exact approved reads, revoke and fresh peer
+read in Chrome; explicit saved-fact inspection and Company correction/deletion;
+and independent wording/speed/pronunciation controls. The
+[local reminder monitor](local-reminder-monitor.md) shows an opt-in readonly
+generic local cue without Studio or a provider worker; no physical delivery.
+[Endpoint evidence](asr-endpoint-quality.md) measures fewer premature cutoffs
+with actual local Vosk and 8 muted browser sessions; not a live owner call
+or participant comfort proof. No live gates are closed by these fixtures.
 [Google connector evidence](google-live-evidence.md),
 [native messaging](messaging-channels.md),
 [single-chat Mac preflight](messaging-channels.md#check-one-private-mac-imessage-route-before-enabling-a-relay),

@@ -75,6 +75,8 @@ CAPABILITIES = {
 
 @dataclass(frozen=True)
 class CanvasGrant:
+    """Trusted Canvas snapshot; epoch is this provider's admission fence."""
+
     account_id: str
     origin: str
     canvas_user_id: str
@@ -440,7 +442,9 @@ class CanvasConnector:
                 "institution": self.origin,
                 "canvas_user_id": self.canvas_user_id,
                 "account_id": self.account_id,
+                "grant_namespace": "canvas",
                 "connection_revision": grant.revision,
+                "admission_epoch": grant.epoch,
                 "account_epoch": grant.epoch,
                 "source": "authenticated Canvas GET; collection coverage only",
             },

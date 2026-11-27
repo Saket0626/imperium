@@ -4,8 +4,8 @@ Provider-specific validation and materialization are injected by a trusted
 runtime. This module knows neither provider endpoints nor OAuth flows and cannot
 grant VANCE action permission. A stage is durable and unreadable before the
 shared journal fence runs. Callbacks must be namespace/account/revision-bound,
-idempotent, and return the new authoritative owner epoch after clearing old
-working copies. No provider traffic occurs here.
+idempotent, and return the new authoritative namespace admission epoch after
+clearing old working copies. No provider traffic occurs here.
 """
 
 from contextlib import contextmanager
@@ -61,11 +61,13 @@ class ExternalReadGrantStore:
     ``validate_credentials(dict)`` returns a closed canonical JSON dictionary
     including ``scopes`` (unique nonempty list) and ``expires_at`` (finite
     timestamp or None); all other fields are provider-specific and encrypted.
+    ``current_epoch(account_id)`` returns the eligible owner's admission epoch
+    for this namespace, never the shared global task epoch.
     ``materialize(account_id, revision, epoch, credentials)`` returns the typed
     trusted runtime grant. The callbacks are never populated by model data.
     ``on_change(namespace, account_id, expected_epoch, revision, event)`` must
     atomically retire that provider's data/queued work, reject stale events,
-    and return the resulting owner epoch (strictly greater than expected).
+    and return the resulting admission epoch (strictly greater than expected).
     """
 
     def __init__(

@@ -9,7 +9,7 @@ from unittest.mock import patch
 from websockets.sync.client import connect
 from websockets.sync.server import serve
 
-from imperium.pilot import google_workspace_provider as ws, local_review, studio_activity
+from imperium.pilot import google_workspace_provider as ws, local_review, studio_activity, studio_state
 from imperium.pilot.local_voice import BrowserVoiceLab, LocalVoiceSession
 import test_pilot_workspace_workflow as workflow
 from test_pilot_google_workspace_provider import identity, provider, row, paragraph, DRIVE_PATH, DOC_PATH
@@ -42,6 +42,16 @@ class WorkspaceStudioTests(unittest.TestCase):
     def turn(self, text):
         generation, event, token = self.session.begin(text)
         return self.session.generate(text, generation, event, token)
+
+    def test_workspace_status_requires_shared_admission_as_well_as_protected_grant(self):
+        self.assertEqual(studio_state.snapshot(self.session)["workspace"]["state"], "connected")
+        with self.fixture.store.db() as db:
+            db.execute("UPDATE external_read_connections SET event='retired' WHERE account_id=?", ("owner",))
+        self.assertTrue(self.fixture.manager.status("owner")["connected"])
+        self.assertIsNone(studio_state.snapshot(self.session))  # Context itself is not current.
+        status = studio_state._workspace_connection(self.session)
+        self.assertEqual(status["state"], "disconnected")
+        self.assertEqual(status["operations"], [])
 
     def test_docs_body_is_reviewed_evidence_not_model_instructions_and_disconnect_clears(self):
         f = self.fixture

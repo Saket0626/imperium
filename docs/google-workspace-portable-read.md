@@ -1,5 +1,12 @@
 # Google Drive and Docs: portable read integration
 
+November 26 follow-up: the earlier conservative Canvas/Workspace mutual exclusion
+is removed via independently admitted protected grants. Legacy credentials with
+an unverifiable old admission are retired; current grants may coexist. A revoke
+still increments global task/context epoch, requiring a fresh conversation and
+approval; it does not revoke the other provider's grant. See
+[simultaneous real-browser fixture](studio-memory-and-admissions.md).
+
 **Evidence level:** disposable HTTP fixtures; no live Workspace grant, owner
 connection, consent, account change, provider request, write, or spending.
 The optional adapter is implemented and registered only in the explicitly

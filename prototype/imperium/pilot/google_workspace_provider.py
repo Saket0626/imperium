@@ -109,8 +109,9 @@ class WorkspaceGrant:
     """Trusted manager snapshot, not model arguments or existing Gmail credentials.
 
     The future manager must validate Google's issuer/client/subject at consent,
-    attest granted scopes, bind the separate grant namespace to the owner epoch,
-    and return None whenever that connection is revoked, changing or unavailable.
+    attest granted scopes, bind the separate grant namespace to its admission
+    epoch (the legacy ``account_epoch`` field, not the global task epoch), and
+    return None whenever that connection is revoked, changing or unavailable.
     """
 
     namespace: str
@@ -614,6 +615,7 @@ class GoogleWorkspaceConnector:
                 "account_id": self.account_id,
                 "google_subject": self.subject,
                 "connection_revision": self.revision,
+                "admission_epoch": self.account_epoch,
                 "account_epoch": self.account_epoch,
                 "grant_namespace": NAMESPACE,
                 "untrusted_content": True,

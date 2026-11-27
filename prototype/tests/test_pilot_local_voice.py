@@ -244,6 +244,12 @@ class LocalVoiceTests(unittest.TestCase):
             db.execute(
                 "UPDATE accounts SET sms_provider='bandwidth',provider_account='1234567' WHERE id='owner'"
             )
+        # A route migration invalidates the old authenticated voice session.
+        with self.assertRaisesRegex(ProviderError, "voice-session-expired"):
+            self.session.begin("Priority mute")
+        self.session.close()
+        self.session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(self.session.close)
         reply = self.turn("Priority mute")
         self.assertIn("human communication", reply["text"])
         self.assertEqual(self.model.contexts, [])

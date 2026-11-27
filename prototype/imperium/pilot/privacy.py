@@ -42,6 +42,14 @@ CREATE TABLE IF NOT EXISTS external_read_connections (
  epoch INTEGER NOT NULL, event TEXT NOT NULL CHECK(event IN ('connected','revoked','retired')),
  PRIMARY KEY(namespace,account_id)
 );
+CREATE TABLE IF NOT EXISTS external_read_admissions (
+ namespace TEXT NOT NULL, account_id TEXT NOT NULL REFERENCES accounts(id),
+ epoch INTEGER NOT NULL CHECK(typeof(epoch)='integer' AND epoch>=0),
+ PRIMARY KEY(namespace,account_id)
+);
+CREATE TABLE IF NOT EXISTS external_read_namespaces (
+ namespace TEXT PRIMARY KEY NOT NULL
+);
 """
 
 # The existing cached_reads_cleared integer stores the cleanup version.
@@ -473,7 +481,8 @@ def _external_read_reply_current(saved, manager, account_id):
 def canvas_reply_current(db, manager, account_id):
     saved = db.execute(
         "SELECT c.revision,c.event,c.epoch,a.epoch AS live_epoch FROM canvas_connections c "
-        "JOIN accounts a ON a.id=c.account_id WHERE c.account_id=?",
+        "LEFT JOIN external_read_admissions a ON a.account_id=c.account_id AND a.namespace='canvas' "
+        "WHERE c.account_id=?",
         (account_id,),
     ).fetchone()
     return _external_read_reply_current(saved, manager, account_id)
@@ -485,7 +494,8 @@ def external_read_reply_current(db, managers, account_id):
         row["namespace"]: row
         for row in db.execute(
             "SELECT c.namespace,c.revision,c.event,c.epoch,a.epoch AS live_epoch FROM external_read_connections c "
-            "JOIN accounts a ON a.id=c.account_id WHERE c.account_id=?",
+            "LEFT JOIN external_read_admissions a ON a.account_id=c.account_id AND a.namespace=c.namespace "
+            "WHERE c.account_id=?",
             (account_id,),
         )
     }
@@ -724,8 +734,9 @@ def clear_canvas_context(db, account_id):
 def clear_external_read_context(db, account_id, namespace):
     """Retire one read provider's working copies and old ordinary-context outputs.
 
-    The account epoch is advanced by the caller first. Google grants and
-    independently verified Google outcome rows remain intact; ordinary
+    The account context/task epoch is advanced by the caller first, or was
+    already fenced by the owner route change. Other providers' grants and
+    independently verified outcome rows remain intact; ordinary
     conversation copies are retired because older paraphrases lack provenance.
     """
     from .calendar_plan import clear_handoff_questions

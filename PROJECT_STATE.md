@@ -1,5 +1,55 @@
 # VANCE project state
 
+## Independent read grants, private saved facts, and longer-thought capture
+
+- Canvas and Workspace now have distinct monotonic provider admission
+  epochs; task/context epoch remains a conservative cross-channel fence.
+  Legacy grants cannot be rebound to a new epoch. Protected grant and
+  shared admission mirror must agree at planning, approval, dispatch,
+  result presentation and startup. Explicit revoke, identity/route change,
+  STOP, provisioning and disable/re-enable fence admission. Old peer tasks
+  may require fresh review after global epoch changes; the peer grant remains.
+  Actual Chromium: two saved authorizations at once, exact Canvas/Drive
+  reviews, two Canvas GETs and three Workspace GETs, one revoke clears
+  its result and ends old session, rejoin fresh Canvas read. No replay,
+  Gmail/carrier/live provider calls. Disposable fixtures only.
+- New owner-started Windows reminder monitor: generic due cue from exact
+  local reviewed journal with no writer, notification, amount/count/body or
+  provider; quiet/private/mute/epoch/file/desktop fences. Independent
+  processes see same cue and leave journal unchanged. Native Tk controls
+  and five Start Menu shortcuts verified; the fifth monitor shortcut is
+  inactive until explicit Start. Not a service or physical delivery proof.
+- Studio Company & memory now shows bounded current-context saved facts,
+  last saved time and source class on explicit request. Provider-derived and
+  erased copies excluded; context/mute/end clears presentation, normal and
+  company never mixed. Actual Chrome synthetic owner: idle cross-channel
+  scope switch, exact private correction/Forget, rejoin normal, DOM clears;
+  mobile 390px no horizontal overflow. Normal fact edits still use the
+  existing authenticated text command; no new mutation authority. Voice
+  settings now expose saved speed, independent wording profile, and literal
+  pronunciation save/preview/reset via existing controls, proven in Chrome
+  and SQLite with no model/provider calls. Preview text not hearing proof.
+- Endpoint: real Vosk matched 132 synthetic traces, 84 internal-gap cases,
+  early cutoffs 48 to 18 (30 exact continuation rescues), zero added cutoffs;
+  132 explicit patience decisions unchanged. Six of 48 complete cases add
+  800ms; 42 unchanged. Eight real muted Chrome sessions verify two rescued
+  speech turns, zero model/tool calls; first contention backlog failure
+  preserved and retry passed. Experimental automatic end-of-turn remains
+  opt-in. Mono acoustic cadence/speaker-confidence experiment rejected.
+- Frozen package: 188 runtime paths byte-for-byte match, 130 targeted
+  packaged tests passed (21.649s). Provider-focused 73, separate owner
+  readiness 6 and prior broad 451 run passed after correcting two stale
+  route-change fixtures to require rejoin; those two cases then passed.
+  Combined memory/monitor/endpoint focused 49 passed, real browser
+  and native Tk evidence included. No money or live provider effects.
+- Evidence: [admissions and Studio controls](docs/studio-memory-and-admissions.md),
+  [reminder monitor](docs/local-reminder-monitor.md),
+  [endpoint timing](docs/asr-endpoint-quality.md).
+  Next: third read provider (GitHub fixture first), model-driven voice
+  latency, normal local memory editing and autonomous local workflow,
+  actual Google reconnect, Bandwidth technical unblock/handset, native
+  rich messaging, Hume eligibility and participant listening/analog tests.
+
 ## Owner offline launch, durable reminders, Workspace and transcript review
 
 - Actual existing owner offline Vulkan startup/authenticated metadata

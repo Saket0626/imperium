@@ -173,6 +173,47 @@ class EndpointTests(unittest.TestCase):
         self.policy.observe("what is that for", 32000)
         self.assertFalse(self.check(32000, 1100)["finish"])  # Preserved limitation, not intent proof.
 
+    def test_subordinate_clause_and_polite_request_get_bounded_hold(self):
+        for prefix in (
+            "let me know if",
+            "check whether",
+            "i can go unless",
+            "we can wait until",
+            "i would go although",
+            "could you please",
+            "uh would you please",
+        ):
+            with self.subTest(prefix=prefix):
+                policy = EndpointPolicy()
+                policy.observe(prefix, 16000)
+                policy.observe(prefix, 32000)
+                decision = policy.check("a" * 24, 32000, 1100, 1100, False, 0)
+                self.assertFalse(decision["finish"])
+                self.assertEqual(decision["required_silence_ms"], 1900)
+                self.assertEqual(decision["reason"], "unfinished-phrase")
+                policy.observe(prefix, 48000)
+                self.assertTrue(policy.check("b" * 24, 48000, 1900, 1100, False, 0)["finish"])
+                self.assertTrue(policy.check("c" * 24, 48000, 500, 500, True, 0)["finish"])
+
+    def test_finished_polite_request_and_word_discussion_keep_default_latency(self):
+        for phrase in ("send me the summary please", "we can talk for a while", "the word is if"):
+            with self.subTest(phrase=phrase):
+                policy = EndpointPolicy()
+                policy.observe(phrase, 16000)
+                policy.observe(phrase, 32000)
+                decision = policy.check("a" * 24, 32000, 1100, 1100, False, 0)
+                self.assertTrue(decision["finish"])
+                self.assertEqual(decision["required_silence_ms"], 1100)
+
+    def test_cursor_behind_changed_text_cannot_finish_even_with_explicit_patience(self):
+        self.policy.observe("what time is it", 16000)
+        self.policy.observe("what time is it in chicago", 48000)
+        stale = self.check(32000, 1100, explicit=True)
+        self.assertFalse(stale["finish"])
+        self.assertEqual(stale["reason"], "stale-check")
+        self.assertTrue(self.check(48000, 1100, explicit=True)["finish"])
+        self.assertEqual(self.policy.snapshot()["stale"], 1)
+
 
 class EndpointTransportTests(unittest.TestCase):
     setUp = fixtures.VoiceAnalysisTests.setUp

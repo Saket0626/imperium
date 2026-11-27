@@ -17,7 +17,7 @@ from .profiles import effective_profile
 from .provider_time import parse_provider_time
 from .receipts import render_receipt
 from .revisions import receipt_matches
-from .store import _action_digest, encode, utc
+from .store import Store, _action_digest, encode, utc
 from .studio_state import _context_generation
 
 _ID = re.compile(r"[a-f0-9]{32}\Z")
@@ -35,6 +35,7 @@ def _local_task(db, account_id, task, now):
             or not isinstance(args["arguments"], dict)
             or args.get("approval_required") is not True
             or task["action_digest"] != _action_digest(account_id, task["id"], args)
+            or not Store.canvas_action_current(db, account_id, args)
             or not _turn_matches(db, account_id, task["id"], marker, now, require_live_turn=False)
             or blocked(db, account_id, task["id"])
             or private_action(db, account_id, task["id"])
@@ -130,7 +131,7 @@ def recover(pilot, account_id, *, action_id=None):
                 args = task["args"]
                 if (
                     tokens is None
-                    or args["name"].startswith("canvas.")
+                    or args["name"].startswith(("canvas.", "drive.", "docs."))
                     or not _approved(db, task)
                     or store.google_connection_change(account_id, _db=db)
                 ):
@@ -223,6 +224,14 @@ def detail(session, action_id, scope):
                 return None
             result = task["result"]
             verified = task["state"] == "verified" and type(result) is dict and result.get("verified") is True
+            if (
+                verified
+                and args["name"].startswith(("canvas.", "drive.", "docs."))
+                and not Store.external_read_receipt_current(
+                    db, session.account_id, task["epoch"], args, result
+                )
+            ):
+                return None
             message = None
             if verified:
                 record = db.execute(
