@@ -53,6 +53,12 @@ HTTPS callback receiver/consent are still missing; no live Slack traffic.
 [Local capability disclosure](local-capability-disclosure.md) prevents direct
 disconnected current-fact requests from being falsely answered, while the
 model can still compose literal drafts. This does not establish connected data.
+An actual native synthetic crew run showed accurate direct limitations and
+corrected-name continuity but an invented factual draft; strict audit 7/8,
+not the initial insufficient 8/8 grader. Grounding mitigation and warm lease
+reliability are tracked separately. Telegram/Studio [cross-channel fixture](messaging-channels.md)
+proves exact shared text/displayed/heard-prefix context and Company isolation,
+not a live device conversation.
 The [expressive pronunciation](studio-expressive-pronunciation.md) path has
 actual synthetic Pocket/Chrome matched media and unchanged original receipt
 evidence. The [local timing-only adaptation](local-word-timing-study.md) was

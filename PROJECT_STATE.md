@@ -1,5 +1,52 @@
 # VANCE project state
 
+## Warm lease continuity, cross-channel history and draft grounding
+
+- Actual warm Studio got one true model answer then retired with
+  `local-model-exited`; host ready and lease reset/cleanup verified, exact
+  cause unknown. Reproduced real Windows status-file sharing collision with
+  held host lock in fixture. Warm status now distinguishes transient read
+  from invalid/host/lease/expiry terminal states; already-admitted exact
+  binding may survive read collision only within original heartbeat TTL and
+  absolute monotonic/wall lease expiry. No fresh admission or authority from
+  cached proof; gateway revoke/erase unchanged. 14 fixture tests incl
+  real collision, 42 combined focused launcher/draft/capability tests.
+  Redacted liveness counters/reason in launcher before release. Actual
+  same eight-turn native warm recheck completed, **2 observed transient
+  reads and 2 recoveries**, `fresh-binding`, all lease/reset/cleanup proof.
+  [Warm liveness](docs/studio-warm-liveness.md).
+- Telegram-to-Studio continuity actual disposable HTTP + authenticated
+  WebSocket fixture passes four independent runs: exact Telegram reply,
+  local text display heard=0 (forged ACK ignored), interrupted spoken
+  prefix only, private Company separation and normal history rejoin, exact
+  outgoing channel and no action/approval/cross-route effect. Not actual
+  carrier delivery or acoustic hearing. [Messaging](docs/messaging-channels.md).
+- Actual cold-owned pinned local model normal/grounded corrected name and
+  direct absent inbox/mail/calendar requests; latter 296–844ms elapsed, zero
+  model time. Original 8/8 grader missed draft inventing 10AM, prior discussion
+  and signature; preserved source, corrected strict **7/8**. v27 instructions
+  and literal unsupported time/date/amount/prior-agreement/address/signature
+  guard mitigate this specific demonstrated quality fault; no claim of
+  complete semantic proof. Actual v27 warmed full suite **7/8**: unverified
+  draft was withheld rather than shown, still useful-draft quality failure;
+  three direct statuses 204–422ms, zero model time and correction accurate.
+  Scoped local composition v3 then passes the original failed draft and
+  an exact 10AM/signer holdout in final native Studio **2/2**; two earlier
+  compact versions rejected, raw synthetic evidence retained. One model-only
+  null-action schema for self-contained wording; existing review/send and
+  context-referenced requests keep normal path. Still no universal semantic
+  quality/human claim. Warm host seven exact slot resets and clean shutdown.
+  Frozen wheel gate: **217** byte-identical runtime paths in final exact
+  snapshot. Pre-composition warm/draft package 105 tests passed; initial
+  v3 package 68/69 passed (one addressed-draft check-in idiom false positive).
+  Final source and exact package three focused correction/authority tests
+  passed, including genuine active-work claim still withheld, malformed
+  retained input rejected and null-action-only schema. Full revised guard
+  corpus recheck continues separately; do not infer broad final pass yet.
+  Ordinary questions,
+  actual draft wording and reviewed external work remain separate.
+  [Model evidence and grounding](docs/local-capability-disclosure.md).
+
 ## Local recognition resilience and expression cue ordering
 
 - Native Vosk startup reproduced previous five-second wall deadline under

@@ -217,7 +217,9 @@ class OfflineOwnerTests(unittest.TestCase):
                 self.assertEqual(answer["timing"]["planning_path"], "local-capability-unavailable")
         self.assertFalse(self.model.calls)
         self.model.plan = {"reply": "Draft: Hi Sam, let's catch up next week.", "action": None}
-        self.assertEqual(self.turn("Draft an email to Sam")["text"], self.model.plan["reply"])
+        self.assertEqual(
+            self.turn("Draft an email to Sam about catching up next week")["text"], self.model.plan["reply"]
+        )
         self.model.plan = {"reply": "A local model reply.", "action": None}
         for request in ("How do I check my email?", "What is a calendar invite?"):
             self.assertEqual(self.turn(request)["text"], "A local model reply.")

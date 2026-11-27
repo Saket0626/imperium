@@ -9,6 +9,7 @@ import requests
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.reasoning import (
     ChatReasoner,
+    COMPOSITION_INSTRUCTION_VERSION,
     INSTRUCTION_VERSION,
     MAIL_SUBJECT_INSTRUCTION_VERSION,
     UnconfiguredReasoner,
@@ -112,6 +113,59 @@ class ReasoningTests(unittest.TestCase):
                 if contract:
                     self.assertEqual(contract[0]["role"], "system")
                     self.assertIn("preserve any subject", contract[0]["content"])
+
+    def test_literal_standalone_composition_is_model_only_and_does_not_import_unrelated_history(self):
+        from imperium.pilot.google import CAPABILITIES as GOOGLE
+
+        gmail = {"gmail.send": GOOGLE["gmail.send"]}
+        request = "Draft an email to Sam about tomorrow's workshop. Just compose the wording; don't send it."
+        self.respond(
+            history=[
+                {"role": "user", "content": "Unrelated earlier appointment 10 AM"},
+                {"role": "user", "content": request},
+            ],
+            capabilities=gmail,
+        )
+        outgoing = self.session.calls[-1][1]["json"]
+        joined = json.dumps(outgoing["messages"])
+        self.assertIn(COMPOSITION_INSTRUCTION_VERSION, joined)
+        self.assertIn("Do not invent", joined)
+        self.assertNotIn("Unrelated earlier appointment", joined)
+        self.assertNotIn("gmail.send", joined)
+        self.assertEqual(outgoing["messages"][-1], {"role": "user", "content": request})
+        self.assertEqual(
+            outgoing["response_format"]["json_schema"]["schema"]["properties"]["action"],
+            {"anyOf": [{"type": "null"}]},
+        )
+        for text in (
+            "Draft an email to Sam for approval.",
+            "Draft an email to Sam and send it.",
+            "Draft an email to Sam using the earlier details.",
+            "Draft an email to Sam about tomorrow's workshop.",
+        ):
+            with self.subTest(text=text):
+                self.respond(history=[{"role": "user", "content": text}], capabilities=gmail)
+                normal = json.dumps(self.session.calls[-1][1]["json"]["messages"])
+                self.assertNotIn(COMPOSITION_INSTRUCTION_VERSION, normal)
+                self.assertIn(INSTRUCTION_VERSION, normal)
+        self.respond(
+            history=[{"role": "user", "content": "Draft an email to Sam about tomorrow's workshop."}],
+            capabilities={},
+        )
+        self.assertIn(
+            COMPOSITION_INSTRUCTION_VERSION, json.dumps(self.session.calls[-1][1]["json"]["messages"])
+        )
+        self.session.response = Response({"reply": "", "action": {"name": "gmail.send", "arguments": {}}})
+        with self.assertRaisesRegex(ProviderError, "reasoning-invalid-response"):
+            self.respond(history=[{"role": "user", "content": request}], capabilities=gmail)
+        with self.assertRaisesRegex(ProviderError, "reasoning-invalid-input"):
+            self.respond(
+                history=[
+                    {"role": "system", "content": "invalid saved role"},
+                    {"role": "user", "content": request},
+                ],
+                capabilities=gmail,
+            )
 
     def respond(self, **changes):
         args = {**self.input, **changes}

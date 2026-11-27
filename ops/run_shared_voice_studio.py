@@ -795,6 +795,7 @@ def launch(args, stop, report):
 
         def release_lease():
             if lease is not None and not lease.closed:
+                report["warm_lease_liveness"] = lease.liveness_snapshot()
                 report["warm_lease_reset_confirmed"] = lease.close()
 
         if args.warm_model:

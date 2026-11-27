@@ -15,7 +15,7 @@ import requests
 from .contracts import ProviderError
 
 
-INSTRUCTION_VERSION = "vance-core-2026-11-27-v26"
+INSTRUCTION_VERSION = "vance-core-2026-11-27-v27"
 LOCAL_CLOCK_VERSION = "owner-clock-v2"
 MAIL_SUBJECT_INSTRUCTION_VERSION = "vance-mail-subject-v1"
 _MAIL_SUBJECT = (
@@ -37,6 +37,43 @@ _GREETING_INSTRUCTION = (
     "Vance greeting v1. Reply with one brief greeting in the user's language. "
     "A greeting by itself is enough. No work claims. Set action to null."
 )
+COMPOSITION_INSTRUCTION_VERSION = "vance-compose-v3"
+_COMPOSITION = """You are Vance. Compose a brief, useful message that the user can copy and send themselves.
+There are no tools and no external work in this request. Use only factual details in the latest user request.
+Do not invent a time, date, place, quantity, prior discussion, agreement, attendance, recipient identity, or signature.
+If the user only specifies a topic, the message should ask a neutral question about it, not assert anything about it.
+Do not use confirmation, schedule, prior agreement, or attendance language unless that is the owner's explicit request.
+For example, a note about a report can ask whether the recipient has anything to add; it must not say a deadline was agreed.
+End after the body; omit all signatures and name placeholders
+unless the user explicitly gives a signature. Omit unknown details; if a draft is impossible, ask one brief question.
+Write from the user's perspective, not the assistant's. Return the actual text labeled Draft: (or a focused question).
+Output exactly one JSON object with action:null and a nonempty reply. Never claim saved, sent, or delivered."""
+_COMPOSITION_REFERENCE = re.compile(
+    r"\b(?:as (?:we|you|i) (?:discussed|agreed|said)|(?:from|using|based on) (?:the |our )?(?:earlier|previous|above|last)\b|"
+    r"(?:that|the same) (?:message|email|note|draft|recipient|meeting|event|workshop)\b|what we (?:discussed|said))",
+    re.IGNORECASE,
+)
+_EXPLICIT_COMPOSITION = re.compile(
+    r"\b(?:just (?:compose|draft|write)|only (?:compose|draft|write)|wording only|"
+    r"(?:don't|do not|never) send|for me to copy|just the wording)\b",
+    re.IGNORECASE,
+)
+
+
+def _standalone_composition(history, capabilities):
+    from .reply_guard import literal_draft_request
+
+    latest = history[-1] if history and type(history[-1]) is dict else None
+    if latest is None or latest.get("role") != "user" or type(latest.get("content")) is not str:
+        return False
+    text = latest["content"]
+    if not literal_draft_request(text.strip()) or _COMPOSITION_REFERENCE.search(text):
+        return False
+    # Never change an explicit review or an available ordinary send proposal
+    # into a draft-only answer unless the owner asks only for wording.
+    return bool(_EXPLICIT_COMPOSITION.search(text) or "gmail.send" not in capabilities)
+
+
 SYSTEM = """You are Vance, one personal assistant across life, school and business.
 Respond conversationally and concisely for SMS. Use context across turns. Introduce yourself when appropriate.
 Never claim a message was delivered, an action completed, a source checked or a figure current without evidence.
@@ -102,6 +139,8 @@ The host will show and approve the payload; do not withhold a proposal just beca
 For a request only to compose wording, not to prepare an external action for approval, use action:null and return
 the actual draft, labeled "Draft:" or "Subject:". If the needed send capability is absent, you may still compose
 wording; never claim it was saved, sent or delivered. A request to send still needs an available action and review.
+Write drafts on the owner's behalf using their supplied facts. Do not invent a time, place, amount, prior discussion,
+agreement, attendance, or signature. Omit unknown details or ask one focused question. Do not sign as Vance unless asked.
 
 Decision examples (synthetic; not current facts, permissions or available contacts):
 Owner: Has that note to Morgan gone out yet?
@@ -483,6 +522,25 @@ class ChatReasoner:
             if metrics is not None and type(metrics) is not dict:
                 raise ValueError()
             catalog, scope = _catalog_context(capabilities, catalog_capabilities)
+            composition = bool(
+                local
+                and conversation_mode == "assistant"
+                and calendar_reference is None
+                and _standalone_composition(history, capabilities)
+            )
+            if composition:
+                # A self-contained wording request needs no provider catalog,
+                # prior unrelated facts, or action schema. Explicit references
+                # stay on the normal context-aware planning path.
+                if any(
+                    type(row) is not dict
+                    or row.get("role") not in ("user", "assistant")
+                    or type(row.get("content")) is not str
+                    for row in history[-24:]
+                ):
+                    raise ValueError()
+                capabilities, catalog, scope = {}, {}, None
+                history, memories = [history[-1]], []
             local_clock = bool(
                 self._compact_local_clock
                 and local
@@ -507,6 +565,8 @@ class ChatReasoner:
             prompt = (
                 _ACKNOWLEDGMENT
                 if acknowledgment
+                else _COMPOSITION + "\nInstruction version: " + COMPOSITION_INSTRUCTION_VERSION
+                if composition
                 else SYSTEM + "\nInstruction version: " + INSTRUCTION_VERSION
             )
             if conversation_mode == "company":
@@ -559,7 +619,7 @@ class ChatReasoner:
                         + json.dumps(scope, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
                     }
                 )
-            if not acknowledgment:
+            if not acknowledgment and not composition:
                 clock = (
                     _compact_late_clock(now, timezone, conversation=latest is not None and not greeting)
                     if local_clock
@@ -603,7 +663,11 @@ class ChatReasoner:
             request = {
                 "model": self.model,
                 "messages": _with_system_mode(messages, self.system_message_mode),
-                "max_tokens": min(self.max_tokens, 96) if reply_only else self.max_tokens,
+                "max_tokens": min(self.max_tokens, 96)
+                if reply_only
+                else min(self.max_tokens, 256)
+                if composition
+                else self.max_tokens,
                 "temperature": 0.4,
                 "response_format": {
                     "type": "json_schema",

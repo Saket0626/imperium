@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile, render_event
 
 
-VERSION = "vance-reply-guard-v10"
+VERSION = "vance-reply-guard-v11"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -49,7 +49,7 @@ _SOURCE_RESULT = re.compile(
     re.IGNORECASE,
 )
 _EXTERNAL_SOURCE_RESULT = re.compile(
-    r"\b(?:your\s+(?:canvas|google drive|drive|google docs|github|notion|microsoft to do|microsoft todo|slack)|(?:canvas|google drive|google docs|github|notion|microsoft to do|microsoft todo|slack)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check|issue|repository|repo|pull request|pr|page|blocks?|task lists?|tasks?|channel|messages?)\b)"
+    r"\b(?:your\s+(?:canvas|google drive|drive|google docs|google sheets|github|notion|microsoft to do|microsoft todo|slack)|(?:canvas|google drive|google docs|google sheets|github|notion|microsoft to do|microsoft todo|slack)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check|issue|repository|repo|pull request|pr|page|blocks?|task lists?|tasks?|channel|messages?|spreadsheet|cells?|range|tab)\b)"
     r"[^.!?\n]{0,65}\b(?:found|showed|shows|returned|confirmed|reported|contains|has|lists|says)\b",
     re.IGNORECASE,
 )
@@ -57,7 +57,7 @@ _PORTABLE_READ_RESULT = re.compile(
     r"\b(?:i(?:'ve| have|'ll| will)?|we(?:'ve| have|'ll| will)?)\s+"
     r"(?:(?:already|just|successfully|now)\s+){0,3}"
     r"(?:read|retrieved?|fetched?|found|listed?|accessed?|opened?)\b[^.!?\n]{0,100}"
-    r"\b(?:notion|microsoft to do|microsoft todo|ms to do|ms todo|slack)\b",
+    r"\b(?:notion|microsoft to do|microsoft todo|ms to do|ms todo|slack|google sheets|spreadsheet)\b",
     re.IGNORECASE,
 )
 _GITHUB_STATE_RESULT = re.compile(
@@ -104,17 +104,23 @@ _CONTEXTUAL = re.compile(
     r"\b(?:create|draft|prepare|change|move|check|verify|update|search|look up|save|remember)$", re.IGNORECASE
 )
 _WORK_OBJECT = re.compile(
-    r"\b(?:calendar|events?|appointments?|emails?|messages?|contacts?|files?|preferences?|memory|inbox|flights?|hotels?|bookings?|bills?|payments?|orders?|courses?|assignments?|documents?|canvas|drive|github|repositories|repository|issues?|pull requests?|notion|microsoft to do|microsoft todo|slack|task lists?|tasks?|reminders?)\b",
+    r"\b(?:calendar|events?|appointments?|emails?|messages?|contacts?|files?|preferences?|memory|inbox|flights?|hotels?|bookings?|bills?|payments?|orders?|courses?|assignments?|documents?|canvas|drive|github|repositories|repository|issues?|pull requests?|notion|microsoft to do|microsoft todo|slack|google sheets|spreadsheets?|task lists?|tasks?|reminders?)\b",
     re.IGNORECASE,
 )
 _DRAFT_REQUEST = re.compile(
     _REQUEST_START + r"(?:draft|compose|write)\s+(?:(?:me|a|an|the|my|some)\s+){0,3}"
-    r"(?:email|e-mail|letter|message|note|text|response|reply)\b", re.IGNORECASE
+    r"(?:email|e-mail|letter|message|note|text|response|reply)\b",
+    re.IGNORECASE,
+)
+_DRAFT_REVIEW = re.compile(
+    r"\b(?:for (?:my |your )?(?:approval|review)|save (?:as )?(?:a |the )?draft|in (?:my |the )?drafts)\b",
+    re.IGNORECASE,
 )
 _DRAFT_EFFECT = re.compile(
     r"(?:\b(?:and|then|also|afterward|afterwards)\s+(?:please\s+)?|[.;!?]\s*)"
     r"(?:send|email|post|publish|submit|save|schedule|queue|deliver|upload|forward|text)\b"
-    r"|\b(?:save (?:it|this) (?:to|in)|send (?:it|this) (?:to|now))\b", re.IGNORECASE
+    r"|\b(?:save (?:it|this) (?:to|in)|send (?:it|this) (?:to|now))\b",
+    re.IGNORECASE,
 )
 _DRAFT_BODY = re.compile(
     r"^(?:\s*(?:subject|draft|suggested (?:message|reply)|message)\s*:\s*\S[\s\S]{5,}|"
@@ -124,13 +130,63 @@ _DRAFT_BODY = re.compile(
 )
 _DRAFT_SUCCESS = re.compile(
     r"\b(?:it went through|it's out|it is out|it worked|it is done|it's done|taken care of|"
-    r"ready in (?:your|the) drafts|in your sent (?:mail|folder))\b", re.IGNORECASE
+    r"ready in (?:your|the) drafts|in your sent (?:mail|folder))\b",
+    re.IGNORECASE,
 )
+_DRAFT_DETAIL = re.compile(
+    r"\b(?:\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?|\d{1,2}\s*[ap]\.?m\.?|noon|midnight|"
+    r"\d{4}-\d{2}-\d{2}|(?:january|february|march|april|may|june|july|august|september|october|november|december)"
+    r"\s+\d{1,2}(?:st|nd|rd|th)?|(?:last|next|this)\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
+    r"today|tomorrow|yesterday|tonight|\d+(?:\.\d+)?\s*(?:dollars|percent|minutes|hours))\b"
+    r"|(?:[$€£]\s*\d+(?:\.\d{1,2})?)|\b[\w.+-]+@[\w.-]+\.\w{2,}\b",
+    re.IGNORECASE,
+)
+_DRAFT_PRIOR = re.compile(
+    r"\b(?:as (?:we|you|i) (?:discussed|agreed|decided|promised|confirmed)|"
+    r"(?:we|you|i) (?:discussed|agreed|decided|promised|confirmed)\s+(?:earlier|previously|last\s+\w+)|"
+    r"still (?:going ahead|happening|on track)|as scheduled|as planned|looking forward to seeing you (?:there|then))\b",
+    re.IGNORECASE,
+)
+_DRAFT_SIGNATURE = re.compile(
+    r"(?:^|\n|[.!?]\s+)(?:best(?: regards)?|kind regards|regards|sincerely|cheers|thanks|thank you)\s*,\s*"
+    r"([A-Za-z][A-Za-z .'-]{0,49})\s*\.?\s*\Z",
+    re.IGNORECASE,
+)
+_DRAFT_PLACEHOLDER_SIGNOFF = re.compile(
+    r"\n\s*(?:best(?: regards)?|kind regards|regards|sincerely|cheers|thanks|thank you)\s*,\s*"
+    r"(?:you|your name|\[your name\]|\[your signature\])\s*\.?\s*\Z",
+    re.IGNORECASE,
+)
+_DRAFT_CHECKIN_IDIOM = re.compile(r"\b(?:i(?:'m| am)|we(?:'re| are))\s+checking in\b", re.IGNORECASE)
 
 
-def _draft_only(text):
+def literal_draft_request(text):
     """Explicit composition is not an assertion of a saved/sent action."""
-    return bool(_DRAFT_REQUEST.match(text) and not _DRAFT_EFFECT.search(text))
+    return bool(
+        _DRAFT_REQUEST.match(text) and not _DRAFT_EFFECT.search(text) and not _DRAFT_REVIEW.search(text)
+    )
+
+
+def unsupported_draft_detail(reply, request):
+    """Conservative check of literal high-impact details, not semantic proof.
+
+    A compositional reply has no provider receipt. If the present request
+    doesn't supply a detected exact time/date/amount, prior agreement, address
+    or signature, do not present that detail as an owner-authored draft.
+    Previously discussed details are not inferred from unrelated history here.
+    """
+    source = _normalized_text(request).casefold()
+
+    def literal(value):
+        return re.sub(r"[.\s]", "", value.casefold())
+
+    supplied = {literal(match[0]) for match in _DRAFT_DETAIL.finditer(source)}
+    if any(literal(match[0]) not in supplied for match in _DRAFT_DETAIL.finditer(reply)):
+        return True
+    if any(match[0].casefold() not in source for match in _DRAFT_PRIOR.finditer(reply)):
+        return True
+    signature = _DRAFT_SIGNATURE.search(reply)
+    return bool(signature and signature[1].strip(" .").casefold() not in source)
 
 
 def _is_work_request(text):
@@ -186,11 +242,19 @@ def present(reply, preferences, *, channel, user_text, company=False):
         reply.encode("utf-8")
     except UnicodeError:
         raise ProviderError("model-invalid-reply") from None
+    # An assistant-generated generic name placeholder is not a recipient-
+    # facing signature. Strip only an exact terminal placeholder sign-off,
+    # never a substantive body or a supplied real name.
+    if literal_draft_request(user_text.strip()) and not re.search(r"\b(?:sign|signature)\b", user_text, re.I):
+        reply = _DRAFT_PLACEHOLDER_SIGNOFF.sub("", reply).rstrip()
+        if not reply.strip():
+            raise ProviderError("model-invalid-reply")
     normalized = _normalized_text(reply)
     # Literal language examples remain data only in an owner-requested analysis.
     # Quoting a fake result on an action request cannot evade the guard.
     if _LANGUAGE_REQUEST.match(user_text.strip()):
         normalized = re.sub(r'"(?:[^"\\]|\\.)*"', '""', normalized)
+    literal_body = bool(literal_draft_request(user_text.strip()) and _DRAFT_BODY.match(normalized))
     reason = next(
         (
             name
@@ -206,7 +270,11 @@ def present(reply, preferences, *, channel, user_text, company=False):
                 ("source-result", _GITHUB_STATE_RESULT),
                 ("source-result", _PORTABLE_READ_RESULT),
             )
-            if pattern.search(normalized)
+            if pattern.search(
+                _DRAFT_CHECKIN_IDIOM.sub("checking in", normalized)
+                if literal_body and name == "progress"
+                else normalized
+            )
         ),
         None,
     )
@@ -243,6 +311,9 @@ def present(reply, preferences, *, channel, user_text, company=False):
         ):
             reason = "untrusted-receipt"
     request = user_text.strip().lower().rstrip(".!?").strip()
+    if reason is None and literal_draft_request(request) and _DRAFT_BODY.match(normalized):
+        if unsupported_draft_detail(normalized, user_text):
+            reason = "unsupported-draft-detail"
     # The model supplies the entire clarification. Do not select English question
     # words or rewrite its names/times. This remains a bounded prose safeguard,
     # not the source of task interpretation or execution authority.
@@ -254,12 +325,16 @@ def present(reply, preferences, *, channel, user_text, company=False):
             question = _standalone_question(reply)
             if question is not None:
                 return Reply(question, reason, clarified=True)
-        elif any(mark in reply for mark in ("?", "？", "؟")):
-            return Reply(reply, None, clarified=True)
-        elif _draft_only(request) and _DRAFT_BODY.match(normalized) and not _DRAFT_SUCCESS.search(normalized):
+        elif (
+            literal_draft_request(request)
+            and _DRAFT_BODY.match(normalized)
+            and not _DRAFT_SUCCESS.search(normalized)
+        ):
             # Actual literal composition can be the reply itself, not a
             # generic success acknowledgment. The guards above still apply.
             return Reply(reply, None)
+        elif any(mark in reply for mark in ("?", "？", "؟")):
+            return Reply(reply, None, clarified=True)
         else:
             reason = "work-without-proposal-or-clarification"
     if reason is None:
@@ -270,6 +345,15 @@ def present(reply, preferences, *, channel, user_text, company=False):
             reason,
         )
     profile = effective_profile(preferences, channel)
+    if reason == "unsupported-draft-detail":
+        return Reply(
+            {
+                "friend": "The draft added details I couldn't verify. Nothing was sent or saved to an app. I can keep the wording general or use the details you provide.",
+                "butler": "The draft included details I cannot verify. Nothing has been sent or saved to an app. I can keep the wording general or use the details you provide.",
+                "robotic": "The draft contained unverified details. Nothing was sent or saved to an app. Provide the details or request a general draft.",
+            }[profile],
+            reason,
+        )
     if company:
         text = {
             "butler": "This reply has not performed or verified external work. Company off returns to reviewed assistant tasks.",

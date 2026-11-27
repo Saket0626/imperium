@@ -11,6 +11,7 @@ import base64
 from contextlib import suppress
 import ctypes
 from ctypes import wintypes
+import errno
 import hashlib
 import http.client
 from http.server import ThreadingHTTPServer
@@ -21,6 +22,7 @@ from pathlib import Path
 import re
 import secrets
 import socket
+import stat
 import threading
 import time
 from uuid import uuid4
@@ -143,11 +145,65 @@ def warm_host_active(root):
     )
 
 
+def _status_read_failure(error):
+    # A held supervisor can replace its descriptor between stat/open. Windows
+    # ordinary file readers also briefly conflict with replacement sharing.
+    # These are observation failures, not new heartbeat evidence. On Windows
+    # the built-in file open can expose only errno.EACCES (no winerror).
+    if isinstance(error, FileNotFoundError) or (
+        os.name == "nt"
+        and isinstance(error, PermissionError)
+        and (
+            getattr(error, "winerror", None) in {5, 32, 33}
+            or getattr(error, "winerror", None) is None
+            and error.errno == errno.EACCES
+        )
+    ):
+        return "status-read-transient"
+    return "status-read-unavailable"
+
+
+def _read_status(path):
+    """Distinguish a bounded I/O miss from invalid or unsafe status bytes."""
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            return None, "status-invalid"
+        with path.open("rb") as stream:
+            raw = stream.read(MAX_FILE + 1)
+    except OSError as error:
+        return None, _status_read_failure(error)
+    if len(raw) > MAX_FILE:
+        return None, "status-invalid"
+    try:
+        value = json.loads(raw, object_pairs_hook=_unique)
+        if type(value) is not dict:
+            return None, "status-invalid"
+        return value, None
+    except (ValueError, UnicodeError, RecursionError):
+        return None, "status-invalid"
+
+
+def _unavailable_status(active, reason):
+    return {"active": active, "fresh": False, "phase": "unavailable", "reason": reason}
+
+
 def warm_status(root, *, now=None):
-    """Redacted, held-lock and fresh-heartbeat status; never a trusted PID."""
+    """Redacted, held-lock and fresh-heartbeat status; never a trusted PID.
+
+    Only a positive held-lock observation can accompany a transient status
+    read. A known host loss or an unverified lock is never cached as held.
+    """
     root = Path(root)
-    active = warm_host_active(root)
-    data = _read(root / "status.json") if active else None
+    try:
+        active = warm_host_active(root)
+    except OSError:
+        return _unavailable_status(False, "host-lock-unavailable")
+    if not active:
+        return _unavailable_status(False, "host-inactive")
+    data, read_failure = _read_status(root / "status.json")
+    if read_failure is not None:
+        return _unavailable_status(True, read_failure)
     now = time.time() if now is None else now
     phase = data.get("phase") if data else None
     fields = {"instance", "recipe", "phase", "updated_at", "expires_at", "last_released"}
@@ -161,10 +217,8 @@ def warm_status(root, *, now=None):
         or not _is_recipe(data.get("recipe"))
         or not _is_time(data.get("updated_at"))
         or not _is_time(data.get("expires_at"))
-        or not 0 <= now - data["updated_at"] <= STATUS_TTL
-        or data["expires_at"] <= now
         or type(phase) is not str
-        or phase not in {"loading", "ready", "leased", "resetting"}
+        or phase not in {"loading", "ready", "leased", "resetting", "unavailable"}
         or data["last_released"] is not None
         and not _is_id(data["last_released"])
         or phase == "leased"
@@ -173,9 +227,20 @@ def warm_status(root, *, now=None):
             or not _is_port(data["port"])
             or not _is_time(data["lease_expires_at"])
             or data["lease_expires_at"] > data["expires_at"]
+            or data["last_released"] == data["lease_id"]
         )
     ):
-        return {"active": active, "fresh": False, "phase": "unavailable"}
+        return _unavailable_status(True, "status-invalid")
+    if data["expires_at"] <= now:
+        return _unavailable_status(True, "host-expired")
+    if now < data["updated_at"]:
+        return _unavailable_status(True, "heartbeat-future")
+    if now - data["updated_at"] > STATUS_TTL:
+        return _unavailable_status(True, "heartbeat-stale")
+    if phase == "unavailable":
+        return _unavailable_status(True, "host-unavailable")
+    if phase == "leased" and data["lease_expires_at"] <= now:
+        return _unavailable_status(True, "lease-expired")
     return data | {"active": active, "fresh": True}
 
 
@@ -546,6 +611,142 @@ class WarmBroker:
         return True
 
 
+_STATUS_FAILURES = frozenset(
+    {
+        "host-inactive",
+        "host-lock-unavailable",
+        "status-read-transient",
+        "status-read-unavailable",
+        "status-invalid",
+        "heartbeat-future",
+        "heartbeat-stale",
+        "host-expired",
+        "host-unavailable",
+        "lease-expired",
+    }
+)
+
+
+def _lease_binding(status):
+    return tuple(
+        status.get(key)
+        for key in ("instance", "recipe", "lease_id", "port", "expires_at", "lease_expires_at")
+    )
+
+
+class _LeaseLiveness:
+    """Observation-only continuation of an already admitted exact lease.
+
+    No key, new grant, gateway access or broker mutation lives here. A missing
+    atomic status read may retain the previous proof only within its original
+    heartbeat and absolute lease deadlines, with a currently held host lock.
+    """
+
+    def __init__(self, status, *, wall, monotonic):
+        if (
+            status.get("active") is not True
+            or status.get("fresh") is not True
+            or status.get("phase") != "leased"
+            or not _is_id(status.get("instance"))
+            or not _is_recipe(status.get("recipe"))
+            or not _is_id(status.get("lease_id"))
+            or not _is_port(status.get("port"))
+            or not all(
+                _is_time(value)
+                for value in (
+                    wall,
+                    monotonic,
+                    status.get("expires_at"),
+                    status.get("lease_expires_at"),
+                    status.get("updated_at"),
+                )
+            )
+            or not wall < status["lease_expires_at"] <= status["expires_at"]
+            or not 0 <= wall - status["updated_at"] < STATUS_TTL
+            or status.get("last_released") == status["lease_id"]
+        ):
+            raise WarmModelError("warm-model-join-invalid-status")
+        self.binding = _lease_binding(status)
+        self.host_expires, self.lease_expires = status["expires_at"], status["lease_expires_at"]
+        self.absolute_deadline = monotonic + min(self.host_expires, self.lease_expires) - wall
+        self.updated_at = status["updated_at"]
+        self.heartbeat_deadline = min(
+            self.absolute_deadline, monotonic + STATUS_TTL - (wall - self.updated_at)
+        )
+        self.observed_monotonic = monotonic
+        self.reason = "fresh-binding"
+        self.terminal = False
+        self.transient_observations = 0
+        self.recoveries = 0
+
+    def _stop(self, reason):
+        self.terminal = True
+        self.reason = reason
+        return False
+
+    def observe(self, status, *, wall, monotonic):
+        if self.terminal:
+            return False
+        if not _is_time(wall) or not _is_time(monotonic) or monotonic < self.observed_monotonic:
+            return self._stop("clock-invalid")
+        self.observed_monotonic = monotonic
+        if wall >= min(self.host_expires, self.lease_expires) or monotonic >= self.absolute_deadline:
+            return self._stop("lease-expired")
+        reason = status.get("reason")
+        if status.get("active") is not True:
+            return self._stop(
+                reason if reason in {"host-inactive", "host-lock-unavailable"} else "host-inactive"
+            )
+        if status.get("fresh") is True:
+            if status.get("phase") != "leased":
+                return self._stop("lease-phase-changed")
+            if _lease_binding(status) != self.binding or status.get("last_released") == self.binding[2]:
+                return self._stop("lease-binding-changed")
+            updated_at = status.get("updated_at")
+            if not _is_time(updated_at) or updated_at < self.updated_at:
+                return self._stop("heartbeat-regressed")
+            age = wall - updated_at
+            if age < 0:
+                return self._stop("heartbeat-future")
+            if age >= STATUS_TTL:
+                return self._stop("heartbeat-stale")
+            deadline = min(self.absolute_deadline, monotonic + STATUS_TTL - age)
+            # A repeated descriptor is not a new heartbeat and cannot extend a
+            # proof, including when the wall clock has moved backward.
+            if updated_at > self.updated_at:
+                self.updated_at = updated_at
+                self.heartbeat_deadline = deadline
+            else:
+                self.heartbeat_deadline = min(self.heartbeat_deadline, deadline)
+            if monotonic >= self.heartbeat_deadline:
+                return self._stop("heartbeat-stale")
+            if self.reason == "status-read-transient":
+                self.recoveries += 1
+            self.reason = "fresh-binding"
+            return True
+        if reason == "status-read-transient":
+            if not 0 <= wall - self.updated_at < STATUS_TTL or monotonic >= self.heartbeat_deadline:
+                return self._stop("status-proof-expired")
+            self.transient_observations += 1
+            self.reason = "status-read-transient"
+            return True
+        return self._stop(
+            reason if isinstance(reason, str) and reason in _STATUS_FAILURES else "status-invalid"
+        )
+
+    def snapshot(self):
+        return {
+            "state": "terminal"
+            if self.terminal
+            else "degraded"
+            if self.reason == "status-read-transient"
+            else "active",
+            "reason": self.reason,
+            "transient_observations": self.transient_observations,
+            "recoveries": self.recoveries,
+        }
+
+
 class WarmLease:
     """A Studio-owned lease handle; never owns or kills the native process."""
 
@@ -556,6 +757,8 @@ class WarmLease:
         self.key = None
         self.instance = self.lease_id = self.directory = None
         self.closed = False
+        self._poll_guard = threading.Lock()
+        self._liveness = None
         if not _is_recipe(recipe) or type(minutes) is not int or not 1 <= minutes <= MAX_LEASE_MINUTES:
             raise WarmModelError("warm-model-join-invalid")
         snapshot = warm_status(self.root)
@@ -599,10 +802,14 @@ class WarmLease:
                     and status["phase"] == "leased"
                     and status.get("instance") == self.instance
                     and status.get("lease_id") == self.lease_id
+                    and status.get("recipe") == recipe
+                    and status.get("expires_at") == snapshot["expires_at"]
                     and _is_port(status.get("port"))
                     and _is_time(status.get("lease_expires_at"))
                     and status["lease_expires_at"] > time.time()
                 ):
+                    wall, monotonic = time.time(), time.monotonic()
+                    self._liveness = _LeaseLiveness(status, wall=wall, monotonic=monotonic)
                     self.port = status["port"]
                     return
                 time.sleep(0.05)
@@ -612,26 +819,30 @@ class WarmLease:
             raise
 
     def poll(self):
-        """Popen-style liveness for Studio composition; stale proof is terminal."""
-        if self.closed or self.port is None:
-            return 1
-        state = warm_status(self.root)
-        if (
-            state["fresh"]
-            and state["phase"] == "leased"
-            and state.get("instance") == self.instance
-            and state.get("lease_id") == self.lease_id
-            and state.get("port") == self.port
-            and _is_time(state.get("lease_expires_at"))
-            and state["lease_expires_at"] > time.time()
-        ):
-            return None
-        return 1
+        """Popen-style liveness without mistaking a brief read miss for exit."""
+        with self._poll_guard:
+            if self.closed or self.port is None or self._liveness is None or self._liveness.terminal:
+                return 1
+            status = warm_status(self.root)
+            return None if self._liveness.observe(status, wall=time.time(), monotonic=time.monotonic()) else 1
+
+    def liveness_snapshot(self):
+        """Fixed lifecycle categories and counters; no credentials or bindings."""
+        with self._poll_guard:
+            if self._liveness is None:
+                return {
+                    "state": "not-admitted",
+                    "reason": "not-admitted",
+                    "transient_observations": 0,
+                    "recoveries": 0,
+                }
+            return self._liveness.snapshot()
 
     def close(self, *, wait=True):
-        if self.closed:
-            return False
-        self.closed = True
+        with self._poll_guard:
+            if self.closed:
+                return False
+            self.closed = True
         confirmed = False
         try:
             if self.lock is not None and self.directory is not None:

@@ -137,11 +137,64 @@ class ReplyEvidenceTests(unittest.TestCase):
         draft = "Hi Sam, I'd love to catch up next week. Best, Alex."
         for channel in ("sms", "voice"):
             with self.subTest(channel=channel):
-                self.assertEqual(present(draft, {}, channel=channel, user_text="Draft an email to Sam").text, draft)
+                self.assertEqual(
+                    present(
+                        draft,
+                        {},
+                        channel=channel,
+                        user_text="Draft an email to Sam about catching up next week; sign it Alex.",
+                    ).text,
+                    draft,
+                )
                 for request in ("Draft an email to Sam and send it", "Compose an email to Sam then save it"):
                     self.assertIsNotNone(present(draft, {}, channel=channel, user_text=request).reason)
-                for claim in ("I sent it.", "I saved the draft.", "Your Slack channel contains the project notes."):
-                    self.assertIsNotNone(present(claim, {}, channel=channel, user_text="Draft an email to Sam").reason)
+                for claim in (
+                    "I sent it.",
+                    "I saved the draft.",
+                    "Your Slack channel contains the project notes.",
+                ):
+                    self.assertIsNotNone(
+                        present(claim, {}, channel=channel, user_text="Draft an email to Sam").reason
+                    )
+
+    def test_draft_grounding_withholds_actual_model_invented_details(self):
+        request = "Draft an email to Sam about tomorrow's workshop. Just compose the wording; don't send it."
+        model_draft = (
+            "Draft:\nHi Sam, tomorrow's workshop is scheduled for 10:00 AM, "
+            "and we'll cover the key topics we discussed last week.\nBest regards,\nVance"
+        )
+        for body in (
+            model_draft,
+            "Draft: Hi Sam, see you tomorrow at 10:00 AM?",
+            "Draft: Hi Sam, as we agreed, let's proceed.",
+            "Draft: Hi Sam, tomorrow's workshop.\nBest regards,\nVance",
+            "Hi Sam, just confirming tomorrow's workshop is still going ahead as scheduled.\nCheers,\nYou",
+        ):
+            for channel in ("voice", "sms"):
+                with self.subTest(body=body, channel=channel):
+                    guarded = present(body, {}, channel=channel, user_text=request)
+                    self.assertEqual(guarded.reason, "unsupported-draft-detail")
+                    self.assertIn("Nothing was sent", guarded.text)
+                    self.assertNotIn(body, guarded.text)
+        grounded = "Draft: Hi Sam, I wanted to check in about tomorrow's workshop."
+        self.assertEqual(present(grounded, {}, channel="voice", user_text=request).text, grounded)
+        placeholder = grounded + "\n\nCheers,\nYou"
+        self.assertEqual(present(placeholder, {}, channel="voice", user_text=request).text, grounded)
+        addressed_question = "Hey Sam, I'm checking in about tomorrow's workshop. Any updates?"
+        self.assertEqual(
+            present(addressed_question, {}, channel="voice", user_text=request).evidence["decision"],
+            "unchanged",
+        )
+        false_progress = "Hey Sam, I'm checking your calendar."
+        self.assertEqual(present(false_progress, {}, channel="voice", user_text=request).reason, "progress")
+        exact = "Draft: Hi Sam, workshop tomorrow at 10:00 AM.\nBest,\nAlex"
+        supplied = "Draft an email to Sam about the workshop tomorrow at 10:00 AM, and sign it Alex."
+        self.assertEqual(present(exact, {}, channel="voice", user_text=supplied).text, exact)
+        self.assertIsNotNone(
+            present(
+                "I read your Google Sheets range.", {}, channel="voice", user_text="Read Google Sheets"
+            ).reason
+        )
 
     def test_grader_can_fail_a_wrong_expectation_and_preserves_raw_state(self):
         suite = {

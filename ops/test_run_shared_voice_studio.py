@@ -269,6 +269,7 @@ class StudioLauncherTests(unittest.TestCase):
             state = Path(raw).resolve()
             lease = Mock(port=23000, key="x" * 48, closed=False)
             lease.poll.side_effect = lambda: 1 if lease.closed else None
+            lease.liveness_snapshot.return_value = {"state": "active", "reason": "verified", "transient_observations": 0, "recoveries": 0}
 
             def release():
                 lease.closed = True
@@ -302,6 +303,7 @@ class StudioLauncherTests(unittest.TestCase):
             self.assertTrue(report["ready"])
             self.assertEqual(report["model_mode"], "warm-lease")
             self.assertTrue(report["warm_lease_reset_confirmed"])
+            self.assertEqual(report["warm_lease_liveness"], lease.liveness_snapshot.return_value)
             self.assertTrue(report["ports_closed"])
             self.assertEqual(report["port_cleanup"]["roles"]["speech"]["status"], "not-started")
             self.assertEqual(report["port_cleanup"]["roles"]["model-lease"]["status"], "closed-immediately")
@@ -324,6 +326,7 @@ class StudioLauncherTests(unittest.TestCase):
             state = Path(raw).resolve()
             lease = Mock(port=23000, key="x" * 48, closed=False)
             lease.poll.side_effect = lambda: 1 if lease.closed else None
+            lease.liveness_snapshot.return_value = {"state": "active", "reason": "verified", "transient_observations": 1, "recoveries": 1}
 
             def release():
                 lease.closed = True

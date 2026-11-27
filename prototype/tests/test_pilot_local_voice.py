@@ -173,7 +173,7 @@ class LocalVoiceTests(unittest.TestCase):
         self.assertFalse(self.model.contexts)
         self.assertTrue(self.session.acknowledge(answer["generation"], len(answer["text"]), complete=True))
         self.model.plan = {"reply": "Draft: Hi Sam, I'd love to catch up next week.", "action": None}
-        draft = self.turn("Draft an email to Sam")
+        draft = self.turn("Draft an email to Sam about catching up next week")
         self.assertEqual(draft["text"], self.model.plan["reply"])
         self.assertEqual(len(self.model.contexts), 1)
 

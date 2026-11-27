@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- An already admitted warm lease may retain exact last proof only inside its
+  original TTL and expiry on classified transient descriptor read, never
+  new authority, new session, stale extension or terminal resurrection.
+  Check redacted stop reason, preserve gateway revoke/slot erase. Actual
+  model draft invented unsupported time/prior detail/signature; no inflated
+  pass. v27 instructions, scoped v3 null-action local composition and
+  conservative literal grounding guard keep
+  ordinary conversation/draft and consequential reviewed action separate.
+  Cross-channel history must preserve exact display vs heard prefix and
+  private Company isolation; fixture not handset/physical listening.
+
 - Native recognition preparation belongs to one bounded exclusive worker;
   retain control/text while preparing, fixed synthetic silence, 30s total
   wall/5s native active CPU and no late ready after timeout/close. Sanitized

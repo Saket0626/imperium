@@ -11,6 +11,44 @@ no real bot, message, device delivery or provider effect. This is not the
 dedicated SMS number or iMessage/RCS and does not satisfy native handset
 acceptance. The original Bandwidth uncertain SMS and 403 remain unchanged.
 
+### Telegram → private local Studio → Telegram continuity fixture
+
+The shared owner identity was exercised across actual disposable Telegram-shaped
+HTTP and an authenticated BrowserVoiceLab WebSocket, using one Pilot and
+SQLite journal and a scripted reasoner. The Telegram API accepted an exact
+private reply; the task retained delivery `unknown`. The same owner's next
+local turn saw that prior conversation and reply. An exact text-only local
+display was saved with `heard=0`, even when a forged completed speech ACK
+preceded the legitimate display ACK. A subsequent interrupted speech turn
+retained only its acknowledged prefix; a late complete ACK did not restore
+the unheard suffix. The Company private exchange used a different retrieval
+context and its stored reply did not bleed into the normal owner conversation.
+
+After exiting Company, the next authenticated Telegram turn saw the original
+conversation, exact displayed local reply and acknowledged speech prefix,
+but not the private exchange or unplayed tail. Two unrelated chat/sender
+updates, including an approval-shaped message, were filtered. The exact
+native reply-to relationship settled the earlier Telegram API acceptance;
+the new outbound reply remained accepted with delivery unknown. Exactly two
+fixture `sendMessage` requests targeted the admitted private chat, explicitly
+without paid broadcast. No action proposal, approval, Google dispatch or SMS
+dispatch occurred. The HTTP transport was restricted to loopback; the
+disposable Studio connection and server were closed with cleanup verified.
+
+Run from source with the existing activity environment:
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests'
+& .vance/activity-env/Scripts/python.exe -m unittest -v test_pilot_telegram_studio_continuity
+```
+
+The test passed its initial run and all three additional independent runs
+(1.433–1.950 s individual test runtime). Ruff checks and formatting passed.
+The sanitized local record is `.vance/telegram-studio-continuity-20261127.json`.
+This validates projected context and exact transport/acknowledgment semantics;
+it is not a real browser render, physical hearing, handset delivery, live
+Telegram consent, carrier acceptance, or base-model quality evaluation.
+
 ## Settle early RCS receipts after the send attempt
 
 A signed delivery or expiry receipt can arrive after the final send
