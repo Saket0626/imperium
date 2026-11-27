@@ -194,6 +194,9 @@ class LocalVoiceSession:
         self.listening_context: int | None = None
         self.local_review_enabled = False
         self.local_reminders_enabled = False
+        self.owner_offline = getattr(self.pilot, "owner_offline", False) is True
+        if self.owner_offline and carrier_live is not None:
+            raise ValueError("offline-owner-browser-only")
         self.pilot.sync_google_disconnect(account_id)
         self.pilot.sync_canvas_connection(account_id)
         account = self.store.account(account_id)
@@ -201,6 +204,7 @@ class LocalVoiceSession:
         if (
             not account["enabled"]
             or not (account["provisioned"] or self.crew_profile)
+            or (self.owner_offline and self.crew_profile)
             or (carrier_live is not None and (self.crew_profile or not carrier_live()))
         ):
             raise ValueError("local-voice-owner-route-not-verified")
@@ -218,6 +222,10 @@ class LocalVoiceSession:
                 "INSERT INTO local_voice_sessions VALUES(?,?,?,?)",
                 (self.id, account_id, self.epoch, self.expires),
             )
+            if self.owner_offline:
+                from .offline_owner import mark_session
+
+                mark_session(self.pilot, db, self.id, account_id, self.epoch)
 
     def _valid(self, db=None, *, require_transport=True):
         return self._active_session(db, require_transport=require_transport) is not None
@@ -237,9 +245,14 @@ class LocalVoiceSession:
                 "AND (a.provisioned=1 OR a.sms_provider='local')",
                 (self.id, self.store.clock()),
             ).fetchone()
-            return (
-                row if row is not None and self.pilot.google_reply_current(self.account_id, journal) else None
-            )
+            return row if row is not None and self._reply_context_current(journal) else None
+
+    def _reply_context_current(self, db):
+        if self.owner_offline:
+            from .offline_owner import session_current
+
+            return session_current(self.pilot, db, self.id, self.account_id, self.epoch)
+        return self.pilot.google_reply_current(self.account_id, db)
 
     def analysis_preferences(self, *, expected_context=None):
         with self.store.read_db() as db:
@@ -354,6 +367,16 @@ class LocalVoiceSession:
             ).fetchone()
             return row[0] if row else 0
 
+    def company_snapshot(self):
+        value = company_view(self.store, self.account_id)
+        if self.owner_offline:
+            # The rehearsal's saved link/check-in settings are untouched;
+            # the deliberately disconnected runtime must not display online.
+            value = value | {"offline": True, "checkins": "off"}
+            if value.get("active"):
+                value["link"] = "offline"
+        return value
+
     def listening_only(self, context):
         return self.listening_context is not None and self.listening_context == context
 
@@ -445,7 +468,11 @@ class LocalVoiceSession:
                             "VALUES(?,?,'user',?,?,?,?)",
                             (self.account_id, self.event_id, text, received_at, *intake_context),
                         )
-                    if text is None or command in _LISTEN_CONTROLS:
+                    if self.owner_offline:
+                        from .offline_owner import bind_turn as bind_offline_turn
+
+                        bind_offline_turn(self.store, db, self.account_id, self.event_id, text or "")
+                    elif text is None or command in _LISTEN_CONTROLS:
                         bind_turn(self.store, db, self.account_id, self.event_id, text or "", channel="voice")
                     else:
                         from .revisions import prepare as prepare_revision
@@ -547,7 +574,7 @@ class LocalVoiceSession:
                     status_intake=intake[1] if intake and intake[0] == event_id else None,
                     background_recheck=background_recheck,
                     **({"local_review": True} if self.local_review_enabled else {}),
-                    **({"local_session": self} if self.local_reminders_enabled else {}),
+                    **({"local_session": self} if self.local_reminders_enabled or self.owner_offline else {}),
                 )
             with self.lock:
                 if not self.current(generation):
@@ -579,7 +606,7 @@ class LocalVoiceSession:
                     "action_id": action_id,
                     "action_state": "proposed" if action_id else None,
                     "apply_pronunciations": timings.pop("apply_pronunciations", False),
-                    "company": company_view(self.store, self.account_id),
+                    "company": self.company_snapshot(),
                     "voice": communication["voice"],
                     "timing": {
                         "reasoning_and_proposal_ms": (time.perf_counter() - started) * 1000,
@@ -587,7 +614,7 @@ class LocalVoiceSession:
                     },
                 }
                 status = timings.get("work_status", {})
-                target = status.get("home_draft_id", status.get("task_id"))
+                target = status.get("status_target", status.get("home_draft_id", status.get("task_id")))
                 if defer_status_playback and target is not None:
                     self.playback_offer = (target, value)
                     return {"type": "playback-pending", "generation": generation}
@@ -619,6 +646,8 @@ class LocalVoiceSession:
                 self.busy = False
 
     def _read_status(self, generation, event_id, target, *, timeout):
+        if self.owner_offline:
+            return None
         from .work_status import refresh
 
         with self.store.read_db(timeout=timeout) as db:
@@ -727,6 +756,18 @@ class LocalVoiceSession:
 
         earlier = (self._carrier_live is not None or follow_earlier) and work.generation != self.generation
         with self.store.read_db(timeout=0) as db:
+            if self.owner_offline:
+                from .offline_owner import review_task_current
+
+                row = db.execute(
+                    "SELECT id,account_id,epoch,kind,args FROM tasks WHERE id=? AND account_id=? "
+                    "AND json_extract(args,'$.name')='reminder.create' AND json_extract(args,'$.local_review.session_id')=?",
+                    (work.action_id, self.account_id, self.id),
+                ).fetchone()
+                if row is None or not review_task_current(
+                    self.pilot, db, dict(row) | {"args": json.loads(row["args"])}
+                ):
+                    return False, None
             active = self._active_session(db, preferences=True)
             if (
                 active is None
@@ -780,7 +821,7 @@ class LocalVoiceSession:
         if (
             original is None
             or not current_db(db, self.account_id, prefix.event_id)
-            or not self.pilot.google_reply_current(self.account_id, db)
+            or not self._reply_context_current(db)
             or (self.crew_profile and local_crew_mute_pending(self.store, db, self.account_id))
         ):
             return False
@@ -1476,7 +1517,7 @@ class BrowserVoiceLab:
         def publish_context_changed(voice_session: LocalVoiceSession, **extra):
             nonlocal last_context_scope
             retire_shadow()
-            current_company = company_view(voice_session.store, self.account_id)
+            current_company = voice_session.company_snapshot()
             last_context_scope = current_company.get("scope")
             send(
                 {
@@ -2025,7 +2066,7 @@ class BrowserVoiceLab:
                                             {
                                                 "context_changed": True,
                                                 "live_generation": session.generation,
-                                                "company": company_view(self.pilot.store, self.account_id),
+                                                "company": session.company_snapshot(),
                                             }
                                             if changed
                                             else {}
@@ -2190,11 +2231,12 @@ class BrowserVoiceLab:
                 studio and self.local_reminders and not session.crew_profile
             )
             external_execution = bool(session.local_review_enabled and self.external_reviews)
-            from . import studio_memory, studio_reminders
+            from . import studio_connections, studio_memory, studio_reminders
 
             next_reminder_poll = self.clock()
             last_reminder_projection = None
             memory_scope = None
+            connection_review = None
 
             def poll_reminders(force=False):
                 nonlocal next_reminder_poll, last_reminder_projection
@@ -2248,7 +2290,7 @@ class BrowserVoiceLab:
                     saved_priority = acknowledged_request(db, self.account_id)
                 priority_id = read_request(signal_path) or saved_priority
                 cleared_priority = retired_priority = saved_priority
-            company = company_view(self.pilot.store, self.account_id)
+            company = session.company_snapshot()
             last_context_scope = company.get("scope")
             availability = company_availability(company) if company_status else None
             heartbeat = session.crew_profile and "crew_heartbeat_protocol" in auth
@@ -2294,6 +2336,8 @@ class BrowserVoiceLab:
                             "local_reminders": session.local_reminders_enabled,
                             "studio_memory": True,
                             "studio_memory_edit": not session.crew_profile,
+                            "studio_read_connection_controls": not session.crew_profile
+                            and not getattr(session, "owner_offline", False),
                         }
                         if studio
                         else {}
@@ -2363,7 +2407,7 @@ class BrowserVoiceLab:
                     send(
                         {
                             "type": "home-drafts-reset",
-                            "company": company_view(self.pilot.store, self.account_id),
+                            "company": session.company_snapshot(),
                         }
                     )
                 if memory_scope is not None:
@@ -2422,7 +2466,7 @@ class BrowserVoiceLab:
                     and self.clock() >= next_availability_poll
                 ):
                     next_availability_poll = self.clock() + 1
-                    snapshot = company_availability(company_view(self.pilot.store, self.account_id))
+                    snapshot = company_availability(session.company_snapshot())
                     if snapshot != availability:
                         availability = snapshot
                         send({"type": "company-availability", **snapshot})
@@ -2482,6 +2526,86 @@ class BrowserVoiceLab:
                     # A manual refresh may also settle missed/expired local
                     # reminders; there is no external worker or contact.
                     poll_reminders(force=True)
+                elif (
+                    kind == "studio-read-connection-preview"
+                    and studio
+                    and not session.crew_profile
+                    and not getattr(session, "owner_offline", False)
+                ):
+                    request_id, scope, namespace = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("namespace"),
+                    )
+                    if (
+                        set(value) != {"type", "request", "scope", "namespace"}
+                        or not isinstance(request_id, str)
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                    ):
+                        continue
+                    connection_review = studio_connections.prepare(session, namespace, scope)
+                    send(
+                        {
+                            "type": "studio-read-connection-review",
+                            "scope": scope,
+                            "namespace": namespace
+                            if isinstance(namespace, str) and len(namespace) <= 64
+                            else None,
+                            "request": request_id,
+                            "proof": connection_review,
+                        }
+                    )
+                elif kind == "studio-read-connection-cancel" and studio and set(value) == {"type"}:
+                    connection_review = None
+                elif (
+                    kind == "studio-read-connection-confirm"
+                    and studio
+                    and not session.crew_profile
+                    and not getattr(session, "owner_offline", False)
+                ):
+                    request_id, scope, namespace, digest = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("namespace"),
+                        value.get("digest"),
+                    )
+                    if (
+                        set(value) != {"type", "request", "scope", "namespace", "digest"}
+                        or not isinstance(request_id, str)
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or not isinstance(namespace, str)
+                        or len(namespace) > 64
+                        or not isinstance(digest, str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                    ):
+                        continue
+                    exact = connection_review
+                    connection_review = None
+                    result = "unavailable"
+                    with work_lock:
+                        if (
+                            exact
+                            and exact["scope"] == scope
+                            and exact["namespace"] == namespace
+                            and exact["digest"] == digest
+                            and pending_text is None
+                            and not listening
+                            and finishing_capture is None
+                        ):
+                            result = studio_connections.confirm(session, namespace, scope, digest)
+                    send(
+                        {
+                            "type": "studio-read-connection-result",
+                            "scope": scope,
+                            "namespace": namespace,
+                            "request": request_id,
+                            "status": result,
+                        }
+                    )
                 elif kind == "studio-memory-list" and studio:
                     scope, offset, request_id = value.get("scope"), value.get("offset"), value.get("request")
                     if (
@@ -2520,14 +2644,14 @@ class BrowserVoiceLab:
                     ):
                         continue
                     with work_lock:
-                        result = {"status": "unavailable"}
+                        memory_result: dict[str, Any] = {"status": "unavailable"}
                         if (
                             memory_scope == scope
                             and pending_text is None
                             and not listening
                             and finishing_capture is None
                         ):
-                            result = studio_memory.mutate(
+                            memory_result = studio_memory.mutate(
                                 session,
                                 scope=scope,
                                 operation=value["operation"],
@@ -2537,11 +2661,11 @@ class BrowserVoiceLab:
                                 request=request_id,
                                 confirm_clear=value["confirm_clear"],
                             )
-                        changed_memory = result["status"] in {"saved", "forgotten"}
+                        changed_memory = memory_result["status"] in {"saved", "forgotten"}
                         if changed_memory:
                             memory_scope = None
                             foreground_work = None
-                            if result["status"] == "saved":
+                            if memory_result["status"] == "saved":
                                 # Retire only conversational media. External work
                                 # retains its actual dispatch/receipt state.
                                 session.interrupt()
@@ -2550,11 +2674,11 @@ class BrowserVoiceLab:
                             "type": "studio-memory-result",
                             "scope": scope,
                             "request": request_id,
-                            "status": result["status"],
-                            "new_scope": result.get("scope"),
+                            "status": memory_result["status"],
+                            "new_scope": memory_result.get("scope"),
                         }
                     )
-                    if changed_memory and result["status"] == "saved":
+                    if changed_memory and memory_result["status"] == "saved":
                         abandon()
                         echo_reply = None
                         publish_context_changed(session)
@@ -2779,6 +2903,15 @@ class BrowserVoiceLab:
                     request = value.get("request")
                     if type(request) is not str or not CAPTURE_ID.fullmatch(request):
                         continue
+                    if session.owner_offline:
+                        send(
+                            {
+                                "type": "home-drafts-error",
+                                "request": request,
+                                "code": "home-draft-unavailable",
+                            }
+                        )
+                        continue
                     try:
                         data = browser_home_drafts(self.pilot.store, self.account_id, value, session._valid)
                         with session.store.read_db(timeout=0.5) as db:
@@ -2798,7 +2931,7 @@ class BrowserVoiceLab:
                             send(
                                 {
                                     "type": "home-drafts-reset",
-                                    "company": company_view(self.pilot.store, self.account_id),
+                                    "company": session.company_snapshot(),
                                 }
                             )
                         else:
@@ -3258,11 +3391,18 @@ def main(argv=None):
         action="store_true",
         help="Explicitly enable exact local review for a configured owner with protected provider authorization; no carrier worker",
     )
+    parser.add_argument(
+        "--owner-offline",
+        action="store_true",
+        help="Explicit credential-free owner session with only local conversation and reminders",
+    )
     parser.add_argument("--stop-file", type=Path)
     parser.add_argument(
         "--url-file", type=Path, required=True, help="New private file; contains an ephemeral session token"
     )
     args = parser.parse_args(argv)
+    if args.owner_offline and (not args.owner_local_review or args.crew_timezone):
+        parser.error("Owner offline mode requires explicit owner-local-review and an existing owner")
     if not 1024 <= args.port <= 65535 or not 1 <= args.minutes <= 30:
         parser.error("Use a port above 1023 and a duration of 1–30 minutes")
     if args.local_speech_port is not None and not 1024 <= args.local_speech_port <= 65535:
@@ -3299,6 +3439,7 @@ def main(argv=None):
             system_message_mode=reasoning.get("system_message_mode", "separate"),
             local_thinking=reasoning.get("local_thinking"),
             readiness=readiness,
+            _compact_local_clock=True,
         )
     store = Store(Path(config["state_directory"]) / "pilot.sqlite3")
     if args.crew_timezone:
@@ -3314,15 +3455,22 @@ def main(argv=None):
 
         try:
             pilot = build_owner_pilot(
-                config, store, reasoner, args.account, daily_model_calls=daily_calls, allow_local_only=True
+                config,
+                store,
+                reasoner,
+                args.account,
+                daily_model_calls=daily_calls,
+                allow_local_only=True,
+                offline=args.owner_offline,
             )
         except (ValueError, ProviderError, OSError):
             parser.error(
                 "Explicit owner review requires an enabled/provisioned owner and valid local configuration"
             )
         # Journal recovery only: it never submits, retries, or contacts a provider.
-        with suppress(sqlite3.Error, ProviderError, OSError):
-            studio_activity.recover(pilot, args.account)
+        if not args.owner_offline:
+            with suppress(sqlite3.Error, ProviderError, OSError):
+                studio_activity.recover(pilot, args.account)
     else:
         # Never config.build(): no provider credentials, external executor, or carrier worker by default.
         pilot = Pilot(

@@ -87,6 +87,8 @@ def recover(pilot, account_id, *, action_id=None):
     """
     store = pilot.store
     counts = {"retired": 0, "uncertain": 0, "restored": 0}
+    if getattr(pilot, "owner_offline", False):
+        return counts
     tokens = pilot.local_token_store
     if (
         tokens is None
@@ -175,6 +177,7 @@ def detail(session, action_id, scope):
     """
     if (
         not getattr(session, "local_review_enabled", False)
+        or getattr(session, "owner_offline", False)
         or session.crew_profile
         or (
             session.pilot.local_token_store is None

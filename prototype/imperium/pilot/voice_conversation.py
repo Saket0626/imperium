@@ -296,6 +296,14 @@ def respond(
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
         if normalized in _QUIET_CONTROLS or is_ending(text):
             timings["suppress_work_progress"] = True
+    if getattr(pilot, "owner_offline", False):
+        from .offline_owner import respond as offline_respond
+
+        if local_session is None or not getattr(local_session, "owner_offline", False) or carrier_provider:
+            raise ProviderError("offline-owner-session-required")
+        return offline_respond(
+            local_session, account, text, event_id, current, cancellation=cancellation, timings=timings
+        )
     if (
         local_review
         and local_session is not None

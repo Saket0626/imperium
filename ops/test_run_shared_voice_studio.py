@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import threading
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import run_shared_voice_studio as studio
 
@@ -117,6 +117,92 @@ class StudioLauncherTests(unittest.TestCase):
         self.assertEqual(set(config), {"version", "state_directory", "reasoning"})
         self.assertEqual(config["reasoning"]["endpoint"], "http://127.0.0.1:12345/v1/chat/completions")
         self.assertEqual(config["reasoning"]["api_key_env"], studio.KEY_ENV)
+
+    def test_warm_mode_is_explicit_and_never_starts_overlapping_cold_model(self):
+        cold = studio.parser().parse_args([])
+        warm = studio.parser().parse_args(["--warm-model", "--context-size", "4096", "--device", "vulkan"])
+        self.assertFalse(cold.warm_model)
+        with patch("imperium.pilot.studio_warm_model.warm_host_active", return_value=False):
+            studio.check_model_mode(cold)
+            with self.assertRaisesRegex(studio.StudioError, "not-running"):
+                studio.check_model_mode(warm)
+        with patch("imperium.pilot.studio_warm_model.warm_host_active", return_value=True):
+            studio.check_model_mode(warm)
+            with self.assertRaisesRegex(studio.StudioError, "select-warm-or-stop"):
+                studio.check_model_mode(cold)
+        from imperium.pilot.studio_warm_model import recipe_fingerprint
+
+        config = studio.model_configuration(Path("C:/private/model"), 22200, 6, 4096, "vulkan")
+        stop = threading.Event()
+        with patch("imperium.pilot.studio_warm_model.WarmLease") as lease:
+            self.assertIs(
+                studio.acquire_model_lease(warm, Path("C:/private/model"), stop), lease.return_value
+            )
+            lease.assert_called_once_with(
+                studio.STUDIO / "warm-model", recipe_fingerprint(config), warm.minutes, stop=stop
+            )
+
+    def test_warm_launch_owns_only_voice_process_and_releases_instead_of_killing_model(self):
+        with TemporaryDirectory() as raw, ExitStack() as patches:
+            state = Path(raw).resolve()
+            lease = Mock(port=23000, key="x" * 48, closed=False)
+            lease.poll.side_effect = lambda: 1 if lease.closed else None
+
+            def release():
+                lease.closed = True
+                return True
+
+            lease.close.side_effect = release
+            voice = Mock(returncode=0)
+            voice.poll.return_value = 0
+            patches.enter_context(patch.object(studio, "STUDIO", state / "studio"))
+            patches.enter_context(patch.object(studio, "check_model_mode"))
+            patches.enter_context(
+                patch.object(studio, "profile_state", return_value=(state, "crew-test", False))
+            )
+            patches.enter_context(patch.object(studio, "owner_review_settings", return_value=({}, {})))
+            patches.enter_context(patch.object(studio, "private_file", side_effect=lambda path: path))
+            patches.enter_context(patch.object(studio, "acquire_model_lease", return_value=lease))
+            ports = patches.enter_context(patch.object(studio, "ports", return_value=[23001, 23002]))
+            patches.enter_context(patch.object(studio, "socket_closed", return_value=True))
+            patches.enter_context(patch.object(studio, "private_url", return_value=None))
+            patches.enter_context(
+                patch.object(studio, "wait_until", side_effect=[True, True, "fixture-link"])
+            )
+            start = patches.enter_context(patch.object(studio, "start_process", return_value=voice))
+            stopped = patches.enter_context(patch.object(studio, "stop_process"))
+            life = patches.enter_context(patch("imperium.pilot.model_runtime.WindowsLifetime"))
+            probe = patches.enter_context(patch("imperium.pilot.model_readiness.synthetic_probe"))
+            args = studio.parser().parse_args(["--warm-model", "--ephemeral", "--no-expressive-speech"])
+            report = {}
+            studio.launch(args, threading.Event(), report)
+            self.assertTrue(report["ready"])
+            self.assertEqual(report["model_mode"], "warm-lease")
+            self.assertTrue(report["warm_lease_reset_confirmed"])
+            self.assertEqual(
+                report["warm_lease_preflight"]["inference_probe"], "reused-same-owned-host-proof"
+            )
+            self.assertNotIn("model_probe", report)
+            probe.assert_not_called()
+            ports.assert_called_once_with(2)
+            start.assert_called_once()
+            self.assertIn("imperium.pilot.local_voice", start.call_args.args[0])
+            self.assertNotIn("model-run", start.call_args.args[0])
+            for call in stopped.call_args_list:
+                self.assertIsNot(call.args[0], lease)
+            lease.close.assert_called_once_with()
+            life.return_value.close.assert_called_once_with()
+
+    def test_offline_child_option_is_explicit_not_inferred_from_empty_config(self):
+        preview = studio.parser().parse_args([])
+        self.assertNotIn("--owner-offline", studio.voice_child_options(preview, True, None))
+        self.assertNotIn("--owner-offline", studio.voice_child_options(preview, False, 23000))
+        reviewed = studio.parser().parse_args(["--owner-local-review"])
+        self.assertEqual(studio.voice_child_options(reviewed, True, None), ["--owner-local-review"])
+        offline = studio.parser().parse_args(["--owner-local-review", "--owner-offline"])
+        self.assertEqual(
+            studio.voice_child_options(offline, True, None), ["--owner-local-review", "--owner-offline"]
+        )
 
     def test_vulkan_is_explicit_pinned_and_cpu_default_is_unchanged(self):
         from imperium.pilot.model_runtime import read_model_runtime

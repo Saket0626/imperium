@@ -2188,6 +2188,32 @@ Next dependency: owner Google consent/reconnection or access to the
 existing Bandwidth case in the signed-in portal. The saved-key Studio
 startup is not proof of live Google reachability.
 
+### November 26 existing support-thread disposition
+
+The Bandwidth dashboard still required sign-in, but the existing signed-in
+Gmail web session opened the exact previously journaled thread by its saved
+Gmail ID. Four messages were visible. The human support reply on November 23
+said Build is self-service; human account support cannot change or directly
+assist Build account configuration. It referred the owner to Synthi and
+developer documentation, and mentioned upgrading; no upgrade is authorized.
+The November 26 automated reply shows **Waiting on you**, asks whether the
+case was resolved, and warns of automatic closure after the final check-in
+if there is no reply. This is new actual read-only provider correspondence,
+not an outbound carrier status or technical fix. It neither resolves the
+403 nor confirms outbound SMS eligibility for this number.
+
+Private redacted record `.vance/bandwidth-support-gmail-ui-20261127.json`;
+the original acknowledgment and both SMS journal entries are preserved.
+The previously unread email was opened (Gmail may mark it read); the
+temporary browser tab was closed, other tabs left intact. No new reply,
+ticket, SMS, configuration, credential change or spending. An unsent same-case
+follow-up requesting exact self-service verification, not any upgrade, is
+saved privately at `.vance/bandwidth-support-followup-draft-20261127.md`.
+The owner was notified. The human support path on free Build is exhausted;
+use authorized same-case Synthi guidance or an explicitly confirmed free
+alternative transport if one exists, keeping original uncertainty intact.
+Official [support access and ticket guidance](https://www.bandwidth.com/support/en/articles/12988357-bandwidth-s-new-support-experience-faq).
+
 November 20 read-only recheck. The existing Chrome profile redirected
 the account dashboard to Bandwidth Passport sign-in. The signed-in
 Build controls and current eligibility could not be read. Bandwidth

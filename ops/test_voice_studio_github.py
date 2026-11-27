@@ -149,7 +149,30 @@ def run(chrome, output):
                 assert literal not in json.dumps(f.reasoning.calls) and literal not in json.dumps(
                     f.store.history(f.account, for_reasoning=True)
                 )
-                g.revoke()
+                # Explicit local connection removal uses a separate exact UI
+                # review. Cancel is non-mutating; no provider revoke API call.
+                until(
+                    lambda: js(
+                        "!document.getElementById('studio-read-connections').hidden&&Boolean(document.querySelector('#studio-read-connection-list button[data-namespace=github-read]'))"
+                    )
+                )
+                js("document.getElementById('studio-read-connections').open=true")
+                click("#studio-read-connection-list button[data-namespace=github-read]")
+                until(
+                    lambda: js(
+                        "!document.getElementById('studio-read-connection-review').hidden&&document.getElementById('studio-read-connection-target').textContent==='GitHub'"
+                    )
+                )
+                assert g.manager.status(f.account)["connected"] and len(http.calls) == 5
+                click("#studio-read-connection-cancel")
+                assert g.manager.status(f.account)["connected"] and len(http.calls) == 5
+                click("#studio-read-connection-list button[data-namespace=github-read]")
+                until(lambda: js("!document.getElementById('studio-read-connection-confirm').disabled"))
+                js(
+                    "document.getElementById('studio-read-connection-review').scrollIntoView({block:'center'})"
+                )
+                screenshot("github-local-removal-review")
+                click("#studio-read-connection-confirm")
                 until(
                     lambda: js(
                         "document.getElementById('studio-header-state').textContent==='Session ended'"
@@ -209,6 +232,7 @@ def run(chrome, output):
             "exact_review_then_five_github_gets": True,
             "inert_structured_body_no_model_history": True,
             "github_revoke_purge_and_fresh_canvas_peer": True,
+            "local_removal_cancel_then_confirm": True,
             "live_or_carrier_calls": 0,
             "spend": 0,
         }

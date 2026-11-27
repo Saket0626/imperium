@@ -317,6 +317,13 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .source-files { list-style: none; padding: 0; margin: 8px 0; }
 .source-files li { border-top: 1px solid var(--line); padding: 8px 0; overflow-wrap: anywhere; }
 .source-files strong { font-size: 13px; }
+.connection-controls { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.connection-controls summary { font-size: 13px; font-weight: 600; cursor: pointer; }
+.connection-controls .task-list li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.connection-controls .task-list button { font-size: 12px; padding: 6px 10px; }
+#studio-read-connection-review { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+#studio-read-connection-review h3 { font-size: 14px; margin: 0; }
+#studio-read-connection-target { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
 #studio-memory-title { font-size: 13px; margin: 16px 0 0; }
 .pronunciation-panel { margin: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 10px 0; }
 .pronunciation-panel summary { cursor: pointer; font-size: 13px; font-weight: 600; }

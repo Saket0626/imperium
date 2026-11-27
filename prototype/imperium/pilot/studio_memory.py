@@ -88,21 +88,26 @@ def read(session, scope, offset=0):
                 table, condition = "memories", ""
                 args = (session.account_id,)
                 space = None
-            rows = db.execute(
-                f"SELECT m.name,m.content,m.source,m.updated,EXISTS(SELECT 1 FROM messages u "
-                "WHERE u.account_id=m.account_id AND u.event_id=m.source AND u.role='user' "
-                "AND lower(ltrim(u.content)) LIKE 'remember %') AS owner_command "
-                f"FROM {table} m WHERE m.account_id=? {condition} "
-                "AND NOT EXISTS (SELECT 1 FROM privacy_items p WHERE p.account_id=m.account_id AND p.item_id=m.source) "
-                "AND lower(m.source) NOT IN ('google','gmail','calendar','canvas','drive','docs','google-workspace',"
-                "'google-workspace-read','github','github-read') "
-                "AND NOT (lower(m.source) LIKE 'gmail:%' OR lower(m.source) LIKE 'calendar:%' "
-                "OR lower(m.source) LIKE 'canvas:%' OR lower(m.source) LIKE 'drive:%' OR lower(m.source) LIKE 'docs:%' "
-                "OR lower(m.source) LIKE 'google-workspace:%' OR lower(m.source) LIKE 'google-workspace-read:%' "
-                "OR lower(m.source) LIKE 'github:%' OR lower(m.source) LIKE 'github-read:%') "
-                "ORDER BY m.updated DESC,m.name ASC LIMIT ? OFFSET ?",
-                (*args, PAGE_SIZE + 1, offset),
-            ).fetchall()
+            if getattr(session, "owner_offline", False):
+                from .offline_owner import memory_rows
+
+                rows = memory_rows(db, session.account_id, context=space, offset=offset, limit=PAGE_SIZE + 1)
+            else:
+                rows = db.execute(
+                    f"SELECT m.name,m.content,m.source,m.updated,EXISTS(SELECT 1 FROM messages u "
+                    "WHERE u.account_id=m.account_id AND u.event_id=m.source AND u.role='user' "
+                    "AND lower(ltrim(u.content)) LIKE 'remember %') AS owner_command "
+                    f"FROM {table} m WHERE m.account_id=? {condition} "
+                    "AND NOT EXISTS (SELECT 1 FROM privacy_items p WHERE p.account_id=m.account_id AND p.item_id=m.source) "
+                    "AND lower(m.source) NOT IN ('google','gmail','calendar','canvas','drive','docs','google-workspace',"
+                    "'google-workspace-read','github','github-read') "
+                    "AND NOT (lower(m.source) LIKE 'gmail:%' OR lower(m.source) LIKE 'calendar:%' "
+                    "OR lower(m.source) LIKE 'canvas:%' OR lower(m.source) LIKE 'drive:%' OR lower(m.source) LIKE 'docs:%' "
+                    "OR lower(m.source) LIKE 'google-workspace:%' OR lower(m.source) LIKE 'google-workspace-read:%' "
+                    "OR lower(m.source) LIKE 'github:%' OR lower(m.source) LIKE 'github-read:%') "
+                    "ORDER BY m.updated DESC,m.name ASC LIMIT ? OFFSET ?",
+                    (*args, PAGE_SIZE + 1, offset),
+                ).fetchall()
             result = []
             for row in rows[:PAGE_SIZE]:
                 if (
@@ -205,6 +210,11 @@ def mutate(session, *, scope, operation, name, content, expected_digest, request
                 "SELECT name,content,source,updated FROM memories WHERE account_id=? AND name=?",
                 (account, name),
             ).fetchone()
+            if row is not None and getattr(session, "owner_offline", False):
+                from .offline_owner import memory_current
+
+                if not memory_current(db, account, row):
+                    return {"status": "changed"}
             if row is None:
                 if expected_digest is not None or operation == "forget":
                     return {"status": "changed"}
@@ -224,7 +234,7 @@ def mutate(session, *, scope, operation, name, content, expected_digest, request
                 (account, scope + 1, now),
             )
             if operation == "save":
-                store.remember(account, name, content, _SOURCE + request, _db=db)
+                store.remember(account, name, content, _SOURCE + request, _db=db, owner_explicit=True)
                 status = "saved"
             else:
                 store.forget(account, name, _db=db)

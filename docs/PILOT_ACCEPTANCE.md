@@ -12,6 +12,16 @@ commands and test results are in [project state](../PROJECT_STATE.md).
 | B — Streaming voice and Hume | Browser and signed carrier fixtures cover shared context, interruption and verified work. The configured Bandwidth callback hands a signed PIN to a separate local Vosk and SAPI WebSocket. A streaming fixture cleared a correction, verified the replacement Calendar action and matched the follow-up text. The optional Hume adapter has fixture evidence. | Confirm eligible Build streaming credits and approve the dedicated TLS Voice route for an owner call. Verify playback, timing and the complete heard conversation. Live Hume trials require independently verified account access, retention, consent and a $0 allowance. |
 | C — Companionship and offline analogs | Local rehearsals cover model loss, scoped privacy, [the versioned offline guide](company-offline-analogs.md#read-the-offline-crew-guide), retained drafts, and replay prevention across torn journal commits. Home status uses saved receipts. Native Chrome with synthetic media verified priority mute during contention and [across a private reconnect](drycrew-contact-loss.md#carry-browser-priority-mute-across-a-disconnect). A separate audio process continued in the operator-console rehearsal. | Rehearse with separate participants and an independent human channel. Collect evidence on comfort, privacy, physical audio and recovery. |
 
+The [offline owner projection](offline-owner-projection.md) now verifies actual
+Chromium with three saved independent grants, previous receipt and pending work
+hidden, local fact/reminder use, offline Company draft/check-in isolation,
+and fresh online rejoin with unchanged grants. [Exact local removal](local-read-connection-removal.md)
+has an actual cancel-then-confirm browser fixture and peer grant preservation.
+The [optional warm local model host](studio-warm-model.md) has actual matched
+local startup, first-answer and native slot-reset evidence; fresh-session
+uncertainty wording is not verified, and physical hearing and phone gates
+remain open. None supplies a live connected provider or deployment proof.
+
 The [handset checkpoint](bandwidth-provider.md#november-16-owner-handset-checkpoint)
 preserves the original uncertain SMS and the later distinct rejection.
 The [shared Studio checkpoint](local-voice-lab.md#shared-vance-studio-and-exact-local-owner-work)

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import math
 import re
 import time
 
@@ -27,7 +28,7 @@ from .store import (
 from .contracts import ProviderError
 
 
-VERSION = "vance-work-status-v9"
+VERSION = "vance-work-status-v10"
 UNCONFIRMED_WRITE_DETAIL = (
     "An attempt may have reached the provider. Check the activity and reconcile before retrying."
 )
@@ -73,6 +74,20 @@ UNAVAILABLE = "That work isn't available in this context. Check the task ID in a
 HOME_UNAVAILABLE = "That home draft isn't available in this context."
 HOME_STATUS_TOOL = "company.home_status"
 LATEST_BRIEFING_TOOL = "briefing.latest"
+BRIEFING_SCHEDULE_TARGET = "briefing-schedule-current"
+_BRIEFING_NOUN = r"(?:(?:my|the) )?(?:(?:daily|morning) )?briefing"
+_BRIEFING_SCHEDULE_QUESTION = re.compile(
+    r"(?:(?:at )?what time|when) (?:is|does|will) "
+    + _BRIEFING_NOUN
+    + r"(?: (?:scheduled(?: for)?|run|start|arrive|come))?"
+    + r"|is "
+    + _BRIEFING_NOUN
+    + r" (?:scheduled|active|on)"
+    + r"|(?:what is|what's) "
+    + _BRIEFING_NOUN
+    + r" schedule"
+    + r"|do i have (?:a |an active )?(?:(?:daily|morning) )?briefing schedule"
+)
 _BRIEFING_UNAVAILABLE = "I couldn't verify a current saved briefing."
 HOME_CAPABILITIES = {
     HOME_STATUS_TOOL: {
@@ -403,6 +418,14 @@ def is_overview(text):
     return isinstance(text, str) and text.strip().upper() in {"HELP", "STATUS"}
 
 
+def is_briefing_schedule_query(text):
+    """A narrow, explicit saved-schedule read, never a setup or prior-task check."""
+    if not isinstance(text, str) or len(text) > 200:
+        return False
+    normalized = " ".join(text.strip().casefold().replace("’", "'").rstrip(".!?").split())
+    return _BRIEFING_SCHEDULE_QUESTION.fullmatch(normalized) is not None
+
+
 def _overview(db, account, current, now):
     evidence = {"version": VERSION, "resolution": "overview", "as_of": utc(now)}
     if current["content"].strip().upper() == "HELP":
@@ -455,6 +478,12 @@ def _overview(db, account, current, now):
 
 def respond(store, account, text, event_id, *, channel, followup=None, bound_target=None):
     """Resolve explicit status or one short follow-up bound at authenticated intake."""
+    if is_briefing_schedule_query(text):
+        with store.read_db() as db:
+            current = _owner_turn(db, account, event_id)
+            if current["content"].strip() != text.strip():
+                raise ProviderError("work-status-source-changed")
+            return _briefing_schedule_status(db, account, store.clock())
     if is_overview(text):
         with store.db() as db:
             db.execute("BEGIN")
@@ -530,6 +559,105 @@ def _visible_task(db, account, task_id, *, home_draft=None):
         except (TypeError, ValueError):
             pass
     return None
+
+
+def _briefing_schedule_status(db, account, now):
+    """Inspect only current-epoch verified saved schedules visible to the owner.
+
+    The caller has already checked the current authenticated owner turn. A
+    prior proposal, missing receipt, private action or stale admission cannot
+    establish a schedule. This read never accesses a provider or runs a job.
+    """
+    zone = db.execute(
+        "SELECT timezone FROM accounts WHERE id=? AND enabled=1 AND epoch=?",
+        (account["id"], account["epoch"]),
+    ).fetchone()
+    if zone is None:
+        raise ProviderError("work-status-context-changed")
+    timezone_name = zone[0]
+    evidence = {
+        "version": VERSION,
+        "resolution": "briefing-schedule-status",
+        "status_target": BRIEFING_SCHEDULE_TARGET,
+        "as_of": utc(now),
+        "coverage": "no-current-verified-schedule",
+        "visible_schedule_limit": 8,
+        "schedules": [],
+    }
+    rows = db.execute(
+        "SELECT s.id,s.local_time,s.next_at,s.enabled FROM schedules s JOIN tasks t "
+        "ON t.id=s.id AND t.account_id=s.account_id WHERE s.account_id=? AND s.kind='briefing' "
+        "AND t.kind='action' AND t.epoch=? AND t.state='verified' "
+        "ORDER BY s.enabled DESC,s.next_at,s.id LIMIT 8",
+        (account["id"], account["epoch"]),
+    ).fetchall()
+    visible = []
+    for row in rows:
+        task = _visible_task(db, account, row["id"])
+        try:
+            if (
+                task is None
+                or task["schedule_kind"] != "briefing"
+                or task["args"]["name"] != "briefing.schedule"
+                or task["args"]["arguments"]["local_time"] != row["local_time"]
+                or task["result"]["schedule_id"] != row["id"]
+                or row["enabled"] not in (0, 1)
+                or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", row["local_time"])
+                or type(row["next_at"]) not in (float, int)
+                or not math.isfinite(row["next_at"])
+            ):
+                continue
+            clock = datetime.strptime(row["local_time"], "%H:%M").strftime("%I:%M %p").lstrip("0")
+            enabled = bool(row["enabled"])
+            saved = schedule_status("briefing", enabled, row["next_at"], now, timezone_name)
+            exact = {
+                "schedule_id": row["id"],
+                "local_time": row["local_time"],
+                "timezone": timezone_name,
+                "enabled": enabled,
+                "next_at": utc(row["next_at"]) if enabled else None,
+                "due": enabled and row["next_at"] <= now,
+            }
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            continue
+        visible.append((clock, saved, exact))
+    if visible:
+        evidence["coverage"] = "current-visible-verified-saved-schedules"
+        evidence["schedules"] = [item[2] for item in visible]
+        active = [item for item in visible if item[2]["enabled"]]
+        if not active:
+            return "The daily briefing schedule I can verify is off.", evidence
+        if len(active) == 1:
+            clock, saved, exact = active[0]
+            reply = f"The saved daily briefing I can verify is set for {clock} local time. {saved}"
+            if exact["due"]:
+                reply += " That does not confirm delivery."
+            return reply, evidence
+        # Render only verified visible rows; do not count or describe hidden
+        # schedules. Keep the phone reply bounded even for many saved jobs.
+        lines = ["I can verify these saved daily briefing schedules:"]
+        lines.extend(f"{clock} local time. {saved}" for clock, saved, _ in active[:4])
+        lines.append("These are saved schedules, not delivery confirmations. Open activity for details.")
+        return " ".join(lines), evidence
+    pending_ids = db.execute(
+        "SELECT id FROM tasks WHERE account_id=? AND epoch=? AND kind='action' "
+        "AND json_extract(args,'$.name')='briefing.schedule' AND state IN ('proposed','waiting','running') "
+        "AND expires>? ORDER BY created DESC,id LIMIT 8",
+        (account["id"], account["epoch"], now),
+    )
+    for row in pending_ids:
+        task = _visible_task(db, account, row[0])
+        if (
+            task is not None
+            and not task["cancellation_requested"]
+            and not _expired_before_dispatch(task, now)
+        ):
+            evidence["setup_pending"] = True
+            return (
+                "A briefing setup is pending, but I don't have a confirmed saved daily briefing schedule in this context.",
+                evidence,
+            )
+    return "I don't have a verified daily briefing schedule in this context.", evidence
 
 
 def _prior_boundary(current):
@@ -916,6 +1044,10 @@ def refresh(store, db, account, event_id, target_id, *, channel):
     """Render saved status for the task or home draft selected by the host."""
     current = _owner_turn(db, account, event_id, include_company=True)
     now = store.clock()
+    if target_id == BRIEFING_SCHEDULE_TARGET:
+        if current["company_context"] is not None or not is_briefing_schedule_query(current["content"]):
+            raise ProviderError("work-status-context-changed")
+        return _briefing_schedule_status(db, account, now)
     if target_id is None and is_overview(current["content"]):
         return _overview(db, account, current, now)
     if current["company_context"] is not None:
@@ -1637,6 +1769,8 @@ def resolve(store, account, arguments, event_id, *, channel, context_reduced=Fal
     with store.db() as db:
         db.execute("BEGIN")
         current = _owner_turn(db, account, event_id)
+        if arguments.get("family") == "briefing" and is_briefing_schedule_query(current["content"]):
+            return _briefing_schedule_status(db, account, store.clock())
         # The model may invent a valid-looking ID or copy one from untrusted
         # history. Only the persisted current owner turn can name the target.
         owner_ids = _owner_ids(current)

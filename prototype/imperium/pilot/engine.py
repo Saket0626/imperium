@@ -144,6 +144,7 @@ class Pilot:
         github_manager=None,
         github_connector=None,
         github_capabilities=None,
+        owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
         self.connector = connector
@@ -154,6 +155,21 @@ class Pilot:
         self.workspace_capabilities = dict(workspace_capabilities or {})
         self.github_manager, self.github_connector = github_manager, github_connector
         self.github_capabilities = dict(github_capabilities or {})
+        self.owner_offline = owner_offline is True
+        if self.owner_offline and (
+            connector is not None
+            or sms_adapter is not None
+            or local_token_store is not None
+            or messages
+            or capabilities
+            or any(
+                getattr(self, spec.runtime + "_manager") is not None
+                or getattr(self, spec.runtime + "_connector") is not None
+                or getattr(self, spec.runtime + "_capabilities")
+                for spec in READ_PROVIDERS
+            )
+        ):
+            raise ValueError("offline-owner-provider-not-allowed")
         for spec in READ_PROVIDERS:
             _, manager, factory, offered, _ = self._external_profile(spec.namespace)
             if offered:
@@ -173,6 +189,8 @@ class Pilot:
             | LOCAL_CAPABILITIES
             | INTERNAL_READ_CAPABILITIES
         )
+        if self.owner_offline:
+            self.capabilities = {"reminder.create": LOCAL_CAPABILITIES["reminder.create"]}
         self.daily_model_calls = daily_model_calls
         self.local_token_store = local_token_store
         self.stable_model_catalog = stable_model_catalog
@@ -182,6 +200,8 @@ class Pilot:
             raise ValueError("duplicate-imessage-route")
 
     def sync_google_disconnect(self, account_id):
+        if self.owner_offline:
+            return
         if self.local_token_store is not None:
             revision = self.local_token_store.revoked_revision(account_id)
             if revision is not None:
@@ -278,6 +298,8 @@ class Pilot:
         self.sync_external_read_connections(account_id)
 
     def sync_external_read_connections(self, account_id):
+        if self.owner_offline:
+            return
         self.store.retire_invalid_read_connections(account_id)
         for spec in READ_PROVIDERS:
             namespace, manager = spec.namespace, getattr(self, spec.runtime + "_manager")
@@ -627,6 +649,8 @@ class Pilot:
         )
 
     def queue_voice_handoff(self, account, event_id, current):
+        if self.owner_offline:
+            return "unavailable"
         if not current():
             return None
         account_id = account["id"]
@@ -887,7 +911,12 @@ class Pilot:
                 if not self.store.current(task, _db=db):
                     return
                 self.store.remember(
-                    account_id, remember[1].strip(), remember[2].strip(), task["args"]["event_id"], _db=db
+                    account_id,
+                    remember[1].strip(),
+                    remember[2].strip(),
+                    task["args"]["event_id"],
+                    _db=db,
+                    owner_explicit=True,
                 )
             return self._reply(
                 task,
@@ -1331,6 +1360,13 @@ class Pilot:
 
     def _action_authorized(self, task):
         from .calendar_plan import validate_dispatch
+
+        if self.owner_offline:
+            from .offline_owner import review_task_current
+
+            with self.store.read_db() as db:
+                if not review_task_current(self, db, task):
+                    return False
 
         try:
             validate_dispatch(self.store, task)
@@ -1877,6 +1913,8 @@ class Pilot:
         )
 
     def _claim(self, *, action_slots=None, active_action_accounts=()):
+        if self.owner_offline:
+            return None
         for channel in self.messages.values():
             refresh = getattr(channel, "refresh_if_due", None)
             if callable(refresh):
@@ -1946,6 +1984,12 @@ class Pilot:
         self._reply(task, reply, presentation={"work_status": evidence})
 
     def _run_task(self, task, *, status_only=False):
+        if self.owner_offline:
+            from .offline_owner import review_task_current
+
+            with self.store.read_db() as db:
+                if not review_task_current(self, db, task):
+                    return
         try:
             self.sync_canvas_connection(task["account_id"])
             if status_only and task["kind"] not in {"conversation", "sms"}:

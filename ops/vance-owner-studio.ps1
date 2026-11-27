@@ -8,6 +8,8 @@ An optional expressly configured Canvas profile uses its own already-provided
 protected encryption-key environment. Does not initialize keys or grants, enable
 an account, load carrier secrets, run a provider worker or approve external work.
 Keep the private local link private; use the displayed stop file to close it.
+WarmModel explicitly leases an already-running matching local model host.
+It does not start, stop or change that model-only supervisor.
 #>
 [CmdletBinding()]
 param(
@@ -21,6 +23,7 @@ param(
     [switch]$ReconnectGoogle,
     [switch]$Offline,
     [switch]$RecognitionReview,
+    [switch]$WarmModel,
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')] [string]$KeyName = 'google-token-key',
     [string]$ReportFile,
     [string]$UrlFile,
@@ -107,6 +110,7 @@ try {
     if ($ReconnectGoogle) { $vanceArguments += '--reconnect-google' }
     if ($Offline) { $vanceArguments += '--owner-offline' }
     if ($RecognitionReview) { $vanceArguments += '--asr-final-review' }
+    if ($WarmModel) { $vanceArguments += '--warm-model' }
     foreach ($vanceArgument in $vanceArguments) { $vanceStart.ArgumentList.Add($vanceArgument) }
     if ($vanceKeyEnv) { $vanceStart.Environment[$vanceKeyEnv] = $vanceKey }
     $vanceProcess = [Diagnostics.Process]::Start($vanceStart)

@@ -127,6 +127,18 @@
             <dl class="state-list"><div><dt>Profile</dt><dd id="studio-profile">Unavailable</dd></div><div><dt>Time zone</dt><dd id="studio-zone">Unavailable</dd></div><div><dt>Google</dt><dd id="studio-google">Unavailable</dd></div><div><dt>Messaging</dt><dd id="studio-channel">Unavailable</dd></div></dl>
             <p id="studio-connection-note" class="note"></p>
             <p id="studio-execution" class="note">Action availability depends on the authenticated session.</p>
+            <details id="studio-read-connections" class="connection-controls" hidden>
+              <summary>Manage saved read connections</summary>
+              <p class="note">Remove a local read authorization without changing the provider account itself. Connections remain separate.</p>
+              <ul id="studio-read-connection-list" class="task-list"></ul>
+              <section id="studio-read-connection-review" hidden aria-labelledby="studio-read-connection-title">
+                <h3 id="studio-read-connection-title">Remove local connection?</h3>
+                <p id="studio-read-connection-target"></p>
+                <p class="note">This removes VANCE's protected local grant and its saved retrieved copies, fences older work and ends this private session. It does not cancel an external effect already dispatched, revoke access at the provider, or remove other provider connections.</p>
+                <div class="controls"><button type="button" id="studio-read-connection-confirm" class="outline-danger" disabled>Remove local connection</button><button type="button" id="studio-read-connection-cancel">Cancel</button></div>
+              </section>
+              <p id="studio-read-connection-status" class="note" role="status"></p>
+            </details>
           </section>
           <section class="side-panel" aria-labelledby="studio-work-heading">
             <p class="eyebrow">ACTIVITY</p><h2 id="studio-work-heading">Recent work</h2>
@@ -177,6 +189,7 @@
           </details>
           <details class="side-panel settings-panel"><summary>Company &amp; memory</summary>
             <p id="company-state" class="note">Company is off. Start with Company on personal.</p>
+            <p id="studio-offline-company-note" class="note" hidden>Offline company is local to this session. Connected check-ins and home drafts are not available here.</p>
             <label class="stacked-label">Recall <select id="recall"><option value="on">Thread and saved facts</option><option value="facts">Saved facts only</option><option value="off">Current message only</option></select></label>
             <div class="controls"><button id="apply-recall" type="button" disabled>Apply recall</button><button id="checkin-preview" type="button" disabled>Preview check-in</button><button id="checkin-off" type="button" disabled>Pause all check-ins</button></div>
             <p class="note">Check-ins are optional. Set a daily or weekly time by authenticated text or local account controls. Turning recall off stops retrieval; saved copies remain until removed separately.</p>

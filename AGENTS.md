@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Explicit owner offline sessions with saved connected mirrors use only
+  same-session local history and proven explicit owner facts; no provider
+  managers, secret loads, imported memory, prior receipts, or external task
+  claims. Preserve peer grants and current provider/task fences. Exact local
+  read-connection removal is review/CAS/tombstone/mirror-confirmed, not
+  external consent revoke. Opt-in warm model leases isolate slots and keys;
+  cold default unchanged and no automatic startup. Briefing schedule status
+  uses verified local journal, no model or dispatch. See latest project state.
+
 - Third GitHub read provider shares closed admission/receipt registry and
   exact repository/item literal targets; no live token/setup/code traversal.
   GitHub/Docs data remains inert in saved readable activity, never model

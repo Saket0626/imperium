@@ -346,6 +346,10 @@ CREATE TABLE IF NOT EXISTS memories (
  account_id TEXT NOT NULL REFERENCES accounts(id), name TEXT NOT NULL, content TEXT NOT NULL,
  source TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY(account_id,name)
 );
+CREATE TABLE IF NOT EXISTS explicit_owner_memories (
+ account_id TEXT NOT NULL, name TEXT NOT NULL, fingerprint TEXT NOT NULL,
+ PRIMARY KEY(account_id,name), FOREIGN KEY(account_id,name) REFERENCES memories(account_id,name) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS mail_contacts (
  account_id TEXT NOT NULL REFERENCES accounts(id), alias_key TEXT NOT NULL,
  name TEXT NOT NULL, address TEXT NOT NULL, revision TEXT NOT NULL,
@@ -1229,7 +1233,7 @@ class Store:
             history.append({k: current[k] for k in ("role", "content", "created")})
         return history[-limit:]
 
-    def remember(self, account_id, name, content, source, *, _db=None):
+    def remember(self, account_id, name, content, source, *, _db=None, owner_explicit=False):
         if not 1 <= len(name) <= 80 or not 1 <= len(content) <= 2000:
             raise ValueError("memory-bounds")
         with self.db() if _db is None else nullcontext(_db) as db:
@@ -1246,6 +1250,19 @@ class Store:
                 "content=excluded.content,source=excluded.source,updated=excluded.updated",
                 (account_id, name, content, source, self.clock()),
             )
+            if owner_explicit is True:
+                db.execute(
+                    "INSERT OR REPLACE INTO explicit_owner_memories VALUES(?,?,?)",
+                    (
+                        account_id,
+                        name,
+                        hashlib.sha256(encode([account_id, name, content, source]).encode()).hexdigest(),
+                    ),
+                )
+            else:
+                db.execute(
+                    "DELETE FROM explicit_owner_memories WHERE account_id=? AND name=?", (account_id, name)
+                )
 
     def forget(self, account_id, name, *, _db=None):
         with self.db() if _db is None else nullcontext(_db) as db:
@@ -3601,7 +3618,7 @@ class Store:
     def _retire_stale_status(self, db, task, row, *, before_post=False):
         """Requeue a fresh reply before first dispatch or retire a stale multipart suffix."""
         from .contracts import ProviderError
-        from .work_status import is_overview, refresh
+        from .work_status import BRIEFING_SCHEDULE_TARGET, is_briefing_schedule_query, is_overview, refresh
 
         if (
             task["parent"] is None
@@ -3648,8 +3665,19 @@ class Store:
 
         reply = None
         target = status.get("home_draft_id", status.get("task_id")) if isinstance(status, dict) else None
+        schedule_status = (
+            isinstance(status, dict)
+            and status.get("status_target") == BRIEFING_SCHEDULE_TARGET
+            and is_briefing_schedule_query(origin.get("text"))
+        )
+        if schedule_status:
+            target = BRIEFING_SCHEDULE_TARGET
         if (
-            (overview or (isinstance(target, str) and re.fullmatch(r"[a-f0-9]{32}", target)))
+            (
+                overview
+                or schedule_status
+                or (isinstance(target, str) and re.fullmatch(r"[a-f0-9]{32}", target))
+            )
             and origin.get("event_id")
             and origin.get("messages_binding") == task["args"].get("messages_binding")
         ):

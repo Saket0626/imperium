@@ -10,7 +10,7 @@ from .contracts import ProviderError
 from .presence import current_db
 from .privacy import blocked
 from .profiles import effective_profile, validate_communication
-from .read_providers import WORKSPACE, GITHUB, read_target
+from .read_providers import READ_PROVIDERS, WORKSPACE, GITHUB, read_target
 from .store import utc
 
 PROTOCOL = "vance-studio-v1"
@@ -19,6 +19,11 @@ _OPERATION = re.compile(r"[a-z][a-z0-9_.-]{0,79}")
 
 
 def _connection(session, account, publication_pending):
+    if getattr(session, "owner_offline", False):
+        return {
+            "state": "unavailable",
+            "reason": "Owner offline mode: provider credentials and earlier connected work are not loaded.",
+        }
     if session.crew_profile:
         return {"state": "not-configured", "reason": "Local profile; no Google connection is used."}
     token_store = session.pilot.local_token_store
@@ -106,6 +111,7 @@ def snapshot(session, *, external_execution=False):
     of this general status projection.
     """
     try:
+        offline = getattr(session, "owner_offline", False) is True
         with session.store.read_db(timeout=0.05) as db:
             if session._active_session(db) is None:
                 return None
@@ -118,6 +124,10 @@ def snapshot(session, *, external_execution=False):
                 return None
             account = dict(account_row)
             context_generation = _context_generation(db, session.account_id)
+            company_scope = db.execute(
+                "SELECT enabled,muted FROM company_state WHERE account_id=?", (session.account_id,)
+            ).fetchone()
+            normal_scope = not company_scope or not (company_scope["enabled"] or company_scope["muted"])
             preferences = json.loads(account["preferences"])
             communication = validate_communication(preferences.get("communication", {}))
             voice = {key: val for key, val in communication["voice"].items() if key != "pronunciations"}
@@ -132,8 +142,9 @@ def snapshot(session, *, external_execution=False):
                 "FROM tasks t JOIN owner_action_links l "
                 "ON l.account_id=t.account_id AND l.action_id=t.id "
                 "WHERE t.account_id=? AND t.epoch=? AND t.kind='action' "
+                "AND (?=0 OR (json_extract(t.args,'$.name')='reminder.create' AND json_extract(t.args,'$.local_review.session_id')=?)) "
                 "ORDER BY updated DESC,t.created DESC LIMIT 100",
-                (session.account_id, session.epoch),
+                (session.account_id, session.epoch, int(offline), session.id),
             ).fetchall()
             tasks, seen = [], set()
             for row in rows:
@@ -171,6 +182,22 @@ def snapshot(session, *, external_execution=False):
             WORKSPACE.namespace: workspace_info,
             GITHUB.namespace: github_info,
         }
+        removable = []
+        if (
+            external_execution
+            and getattr(session, "local_review_enabled", False)
+            and normal_scope
+            and not session.crew_profile
+            and not getattr(session, "owner_offline", False)
+            and getattr(session, "_carrier_live", None) is None
+        ):
+            removable = [
+                {"namespace": spec.namespace, "label": spec.label}
+                for spec in READ_PROVIDERS
+                if read_statuses.get(spec.namespace) is not None
+                and read_statuses[spec.namespace]["state"] == "connected"
+                and getattr(session.pilot, spec.runtime + "_manager", None) is not None
+            ]
         for task in tasks:
             operation = task["operation"]
             read_spec = read_target(operation)
@@ -189,6 +216,7 @@ def snapshot(session, *, external_execution=False):
             "context_generation": context_generation,
             "scope": context_generation,
             "account_kind": "local" if session.crew_profile else "owner",
+            **({"offline": True} if offline else {}),
             "enabled": bool(account["enabled"]),
             "provisioned": bool(account["provisioned"]),
             "time_zone": account["timezone"],
@@ -198,6 +226,7 @@ def snapshot(session, *, external_execution=False):
             **({"canvas": canvas_info} if canvas_info is not None else {}),
             **({"workspace": workspace_info} if workspace_info is not None else {}),
             **({"github": github_info} if github_info is not None else {}),
+            "removable_read_connections": removable,
             "channel": {
                 "kind": kind,
                 "bound": bool(account["provisioned"]) and not session.crew_profile,
@@ -206,6 +235,7 @@ def snapshot(session, *, external_execution=False):
             "tasks": tasks,
             "external_execution": bool(
                 external_execution
+                and not offline
                 and not session.crew_profile
                 and (
                     connection_info["state"] == "connected"

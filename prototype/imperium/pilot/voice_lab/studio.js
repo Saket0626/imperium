@@ -20,6 +20,7 @@
   let dueReminders=[], savedReminders=[], manageReminders=false, reminderOffset=0, reminderListPending=null, reminderMutation=null;
   let memoryEnabled=false, memoryRequest=null, memoryOpen=false, memoryPending=null, memoryOffset=0, memoryMore=false, memoryContextReady=false;
   let memoryEditEnabled=false, memoryWrite=null, memoryWritable=false, memoryEditor=null, memoryMutation=null;
+  let connectionControlsEnabled=false, connectionRequest=null, connectionEntries=[], connectionSelection=null, connectionTimer=null;
   let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
   let speakerContext = null, speakerEpoch = 0;
   let lastProfile = null, latestScope = -1, lastSpeed = null;
@@ -204,6 +205,8 @@
   function clearSummary(message='Account details unavailable.'){
     memoryContextReady=false;
     clearMemory();
+    clearConnectionControls();
+    $('studio-offline-company-note').hidden=true;
     text('studio-account-note',message);
     for(const id of ['studio-profile','studio-zone','studio-google','studio-channel']){text(id,'Unavailable');$(id).dataset.good='false';}
     $('studio-canvas')?.parentElement?.remove();
@@ -225,7 +228,8 @@
     memoryContextReady=Number.isSafeInteger(scope);renderMemoryControls();
     if(reminderScope>=0&&scope>reminderScope)clearReminders();
     const account=studio.account_kind==='owner'?'Owner':studio.account_kind==='local'?'Local profile':'Session';
-    text('studio-account-note',`${account}${studio.enabled===false?' · disabled':studio.enabled===true?' · enabled':''}${studio.provisioned===true?' · provisioned':''}`);
+    $('studio-offline-company-note').hidden=studio.offline!==true;
+    text('studio-account-note',`${account}${studio.enabled===false?' · disabled':studio.enabled===true?' · enabled':''}${studio.provisioned===true?' · provisioned':''}${studio.offline===true?' · offline':''}`);
     const profile=studio.wording_profile;
     text('studio-profile',profiles[profile]||'Unavailable');
     if(profiles[profile]&&profile!==lastProfile){$('studio-wording').value=profile;lastProfile=profile;}
@@ -237,7 +241,7 @@
     text('studio-zone',typeof studio.time_zone==='string'&&studio.time_zone?studio.time_zone:'Unavailable');
     const googleLabels={connected:'Saved authorization',disconnected:'Not connected',unavailable:'Verification unavailable','not-configured':'Not configured'};
     const google=studio.google?.state;
-    text('studio-google',googleLabels[google]||'Unavailable');
+    text('studio-google',studio.offline===true?'Offline · not loaded':googleLabels[google]||'Unavailable');
     $('studio-google').dataset.good=String(google==='connected');
     if(studio.canvas){
       if(!$('studio-canvas')){const row=node('div');const value=node('dd');value.id='studio-canvas';row.append(node('dt','','Canvas'),value);$('studio-google').parentElement.after(row);}
@@ -253,12 +257,13 @@
     }
     const channel=studio.channel;
     const channels={sms:'SMS',rcs:'RCS',imessage:'iMessage',bandwidth:'Bandwidth',twilio:'Twilio',local:'Local',local_only:'Local only',local_profile:'Local profile'};
-    text('studio-channel',channel?.bound===true?`${channels[channel.kind]||'Channel'} · bound`:channel?.bound===false?`${channels[channel.kind]||'Messaging'} · not bound`:'Unavailable');
+    text('studio-channel',studio.offline===true?'Offline · unavailable':channel?.bound===true?`${channels[channel.kind]||'Channel'} · bound`:channel?.bound===false?`${channels[channel.kind]||'Messaging'} · not bound`:'Unavailable');
     $('studio-channel').dataset.good=String(channel?.bound===true);
     const reason=typeof studio.google?.reason==='string'?studio.google.reason:'';
     text('studio-connection-note',[reason,...[studio.canvas,studio.workspace,studio.github].map(provider=>typeof provider?.reason==='string'?provider.reason:''),channel?.available===false?'No messaging transport is available to this session.':''].filter(Boolean).join(' '));
     const review=localReview?'Exact in-app review available.':'Actions require a configured review channel.';
-    text('studio-execution',`${studio.external_execution===true?'External execution available.':studio.external_execution===false?'No external execution in this session.':'Execution availability unverified.'} ${review}`);
+    text('studio-execution',`${studio.offline===true?'Offline: local facts and this private session only; no external execution.':studio.external_execution===true?'External execution available.':studio.external_execution===false?'No external execution in this session.':'Execution availability unverified.'} ${review}`);
+    setConnectionEntries(studio.removable_read_connections);
     if(!Array.isArray(studio.tasks)){text('studio-task-note','Task history unavailable.');activityTasks=[];detailSelection=null;renderTasks();return;}
     text('studio-task-note',studio.tasks.length?'Current session scope. Refresh to check the latest recorded status.':'No work recorded in the current scope.');
     activityTasks=studio.tasks.slice(0,15).filter(task=>task&&typeof task.id==='string');
@@ -578,6 +583,68 @@
     renderReminders();if(manageReminders)requestReminderList(reminderOffset);
   }
   function memoryLive(){return memoryEnabled&&memoryContextReady&&ready&&!muted&&!ended&&!$('send').disabled&&latestScope>=0&&typeof memoryRequest==='function'&&typeof mediaIdle==='function'&&mediaIdle();}
+  function connectionLive(){return connectionControlsEnabled&&ready&&!muted&&!ended&&latestScope>=0&&typeof connectionRequest==='function'&&typeof mediaIdle==='function'&&mediaIdle();}
+  function renderConnectionControls(){
+    $('studio-read-connections').hidden=!connectionControlsEnabled||!connectionEntries.length||ended||muted;
+    const can=connectionLive()&&!connectionSelection?.pending;
+    for(const control of $('studio-read-connection-list').querySelectorAll('button'))control.disabled=!can;
+    $('studio-read-connection-review').hidden=!connectionSelection?.proof;
+    $('studio-read-connection-confirm').disabled=!can||!connectionSelection?.proof;
+    $('studio-read-connection-cancel').disabled=!!connectionSelection?.pending;
+    text('studio-read-connection-target',connectionSelection?.proof?.label??'');
+  }
+  function clearConnectionReview(cancel=false){
+    clearTimeout(connectionTimer);connectionTimer=null;
+    if(cancel&&connectionSelection&&typeof connectionRequest==='function')connectionRequest({operation:'cancel'});
+    connectionSelection=null;text('studio-read-connection-status','');renderConnectionControls();
+  }
+  function clearConnectionControls(){clearTimeout(connectionTimer);connectionTimer=null;connectionEntries=[];connectionSelection=null;$('studio-read-connection-list').replaceChildren();text('studio-read-connection-status','');renderConnectionControls();}
+  function setConnectionEntries(raw){
+    const entries=connectionControlsEnabled&&Array.isArray(raw)?raw.filter(x=>x&&typeof x.namespace==='string'&&/^[a-z-]{1,64}$/.test(x.namespace)&&typeof x.label==='string'&&x.label.length<=80).slice(0,100):[];
+    if(connectionSelection&&!entries.some(x=>x.namespace===connectionSelection.namespace))clearConnectionReview();
+    if(JSON.stringify(entries)!==JSON.stringify(connectionEntries)){
+      connectionEntries=entries;
+      $('studio-read-connection-list').replaceChildren(...entries.map(entry=>{
+        const li=node('li'),control=node('button','','Review removal');control.type='button';control.dataset.namespace=entry.namespace;
+        control.onclick=()=>{if(control.isConnected&&connectionLive()&&!connectionSelection?.pending)requestConnectionReview(entry);};
+        li.append(node('span','task-name',entry.label),control);return li;
+      }));
+    }
+    renderConnectionControls();
+  }
+  function connectionNonce(){return Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');}
+  function watchConnectionResponse(request){
+    clearTimeout(connectionTimer);connectionTimer=setTimeout(()=>{
+      if(connectionSelection?.request!==request)return;
+      clearConnectionReview();text('studio-read-connection-status','No confirmed response. Refresh or reopen this session before making another request.');
+    },10000);
+  }
+  function requestConnectionReview(entry){
+    clearConnectionReview(true);const request=connectionNonce();
+    connectionSelection={namespace:entry.namespace,scope:latestScope,request,pending:true,proof:null};
+    text('studio-read-connection-status','Checking the exact saved connection…');renderConnectionControls();
+    if(connectionRequest({operation:'preview',namespace:entry.namespace,scope:latestScope,request})===false){connectionSelection=null;text('studio-read-connection-status','Connection review is unavailable.');renderConnectionControls();}else watchConnectionResponse(request);
+  }
+  function readConnectionReview(value){
+    if(!connectionSelection||value.request!==connectionSelection.request||value.namespace!==connectionSelection.namespace||value.scope!==connectionSelection.scope||value.scope!==latestScope)return;
+    clearTimeout(connectionTimer);connectionTimer=null;
+    const p=value.proof;connectionSelection.pending=false;
+    connectionSelection.proof=p&&p.namespace===value.namespace&&p.scope===value.scope&&typeof p.label==='string'&&typeof p.digest==='string'&&/^[a-f0-9]{64}$/.test(p.digest)?p:null;
+    text('studio-read-connection-status',connectionSelection.proof?'Review the local removal above.':'Saved connection review is unavailable. Refresh the session.');renderConnectionControls();
+  }
+  function submitConnectionRemoval(){
+    const selection=connectionSelection;
+    if(!connectionLive()||!selection?.proof||selection.pending||selection.scope!==latestScope)return;
+    selection.pending=true;selection.request=connectionNonce();text('studio-read-connection-status','Removing the reviewed local grant…');renderConnectionControls();
+    if(connectionRequest({operation:'confirm',namespace:selection.namespace,scope:selection.scope,digest:selection.proof.digest,request:selection.request})===false){clearConnectionReview();text('studio-read-connection-status','No confirmation received. Refresh before making another request.');}else watchConnectionResponse(selection.request);
+  }
+  function connectionResult(value){
+    if(!connectionSelection||value.request!==connectionSelection.request||value.namespace!==connectionSelection.namespace||value.scope!==connectionSelection.scope)return;
+    clearConnectionReview();text('studio-read-connection-status',value.status==='removed-local'?'Local connection removed. Open a fresh private session to check remaining connections.':'Local removal could not be verified. Reopen or refresh the session before retrying.');
+  }
+  button('studio-read-connection-confirm',submitConnectionRemoval);
+  button('studio-read-connection-cancel',()=>clearConnectionReview(true));
+  $('studio-read-connections').addEventListener('toggle',event=>{if(!event.target.open&&!connectionSelection?.pending)clearConnectionReview(true);});
   function memoryEditLive(){return memoryLive()&&memoryEditEnabled&&memoryWritable&&memoryOpen&&!memoryPending&&!memoryMutation&&typeof memoryWrite==='function'&&typeof mediaIdle==='function'&&mediaIdle();}
   function closeMemoryEditor(){
     memoryEditor=null;$('studio-memory-editor').hidden=true;$('studio-memory-forget-panel').hidden=true;
@@ -689,6 +756,7 @@
     for(const id of ['studio-style-preview','studio-style-apply','studio-style-reset','studio-speed-apply','studio-speed-normal','studio-pronunciation-save','studio-pronunciation-preview','studio-pronunciation-reset'])$(id).disabled=!canSend();
     $('setup-exit').disabled=$('leave').disabled;
     renderMemoryControls();
+    renderConnectionControls();
   }
   function end(){
     ready=false;ended=true;muted=false;localReview=false;remindersEnabled=false;memoryEnabled=false;stopChecks();clearReview();clearReminders();clearSummary('Private session ended.');
@@ -714,6 +782,7 @@
     setReminders(callback){reminderRequest=callback;renderReminders();},
     setMemory(callback){memoryRequest=callback;renderMemoryControls();},
     setMemoryMutation(callback){memoryWrite=callback;renderMemoryControls();},
+    setConnectionRequest(callback){connectionRequest=callback;renderConnectionControls();},
     setMediaIdle(callback){mediaIdle=callback;syncControls();},
     onMessage(value){
       if(!value||typeof value.type!=='string')return;
@@ -724,6 +793,7 @@
         localReview=value.local_review===true||value.studio?.local_review===true;
         remindersEnabled=value.local_reminders===true;reminderScope=-1;clearReminders();
         memoryEnabled=value.studio_memory===true;memoryEditEnabled=value.studio_memory_edit===true;text('studio-memory-feedback','');clearMemory();
+        connectionControlsEnabled=value.studio_read_connection_controls===true;clearConnectionControls();
         text('studio-header-state','Private local session');$('studio-ready-dot').className='ready';
         if(!muted)renderSummary(value.studio);else clearSummary('Session muted.');
       }else if(value.type==='studio-state'){
@@ -735,6 +805,7 @@
         if(muted)stopChecks();else scheduleRefresh();
       }else if(value.type==='turn'){
         clearMemory();
+        clearConnectionReview();
         if(currentReview?.state==='proposed')clearReview();
       }else if(value.type==='local-review'){readReview(value);}
       else if(value.type==='local-review-result'){reviewResult(value);}
@@ -744,6 +815,8 @@
       else if(value.type==='studio-reminder-result'){reminderResult(value);}
       else if(value.type==='studio-memory-list'){readMemory(value);}
       else if(value.type==='studio-memory-result'){memoryResult(value);}
+      else if(value.type==='studio-read-connection-review'){readConnectionReview(value);}
+      else if(value.type==='studio-read-connection-result'){connectionResult(value);}
       else if(value.type==='studio-memory-reset'){if(Number.isSafeInteger(value.scope)){memoryContextReady=false;latestScope=Math.max(latestScope,value.scope);scheduleRefresh();}clearMemory();}
       else if(value.type==='reply'||value.type==='work-result'||value.type==='work-progress'){
         if(value.company?.muted===true){muted=true;clearReview();clearReminders();clearSummary('Session muted.');stopChecks();}

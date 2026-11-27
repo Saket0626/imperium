@@ -16,6 +16,7 @@ from .contracts import ProviderError
 
 
 INSTRUCTION_VERSION = "vance-core-2026-11-23-v25"
+LOCAL_CLOCK_VERSION = "owner-clock-v2"
 MAIL_SUBJECT_INSTRUCTION_VERSION = "vance-mail-subject-v1"
 _MAIL_SUBJECT = (
     f"New email drafting guidance {MAIL_SUBJECT_INSTRUCTION_VERSION}. "
@@ -126,6 +127,46 @@ Owner: Propose an event with only summary Practice; start 2026-12-01T14:00:00-06
 end 2026-12-01T15:00:00-06:00; timezone America/Chicago; calendar_id primary; attendees []; send_updates none.
 If calendar.plan is listed, output: {"action":{"name":"calendar.plan","arguments":{"operation":"calendar.create","day":{"kind":"date","value":"2026-12-01"},"start_time":"14:00","end_time":"15:00","timezone":"America/Chicago","calendar_id":"primary","summary":"Practice","attendees":[],"send_updates":"none"}},"reply":""}
 """
+
+
+# The local-only lane must be selected from exact trusted capability contracts,
+# never a classifier over the owner's words, external data, or model output.
+# The full existing SYSTEM stays byte-identical for every other lane.
+_LOCAL_ONLY_NAMES = {"reminder.create", "briefing.schedule", "task.status", "briefing.latest"}
+
+
+def _local_catalog_exact(catalog):
+    """Trusted local contract membership, never inferred from owner text."""
+    if set(catalog) - _LOCAL_ONLY_NAMES:
+        return False
+    from .engine import LOCAL_CAPABILITIES, INTERNAL_READ_CAPABILITIES
+
+    known = LOCAL_CAPABILITIES | INTERNAL_READ_CAPABILITIES
+    return all(
+        name in known and _schema_identity(value) == _schema_identity(known[name])
+        for name, value in catalog.items()
+    )
+
+
+def _compact_late_clock(now, owner_timezone, *, conversation):
+    """Same host date/clock/correction facts, with no change to core examples."""
+    instant = datetime.fromisoformat(now.replace("Z", "+00:00"))
+    if instant.utcoffset() is None:
+        raise ValueError("reasoning-clock-requires-offset")
+    local = instant.astimezone(ZoneInfo(owner_timezone))
+    tomorrow = local.date() + timedelta(days=1)
+    instruction = (
+        f"{LOCAL_CLOCK_VERSION}. Current owner local date: {local.date().isoformat()} ({local.strftime('%A')}); "
+        f"local time {local.isoformat().partition('T')[2]}; timezone {owner_timezone}; "
+        f"UTC {instant.astimezone(timezone.utc).isoformat()}; tomorrow {tomorrow.isoformat()}. "
+        "Use owner-local calendar for relative dates unless another timezone is explicit. Prior/source dates don't override."
+    )
+    if conversation:
+        instruction += (
+            " Keep earlier advice's goal and roles. Replace corrected details and update their consequences. "
+            "Mention risks that remain after precautions. Avoid unsupported assurances."
+        )
+    return instruction
 
 
 def _clock_instruction(now, owner_timezone):
@@ -279,6 +320,7 @@ class ChatReasoner:
         system_message_mode="separate",
         local_thinking=None,
         _startup_probe=False,
+        _compact_local_clock=False,
     ):
         if type(endpoint) is not str or not endpoint.isascii() or any(ord(char) <= 32 for char in endpoint):
             raise ValueError("reasoning-endpoint-requires-https-or-loopback")
@@ -324,6 +366,9 @@ class ChatReasoner:
             or system_message_mode not in ("separate", "first-only")
             or (local_thinking is not None and type(local_thinking) is not bool)
             or (local_thinking is not None and parts.scheme != "http")
+            or type(_compact_local_clock) is not bool
+            or _startup_probe
+            and _compact_local_clock
             or (
                 api_key is not None
                 and (
@@ -343,6 +388,9 @@ class ChatReasoner:
         self.timeout, self.max_tokens = timeout, max_tokens
         self.system_message_mode = system_message_mode
         self.local_thinking = local_thinking
+        # Only a trusted local Studio launcher can select the measured clock.
+        # Managed startup, provider tool scopes and other callers keep the full prompt.
+        self._compact_local_clock = _compact_local_clock
         if readiness is not None and not callable(readiness):
             raise ValueError("invalid-reasoning-readiness")
         self.readiness = readiness
@@ -432,6 +480,14 @@ class ChatReasoner:
             if metrics is not None and type(metrics) is not dict:
                 raise ValueError()
             catalog, scope = _catalog_context(capabilities, catalog_capabilities)
+            local_clock = bool(
+                self._compact_local_clock
+                and local
+                and self.owns_session
+                and conversation_mode == "assistant"
+                and calendar_reference is None
+                and _local_catalog_exact(catalog)
+            )
             greeting = (
                 local
                 and self.owns_session
@@ -501,8 +557,12 @@ class ChatReasoner:
                     }
                 )
             if not acknowledgment:
-                clock = _clock_instruction(now, timezone)
-                if latest is not None and not greeting:
+                clock = (
+                    _compact_late_clock(now, timezone, conversation=latest is not None and not greeting)
+                    if local_clock
+                    else _clock_instruction(now, timezone)
+                )
+                if not local_clock and latest is not None and not greeting:
                     clock += (
                         " For a conversational reply, keep the goal and the roles of people and objects "
                         "from earlier advice. Replace the owner's corrected detail and update its consequences. "

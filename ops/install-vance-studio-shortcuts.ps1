@@ -6,12 +6,17 @@ Create reversible per-user Start Menu shortcuts for the existing local VANCE Stu
 Does not start Studio, sign in, install a service, modify credentials or spend money.
 Existing unrelated shortcuts are never overwritten. The reconnect shortcut is
 an explicit owner-initiated consent operation, not an automatic login.
+WarmModel optionally adds separate model-host start/stop and warm Studio
+shortcuts with a matching recipe. PlanOnly returns the shortcut plan without
+touching the Start Menu or launching anything.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [ValidatePattern('^[A-Za-z0-9_-]{1,64}$')] [string]$Account,
     [string]$Config = (Join-Path $PSScriptRoot '..\pilot.local.json'),
-    [ValidateSet('cpu','vulkan')] [string]$Device = 'cpu'
+    [ValidateSet('cpu','vulkan')] [string]$Device = 'cpu',
+    [switch]$WarmModel,
+    [switch]$PlanOnly
 )
 
 Set-StrictMode -Version Latest
@@ -24,11 +29,6 @@ $vanceIcon = Join-Path $vanceRepo 'ops\assets\vance-studio.ico'
 $vancePowerShell = (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
 if (!(Test-Path -LiteralPath $vanceConfig -PathType Leaf) -or !(Test-Path -LiteralPath $vanceLauncher -PathType Leaf) -or !(Test-Path -LiteralPath $vanceIcon -PathType Leaf)) { throw 'Existing owner config, launcher and icon required' }
 if ($vanceConfig.Contains('"') -or $vanceLauncher.Contains('"')) { throw 'Unsupported shortcut path' }
-$vancePrograms = [IO.Path]::GetFullPath([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs))
-$vanceFolder = Join-Path $vancePrograms 'VANCE Studio'
-if (!(Test-Path -LiteralPath $vanceFolder)) { [void](New-Item -ItemType Directory -Path $vanceFolder) }
-$vanceFolderItem=Get-Item -LiteralPath $vanceFolder -Force
-if (!$vanceFolderItem.PSIsContainer -or ($vanceFolderItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe shortcut directory' }
 $vanceCommon = '-NoProfile -File "' + $vanceLauncher + '" -Account "' + $Account + '" -Config "' + $vanceConfig + '" -Device ' + $Device + ' -OpenBrowser'
 $vanceActions = @(
     @{Name='VANCE Studio'; Extra=''; Description='Open the private shared assistant using existing protected account configuration.'},
@@ -48,6 +48,31 @@ if ((Test-Path -LiteralPath $vanceMonitor -PathType Leaf) -and (Test-Path -Liter
     if ($vanceMonitor.Contains('"')) { throw 'Unsupported monitor path' }
     $vanceActions+=@{Name='VANCE - Local reminder monitor'; Target=$vanceMonitorPython; Script=$vanceMonitor; Arguments=('"'+$vanceMonitor+'" --account "'+$Account+'" --config "'+$vanceConfig+'" --device '+$Device); WindowStyle=1; Description='Open the optional private local reminder monitor; explicitly start it to show a generic local cue.'}
 }
+if ($WarmModel) {
+    $vanceWarmRunner=Join-Path $vanceRepo 'ops\run_studio_warm_model.py'
+    $vanceWarmPython=Join-Path $vanceRepo '.vance\activity-env\Scripts\python.exe'
+    if (!(Test-Path -LiteralPath $vanceWarmRunner -PathType Leaf) -or !(Test-Path -LiteralPath $vanceWarmPython -PathType Leaf)) { throw 'Existing warm model runner and voice environment required' }
+    if ($vanceWarmRunner.Contains('"')) { throw 'Unsupported warm model path' }
+    # The host is a separate explicit model-only process. The reviewed or
+    # offline warm Studio shortcuts merely lease it; they never start it.
+    $vanceWarmOwnerArguments=$vanceCommon+' -Threads 6 -ContextSize 4096 -WarmModel'
+    $vanceWarmHostArguments='"'+$vanceWarmRunner+'" --minutes 120 --device '+$Device+' --threads 6 --context-size 4096'
+    $vanceActions+=@{Name='VANCE - Start warm local model'; Target=$vanceWarmPython; Script=$vanceWarmRunner; Arguments=$vanceWarmHostArguments; WindowStyle=1; Description='Explicitly keep the pinned local model warm for up to 120 minutes; no account or provider access.'}
+    $vanceActions+=@{Name='VANCE - Stop warm local model'; Target=$vanceWarmPython; Script=$vanceWarmRunner; Arguments=('"'+$vanceWarmRunner+'" --stop'); WindowStyle=1; Description='Request the exact current local model supervisor to stop; no account action.'}
+    $vanceActions+=@{Name='VANCE Studio - Warm'; Target=$vancePowerShell; Script=$vanceLauncher; Arguments=$vanceWarmOwnerArguments; WindowStyle=7; Description='Lease the already-running local model for private owner Studio; existing review protections still apply.'}
+    $vanceActions+=@{Name='VANCE Studio - Warm Offline'; Target=$vancePowerShell; Script=$vanceLauncher; Arguments=($vanceWarmOwnerArguments+' -Offline'); WindowStyle=7; Description='Lease the already-running local model without provider credentials.'}
+}
+if ($PlanOnly) {
+    foreach ($vanceAction in $vanceActions) {
+        [pscustomobject]@{Name=$vanceAction.Name; TargetPath=$vanceAction.Target; Arguments=$vanceAction.Arguments; WorkingDirectory=$vanceRepo; Description=$vanceAction.Description; IconLocation=($vanceIcon+',0'); WindowStyle=$vanceAction.WindowStyle}
+    }
+    return
+}
+$vancePrograms = [IO.Path]::GetFullPath([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs))
+$vanceFolder = Join-Path $vancePrograms 'VANCE Studio'
+if (!(Test-Path -LiteralPath $vanceFolder)) { [void](New-Item -ItemType Directory -Path $vanceFolder) }
+$vanceFolderItem=Get-Item -LiteralPath $vanceFolder -Force
+if (!$vanceFolderItem.PSIsContainer -or ($vanceFolderItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe shortcut directory' }
 $vanceShell = New-Object -ComObject WScript.Shell
 try {
     foreach ($vanceAction in $vanceActions) {

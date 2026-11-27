@@ -1,5 +1,68 @@
 # VANCE project state
 
+## Private offline owner projection, connection removal and optional warm model
+
+- Normal Studio's saved read connections now have an exact local removal
+  review, cancel, and confirm. Actual Chromium repeated the exact GitHub
+  five-GET fixture, cancelled removal without change, then confirmed; local
+  tombstone and purge, session exit, and fresh peer Canvas review passed.
+  No additional provider HTTP or remote consent change. Five focused tests;
+  actual report `.vance/studio-github-local-removal-final/report.json`.
+  See [the removal contract](docs/local-read-connection-removal.md).
+- Explicit owner-offline now starts even with connected provider mirrors,
+  without constructing provider managers, loading secrets, claiming old
+  work, or retrieving imported/unknown facts. Same-session conversation,
+  explicit owner facts, exact local reminders and local-only briefing work;
+  connected status, private home drafts and check-ins remain unavailable.
+  Actual Chromium verified three preserved grants, hidden old receipt and
+  pending operation, approved local reminder, separate Company controls and
+  fresh online rejoin. Ten focused tests (including direct WebSocket bypass)
+  and 158 related source tests passed. See [offline projection](docs/offline-owner-projection.md).
+- Explicit separate warm Qwen host retains only pinned weights while idle.
+  Actual matched bounded Vulkan runs: cold Studio launcher 62.063 s,
+  warm 3.312/3.328 s; launch through first correct answer 74.891 s cold,
+  48.360/51.438 s warm. First-turn prefill moves after the lease reset;
+  isolated host setup 81.219 s, not eliminated. Actual slot erase/idle,
+  unique leases/closed ports and process cleanup proved. Prior synthetic
+  marker absent in fresh session; uncertainty-language heuristic failed
+  and raw text was unrecoverable, not a passed uncertainty grade. Cold
+  remains default; no autonomous startup. Explicit owner wrapper and
+  optional matching Start Menu shortcut plan, 48 tests and copied-wrapper
+  fixture checks. [Warm mode and evidence](docs/studio-warm-model.md).
+- Optional local clock-only prompt compaction retains full instruction
+  semantics: 34 matched actual warm turns, 7/8 crew and 7/9 owner in each
+  recipe, no raw critical false success, wrong action, or dispatch. Modest
+  measured median savings; broader compaction rejected for degraded quality.
+  Exact briefing schedule status now bypasses model with 16 actual isolated
+  reads (42.7/44.6 ms median, 61.1/50.5 ms p95), journal freshness checks,
+  voice/SMS result refresh, and no provider/briefing job. 80 final related
+  tests plus 42 earlier status regressions. See [measurement](docs/local-dialogue-performance.md).
+- These are actual local/browser/fixture results, not live phone, Google
+  reconsent, carrier, Hume, or physical listening acceptance. $0, no owner
+  grant mutation, no public ingress. The frozen staged wheel had all **195**
+  runtime paths byte-identical to source and **227** package-level targeted
+  tests passing (77.390 s) in the isolated archive/wheel import, including
+  the new offline, removal, warm, briefing, local speech and provider peer
+  paths. Next: in-session public stock voice
+  choices and displayed-text continuity; extend independent read services
+  and prove actual actions after owner/provider access is available.
+
+## Live carrier support evidence — November 26/27
+
+- Read the exact existing Bandwidth case by the saved Gmail thread in the
+  owner's signed-in web session despite expired API consent. Human reply:
+  free Build is self-service; they cannot directly change its account or
+  provide human account assistance. They referred to Synthi/docs, mentioned
+  upgrade (not authorized). Latest automated follow-up says Waiting on you
+  and warns of automatic closure. No technical fix/outbound eligibility
+  confirmation. No new ticket, reply, SMS, changes or spending. Private
+  sanitized original record and unsent follow-up saved; owner notified;
+  the previously unread thread was opened and temporary tab closed.
+  [Carrier evidence](docs/bandwidth-provider.md#november-26-existing-support-thread-disposition).
+  Original uncertain and 403 journals intact. Continue $0 local gates;
+  same-case self-service guidance or another actually free authorized
+  transport may be considered, never claim live handset from this evidence.
+
 ## Third read provider and exact offline saved-fact management
 
 - GitHub now joins Canvas and Workspace via shared closed read-provider

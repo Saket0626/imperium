@@ -157,6 +157,11 @@ def _row(session, db, action_id, *, require_turn):
     task = dict(row)
     try:
         args = task["args"] = json.loads(task["args"])
+        if getattr(session, "owner_offline", False):
+            from .offline_owner import review_task_current
+
+            if not review_task_current(session.pilot, db, task):
+                return None
         marker = args.get("local_review")
         if (
             type(marker) is not dict
@@ -281,6 +286,11 @@ def _claim(pilot, account_id, action_id):
             return None
         task = dict(row)
         task["args"] = json.loads(task["args"])
+        if getattr(pilot, "owner_offline", False):
+            from .offline_owner import review_task_current
+
+            if not review_task_current(pilot, db, task):
+                return None
         if task["state"] == "running" and task["lease_until"] <= now:
             state = (
                 "uncertain"

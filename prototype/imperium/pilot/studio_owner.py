@@ -15,7 +15,9 @@ from .google import EncryptedTokenStore, GoogleConnector
 from .read_providers import CANVAS, WORKSPACE, GITHUB
 
 
-def build_owner_pilot(config, store, reasoner, account_id, *, daily_model_calls=0, allow_local_only=False):
+def build_owner_pilot(
+    config, store, reasoner, account_id, *, daily_model_calls=0, allow_local_only=False, offline=False
+):
     """Only the exact reviewed local work path may use this connector.
 
     Authorization is the already-confirmed enabled/provisioned owner account and
@@ -29,6 +31,26 @@ def build_owner_pilot(config, store, reasoner, account_id, *, daily_model_calls=
     account = store.account(account_id)
     if not account["enabled"] or not account["provisioned"] or account["sms_provider"] == "local":
         raise ValueError("local-owner-route-not-verified")
+    if offline:
+        # Explicit, credential-free mode. Never instantiate or inspect any
+        # saved provider manager; online grants/journals are not changed.
+        if not allow_local_only or any(
+            config.get(key) for key in ("google", "canvas", "google_workspace", "github")
+        ):
+            raise ValueError("offline-owner-requires-provider-free-configuration")
+        pilot = Pilot(
+            store,
+            reasoner=reasoner,
+            sms_adapter=None,
+            daily_model_calls=daily_model_calls,
+            owner_offline=True,
+        )
+        from .offline_owner import runtime_current
+
+        if not runtime_current(pilot):
+            raise ValueError("offline-owner-runtime-unavailable")
+        pilot.local_reminders_enabled = True
+        return pilot
     capabilities = configured_provider_capabilities(config)
     services = (
         (CANVAS, build_canvas_services(config, store)),

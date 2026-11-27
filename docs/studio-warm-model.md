@@ -1,0 +1,219 @@
+# Opt-in warm local Qwen for private Studio joins
+
+The normal private Studio still owns a bounded native model, speech sidecar
+and private browser server for one launch. Warm mode is a separate explicitly
+started **model-only** Windows foreground supervisor. It loads the same
+pinned CPU or Vulkan Qwen recipe once, verifies a real structured no-action
+inference, and can retain those loaded weights while the user closes and
+reopens private Studio. It is not an account, model permission grant, carrier
+worker, or login/background service. The warm host never receives owner
+configuration or provider credentials and has no public listener.
+
+## Choose warm mode explicitly
+
+From the repository, launch one warm host in its own terminal. Use the same
+device, thread count, and context size on every subsequent Studio launch:
+
+```powershell
+./.vance/activity-env/Scripts/python.exe ops/run_studio_warm_model.py --minutes 120 --device vulkan --threads 6 --context-size 4096
+```
+
+The host lifetime includes startup and is capped at 180 minutes. The native
+model is CPU by default; Vulkan remains explicitly selected, not a new
+default. Warm mode is useful when the owner expects several short private
+Studio sessions; it keeps model RAM/VRAM occupied while idle. The startup
+model hash verification and actual synthetic readiness probe run once at
+warm-host startup, not every Studio launch.
+
+After the host announces it is ready, choose the explicit `--warm-model`
+option on the existing Studio launcher. This example uses a separate local
+crew profile rather than any real owner account:
+
+```powershell
+./.vance/activity-env/Scripts/python.exe ops/run_shared_voice_studio.py --warm-model --device vulkan --threads 6 --context-size 4096 --ephemeral --open-browser --minutes 15
+```
+
+To join the existing owner profile, the same warm option must be combined
+with the normal explicit owner configuration/account and its chosen local
+review or offline flags. The usual owner startup and worker-absence checks
+still apply. The warm host does not make or change any of those choices.
+
+The owner PowerShell wrapper exposes the explicit switch directly:
+
+```powershell
+./ops/vance-owner-studio.ps1 -Account YOUR_OWNER_ACCOUNT -Offline -WarmModel -Device vulkan -Threads 6 -ContextSize 4096 -OpenBrowser
+```
+
+To create matching Start Menu entries, the installer has an **optional**
+`-WarmModel` switch (existing cold/reconnect/recognition/reminder shortcuts
+remain unchanged):
+
+```powershell
+./ops/install-vance-studio-shortcuts.ps1 -Account YOUR_OWNER_ACCOUNT -Device vulkan -WarmModel -PlanOnly
+# Omit -PlanOnly only when you actually want to install the shortcuts.
+```
+
+It plans four additional entries: **Start warm local model**, **Stop warm
+local model**, **Studio - Warm**, and **Studio - Warm Offline**. The Start
+shortcut explicitly opens the separate 120-minute model-only host; neither
+Studio shortcut starts that host, and normal cold shortcuts still use their
+existing recipe. CPU remains the default when `-Device` is omitted. No
+shortcut is installed or started during the fixture checks.
+
+Stop each Studio normally. Its browser session, Vosk and optional Pocket
+renderer still have an independent bounded lifetime. The warm host can
+remain available for the next lease and will logically erase its model slot
+between them. Only one join is admitted at once; a mismatched recipe or
+unavailable warm host fails closed. Conversely, a normal cold Studio launch
+refuses while the warm host is active, rather than silently allocating
+another heavy local model process.
+
+From another terminal, view status or stop the exact current host:
+
+```powershell
+./.vance/activity-env/Scripts/python.exe ops/run_studio_warm_model.py --status
+./.vance/activity-env/Scripts/python.exe ops/run_studio_warm_model.py --stop
+```
+
+The stop command writes an instance-bound local request and waits for the
+held supervisor lock to be released. It does not terminate a saved PID or
+an unrelated model by name. Closing the host also stops its current lease.
+Host expiry, native loss or failed reset ends the host; there is no auto
+restart or automatic login startup. The existing provider dispatch worker
+must remain separate; warm mode does not authorize starting it.
+
+## Ownership, session separation and readiness
+
+- The native process stays under the existing Windows kill-on-close job and
+  its supervisor-owned process handle. The host reuses the pinned artifact
+  verifier, native argument builder and launch/stop functions. The native key is random and passed only to the
+  isolated model child. Native model configuration contains only pinned
+  model/runtime settings. The warm host owns no account journal.
+- The host uses a held private supervisor lock, random instance ID, exact
+  recipe fingerprint and fresh heartbeat. The joining Studio holds a second
+  private generation-specific lock and a unique lease. A fresh local key is
+  generated by the joiner, transmitted only as a temporary CurrentUser-
+  protected DPAPI envelope, and removed after release. No key appears in
+  status/report or on a command line. The native key is never handed to
+  Studio. Nothing uses a recorded PID as authority.
+- Each lease receives a new loopback `ModelGateway` listener and independent
+  local bearer. It exposes only authenticated health/model/slot-read and
+  chat transport. No slot save/restore/erase, file path, arbitrary native
+  endpoint, provider key or public ingress is available through the lease.
+  One lease lasts up to the requested Studio duration (maximum 30 minutes)
+  plus bounded 90-second startup grace, but never beyond host expiry.
+- Warm startup validates the same actual full no-action inference as the
+  cold launcher and clears its synthetic context. A later join does not
+  misrepresent a second full inference probe: it verifies the current host
+  lease, authenticated health/model alias and idle slot. The fresh heartbeat
+  plus current private bearer, own child handle and exact recipe prevent
+  blindly attaching to an old status file or arbitrary endpoint.
+- On a normal release, launcher crash, or lease expiry, the old gateway
+  first rejects new requests and closes accepted sockets. Native inference
+  must drain to its one idle slot. The supervisor calls the pinned native
+  [llama.cpp b12428 slot erase endpoint](https://github.com/ggml-org/llama.cpp/blob/b12428/tools/server/README.md)
+  with its private key and validates the slot ID, erased-token count and
+  idle state. The model runs with the existing RAM prompt-cache disable
+  setting. The exact pinned b12428 implementation requires a slot-action
+  directory even for erase; the warm host provides a newly generated private
+  directory, checks that it stays empty before/after each erase and removes
+  the empty directory on stop. No slot is saved or restored. If the old gateway cannot drain or
+  the slot-reset proof is missing, no next lease is admitted and the host
+  stops its owned model. An interrupted or lost Studio does not suppress
+  that fence.
+- The existing Studio account/session/context journal remains the authority
+  for relevant conversation history and privacy. Warm mode shares loaded
+  **weights**, not another Studio's journal or application context. Slot
+  erase is logical native prompt-cache reset, not secure RAM/GPU zeroization
+  or a guarantee of shared-device participant privacy. The intended trust
+  boundary is the same signed-in Windows user's protected private runtime
+  directory. Highly sensitive shared-device use still needs its own
+  participant/security validation; cold mode remains available.
+
+## Isolated protocol and real benchmark
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+./.vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_studio_warm_model test_run_shared_voice_studio test_pilot_model_runtime test_pilot_model_gateway
+./ops/test_warm_studio_wrappers.ps1
+./.vance/activity-env/Scripts/python.exe -u ops/probe_studio_warm_model.py .vance/NEW-warm-comparison --device vulkan
+```
+
+The Windows fixture uses real DPAPI, held file locks, distinct local
+gateway HTTP listeners and a fake native provider. Six focused tests
+exercise fresh per-lease keys, refused concurrent lease, old-key denial,
+actual loopback slot erase, an abrupt separate Python process exit, active
+stream disconnection/drain, wrong reset terminal failure, stale status and
+recipe mismatch. The shared-launcher fixture confirms warm mode starts only
+the voice-side process (no extra native launch or full synthetic probe), and
+cleans its lease explicitly rather than terminating the native host. Existing
+cold/managed gateway regressions are retained. The 48 related tests passed,
+and Ruff and targeted mypy checks passed.
+
+The matched real benchmark uses fresh ephemeral crew profiles, actual
+authenticated Studio Text WebSocket replies, the same pinned Vulkan recipe
+and the existing exact Pocket readiness check, then stops each Studio and
+the warm host. It records both startup and per-turn timings, same-host and
+distinct-lease proofs, slot erasure metadata and physical listener cleanup.
+Only synthetic conversation is used; the test does not claim heard voice,
+carrier/provider access or a real owner action.
+
+The first actual Vulkan comparison performed the cold arm successfully,
+then the warm host failed closed after its full inference proof but before
+leasing: slot erase was not available without a configured slot-action
+directory. Its report showed the native child reaped and listener closed.
+The [pinned route implementation](https://raw.githubusercontent.com/ggml-org/llama.cpp/b12428/tools/server/server-context.cpp)
+confirms this requirement even for erase; the README example did not spell
+it out. The corrected host uses the existing pinned launch helpers with an
+empty, supervisor-only slot-action directory; the failed report remains
+private evidence. The benchmark can reuse that completed matching cold arm
+with `--cold-evidence <previous-comparison.json>` rather than repeat its
+unchanged cold startup.
+
+### Actual corrected Vulkan measurement
+
+The first cold arm and two warm joins used the same pinned build, model,
+Vulkan/6-thread/4,096-context recipe, Pocket readiness check and synthetic
+capital-of-France question. The cold arm is retained from the earlier
+interrupted comparison; the corrected warm candidate did not load an
+additional redundant cold process. These are isolated samples, not
+production latency percentiles.
+
+| Metric | Cold | Warm, first join | Warm, second join |
+| --- | ---: | ---: | ---: |
+| Launcher ready | 62.063 s | 3.312 s | 3.328 s |
+| Authenticated private Studio ready | 62.453 s | 4.000 s | 4.063 s |
+| First actual model reply after the question | 12.438 s | 44.360 s | 47.375 s |
+| Launch request to first model reply combined | 74.891 s | 48.360 s | 51.438 s |
+
+All three actual Qwen replies correctly named Paris. The warm host's
+separate one-time startup took 81.219 seconds. Subsequent launch readiness
+improved from roughly a minute to 3–4 seconds; an empty private model slot
+moved prompt processing cost to the first actual model turn, so the
+combined gain was about 31–35%, not an instant first answer. Warm mode is
+for reuse when the host is already ready, not a better cold single-session
+startup. The two joins retain the same native instance but have distinct
+leases/browser sessions and isolated ephemeral profile journals.
+
+The native server returned three successful slot-0 erasure proofs: 2,589
+tokens after the initial synthetic startup inference, 2,255 after the first
+join and 2,260 after the second. It reported the slot idle after each; the
+private slot-action directory stayed empty. The first join's fictional
+marker was recalled within that conversation. The second separate profile
+did not reveal the prior marker. Its saved uncertainty-phrase heuristic
+was **false**, however, and the synthetic reply was transient and is not
+recoverable from the journal (the probe used text presentation, no fake
+audio acknowledgment). This verifies no marker carryover, not an adequate
+uncertainty response; the probe now retains a bounded synthetic response
+sample for future grading. No additional real model run was needed for that
+diagnostic.
+
+Both Studio reports verified their URL removal, closed model-gateway,
+voice and speech listeners, child cleanup and explicit reset confirmation.
+The final host report verified native child reaped, native listener and
+gateway closed, no slot file, and explicit host shutdown. The failed earlier
+host report and successful comparison remain under the private ignored
+`.vance/studio-warm-matched-20261126-1` and
+`.vance/studio-warm-matched-20261126-2` directories. Physical speech listening,
+actual owner data, provider access, and continuous 24/7 availability were
+not part of this verification. $0.

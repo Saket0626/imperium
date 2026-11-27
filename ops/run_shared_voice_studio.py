@@ -116,6 +116,11 @@ def parser():
         help="Use the pinned opt-in Intel Vulkan runtime; CPU remains the default and fallback",
     )
     cli.add_argument("--context-size", type=int, default=8192, choices=(2048, 4096, 8192))
+    cli.add_argument(
+        "--warm-model",
+        action="store_true",
+        help="Explicitly lease the existing pinned local warm model with the same recipe; never start a second model",
+    )
     cli.add_argument("--url-file", type=Path, help="New private URL file under .vance, removed on shutdown")
     cli.add_argument("--stop-file", type=Path, help="New path under .vance; create this file to stop")
     cli.add_argument("--report-file", type=Path, help="New redacted readiness/cleanup JSON under .vance")
@@ -239,6 +244,46 @@ def model_configuration(state, port, threads, context_size, device="cpu"):
             "backend_sha256": VULKAN_BACKEND_HASH,
         }
     return result
+
+
+def check_model_mode(args):
+    from imperium.pilot.studio_warm_model import warm_host_active
+
+    # Called under the same Studio lock that warm-host startup briefly claims.
+    # Do not silently fall back to an extra native process or adopt an old one.
+    active = warm_host_active(STUDIO / "warm-model")
+    if args.warm_model and not active:
+        raise StudioError("warm-model-not-running")
+    if active and not args.warm_model:
+        raise StudioError("warm-model-running-select-warm-or-stop")
+
+
+def acquire_model_lease(args, state, stop):
+    from imperium.pilot.studio_warm_model import WarmLease, WarmModelError, recipe_fingerprint
+
+    recipe = model_configuration(state, 1, args.threads, args.context_size, args.device)
+    try:
+        return WarmLease(STUDIO / "warm-model", recipe_fingerprint(recipe), args.minutes, stop=stop)
+    except WarmModelError as exc:
+        if stop.is_set():
+            raise StudioStopped from None
+        raise StudioError(str(exc)) from None
+
+
+def voice_child_options(args, owner, speech_port):
+    """Only explicit owner-offline intent can select the child's offline mode."""
+    options = []
+    if not owner:
+        options += ["--crew-timezone", args.timezone]
+    if args.owner_local_review:
+        options += ["--owner-local-review"]
+    if args.owner_offline:
+        options += ["--owner-offline"]
+    if args.asr_final_review:
+        options += ["--final-review-model", str(WHISPER_FINAL)]
+    if speech_port is not None:
+        options += ["--local-speech-port", str(speech_port)]
+    return options
 
 
 def read_owner_state(path, account):
@@ -520,7 +565,7 @@ def probe_with_stop(probe, config, key, stop, model, cancellation):
 def launch(args, stop, report):
     from imperium.pilot.local_speech import PocketSpeech
     from imperium.pilot.model_readiness import synthetic_probe
-    from imperium.pilot.model_runtime import WindowsLifetime, model_health
+    from imperium.pilot.model_runtime import WindowsLifetime, model_health, model_slot_idle
     from imperium.pilot.reasoning import Cancellation
     from imperium.pilot.supervision import RuntimeLock
 
@@ -534,6 +579,7 @@ def launch(args, stop, report):
         if not guard.claim():
             raise StudioError("another-owned-studio-is-running")
         guards.callback(guard.close)
+        check_model_mode(args)
         run_directory = STUDIO / "runs" / uuid4().hex
         run_directory.mkdir(parents=True, exist_ok=False)
         state, account, owner = profile_state(args, run_directory, guards)
@@ -552,8 +598,26 @@ def launch(args, stop, report):
         stop_watcher.start()
         guards.callback(stop_watcher.join, 1)
         guards.callback(finished.set)
-        model_port, speech_port, voice_port = ports()
-        key = secrets.token_urlsafe(36)
+        if not args.no_expressive_speech:
+            validate_pocket(stop)
+        if stop.is_set():
+            raise StudioStopped
+        lease = None
+
+        def release_lease():
+            if lease is not None and not lease.closed:
+                report["warm_lease_reset_confirmed"] = lease.close()
+
+        if args.warm_model:
+            lease_start = time.monotonic()
+            lease = acquire_model_lease(args, run_directory / "model-state", stop)
+            guards.callback(release_lease)
+            model_port, key = lease.port, lease.key
+            speech_port, voice_port = ports(2)
+            report["warm_lease_acquire_ms"] = round((time.monotonic() - lease_start) * 1000)
+        else:
+            model_port, speech_port, voice_port = ports()
+            key = secrets.token_urlsafe(36)
         environment = isolated_environment(key)
         python, child_environment = python_executable(environment)
         voice_environment = voice_child_environment(args, child_environment, review_environment)
@@ -569,10 +633,14 @@ def launch(args, stop, report):
             provider_workers_started=0,
             spend=0,
             model_device=args.device,
+            model_mode="warm-lease" if lease is not None else "cold-owned",
             asr_final_review_requested=args.asr_final_review,
             ports_closed=False,
         )
-        if not all(socket_closed(port) for port in (model_port, speech_port, voice_port)):
+        unowned_ports = (
+            (speech_port, voice_port) if lease is not None else (model_port, speech_port, voice_port)
+        )
+        if not all(socket_closed(port) for port in unowned_ports):
             raise StudioError("selected-loopback-port-unavailable")
         config = model_configuration(
             run_directory / "model-state", model_port, args.threads, args.context_size, args.device
@@ -586,51 +654,71 @@ def launch(args, stop, report):
         voice_config.write_text(
             json.dumps(config | {"state_directory": str(state)} | review_config), encoding="utf-8"
         )
-        if not args.no_expressive_speech:
-            validate_pocket(stop)
         if stop.is_set():
             raise StudioStopped
         lifetime = WindowsLifetime()
-        model = speech = voice = None
+        model, speech, voice = lease, None, None
         try:
-            model = start_process(
-                [
-                    python,
-                    "-m",
-                    "imperium.pilot.cli",
-                    "--config",
-                    str(model_config),
-                    "model-run",
-                    "--supervised",
-                ],
-                child_environment,
-                input_pipe=True,
-            )
-            print(
-                f"Starting pinned local Qwen {args.device} runtime (no external provider access).", flush=True
-            )
+            if lease is None:
+                model = start_process(
+                    [
+                        python,
+                        "-m",
+                        "imperium.pilot.cli",
+                        "--config",
+                        str(model_config),
+                        "model-run",
+                        "--supervised",
+                    ],
+                    child_environment,
+                    input_pipe=True,
+                )
+                print(
+                    f"Starting pinned local Qwen {args.device} runtime (no external provider access).",
+                    flush=True,
+                )
+            else:
+                print("Using an explicitly leased, authenticated warm local model.", flush=True)
             wait_until(
                 lambda: model_health(config, environment=environment)["ready"],
                 [model],
                 stop,
-                180,
+                10 if lease is not None else 180,
                 "local-model-not-ready",
             )
             report["model_transport_ms"] = round((time.monotonic() - started) * 1000)
-            # One real, validated no-action inference, not just an open port.
-            cancellation = Cancellation()
-            if stop.is_set():
-                raise StudioStopped
-            probe_start = time.monotonic()
-            try:
-                report["model_probe"] = probe_with_stop(
-                    synthetic_probe, config, key, stop, model, cancellation
-                )
-            except Exception:
+            if lease is None:
+                # One real, validated no-action inference, not just an open port.
+                cancellation = Cancellation()
                 if stop.is_set():
-                    raise StudioStopped from None
-                raise
-            report["model_probe_ms"] = round((time.monotonic() - probe_start) * 1000)
+                    raise StudioStopped
+                probe_start = time.monotonic()
+                try:
+                    report["model_probe"] = probe_with_stop(
+                        synthetic_probe, config, key, stop, model, cancellation
+                    )
+                except Exception:
+                    if stop.is_set():
+                        raise StudioStopped from None
+                    raise
+                report["model_probe_ms"] = round((time.monotonic() - probe_start) * 1000)
+            else:
+                # The same host already validated one actual no-action
+                # inference, and the native slot was erased before leasing.
+                # Verify fresh lease health and idle slot, rather than lying
+                # that a second synthetic inference ran during this join.
+                wait_until(
+                    lambda: model_slot_idle(config, environment=environment),
+                    [model],
+                    stop,
+                    8,
+                    "warm-model-idle-slot-unverified",
+                )
+                report["warm_lease_preflight"] = {
+                    "authenticated_transport": True,
+                    "idle_slot": True,
+                    "inference_probe": "reused-same-owned-host-proof",
+                }
             if not args.no_expressive_speech:
                 speech = start_process(
                     [
@@ -677,14 +765,7 @@ def launch(args, stop, report):
                 "--stop-file",
                 str(stop_file),
             ]
-            if not owner:
-                command += ["--crew-timezone", args.timezone]
-            if args.owner_local_review:
-                command += ["--owner-local-review"]
-            if args.asr_final_review:
-                command += ["--final-review-model", str(WHISPER_FINAL)]
-            if speech is not None:
-                command += ["--local-speech-port", str(speech_port)]
+            command += voice_child_options(args, owner, speech_port if speech is not None else None)
             voice = start_process(command, voice_environment)
             children = [model, voice] + ([speech] if speech is not None else [])
             link = wait_until(
@@ -722,7 +803,7 @@ def launch(args, stop, report):
                     if voice.returncode:
                         raise StudioError("shared-browser-studio-exited")
                     break
-                if model.poll() is not None:
+                if model is None or model.poll() is not None:
                     raise StudioError("local-model-exited")
                 if speech is not None and not speech_failed and speech.poll() is not None:
                     speech_failed = True
@@ -740,7 +821,10 @@ def launch(args, stop, report):
                     stop_file.touch(exist_ok=True)
                 stop_process(voice, cooperative=True, timeout=12)
                 stop_process(speech)
-                stop_process(model, cooperative=True, timeout=12)
+                if lease is None:
+                    stop_process(model, cooperative=True, timeout=12)
+                else:
+                    release_lease()
             finally:
                 # Only disarm the process job if all owned handles and private
                 # listeners are demonstrably closed. Crash remains kill-on-close.
@@ -763,6 +847,8 @@ def launch(args, stop, report):
                     except StudioError:
                         pass
                 stop_file.unlink(missing_ok=True)
+                if lease is not None and not report.get("warm_lease_reset_confirmed"):
+                    raise StudioError("warm-model-lease-reset-unverified")
 
 
 def main(argv=None):
