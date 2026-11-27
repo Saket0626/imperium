@@ -804,7 +804,11 @@ window.VanceStudio?.setReminders?.(value=>{
     if(!Number.isSafeInteger(value.offset)||value.offset<0||value.offset>10000)return false;
     send({type:'studio-reminder-list',scope:value.scope,offset:value.offset});return true;
   }
-  if(!['ack','cancel'].includes(value.operation)||typeof value.action_id!=='string'||!/^[a-f0-9]{32}$/.test(value.action_id)||typeof value.digest!=='string'||!/^[a-f0-9]{64}$/.test(value.digest))return false;
+  if(!['ack','cancel','snooze'].includes(value.operation)||typeof value.action_id!=='string'||!/^[a-f0-9]{32}$/.test(value.action_id)||typeof value.digest!=='string'||!/^[a-f0-9]{64}$/.test(value.digest))return false;
+  if(value.operation==='snooze'){
+    if(!Number.isSafeInteger(value.revision)||value.revision<0||value.revision>=2147483647||![10,60].includes(value.minutes))return false;
+    send({type:'studio-reminder-snooze',scope:value.scope,action_id:value.action_id,digest:value.digest,revision:value.revision,minutes:value.minutes});return true;
+  }
   send({type:'studio-reminder-'+value.operation,scope:value.scope,action_id:value.action_id,digest:value.digest});return true;
 });
 window.VanceStudio?.setMemory?.(value=>{

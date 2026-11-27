@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import argparse
 import base64
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 import json
 from pathlib import Path
-import subprocess
+import re
 import sys
 from tempfile import TemporaryDirectory
 import threading
@@ -25,6 +25,7 @@ from websockets.sync.client import connect
 from websockets.sync.server import serve
 
 from test_voice_studio_ui import until
+from studio_fixture_process import owned_process
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "prototype" / "tests"))
@@ -33,8 +34,24 @@ from imperium.pilot.local_voice import BrowserVoiceLab  # noqa: E402
 
 
 @contextmanager
-def browser(chrome, output):
-    with TemporaryDirectory(prefix="vance-workflow-chrome-", ignore_cleanup_errors=True) as profile:
+def _owned_browser_profile(chrome, output, profile_prefix):
+    if type(profile_prefix) is not str or not re.fullmatch(r"vance-[a-z0-9-]{1,64}-", profile_prefix):
+        raise ValueError("invalid fixture profile prefix")
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=profile_prefix, ignore_cleanup_errors=True) as profile:
+        marker = output / ("browser-ownership-" + Path(profile).name + ".json")
+        report = {
+            "profile": Path(profile).name,
+            "root_pid": None,
+            "verified_closed": False,
+            "state": "starting",
+        }
+
+        def record():
+            marker.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+        record()
         command = [
             str(chrome),
             "--headless=new",
@@ -46,12 +63,38 @@ def browser(chrome, output):
             f"--user-data-dir={profile}",
             "about:blank",
         ]
-        process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603
+        process = None
+        try:
+            process = owned_process(command)
+            report.update(root_pid=process.pid, state="running")
+            record()
+            yield profile
+        finally:
+            if process is None:
+                report["state"] = "startup-failed"
+            else:
+                try:
+                    report.update(process.close())
+                    report["state"] = "closed"
+                except BaseException:
+                    report.update(getattr(process, "close_report", {}))
+                    report["state"] = "cleanup-unverified"
+                    record()
+                    raise
+            record()
+
+
+@contextmanager
+def browser(chrome, output, *, profile_prefix="vance-workflow-chrome-"):
+    with _owned_browser_profile(chrome, output, profile_prefix) as profile:
         try:
             port_file = Path(profile) / "DevToolsActivePort"
-            until(port_file.exists)
+            # A cold Chromium start on a loaded Windows host can exceed the
+            # ordinary UI assertion timeout. No retry/second browser is
+            # created; the exact owned job remains bounded and is reaped.
+            until(port_file.exists, seconds=30)
             port = int(port_file.read_text(encoding="utf-8").splitlines()[0])
-            with urlopen(f"http://127.0.0.1:{port}/json/list", timeout=4) as page_list:
+            with urlopen(f"http://127.0.0.1:{port}/json/list", timeout=10) as page_list:
                 address = next(
                     page["webSocketDebuggerUrl"] for page in json.load(page_list) if page["type"] == "page"
                 )
@@ -99,12 +142,9 @@ def browser(chrome, output):
                 yield rpc, js, click, screenshot
                 assert not errors, errors
         finally:
-            process.terminate()
-            with suppress(subprocess.TimeoutExpired):
-                process.wait(4)
-            if process.poll() is None:
-                process.kill()
-                process.wait(3)
+            # Profile context reaps the unique owned tree even when the
+            # debugger endpoint, page, or assertion fails.
+            pass
 
 
 def run(chrome, output):

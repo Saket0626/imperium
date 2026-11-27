@@ -20,6 +20,7 @@ from .presence import private_action
 from .privacy import blocked
 from .profiles import effective_profile
 from .store import _action_digest, encode, utc
+from . import studio_reminder_snooze as snoozing
 
 
 KIND = "reminder.create"
@@ -45,6 +46,7 @@ CREATE TABLE IF NOT EXISTS studio_reminders (
 def _schema(db):
     db.execute(_SCHEMA)
     db.execute("CREATE INDEX IF NOT EXISTS studio_reminders_due ON studio_reminders(account_id,state,due_at)")
+    snoozing.initialize(db)
 
 
 def initialize(store):
@@ -227,7 +229,8 @@ def foreground_result(db, task, account, *, received_at, now):
         or task.get("state") != "verified"
         or task.get("epoch") != account["epoch"]
         or task.get("args", {}).get("name") != KIND
-        or db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='studio_reminders'").fetchone() is None
+        or db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='studio_reminders'").fetchone()
+        is None
     ):
         return None
     row = db.execute(
@@ -313,7 +316,7 @@ def tick(session):
     return counts
 
 
-def _public(row, text):
+def _public(row, text, snooze):
     return {
         "action_id": row["action_id"],
         "digest": row["action_digest"],
@@ -323,6 +326,8 @@ def _public(row, text):
         "notify_until": row["notify_until"],
         "due_recorded_at": row["due_recorded_at"],
         "settled_at": row["settled_at"],
+        "snooze_revision": snooze.revision,
+        "snoozed_until": snooze.resume_at if snooze.active else None,
     }
 
 
@@ -330,8 +335,10 @@ def _rows(session, db, *, due_only, offset):
     now = session.store.clock()
     params: tuple[object, ...]
     if due_only:
-        query = "SELECT * FROM studio_reminders WHERE account_id=? AND epoch=? AND state='due' AND due_at<=? AND notify_until>? ORDER BY due_at,action_id LIMIT 25 OFFSET ?"
-        params = (session.account_id, session.epoch, now, now, offset)
+        # Apply the exact snooze/receipt gates before pagination; otherwise a
+        # page of postponed notices could hide other actually visible ones.
+        query = "SELECT * FROM studio_reminders WHERE account_id=? AND epoch=? AND state='due' AND due_at<=? AND notify_until>? ORDER BY due_at,action_id LIMIT ?"
+        params = (session.account_id, session.epoch, now, now, MAX_ACTIVE)
     else:
         query = "SELECT * FROM studio_reminders WHERE account_id=? AND epoch=? ORDER BY due_at DESC,action_id LIMIT 25 OFFSET ?"
         params = (session.account_id, session.epoch, offset)
@@ -339,8 +346,10 @@ def _rows(session, db, *, due_only, offset):
     for row in db.execute(query, params):
         text = _payload(db, row)
         if text is not None:
-            result.append(_public(row, text))
-    return result
+            snooze = snoozing.current(db, row, now)
+            if not due_only or not snooze.active:
+                result.append(_public(row, text, snooze))
+    return result[offset : offset + 25] if due_only else result
 
 
 def _list(session, scope, *, due_only, offset=0):
@@ -438,7 +447,7 @@ def cancel(session, scope, action_id, digest):
 
 # An exact, local-journal query contract, not a general conversational intent
 # table. Mixed requests and quoted recipient-facing text are not commands.
-_REMINDER_FILTER = r"due|upcoming|scheduled|pending|active|saved|all|past|expired|missed"
+_REMINDER_FILTER = r"due|upcoming|scheduled|pending|active|saved|all|past|expired|missed|snoozed"
 _REMINDER_QUERIES = (
     re.compile(
         rf"(?:list|show|read)(?: me)?(?: my| the| any)?(?: (?P<filter>{_REMINDER_FILTER}))? (?:local )?reminders?"
@@ -459,6 +468,9 @@ _CANCEL_REMINDER = re.compile(
 _READ_REMINDER_CONTROL = re.compile(
     r"mark (?:my |the |this |that )?(?:next |last |due |local )?reminders? (?:as )?read"
 )
+_SNOOZE_REMINDER_CONTROL = re.compile(
+    r"snooze (?:my |the |this |that )?(?:next |last |due |local )?reminders?(?: for (?:10 minutes?|an hour|1 hour|one hour))?"
+)
 
 
 def reminder_request(text):
@@ -474,7 +486,11 @@ def reminder_request(text):
         or wording == "when's my next reminder"
     ):
         return "next"
-    if _CANCEL_REMINDER.fullmatch(wording) or _READ_REMINDER_CONTROL.fullmatch(wording):
+    if (
+        _CANCEL_REMINDER.fullmatch(wording)
+        or _READ_REMINDER_CONTROL.fullmatch(wording)
+        or _SNOOZE_REMINDER_CONTROL.fullmatch(wording)
+    ):
         return "manage"
     for pattern in _REMINDER_QUERIES:
         match = pattern.fullmatch(wording)
@@ -482,6 +498,8 @@ def reminder_request(text):
             selected = match.groupdict().get("filter")
             if selected in {"due"}:
                 return "due"
+            if selected == "snoozed":
+                return "snoozed"
             if selected in {"upcoming", "scheduled"}:
                 return "upcoming"
             if selected in {"expired", "missed"}:
@@ -501,8 +519,8 @@ _UNAVAILABLE = {
 }
 _MANAGE = {
     "butler": "To change a reminder, please open Reminders, select Manage, and use the control beside the exact item. I have not changed anything.",
-    "robotic": "Open Reminders, then Manage. Select the exact item to mark read or cancel. No change made.",
-    "friend": "Open Reminders and choose Manage. You can mark the exact reminder read or cancel it there. I haven't changed anything.",
+    "robotic": "Open Reminders, then Manage. Select the exact item to mark read, snooze a visible due notice, or cancel. No change made.",
+    "friend": "Open Reminders and choose Manage. You can mark the exact reminder read, snooze a visible due notice, or cancel it there. I haven't changed anything.",
 }
 
 
@@ -543,6 +561,7 @@ def _status_items(session, db, kind, now):
         if text is None:
             continue
         state = row["state"]
+        snooze = snoozing.current(db, row, now)
         if state in {"scheduled", "due"}:
             # Time can pass while Studio is offline. Reading an ended window
             # is not a due event, a new journal write, or evidence of delivery.
@@ -552,17 +571,26 @@ def _status_items(session, db, kind, now):
                 state = "due" if row["state"] == "due" else "due-unposted"
             else:
                 state = "scheduled"
+        # A backwards host-clock step must not prematurely make an already
+        # recorded postponement sound like a fresh ordinary schedule.
+        if row["state"] == "due" and snooze.active:
+            state = "snoozed"
         include = {
-            "active": state in {"scheduled", "due", "due-unposted"},
+            "active": state in {"scheduled", "due", "due-unposted", "snoozed"},
             "due": state in {"due", "due-unposted"},
-            "upcoming": state == "scheduled",
-            "next": state == "scheduled",
+            "snoozed": state == "snoozed",
+            "upcoming": state in {"scheduled", "snoozed"},
+            "next": state in {"scheduled", "snoozed"},
             "expired": state == "expired",
             "history": True,
             "past": True,
         }[kind]
         if include:
-            items.append((row, text, state))
+            details = dict(row)
+            details["snoozed_until"] = snooze.resume_at if snooze.active else None
+            items.append((details, text, state))
+    if kind in {"upcoming", "next"}:
+        items.sort(key=lambda item: (item[0]["snoozed_until"] or item[0]["due_at"], item[0]["action_id"]))
     return items
 
 
@@ -570,6 +598,7 @@ def _status_wording(items, kind, profile, zone, allowed):
     labels = {
         "active": "active",
         "due": "due",
+        "snoozed": "snoozed",
         "upcoming": "upcoming",
         "next": "upcoming",
         "expired": "expired",
@@ -612,6 +641,7 @@ def _status_wording(items, kind, profile, zone, allowed):
         "scheduled": "Scheduled",
         "due": "A due notice is saved; not marked read",
         "due-unposted": "Due; no notice has been posted yet",
+        "snoozed": "Snoozed",
         "expired": "The local notice window ended",
         "acknowledged": "Marked read",
         "cancelled": "Cancelled",
@@ -625,9 +655,10 @@ def _status_wording(items, kind, profile, zone, allowed):
             if len(text) <= 140
             else "A longer reminder text is saved; read the exact text in Manage reminders."
         )
-        parts.append(
-            f"{index}. {_spoken_date(row['due_at'], zone)}. {content}. {descriptions.get(state, 'Unavailable')}."
-        )
+        description = descriptions.get(state, "Unavailable")
+        if state == "snoozed":
+            description += f"; the same local notice can return at {_spoken_date(row['snoozed_until'], zone)}"
+        parts.append(f"{index}. {_spoken_date(row['due_at'], zone)}. {content}. {description}.")
     if not allowed and any(state in {"due", "due-unposted"} for _, _, state in items):
         parts.append("Automatic local notices are currently held by your contact settings.")
     if (kind != "next" and count > len(items)) or kind in {"history", "expired", "past"}:

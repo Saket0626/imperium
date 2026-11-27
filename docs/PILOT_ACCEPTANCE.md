@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+The [snooze contract](local-reminder-snooze.md) has local backend/actual
+authenticated WebSocket and deterministic UI fixture evidence; real Chrome
+startup failed under contention before UI action. The [Activity layout and
+owned fixture cleanup](studio-activity-layout.md) has partial actual desktop
+proof plus native child-job fixture proof; complete mobile/real closing
+browser acceptance remains pending. No real user schedule/notification.
+
 The [updated goal](VANCE_UPDATED_GOAL.md#8-finish-in-verifiable-batches)
 defines acceptance for Batches A–C. The latest commits, reproducible
 commands and test results are in [project state](../PROJECT_STATE.md).

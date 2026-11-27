@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Local reminder Snooze is exact current visible due row + revision CAS,
+  fixed 10/60 minutes, never edits reviewed receipt/due or original expiry,
+  no provider effect. Quiet/private/mute/cancel and no replay. Keep terminal
+  receipt conversation reachable without hiding active exact review. Browser
+  fixture cleanup must own exact unique child job/profile and confirm zero
+  descendants/root exit; no arbitrary browser termination. Real snooze and
+  full mobile/cleanup browser gates remain open under host contention.
+
 - Sheets is an independent exact read-only grant, not Drive/Docs extension:
   verify identity, allowed spreadsheet and literal bounded GRID title/range,
   entered-value projection/formula source only, explicit partial coverage,

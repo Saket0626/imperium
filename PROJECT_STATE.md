@@ -1,5 +1,45 @@
 # VANCE project state
 
+## Local reminder snooze, visible conversation and fixture cleanup
+
+- Normal local due reminder offers exact 10-minute or one-hour snooze
+  without changing its reviewed original task, schedule/due or receipt.
+  Separate bounded metadata/journal uses exact account/context/epoch,
+  occurrence/digest/revision CAS; duplicate/stale clicks cannot extend it,
+  original notify expiry unchanged, quiet/private/mute and ack/cancel win.
+  Studio projection, spoken saved status and readonly generic monitor use
+  same snooze state, no provider dispatch. 25 integrated reminder checks plus
+  one actual authenticated WebSocket closed-wire replay passed. Lightweight
+  V8 fixture exercises actual Studio and voice callback blocks, exact
+  buttons/revision/stale detached clicks and no guessed resume time.
+  Real Chrome acceptance remains open: initial startup/handshake timeout,
+  exact owned retry failed before DevTools amid severe host contention;
+  no owner action/browser UX pass claimed. Original failed cleanup marker
+  preserved; later exact PID/profile absence separately confirmed. Two final
+  focused deadline/clock rollback/erasure rechecks passed, Ruff/Mypy clean.
+  [Snooze contract](docs/local-reminder-snooze.md).
+- Desktop Activity inspection no longer needs to lose the left conversation
+  solely because a terminal saved receipt remains visible. Scoped sticky
+  conversation CSS for terminal receipt only, bounded result pane; active
+  exact review/open draft/transcript and short/mobile natural flow retained.
+  Actual desktop 1440×1100 before/after and 1024×900, composer/stop and
+  keyboard Check status, active pending review and draft/transcript exclusion
+  proved. Complete short desktop/mobile/reduced-motion rerun **pending**;
+  fixture focus defects were repaired, no false full browser claim.
+- Actual earlier test-owned Chrome process trees remained after parent
+  termination and contributed to host contention. Identified layout-owned
+  profiles cleaned without touching user/unattributed browsers. New fixture
+  helper starts an exact unique-profile child-only Windows job suspended,
+  attaches before resume, then terminates only its own job and verifies root
+  handle plus zero active descendants within bounded cleanup. Actual native
+  unrelated-child-isolation and invalid-executable tests 2/2. Exact snooze
+  retry closure initially unverified, later absence confirmed; successful
+  real Chrome start/closure with final helper still open. Source-only QA
+  improvement, no production authority change. [Activity and QA](docs/studio-activity-layout.md).
+  Exact packaged rerun remains pending under the current host load; this
+  checkpoint preserves source/WS/partial desktop evidence, not full UX
+  acceptance.
+
 ## Exact Google Sheets reads and optional Quick start
 
 - Eighth implemented connection family, separate Google Sheets read-only
@@ -28,9 +68,11 @@
   Six choice + existing launcher/warm liveness fixture checks: 48 combined;
   six copied owner protected-key fixtures include Sheets and offline key
   exclusion, PowerShell syntax/PlanOnly CPU+Vulkan pass. Actual shortcut
-  installation and exact packaged rerun are still pending under measured
-  host contention. This source/browser-verified checkpoint is preserved
-  without claiming final packaged or installed acceptance; the staged
+  installation now verified: two exact new Quick start names, prior nine
+  retained, **11** total, correct preferred/offline arguments and no
+  reconnect, no shortcut launched. Exact packaged rerun still pending under
+  measured host contention. This source/browser-verified checkpoint is preserved
+  without claiming final packaged acceptance; the staged
   source snapshot is exact and its newer snooze/UI changes are isolated.
   [Quick start](docs/studio-model-preference.md).
 

@@ -241,10 +241,22 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .room-grid { display: grid; grid-template-columns: minmax(0,1.9fr) minmax(290px, .95fr); align-items: start; gap: clamp(20px,3vw,42px); }
 .conversation { border: 1px solid var(--line); background: #fdfcf9; min-width: 0; }
 /* Keep the conversation and its stop/compose controls within reach while
-   browsing the long settings rail on tall desktop layouts. Expanded review,
-   draft and transcript panels retain normal document flow. */
+   browsing the long settings rail on tall desktop layouts. The exact active
+   review, draft and alternate transcript remain in normal document flow.
+   A recorded receipt can be inspected in its own pane or Activity without
+   pushing the live conversation off-screen. */
 @media (min-width: 900px) and (min-height: 900px) {
   .conversation:not(:has(#studio-action-region:not([hidden]), #home-drafts[open], #transcript-shadow:not([hidden]))) { position: sticky; top: 20px; }
+  .conversation:has(#studio-action-region:not([hidden]) .action-result):not(:has(#studio-action-region .action-controls .primary, #home-drafts[open], #transcript-shadow:not([hidden]))) {
+    position: sticky; top: 20px;
+  }
+  .conversation:has(#studio-action-region:not([hidden]) .action-result):not(:has(#studio-action-region .action-controls .primary, #home-drafts[open], #transcript-shadow:not([hidden]))) #thread {
+    min-height: 200px; height: clamp(200px,25vh,320px);
+  }
+  .conversation:has(#studio-action-region:not([hidden]) .action-result):not(:has(#studio-action-region .action-controls .primary, #home-drafts[open], #transcript-shadow:not([hidden]))) #studio-action-region {
+    max-height: clamp(215px,27vh,300px); overflow: auto; overscroll-behavior: contain;
+    scrollbar-color: #c4beb3 transparent; scroll-padding: 10px;
+  }
 }
 .conversation-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 19px 22px; border-bottom: 1px solid var(--line); }
 .status-block .eyebrow { display: block; font-size: 10px; margin-bottom: 5px; }

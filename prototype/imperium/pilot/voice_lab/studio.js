@@ -539,7 +539,9 @@
     return value&&typeof value.action_id==='string'&&/^[a-f0-9]{32}$/.test(value.action_id)&&
       typeof value.digest==='string'&&/^[a-f0-9]{64}$/.test(value.digest)&&
       typeof value.text==='string'&&value.text.length>0&&value.text.length<=2400&&
-      Object.hasOwn(reminderLabels,value.state)&&Number.isFinite(value.due_at)&&Number.isFinite(value.notify_until);
+      Object.hasOwn(reminderLabels,value.state)&&Number.isFinite(value.due_at)&&Number.isFinite(value.notify_until)&&
+      Number.isSafeInteger(value.snooze_revision)&&value.snooze_revision>=0&&value.snooze_revision<2147483647&&
+      (value.snoozed_until===null||(value.state==='due'&&value.snooze_revision>0&&Number.isFinite(value.snoozed_until)&&value.snoozed_until<value.notify_until));
   }
   function clearReminders(){
     reminderAvailable=false;dueReminders=[];savedReminders=[];manageReminders=false;reminderOffset=0;
@@ -553,24 +555,32 @@
   function reminderControlsLive(){return remindersEnabled&&reminderAvailable&&ready&&!muted&&!ended&&typeof reminderRequest==='function';}
   function reminderItem(row){
     const item=node('li'),line=node('div','task-line'),title=node('span','task-name','Local reminder');
-    const badge=node('span','task-state',reminderLabels[row.state]);badge.dataset.state=row.state;line.append(title,badge);
+    const snoozed=row.snoozed_until!==null;
+    const badge=node('span','task-state',snoozed?'Snoozed':reminderLabels[row.state]);badge.dataset.state=snoozed?'snoozed':row.state;line.append(title,badge);
     item.dataset.actionId=row.action_id;item.append(line,node('p','reminder-text',row.text),node('p','task-meta',`Scheduled for ${formatDate(row.due_at)}`));
     if(row.state==='expired')item.append(node('p','note','The local notice window ended without a read acknowledgment.'));
     if(row.state==='due'&&row.due_recorded_at)item.append(node('p','task-meta',`Due notice saved ${formatDate(row.due_recorded_at)}`));
+    if(snoozed)item.append(node('p','task-meta',`Same notice can return ${formatDate(row.snoozed_until)}`));
     const controls=node('div','controls');
-    function add(label,operation){
+    const exactVisibleDue=()=>dueReminders.some(r=>r.action_id===row.action_id&&r.digest===row.digest&&r.state==='due'&&r.snoozed_until===null&&r.snooze_revision===row.snooze_revision);
+    function add(label,operation,minutes){
       const control=node('button','',label);control.type='button';control.disabled=!reminderControlsLive()||!!reminderMutation;
       const scope=reminderScope;
       control.onclick=()=>{
         if(!control.isConnected||!reminderControlsLive()||reminderMutation||scope!==reminderScope)return;
         if(![...dueReminders,...savedReminders].some(r=>r.action_id===row.action_id&&r.digest===row.digest&&r.state===row.state))return;
+        if(operation==='snooze'&&!exactVisibleDue())return;
         reminderMutation={operation,scope,action_id:row.action_id,digest:row.digest};
+        if(operation==='snooze')Object.assign(reminderMutation,{revision:row.snooze_revision,minutes});
         text('studio-reminder-status','Updating local reminder…');renderReminders();
         if(reminderRequest(reminderMutation)===false){reminderMutation=null;text('studio-reminder-status','This reminder is unavailable in the current session.');renderReminders();}
       };
       controls.append(control);
     }
     if(row.state==='due')add('Mark read','ack');
+    if(row.state==='due'&&!snoozed&&exactVisibleDue()){
+      add('Snooze 10 min','snooze',10);add('Snooze 1 hour','snooze',60);
+    }
     if(row.state==='scheduled'||row.state==='due')add('Cancel reminder','cancel');
     if(controls.childElementCount)item.append(controls);
     return item;
@@ -579,7 +589,7 @@
     if(!remindersEnabled||!reminderAvailable||!ready||muted||ended){clearReminders();return;}
     $('studio-reminders-panel').hidden=false;
     const count=$('studio-reminder-count');count.hidden=!dueReminders.length;count.textContent=dueReminders.length===25?'25+':String(dueReminders.length);
-    text('studio-reminder-note',dueReminders.length?'Due notices':'No visible due notices. Quiet hours may hold reminders.');
+    text('studio-reminder-note',dueReminders.length?'Due notices':'No visible due notices. Quiet hours or snooze may hold reminders.');
     $('studio-reminder-due').replaceChildren(...dueReminders.map(reminderItem));
     const manage=$('studio-reminder-manage');manage.disabled=!reminderControlsLive();manage.textContent=manageReminders?'Close':'Manage';
     manage.setAttribute('aria-expanded',String(manageReminders));
@@ -608,14 +618,14 @@
     if(!Number.isSafeInteger(value.scope)||value.scope<latestScope||value.scope<reminderScope)return;
     if(value.scope!==reminderScope){clearReminders();reminderScope=value.scope;}
     if(!Array.isArray(value.notifications)){clearReminders();return;}
-    const previous=JSON.stringify(dueReminders.map(r=>[r.action_id,r.digest,r.due_recorded_at]));
-    reminderAvailable=true;dueReminders=value.notifications.slice(0,25).filter(r=>validReminder(r)&&r.state==='due');
+    const previous=JSON.stringify(dueReminders.map(r=>[r.action_id,r.digest,r.due_recorded_at,r.snooze_revision]));
+    reminderAvailable=true;dueReminders=value.notifications.slice(0,25).filter(r=>validReminder(r)&&r.state==='due'&&r.snoozed_until===null);
     // An explicitly opened history may stay visible while a due notice
     // arrives. Match the same exact action rather than showing it both
     // "Scheduled" and "Due" until the next manual refresh.
     savedReminders=savedReminders.map(row=>dueReminders.find(r=>r.action_id===row.action_id&&r.digest===row.digest)||row);
     renderReminders();
-    if(manageReminders&&previous!==JSON.stringify(dueReminders.map(r=>[r.action_id,r.digest,r.due_recorded_at])))requestReminderList(reminderOffset);
+    if(manageReminders&&previous!==JSON.stringify(dueReminders.map(r=>[r.action_id,r.digest,r.due_recorded_at,r.snooze_revision])))requestReminderList(reminderOffset);
   }
   function readReminderList(value){
     if(!reminderControlsLive()||!manageReminders||!reminderListPending||value.scope!==reminderScope||value.offset!==reminderListPending.offset)return;
@@ -627,12 +637,18 @@
   function reminderResult(value){
     const pending=reminderMutation;
     if(!pending||!reminderControlsLive()||value.scope!==reminderScope||value.operation!==pending.operation||value.action_id!==pending.action_id||value.digest!==pending.digest)return;
+    if(pending.operation==='snooze'&&(value.revision!==pending.revision||value.minutes!==pending.minutes))return;
     reminderMutation=null;
-    const status={acknowledged:'Marked read.',cancelled:'Local reminder cancelled.',expired:'This reminder’s notice window has ended.'}[value.status]||'The reminder could not be updated. Check its saved status.';
+    const status={acknowledged:'Marked read.',cancelled:'Local reminder cancelled.',expired:'This reminder’s notice window has ended.',snoozed:'Snoozed. The same local notice can return after the selected delay.',stale:'The reminder changed. Check its current saved status.','window-too-short':'Not enough time remains in this reminder’s original notice window.'}[value.status]||'The reminder could not be updated. Check its saved status.';
     text('studio-reminder-status',status);
     if(['acknowledged','cancelled','expired'].includes(value.status)){
       dueReminders=dueReminders.filter(r=>r.action_id!==value.action_id);
-      savedReminders=savedReminders.map(r=>r.action_id===value.action_id?{...r,state:value.status}:r);
+      savedReminders=savedReminders.map(r=>r.action_id===value.action_id?{...r,state:value.status,snoozed_until:null}:r);
+    }else if(value.status==='snoozed'){
+      // Re-read the exact server-resolved timestamp; do not invent a resume
+      // time from the browser clock or treat the snooze as a read receipt.
+      dueReminders=dueReminders.filter(r=>r.action_id!==value.action_id);
+      savedReminders=savedReminders.filter(r=>r.action_id!==value.action_id);
     }
     renderReminders();if(manageReminders)requestReminderList(reminderOffset);
   }

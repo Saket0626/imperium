@@ -3062,6 +3062,39 @@ class BrowserVoiceLab:
                             "reminders": studio_reminders.read(session, scope, offset=offset),
                         }
                     )
+                elif kind == "studio-reminder-snooze" and studio and session.local_reminders_enabled:
+                    from . import studio_reminder_snooze
+
+                    scope, action_id, digest = value.get("scope"), value.get("action_id"), value.get("digest")
+                    revision, minutes = value.get("revision"), value.get("minutes")
+                    if (
+                        set(value) != {"type", "scope", "action_id", "digest", "revision", "minutes"}
+                        or type(scope) is not int
+                        or scope < 0
+                        or not isinstance(action_id, str)
+                        or not re.fullmatch(r"[a-f0-9]{32}", action_id)
+                        or not isinstance(digest, str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                        or type(revision) is not int
+                        or not 0 <= revision < 2**31 - 1
+                        or type(minutes) is not int
+                        or minutes not in studio_reminder_snooze.MINUTES
+                    ):
+                        continue
+                    result = studio_reminder_snooze.snooze(session, scope, action_id, digest, revision, minutes)
+                    send(
+                        {
+                            "type": "studio-reminder-result",
+                            "scope": scope,
+                            "action_id": action_id,
+                            "digest": digest,
+                            "operation": "snooze",
+                            "status": result,
+                            "revision": revision,
+                            "minutes": minutes,
+                        }
+                    )
+                    poll_reminders(force=True)
                 elif (
                     kind in {"studio-reminder-ack", "studio-reminder-cancel"}
                     and studio

@@ -18,6 +18,8 @@ from typing import Literal
 
 from .policy import contact_decision
 from .studio_reminders import MAX_ACTIVE, _payload
+from .studio_reminder_snooze import current as current_snooze
+from .contracts import ProviderError
 
 
 Status = Literal["idle", "ready", "unavailable", "retired"]
@@ -146,11 +148,27 @@ class ReminderMonitor:
                 )
                 # Reuse the exact review, receipt, erasure and privacy checks.
                 # The temporary value is not returned, stored or logged.
-                status: Status = "ready" if any(_payload(db, row) is not None for row in rows) else "idle"
+                status: Status = (
+                    "ready"
+                    if any(
+                        _payload(db, row) is not None and not current_snooze(db, row, now).active
+                        for row in rows
+                    )
+                    else "idle"
+                )
             if _file_identity(self._database) != self._file:
                 self._retired = True
                 return "retired"
             return status
-        except (sqlite3.Error, OSError, ValueError, TypeError, KeyError, AttributeError, UnicodeError):
+        except (
+            sqlite3.Error,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            UnicodeError,
+            ProviderError,
+        ):
             # Busy, unreadable or corrupt snapshots must clear a previous cue.
             return "unavailable"

@@ -6,6 +6,15 @@ provider consent, background service or spending occurred in these tests.
 The existing cold, explicit warm, offline, recognition and reconnect
 shortcut definitions and defaults remain unchanged.
 
+Subsequent actual local installation used the existing per-user Start Menu
+installer, explicit Vulkan recipe and `-PreferWarmModel`. Exactly the two
+new Quick start names were added, all prior nine shortcut names remained
+(eleven total), and the new links' preferred/Offline parameters and absence
+of reconnect were verified. The installer re-saved matching default links;
+warm-specific links were left in place. No shortcut was launched, no model
+host/worker started, no account consent, and $0. This is actual local launch
+entry-point installation, not a new native startup or provider run.
+
 ## User-facing entry points
 
 You can explicitly choose a quicker launch when a matching model-only
