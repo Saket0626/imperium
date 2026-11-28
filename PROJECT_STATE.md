@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Actual installed normal Studio Vulkan speech correction
+
+- Exact installed owner Start Menu normal recipe verified as Vulkan6/context4096,
+  seven sanitized launch-selection checks. Disposable owner and actual default
+  reasoner constructor, pinned native runtime, Vosk/Pocket/Chromium. All15
+  predeclared gates passed; source hashes unchanged, exact ASR18/18 and5/5,
+  Madrid + Prado then Berlin + Reichstag, raw stored utterance/next history,
+  actual active interrupt and full218/218 corrected playback drain. No
+  external action/task/schedule/fallback/late ACK or real owner data.
+  Historical CPU6/8192 signal15.021/17.581s versus installed Vulkan9.696/
+  11.754s (observed −35.4%/−33.1%, recipe comparison not causal GPU test).
+  Actual model8.953/10.875s: prefill2.703/3.105, generation6.213/7.745s,
+  37/51 tokens ~5.95/6.58 tok/s. Model generation dominates ~70%; still
+  multi-second, no heard/comfort or generalized performance claim. Followup
+  awkwardly grouped Berlin Wall Memorial and Reichstag as museums; retain
+  factual fluency limitation rather than count perfect answer. Source onset→
+  confirmation630.6ms, confirm→disconnect1.0ms. Exact child/3 ports/worker/
+  Chrome45→0 closed. `.vance/shared-spoken-owner-vulkan-20261128/report.json`.
+  [Study](docs/same-turn-repair-study.md). No device/default config change.
+
 ## Exact packaged OneNote and narrow speech correction
 
 - Remote archive `10583533831053805ce12a0e1f3c725fa97c3d97` offline wheel

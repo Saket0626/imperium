@@ -2,8 +2,17 @@
 
 from copy import deepcopy
 import unittest
+from unittest.mock import patch
+import json
+from subprocess import CompletedProcess
 
-from probe_shared_spoken_correction import acceptance, derived_acceptance
+from probe_shared_spoken_correction import (
+    INSTALLED_RECIPE_FIELDS,
+    acceptance,
+    derived_acceptance,
+    installed_recipe,
+    owner_recipe_acceptance,
+)
 from imperium.pilot.same_turn_repair import analyze
 
 
@@ -102,7 +111,7 @@ class GraderTests(unittest.TestCase):
             mutate(report)
             self.assertFalse(acceptance(report)[gate])
 
-    def test_derived_actual_request_does_not_rewrite_prior_journal_or_second_request(self):
+    def derived_fixture(self):
         report = fixture()
         source = (
             "what is the capital of italy actually spain tell me the capital and one thing about the city"
@@ -113,9 +122,69 @@ class GraderTests(unittest.TestCase):
         report["first_reply"] = "Madrid is the capital of Spain. The Prado is a museum there."
         report["second_reply"] = "Berlin is the capital of Germany."
         report["actual_model_owner_messages"] = [[analyze(source).derived], [source, followup]]
+        return report
+
+    def test_derived_actual_request_does_not_rewrite_prior_journal_or_second_request(self):
+        report = self.derived_fixture()
         self.assertTrue(all(derived_acceptance(report).values()))
-        report["actual_model_owner_messages"][1][0] = analyze(source).derived
+        report["actual_model_owner_messages"][1][0] = report["actual_model_owner_messages"][0][0]
         self.assertFalse(derived_acceptance(report)["prior_source_not_rewritten"])
+
+    def test_owner_recipe_requires_default_factory_and_native_model_metrics(self):
+        report = self.derived_fixture()
+        report["native_recipe"] = {"device": "vulkan", "threads": 6, "context_size": 4096}
+        report["installed_normal_recipe"] = dict.fromkeys(INSTALLED_RECIPE_FIELDS, True)
+        report["default_factory_selected_derived"] = True
+        report["actual_model_stages"] = [
+            {
+                "provider_prompt_tokens": 100,
+                "provider_output_tokens": 10,
+                "provider_prompt_ms": 1,
+                "provider_output_ms": 2,
+            },
+            {
+                "provider_prompt_tokens": 110,
+                "provider_output_tokens": 11,
+                "provider_prompt_ms": 3,
+                "provider_output_ms": 4,
+            },
+        ]
+        self.assertTrue(all(owner_recipe_acceptance(report).values()))
+        report["native_recipe"]["context_size"] = 8192
+        self.assertFalse(owner_recipe_acceptance(report)["installed_default_recipe"])
+        report["actual_model_stages"][1].pop("provider_output_ms")
+        self.assertFalse(owner_recipe_acceptance(report)["actual_bounded_model_stage_metrics"])
+
+    def test_shortcut_proof_only_booleans_and_rejects_changed_recipe(self):
+        proof = {
+            key: True
+            for key in (
+                "normalShortcut",
+                "launcherMatches",
+                "targetMatches",
+                "vulkan",
+                "noThreadsOrContextOverride",
+                "normalFlags",
+            )
+        }
+        with (
+            patch("probe_shared_spoken_correction.shutil.which", return_value="pwsh"),
+            patch(
+                "probe_shared_spoken_correction.subprocess.run",
+                return_value=CompletedProcess([], 0, json.dumps(proof), ""),
+            ),
+        ):
+            self.assertEqual(installed_recipe(), proof | {"defaultSixThreadsFourK": True})
+        for changed in (proof | {"normalFlags": False}, proof | {"account": "unexpected"}):
+            with (
+                patch("probe_shared_spoken_correction.shutil.which", return_value="pwsh"),
+                patch(
+                    "probe_shared_spoken_correction.subprocess.run",
+                    return_value=CompletedProcess([], 0, json.dumps(changed), ""),
+                ),
+                self.assertRaises(RuntimeError),
+            ):
+                installed_recipe()
 
 
 if __name__ == "__main__":

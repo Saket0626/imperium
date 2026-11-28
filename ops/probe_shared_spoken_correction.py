@@ -15,7 +15,9 @@ import hashlib
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import secrets
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import threading
@@ -28,13 +30,15 @@ from websockets.sync.server import serve
 from grade_pocket_stock_voices import edit_distance, words
 from imperium.pilot import reasoning
 from imperium.pilot.local_speech import PocketSpeech, LocalSpeechError
-from imperium.pilot.local_voice import BrowserVoiceLab
+from imperium.pilot.local_voice import BrowserVoiceLab, _studio_reasoner
 from imperium.pilot.model_readiness import synthetic_probe
 from imperium.pilot.model_runtime import WindowsLifetime, model_health
 from imperium.pilot.reasoning import ChatReasoner, Cancellation
 from imperium.pilot.same_turn_repair import analyze
 from imperium.pilot.store import Store
 from imperium.pilot.studio_owner import build_owner_pilot
+from imperium.pilot.studio_warm_model import warm_host_active
+from imperium.pilot.supervision import RuntimeLock
 from test_voice_studio_ui import until
 from test_voice_studio_workflow import browser
 import run_shared_voice_studio as studio
@@ -49,6 +53,81 @@ PHRASES = {
 }
 EXPECTED_INITIAL = PHRASES["initial-prefix"] + " " + PHRASES["initial-correction"]
 EXPECTED_FOLLOWUP = PHRASES["followup"]
+INSTALLED_RECIPE_FIELDS = frozenset(
+    {
+        "normalShortcut",
+        "launcherMatches",
+        "targetMatches",
+        "vulkan",
+        "noThreadsOrContextOverride",
+        "normalFlags",
+        "defaultSixThreadsFourK",
+    }
+)
+
+
+def source_hashes():
+    paths = (
+        "ops/probe_shared_spoken_correction.py",
+        "ops/run_shared_voice_studio.py",
+        "ops/vance-owner-studio.ps1",
+        "prototype/imperium/pilot/reasoning.py",
+        "prototype/imperium/pilot/same_turn_repair.py",
+        "prototype/imperium/pilot/reply_guard.py",
+        "prototype/imperium/pilot/local_voice.py",
+        "prototype/imperium/pilot/voice_conversation.py",
+        "prototype/imperium/pilot/model_runtime.py",
+        "prototype/imperium/pilot/local_speech.py",
+        "prototype/imperium/pilot/store.py",
+        "prototype/imperium/pilot/voice_lab/voice.js",
+    )
+    return {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in paths}
+
+
+def installed_recipe():
+    """Verify the normal shortcut on-host; do not read its owner/config fields."""
+    shell = shutil.which("pwsh")
+    if not shell:
+        raise RuntimeError("powershell-unavailable")
+    script = r"""
+$ErrorActionPreference='Stop'
+$p=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)) 'VANCE Studio\VANCE Studio.lnk'
+if (!(Test-Path -LiteralPath $p -PathType Leaf)) { throw 'normal shortcut unavailable' }
+$w=New-Object -ComObject WScript.Shell
+try {
+  $s=$w.CreateShortcut($p); $a=$s.Arguments
+  $launcher=Join-Path (Get-Location) 'ops\vance-owner-studio.ps1'
+  $expected='(?:^|\s)-File\s+"'+[regex]::Escape($launcher)+'"(?=\s|$)'
+  [pscustomobject]@{
+     normalShortcut=$true
+     launcherMatches=([regex]::IsMatch($a,$expected,'IgnoreCase'))
+     targetMatches=($s.TargetPath -ieq (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source)
+     vulkan=($a -match '(?i)(?:^|\s)-Device\s+vulkan(?=\s|$)')
+     noThreadsOrContextOverride=($a -notmatch '(?i)(?:^|\s)-(?:Threads|ContextSize)(?=\s|$)')
+     normalFlags=($a -notmatch '(?i)(?:^|\s)-(?:Offline|QuantizeSpeech|WarmModel|PreferWarmModel|RecognitionReview|ReconnectGoogle)(?=\s|$)')
+  } | ConvertTo-Json -Compress
+} finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($w) }
+"""
+    process = subprocess.run(
+        [shell, "-NoProfile", "-NonInteractive", "-Command", script],
+        cwd=ROOT,
+        env=studio.isolated_environment(),
+        capture_output=True,
+        text=True,
+        timeout=15,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    if process.returncode:
+        raise RuntimeError("installed-normal-shortcut-read-failed")
+    proof = json.loads(process.stdout)
+    wrapper = (ROOT / "ops/vance-owner-studio.ps1").read_text(encoding="utf-8")
+    proof["defaultSixThreadsFourK"] = bool(
+        re.search(r"\[int\]\$Threads\s*=\s*6,", wrapper)
+        and re.search(r"\[int\]\$ContextSize\s*=\s*4096,", wrapper)
+    )
+    if set(proof) != INSTALLED_RECIPE_FIELDS or not all(value is True for value in proof.values()):
+        raise RuntimeError("installed-normal-shortcut-recipe-changed")
+    return proof
 
 
 def fixtures(output):
@@ -155,7 +234,10 @@ def native(output, report):
     stop = threading.Event()
     environment = studio.isolated_environment(key)
     python, child_environment = studio.python_executable(environment)
-    config = studio.model_configuration(output / "model-state", port, 6, 8192, "cpu")
+    owner_recipe = report.get("owner_recipe", False)
+    device, context_size = ("vulkan", 4096) if owner_recipe else ("cpu", 8192)
+    config = studio.model_configuration(output / "model-state", port, 6, context_size, device)
+    report["native_recipe"] = {"device": device, "threads": 6, "context_size": context_size}
     config_path = output / "model.json"
     config_path.write_text(json.dumps(config), encoding="utf-8")
     studio.validate_pocket(stop)
@@ -204,15 +286,33 @@ def native(output, report):
         with wave.open(BytesIO(warmup)) as wav:
             assert wav.getframerate() == 24000 and wav.getnframes() > 0
         report["speech_readiness"] = renderer.records.pop()
-        reasoner = ChatReasoner(
-            config["reasoning"]["endpoint"],
-            "vance-local",
-            api_key=key,
-            timeout=60,
-            max_tokens=384,
-            _compact_local_clock=True,
-            _same_turn_repair_rewrite=report.get("repair_rewrite", False),
-        )
+        if owner_recipe:
+            # Same constructor the normal owner launcher calls; no private
+            # research opt-in or actual owner config enters the fixture.
+            reasoner = _studio_reasoner(
+                config["reasoning"],
+                key,
+                None,
+                owner_local_review=True,
+                owner_offline=False,
+                crew_timezone=None,
+            )
+            report["default_factory_selected_derived"] = (
+                reasoner._same_turn_repair_rewrite and not reasoner._same_turn_repair
+            )
+            if not report["default_factory_selected_derived"]:
+                reasoner.close()
+                raise RuntimeError("normal-studio-repair-default-not-admitted")
+        else:
+            reasoner = ChatReasoner(
+                config["reasoning"]["endpoint"],
+                "vance-local",
+                api_key=key,
+                timeout=60,
+                max_tokens=384,
+                _compact_local_clock=True,
+                _same_turn_repair_rewrite=report.get("repair_rewrite", False),
+            )
         try:
             if report.get("repair_rewrite"):
                 # Observation only: delegate the exact real request to the
@@ -226,8 +326,41 @@ def native(output, report):
                     )
                     return original_stream(endpoint, request, *args, **kwargs)
 
-                with patch.object(reasoning, "_stream_local", side_effect=observe):
-                    yield config, reasoner, renderer
+                if owner_recipe:
+                    # Request metrics are optional, bounded numbers only. The
+                    # delegated request, response and authority are unchanged.
+                    original_respond = reasoner.respond
+                    report["actual_model_stages"] = []
+
+                    def observe_stages(**context):
+                        metrics = {}
+                        try:
+                            return original_respond(**context, metrics=metrics)
+                        finally:
+                            report["actual_model_stages"].append(
+                                {
+                                    name: value
+                                    for name, value in metrics.items()
+                                    if name
+                                    in {
+                                        "provider_prompt_ms",
+                                        "provider_output_ms",
+                                        "provider_prompt_tokens",
+                                        "provider_prompt_evaluated_tokens",
+                                        "provider_cached_tokens",
+                                        "provider_output_tokens",
+                                    }
+                                }
+                            )
+
+                    with (
+                        patch.object(reasoning, "_stream_local", side_effect=observe),
+                        patch.object(reasoner, "respond", side_effect=observe_stages),
+                    ):
+                        yield config, reasoner, renderer
+                else:
+                    with patch.object(reasoning, "_stream_local", side_effect=observe):
+                        yield config, reasoner, renderer
             else:
                 yield config, reasoner, renderer
         finally:
@@ -445,6 +578,29 @@ def derived_acceptance(report):
     return result
 
 
+def owner_recipe_acceptance(report):
+    result = derived_acceptance(report)
+    result.update(
+        installed_default_recipe=(
+            report.get("native_recipe") == {"device": "vulkan", "threads": 6, "context_size": 4096}
+            and report.get("default_factory_selected_derived") is True
+            and set(report.get("installed_normal_recipe", {})) == INSTALLED_RECIPE_FIELDS
+            and all(value is True for value in report["installed_normal_recipe"].values())
+        ),
+        actual_bounded_model_stage_metrics=(
+            len(report.get("actual_model_stages", ())) == 2
+            and all(
+                row.get("provider_prompt_tokens", 0) > 0
+                and row.get("provider_output_tokens", 0) > 0
+                and row.get("provider_prompt_ms", 0) > 0
+                and row.get("provider_output_ms", 0) > 0
+                for row in report["actual_model_stages"]
+            )
+        ),
+    )
+    return result
+
+
 def browser_turns(lab, store, renderer, initial, followup, chrome, output, report):
     with browser(chrome, output, profile_prefix="vance-shared-spoken-correction-chrome-") as (
         rpc,
@@ -538,9 +694,14 @@ def browser_turns(lab, store, renderer, initial, followup, chrome, output, repor
             report["journal"] = journal(store)
             report["speech_records"] = list(renderer.records)
             if report["completed"]:
-                report["gates"] = (
-                    derived_acceptance(report) if report.get("repair_rewrite") else acceptance(report)
+                grader = (
+                    owner_recipe_acceptance
+                    if report.get("owner_recipe")
+                    else derived_acceptance
+                    if report.get("repair_rewrite")
+                    else acceptance
                 )
+                report["gates"] = grader(report)
                 report["completed"] = all(report["gates"].values())
                 if not report["completed"]:
                     report["failure"] = "end-to-end-acceptance-gate"
@@ -553,7 +714,7 @@ def browser_turns(lab, store, renderer, initial, followup, chrome, output, repor
             js("qa.input.track.stop();qa.input.ctx.close()")
 
 
-def run(chrome, output, *, repair_rewrite=False):
+def run(chrome, output, *, repair_rewrite=False, owner_recipe=False):
     from vosk import Model, SetLogLevel
 
     output.mkdir(parents=True, exist_ok=False)
@@ -562,8 +723,12 @@ def run(chrome, output, *, repair_rewrite=False):
         "physical_listener": False,
         "completed": False,
         "provider_calls": 0,
-        "repair_rewrite": repair_rewrite,
+        "repair_rewrite": repair_rewrite or owner_recipe,
+        "owner_recipe": owner_recipe,
     }
+    if owner_recipe:
+        report["installed_normal_recipe"] = installed_recipe()
+        report["source_sha256"] = source_hashes()
     initial, followup, report["fixture"] = fixtures(output)
     SetLogLevel(-1)
     vosk_model = Model(str(studio.VOSK))
@@ -630,6 +795,9 @@ def run(chrome, output, *, repair_rewrite=False):
         report["relay_cleanup"] = studio.confirm_port_cleanup({"relay": relay_port})
         markers = [json.loads(p.read_text(encoding="utf-8")) for p in output.glob("browser-ownership-*.json")]
         report["chrome_owned_closed"] = len(markers) == 1 and markers[0]["verified_closed"]
+        if owner_recipe:
+            report["sources_unchanged"] = report["source_sha256"] == source_hashes()
+            report["completed"] = report["completed"] and report["sources_unchanged"]
         (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     assert report["relay_cleanup"]["closed"] and report["chrome_owned_closed"]
     print(
@@ -650,9 +818,25 @@ def run(chrome, output, *, repair_rewrite=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--repair-rewrite", action="store_true", help="isolated default-off candidate only")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--repair-rewrite", action="store_true", help="isolated candidate recipe only")
+    modes.add_argument(
+        "--owner-recipe", action="store_true", help="actual installed normal Vulkan recipe, synthetic owner"
+    )
     parser.add_argument(
         "--chrome", type=Path, default=Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
     )
     args = parser.parse_args()
-    run(args.chrome, args.out, repair_rewrite=args.repair_rewrite)
+    if args.owner_recipe:
+        output = studio.private_file(args.out)
+        lock = RuntimeLock(studio.STUDIO / "studio.lock")
+        if not lock.claim():
+            raise studio.StudioError("another-owned-studio-is-running")
+        try:
+            if warm_host_active(studio.STUDIO / "warm-model"):
+                raise studio.StudioError("warm-model-running")
+            run(args.chrome, output, owner_recipe=True)
+        finally:
+            lock.close()
+    else:
+        run(args.chrome, args.out, repair_rewrite=args.repair_rewrite)

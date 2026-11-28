@@ -38,7 +38,9 @@ actual synthetic speech test corrected Italy to Spain, then handled an
 interruption and follow-up about Germany. Other models, connected work,
 private/Company and offline lanes are not covered by this improvement. Inspect
 the transcript and restate the corrected question alone if misunderstood.
-First rendered speech in that trial still took roughly 15–18 seconds.
+The separate actual installed normal Vulkan recipe reproduced the correction
+and interruption with first rendered signal around 10–12 seconds (still
+well above the conversational target, not human intelligibility evidence).
 
 Wording (Butler, Robotic, Friend), stock voice, local speaking locale, speed
 and pronunciation are independent controls. Preview and reset are explicit.

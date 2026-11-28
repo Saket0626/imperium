@@ -246,3 +246,92 @@ model/hash/endpoint. Focused combined source suite: 93 tests passed,
 Ruff/diff checks clean. A second blind native run was not needed; actual
 opt-in shared path already verified the same interpretation and full
 browser/journal chain, followed by direct default constructor verification.
+
+### Installed normal owner recipe latency verification (predeclared)
+
+The corrected CPU proof above used six threads, 8,192 context and the
+explicit research selector. It is not the installed normal owner recipe.
+A read-only shortcut check verified the exact local wrapper and PowerShell
+target, explicit Intel Vulkan selection, no thread/context override and
+no alternate/offline/warm/quantized/reconnect flags. The wrapper uses six
+threads and 4,096 context by default. Only these booleans were returned;
+the owner account/config/secret fields and shortcut URL are never read
+into the fixture or published. Intel UHD Graphics is present and reports
+OK. Previous distinct device studies already found a warm local Vulkan
+benefit, so this is not another blind GPU sweep. See
+[device evidence](local-model-device.md).
+
+The isolated `--owner-recipe` fixture uses the existing pinned Vulkan
+runtime and weights, exactly six threads/4,096 context, standard Pocket,
+fresh disposable owner journal and the actual normal Studio reasoner
+factory (not an explicit repair flag). It first acquires the existing
+Studio ownership lock and refuses an active warm host. No actual owner
+profile/config, provider credentials or physical mic enter. It delegates
+the actual model requests unchanged and observes only synthetic owner
+source and bounded provider stage timing/token fields. It must meet all
+thirteen previous correctness/history/interruption/drain/no-effect gates,
+prove default recipe admission and both actual prefill/generation timing
+records, preserve source and exact owned process/port closure. Earlier CPU
+proof is historical recipe-level comparison only: context size, startup,
+source version, sampling/output lengths and host conditions differ, so
+there is no pure GPU causal, p95, human-heard or device-general claim.
+
+```powershell
+# Only in an explicitly isolated native experimental slot:
+.\.venv\Scripts\python.exe ops/probe_shared_spoken_correction.py --owner-recipe --out .vance/NEW-normal-owner-recipe
+```
+
+#### Actual installed-recipe result
+
+All 15 gates passed, including the actual default factory, both actual
+model stage timing records, and exact prior/current raw history. Vosk
+recognized 18/18 and 5/5 words. Qwen produced Madrid plus Prado Museum,
+then after active interruption Berlin plus the parliament landmark.
+The second answer imprecisely grouped the Reichstag and Berlin Wall
+Memorial as “museums”; the core capital and parliament detail is correct,
+but do not call this perfectly factual natural delivery. The exact raw
+answer is retained. No new proposal/effect, task, schedule, provider or
+fallback. First interrupted prefix correctly remained zero complete
+characters; corrected reply drained all 218/218 exact characters with
+zero underrun and no late original acknowledgement.
+
+| Actual observed metric | Previous CPU6/8192 | Installed Vulkan6/4096 |
+|---|---:|---:|
+| Initial model reply | 14.297 s | 8.953 s |
+| Initial submit → first rendered signal | 15.021 s | 9.696 s |
+| Corrected model reply | 16.828 s | 10.875 s |
+| Corrected submit → first rendered signal | 17.581 s | 11.754 s |
+| Correction source onset → ASR confirmation | 763.1 ms | 630.6 ms |
+| Confirmation → renderer disconnect | 0.6 ms | 1.0 ms |
+| Authenticated model transport + readiness canary | 67.422 s | 43.453 s |
+
+Observed first-render reductions 35.4%/33.1% on these two turns, not a
+causal device-only comparison or population percentile. Actual native
+provider stage metrics attribute the remaining delay:
+
+| Installed recipe | Initial | Corrected |
+|---|---:|---:|
+| Prompt evaluation | 2.703 s | 3.105 s |
+| Prompt tokens / cache / evaluated | 2668 / 2492 / 176 | 2681 / 2490 / 191 |
+| Output generation | 6.213 s | 7.745 s |
+| Output tokens / measured tokens per second | 37 / 5.95 | 51 / 6.58 |
+
+Generation accounts for about 70% of the two model durations. Caching
+already covered most prompt tokens; removing a few further prompt words
+or hiding TTS wait would not erase these seconds. No validated speech
+may begin from speculative incomplete model JSON, and forcing output
+truncation is not a conversational quality improvement. The previous
+smaller-model/Prompt/n-gram studies did not establish broader quality
+admission, so no new default here. The measured owner recipe is already
+faster than the historical CPU proof but still far from the sub-second
+first-audio and overall 300-ms intentional-interruption targets. Actual
+physical intelligibility and human comfort remain unmeasured.
+
+Actual model/Pocket children reaped; both exact ports and relay absent
+twice; recognition worker closed; strict Chrome job 45→0 active,
+acknowledged graceful closure, root exit 0, no forced termination.
+All pinned source hashes unchanged. Private evidence
+`.vance/shared-spoken-owner-vulkan-20261128/report.json` plus synthetic
+review screenshots and markers. Thirteen focused source tests and Ruff
+passed before launch; only one native run, no live provider or owner
+data, no installed shortcut change or spend.
