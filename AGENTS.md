@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Public NWS forecast is separate from protected account connections and
+  model/broker authority. Explicit normal owner Studio public landmark
+  coordinates (≤4 decimal places) and1–4 periods, local preview, separate
+  public-place acknowledgment/exact one-use RAM confirmation. No inferred
+  location, auto-refresh or automatic network request. Closed fixed public
+  point→reconstructed grid GETs, app UA/rate/freshness gates/no redirects;
+  discard stale, malformed, cancelled or unauthorized results. Generic
+  verification audit only; no raw coordinates/metadata in journal or model;
+  panel ≤60s/freshness, retire on context/Stop/hidden/end; offline absent.
+  Forecast only, no observations, alerts or operational safety authority.
+
 - Recent conversation activity is explicit metadata-only, normal authenticated
   current owner/scope/epoch/generation, idle and unmuted. No raw messages,
   IDs, work or provider data, persistence, model or external lookup. Bounded

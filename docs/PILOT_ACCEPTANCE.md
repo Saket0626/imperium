@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+[Public NWS forecast](nws-public-forecast.md) offers an owner-reviewed,
+credential-free public read separate from connected services. Actual Chrome
+five stages verified no initial/preview request, exact two disposable GETs
+on confirm, generic audit only and privacy/expiry/retirement. No live NWS
+response, account, carrier or operational forecast validation.
+
 Current full exact runtime `b3b5483` archive-only wheel all311 runtime bytes
 matched, 337 archived fixture tests across 37 modules passed. Prior live and
 human gates remain unchanged.

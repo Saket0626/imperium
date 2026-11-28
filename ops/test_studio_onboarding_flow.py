@@ -53,7 +53,7 @@ def run(chrome, output, improved):
                     )
                     rpc("Page.navigate", url=f"http://127.0.0.1:{server.server_port}/")
                     until(lambda: js("Boolean(window.summary)&&document.body.dataset.stage==='welcome'"))
-                    assert js("typeof window.VanceCompanyWordGamePanel==='object'&&typeof window.VanceLeadFollowupPanel==='object'")
+                    assert js("typeof window.VanceCompanyWordGamePanel==='object'&&typeof window.VanceLeadFollowupPanel==='object'&&typeof window.VanceReminderEntryPanel==='object'&&typeof window.VanceConversationActivity==='object'&&typeof window.VanceNwsPublicForecastPanel==='object'&&document.getElementById('studio-nws-public-forecast').hidden")
                     js("document.fonts.ready.then(()=>true)")
                     # Exercise the presentational footprint of an admitted local
                     # expressive preview, without calling a speech process.

@@ -45,6 +45,15 @@ not a transcript. It does not prove anyone read or heard the reply, and does
 not include unknown routes or earlier local joins. Offline shows only the
 active offline session. Close or change context to clear the panel.
 
+Normal Studio offers **Connections → Public information → Public weather
+forecast**. Enter exact coordinates for a public place and choose one to
+four 12-hour periods. Check and separately confirm the exact public request
+to the U.S. National Weather Service. No account or private location is
+used; nothing is sent during the local preview. The forecast is temporary
+and not a live observation or warning. This path passed disposable HTTP/
+browser fixtures; live API response validation remains open. Offline has
+no public lookup.
+
 Use **Activity → Reminders → New reminder** when you want to choose the
 exact date, local time and text without a model interpreting them. Check
 the time first; if the clocks change and a time occurs twice, choose the

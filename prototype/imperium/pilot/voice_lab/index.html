@@ -8,6 +8,7 @@
   <script src="/lead-followup-panel.js" defer></script>
   <script src="/reminder-entry-panel.js" defer></script>
   <script src="/conversation-activity-panel.js" defer></script>
+  <script src="/nws-public-forecast-panel.js" defer></script>
   <script src="/studio.js" defer></script>
   <script src="/speech-stream.js" defer></script>
   <script src="/company-game-panel.js" defer></script>
@@ -190,6 +191,13 @@
               </section>
               <p id="studio-read-connection-status" class="note" role="status"></p>
             </details>
+            <section id="studio-nws-public-forecast" class="public-forecast-section" hidden aria-labelledby="studio-nws-public-forecast-heading">
+              <h3 id="studio-nws-public-forecast-heading">Public information</h3>
+              <p class="note">Look up a U.S. National Weather Service forecast for an explicitly selected public place. No account connection.</p>
+              <button id="studio-nws-public-forecast-open" type="button" aria-expanded="false" aria-controls="studio-nws-public-forecast-panel" disabled>Public weather forecast</button>
+              <p id="studio-nws-public-forecast-status" class="note" role="status"></p>
+              <section id="studio-nws-public-forecast-panel" class="nws-forecast-panel" aria-label="Public forecast review" hidden></section>
+            </section>
           </section>
           <section class="side-panel" aria-labelledby="studio-work-heading">
             <p class="eyebrow">ACTIVITY</p><h2 id="studio-work-heading">Recent work</h2>

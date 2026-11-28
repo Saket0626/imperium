@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Explicit credential-free public forecast
+
+- Separate normal authenticated Studio public NWS forecast, not account or
+  catalog connection. Explicit reviewed public coordinates and1–4 periods,
+  preview locally, one-use confirm, asynchronous bounded point→grid fixed
+  GETs, rate/freshness/retirement, transient facts ≤60s and generic audit
+  only. Integrated89 tests31.674s (new16/16), isolated V8 16 cases, 12
+  related groups. Actual authenticated Chrome five stages3.007s, initial/
+  preview zero HTTP, exactly2 fixed disposable GETs after confirm, one
+  generic audit and zero raw coordinates/metadata/messages/tasks/model/live
+  provider/spend. Duplicate/Stop/hidden/private/normal rejoin/offline absence,
+  actual desktop/390px screenshot inspected, strict11→0. Prior fixture-only
+  Stop generation race preserved/corrected. [Record](docs/nws-public-forecast.md),
+  `.vance/studio-nws-public-forecast-browser-20261128-retry/report.json`.
+  Actual NWS API live response still unverified; no added account count.
+  Current onboarding again26 stage views at six sizes, all public/activity/
+  reminder panel assets loaded with unauthenticated controller hidden;
+  unchanged all12 mobile first arrivals and keyboard/safe-area controls.
+  `.vance/studio-onboarding-nws-20261128/report.json`.
+
 ## Full exact archive regression after conversation activity
 
 - `b3b5483a7aef00bb7872ec6e8d7c6f91bafe0404` archive-only wheel

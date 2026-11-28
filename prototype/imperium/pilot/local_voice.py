@@ -42,6 +42,7 @@ from .local_speech import (
     PocketSpeech,
 )
 from .studio_state import PROTOCOL as STUDIO_PROTOCOL, snapshot as studio_snapshot
+from .studio_nws_public import PublicForecastPanel
 from .model_readiness import available, guard as model_readiness_guard
 from .presence import _COMPANY_ON, _conversation_reasoner, bind_turn
 from .profiles import effective_profile, render_event, validate_communication
@@ -1514,6 +1515,7 @@ class BrowserVoiceLab:
         speech_renderer=None,
         local_reviews=False,
         transcript_shadow_decoder=None,
+        nws_public_user_agent="VANCE-Pilot/1.0",
     ):
         self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
         self.model, self.clock = model, clock
@@ -1558,6 +1560,20 @@ class BrowserVoiceLab:
             and pilot.store.account(account_id)["sms_provider"] != "local"
         )
         self.local_reviews = self.external_reviews or self.local_reminders
+        # Credential-free public reads are opt-in per exact public-place
+        # review, not another connected-account grant. No network on startup.
+        self.nws_public_user_agent = None
+        self.nws_public_rate_gate = None
+        if (
+            local_reviews
+            and not getattr(pilot, "owner_offline", False)
+            and pilot.store.account(account_id)["sms_provider"] != "local"
+            and nws_public_user_agent is not None
+        ):
+            from .nws_public_provider import NwsRateGate, validate_user_agent
+
+            self.nws_public_user_agent = validate_user_agent(nws_public_user_agent)
+            self.nws_public_rate_gate = NwsRateGate()
         if self.local_reminders:
             from . import studio_reminders
 
@@ -2009,7 +2025,14 @@ class BrowserVoiceLab:
             "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
             "/lead-followup-panel.js": ("lead-followup-panel.js", "text/javascript; charset=utf-8"),
             "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
-            "/conversation-activity-panel.js": ("conversation-activity-panel.js", "text/javascript; charset=utf-8"),
+            "/conversation-activity-panel.js": (
+                "conversation-activity-panel.js",
+                "text/javascript; charset=utf-8",
+            ),
+            "/nws-public-forecast-panel.js": (
+                "nws-public-forecast-panel.js",
+                "text/javascript; charset=utf-8",
+            ),
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
             "/speech-worklet.js": ("speech-worklet.js", "text/javascript; charset=utf-8"),
@@ -2060,6 +2083,7 @@ class BrowserVoiceLab:
         lead_review = None
         lead_lifecycle_review = None
         lead_followup_review = None
+        public_forecast: PublicForecastPanel | None = None
         word_game = None
         next_word_game_poll = 0.0
         next_lead_poll = 0.0
@@ -2103,6 +2127,8 @@ class BrowserVoiceLab:
             transient_displayed = None
             if slot is not None:
                 slot.close()
+            if public_forecast is not None:
+                public_forecast.retire()
 
         def retire_lead_review():
             nonlocal lead_review
@@ -2298,6 +2324,99 @@ class BrowserVoiceLab:
                 }:
                     return
                 connection.send(json.dumps(value, ensure_ascii=False))
+
+        def current_public_forecast(scope, generation):
+            if (
+                session is None
+                or session.owner_offline
+                or session.crew_profile
+                or not session.local_review_enabled
+                or handler_done
+                or connection.state is not State.OPEN
+                or priority_id != cleared_priority
+                or pending_text is not None
+                or worker_busy
+                or local_work_busy
+                or listening
+                or finishing_capture is not None
+                or session.busy
+                or session.listening_context is not None
+                or generation != session.generation
+                or scope != last_context_scope
+            ):
+                return False
+            try:
+                with session.lock, session.store.read_db(timeout=0.05) as db:
+                    if session._active_session(db) is None:
+                        return False
+                    state = db.execute(
+                        "SELECT generation,enabled,muted FROM company_state WHERE account_id=?",
+                        (session.account_id,),
+                    ).fetchone()
+                    if (state["generation"] if state else 0) != scope or (
+                        state and (state["enabled"] or state["muted"])
+                    ):
+                        return False
+                    return (
+                        db.execute(
+                            "SELECT 1 FROM tasks a JOIN local_voice_turns t ON t.action_id=a.id AND t.account_id=a.account_id "
+                            "WHERE t.session_id=? AND a.account_id=? AND a.epoch=? AND t.generation=? "
+                            "AND a.state IN('proposed','queued','running') AND a.expires>? LIMIT 1",
+                            (
+                                session.id,
+                                session.account_id,
+                                session.epoch,
+                                generation,
+                                session.store.clock(),
+                            ),
+                        ).fetchone()
+                        is None
+                    )
+            except (sqlite3.Error, ProviderError, ValueError):
+                return False
+
+        def publish_public_forecast(panel: PublicForecastPanel, review, frame, audit):
+            # The asynchronous worker never holds the work lock during HTTP.
+            # Publish the generic audit before releasing the transient facts.
+            with work_lock:
+                if panel is not public_forecast or not panel.current(review) or session is None:
+                    return
+                if audit is not None:
+                    try:
+                        from datetime import datetime
+                        from .transient_read import audit_receipt_matches
+
+                        if not audit_receipt_matches(audit, "nws-public", "nws.forecast.get"):
+                            return
+                        expiry = datetime.fromisoformat(
+                            frame["view"]["fresh_until"].replace("Z", "+00:00")
+                        ).timestamp()
+                        remaining = min(frame["display_ms"], int((expiry - time.time()) * 1000))
+                        if remaining < 1:
+                            frame.update(status="unavailable", view=None, display_ms=0)
+                        else:
+                            frame["display_ms"] = remaining
+                            with session.lock, session.store.db() as db:
+                                if (
+                                    session._active_session(db) is None
+                                    or session.generation != review.generation
+                                ):
+                                    return
+                                db.execute(
+                                    "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'public-forecast-verified',?,?)",
+                                    (
+                                        session.account_id,
+                                        json.dumps(audit, ensure_ascii=True),
+                                        session.store.clock(),
+                                    ),
+                                )
+                    except (sqlite3.Error, ProviderError, ValueError, TypeError, KeyError, OverflowError):
+                        frame.update(status="unavailable", view=None, display_ms=0)
+                if panel.current(review):
+                    try:
+                        send(frame)
+                    except ConnectionClosed:
+                        pass
 
         def save_playback_before_close(voice_session: LocalVoiceSession, message):
             if not isinstance(message, str):
@@ -3191,6 +3310,18 @@ class BrowserVoiceLab:
                 browser_live=lambda: connection.state is State.OPEN,
             )
             session.local_review_enabled = bool(studio and self.local_reviews and not session.crew_profile)
+            if (
+                session.local_review_enabled
+                and not session.owner_offline
+                and self.nws_public_user_agent is not None
+            ):
+                public_forecast = PublicForecastPanel(
+                    session.id,
+                    self.nws_public_user_agent,
+                    self.nws_public_rate_gate,
+                    current_public_forecast,
+                    publish_public_forecast,
+                )
             session.studio_word_game_enabled = bool(
                 studio and session.owner_offline and not session.crew_profile
             )
@@ -3367,6 +3498,7 @@ class BrowserVoiceLab:
                             "local_reminders": session.local_reminders_enabled,
                             "studio_memory": True,
                             "studio_conversation_activity": not session.crew_profile,
+                            "studio_nws_public_forecast": public_forecast is not None,
                             "studio_word_game": session.studio_word_game_enabled,
                             "studio_memory_edit": not session.crew_profile,
                             "studio_read_connection_controls": not session.crew_profile
@@ -3582,6 +3714,27 @@ class BrowserVoiceLab:
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
+                if type(kind) is str and kind.startswith("nws-public-forecast-"):
+                    if public_forecast is not None:
+                        from .studio_nws_public import PREVIEW, CONFIRM, RETIRE
+
+                        with work_lock:
+                            response = None
+                            if kind == PREVIEW:
+                                response = public_forecast.preview(value)
+                            elif kind == CONFIRM:
+                                response = public_forecast.confirm(value)
+                            elif kind == RETIRE:
+                                public_forecast.retire(value)
+                            if response is not None:
+                                send(response)
+                    continue
+                if public_forecast is not None and kind in {
+                    "local-review-prepare",
+                    "local-review-approve",
+                    "studio-read-connection-confirm",
+                }:
+                    public_forecast.retire()
                 if kind in {
                     "text",
                     "interrupt",
@@ -4019,7 +4172,11 @@ class BrowserVoiceLab:
                             }
                     send(response)
                 elif kind == "studio-conversation-activity" and studio and not session.crew_profile:
-                    request_id, scope, generation = value.get("request"), value.get("scope"), value.get("generation")
+                    request_id, scope, generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
                     if (
                         set(value) != {"type", "request", "scope", "generation"}
                         or type(request_id) is not str
@@ -4033,10 +4190,21 @@ class BrowserVoiceLab:
                     with work_lock:
                         page = (
                             studio_conversation_activity.read(session, scope, generation)
-                            if pending_text is None and not listening and finishing_capture is None and not local_work_busy
+                            if pending_text is None
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
                             else None
                         )
-                    send({"type": kind, "request": request_id, "scope": scope, "generation": generation, "page": page})
+                    send(
+                        {
+                            "type": kind,
+                            "request": request_id,
+                            "scope": scope,
+                            "generation": generation,
+                            "page": page,
+                        }
+                    )
                 elif kind == "studio-lead-queue" and studio:
                     retire_lead_review()
                     retire_lead_lifecycle()
@@ -5174,6 +5342,9 @@ class BrowserVoiceLab:
                 except Exception:
                     # One failed cleanup cannot retain the other private resources.
                     self.cleanup_stats[name] = "failed"
+
+            if public_forecast is not None:
+                cleanup("public_forecast", public_forecast.close)
 
             if session:
                 if owns_session:

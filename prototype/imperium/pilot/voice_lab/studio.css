@@ -622,6 +622,17 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .reminder-entry-choices button,.reminder-entry-result button { min-height:44px; white-space:normal; overflow-wrap:anywhere; }
 .reminder-entry-result { margin-top:10px; min-width:0; }
 .reminder-entry-text { white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--line); padding:8px; background:#fff; color:var(--ink); }
+.public-forecast-section { margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
+.nws-forecast-panel { margin-top:12px; padding:13px; border:1px solid var(--line); background:#f8f5ed; overflow-wrap:anywhere; }
+.nws-forecast-panel label { display:flex; flex-direction:column; gap:5px; margin-block:10px; font-size:12px; }
+.nws-forecast-panel label:has(input[type="checkbox"]) { flex-direction:row; align-items:center; font-size:13px; }
+.nws-forecast-panel input:not([type="checkbox"]), .nws-forecast-panel select { width:100%; min-height:42px; }
+.nws-forecast-panel .controls { display:flex; flex-wrap:wrap; gap:8px; }
+.nws-forecast-panel .controls button { flex:1 1 auto; min-height:44px; }
+.nws-forecast-result { margin-top:12px; }
+.nws-forecast-periods { list-style:none; padding:0; margin:10px 0; }
+.nws-forecast-period { padding:10px 0; border-top:1px solid var(--line); }
+.nws-forecast-period p { margin:5px 0; }
 .lead-intake-form .controls { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; }
 .lead-intake-form .controls button { min-height:44px; font-size:12px; }
 
