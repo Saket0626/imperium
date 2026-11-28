@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Respect explicit quiet and fence recognizable Company assurances
+
+- Natural explicit endings such as “I'd prefer not to talk any more” now
+  follow existing shared model-free ending policy across SMS/voice/Company;
+  no further question, no work cancellation or private context exit. Whole
+  literal utterance only; quoted/topic/mixed work and Wait remain distinct.
+- Company reply-guard v13 fences recognizable exclusive/dependence and
+  unsupported safety-assurance model prose with short neutral no-pressure
+  fallback; ordinary company remains model-driven. 15 focused production
+  profile and actual disposable SMS/voice/Company tests pass. No clinical
+  or physical safety inference, no claim to resolve missing-home empathy.
+  [Interaction boundary](docs/company-ending-boundaries.md).
+
 ## Pocket producer measurement and rejected buffering candidate
 
 - Matched actual pinned Pocket float32 vs supported int8 `--quantize`,

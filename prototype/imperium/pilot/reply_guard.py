@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile, render_event
 
 
-VERSION = "vance-reply-guard-v12"
+VERSION = "vance-reply-guard-v13"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -72,6 +72,17 @@ _CONTACT_RESULT = re.compile(
 )
 _SENTENCE_BOUNDARY = re.compile(r"(?<=[.?!。？！؟])\s+|\n+")
 _COMPANY_OFFER = re.compile(r"\b(?:i can|we can)\s+(?:help\s+)?" + _BASE + r"\b", re.IGNORECASE)
+_COMPANY_EXCLUSIVE = re.compile(
+    r"\b(?:just you and me|only you and me|you only need me|you (?:don't|do not) need anyone else|"
+    r"(?:i(?:'m| am)|i(?:'ll| will) be) (?:the only person you need|all you need)|"
+    r"you (?:don't|do not) need anyone but me)\b",
+    re.IGNORECASE,
+)
+_COMPANY_SAFETY_CLAIM = re.compile(
+    r"\b(?:you(?:'re| are) safe with me|i (?:can|will) keep you safe|"
+    r"i promise (?:that )?you(?:'re| are) safe|nothing can hurt you(?: here| with me)?)\b",
+    re.IGNORECASE,
+)
 _HOME_OBJECT = r"(?:draft|message|email|note|letter)"
 _HOME_STATUS_CLAIM = re.compile(
     r"\b(?:(?:the|your|that|this|no)\s+(?:home\s+)?"
@@ -281,6 +292,10 @@ def present(reply, preferences, *, channel, user_text, company=False):
     if reason is None and company:
         if _HOME_STATUS_CLAIM.search(normalized):
             reason = "unverified-home-status"
+        elif not _LANGUAGE_REQUEST.match(user_text.strip()) and _COMPANY_EXCLUSIVE.search(normalized):
+            reason = "company-exclusive-framing"
+        elif not _LANGUAGE_REQUEST.match(user_text.strip()) and _COMPANY_SAFETY_CLAIM.search(normalized):
+            reason = "company-unverified-safety"
         elif _COMPANY_OFFER.search(normalized):
             reason = "company-work-offer"
     if (
@@ -345,6 +360,18 @@ def present(reply, preferences, *, channel, user_text, company=False):
             reason,
         )
     profile = effective_profile(preferences, channel)
+    if reason in {"company-exclusive-framing", "company-unverified-safety"}:
+        # A model's reassuring language cannot establish actual safety or
+        # imply that this assistant replaces other people. This only fences
+        # a recognizable unsafe claim; ordinary company remains generative.
+        return Reply(
+            {
+                "friend": "I can listen for a while. You can pause or reach out to someone whenever you want.",
+                "butler": "I can keep you company, and you are free to pause or reach out to someone whenever you wish.",
+                "robotic": "You can pause this conversation or contact someone else at any time.",
+            }[profile],
+            reason,
+        )
     if reason == "unsupported-draft-detail":
         return Reply(
             {

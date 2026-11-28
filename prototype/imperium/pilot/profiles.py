@@ -64,7 +64,12 @@ DEFAULT_COMMUNICATION: dict[str, Any] = {
     },
 }
 CHANNELS = {"sms", "voice"}
-_ENDING = re.compile(r"(?:bye|goodbye|good night|that(?:'s| is) all)(?:,?\s+(?:thanks|thank you))?")
+_ENDING = re.compile(
+    r"(?:bye|goodbye|good night|that(?:'s| is) all|let(?:'s| us) stop talking|"
+    r"(?:i(?:'m| am) going to (?:sit quietly|rest|be quiet) (?:now|for a while)\.\s*)?"
+    r"(?:i(?:'d| would) prefer not to talk|i (?:don't|do not) want to talk) (?:any more|anymore|right now))"
+    r"(?:,?\s+(?:thanks|thank you))?"
+)
 _STYLE_PREVIEW = re.compile(r"preview style (butler|robotic|friend)")
 
 
