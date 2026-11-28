@@ -1154,7 +1154,24 @@ function retireSession(notify=false,message='Private session ended. Open a new p
 }
 function endPrivateSession(message){if(!closed){retireSession(false,message);ws.close();}}
 ws.onclose=()=>retireSession();
-el('form').onsubmit=e=>{e.preventDefault();const text=el('text').value.trim();submitText(text,transcriptReview);el('text').value='';};
+// Preserve internal line breaks and an unsent draft when the authenticated
+// transport cannot accept it. Enter is explicit keyboard submission on
+// desktop; touch Return, Shift+Enter and IME composition remain text input.
+function submitComposer(){
+  const composer=el('text'),text=composer.value.trim();
+  if(!text||el('send').disabled||composer.disabled||!connected||closed||ws.readyState!==WebSocket.OPEN||browserMute||browserMuteRequest!==null||priorityPending!==null||!crewContactCurrent())return false;
+  submitText(text,transcriptReview);composer.value='';composer.dispatchEvent(new Event('input',{bubbles:true}));return true;
+}
+function composerKey(event){
+  if(event.key!=='Enter'||event.isComposing||event.keyCode===229||event.shiftKey||event.altKey)return;
+  const explicit=event.ctrlKey||event.metaKey;
+  if(!explicit&&window.matchMedia?.('(pointer: coarse)').matches)return;
+  if(el('send').disabled||el('text').disabled)return;
+  event.preventDefault();
+  if(!event.repeat)el('form').requestSubmit(el('send'));
+}
+el('form').onsubmit=e=>{e.preventDefault();submitComposer();};
+el('text').addEventListener('keydown',composerKey);
 el('text').oninput=()=>dismissTranscriptShadow();
 el('transcript-shadow-use').onclick=()=>{
   const binding=transcriptShadowBinding,alternate=transcriptShadowAlternate;

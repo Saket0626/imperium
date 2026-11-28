@@ -280,13 +280,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .starter-card small { grid-column: 1 / -1; font-size: 11px; font-weight: 400; color: #6f695e; line-height: 1.2; }
 .starter-card .starter-arrow { color: #876a50; font-size: 14px; justify-self: end; }
 .starter-card:not(:disabled):hover { background: #eee7da; border-color: #ac9d89; }
-#thread .entry { max-width: 91%; align-self: flex-start; color: var(--ink); border: 1px solid #e1ddd4; background: #f3f1eb; border-radius: 4px 12px 12px 12px; padding: 12px 14px; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+#thread .entry { max-width: 91%; align-self: flex-start; color: var(--ink); border: 1px solid #e1ddd4; background: #f3f1eb; border-radius: 4px 12px 12px 12px; padding: 12px 14px; font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 #thread .entry.owner { background: #2b2924; color: #fff; align-self: flex-end; border-color: #2b2924; border-radius: 12px 4px 12px 12px; }
 .availability { margin: 12px 22px 0; padding: 10px 12px; background: #f1eee5; border-left: 3px solid #827b6d; font-size: 13px; }
 .conversation-foot { padding: 16px 22px 18px; border-top: 1px solid var(--line); }
-.composer { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 8px; }
-.composer input { flex: 1; min-width: 0; }
-.composer .primary { min-height: 48px; padding: 12px 19px; }
+.composer { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 8px; }
+.composer textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 144px; line-height: 1.5; overflow-y: auto; }
+.composer .primary { min-height: 48px; padding: 12px 19px; flex: 0 0 auto; }
+.composer-hint { margin: 4px 0 0; text-align: right; color: #756c60; font-size: 11px; line-height: 1.3; }
+.composer-touch-hint { display: none; }
+@supports (field-sizing: content) { .composer textarea { field-sizing: content; resize: none; } }
+@media (pointer: coarse) { .composer-desktop-hint { display: none; } .composer-touch-hint { display: inline; } }
 input:not([type="checkbox"]):not([type="radio"]), textarea { width: 100%; font: inherit; font-size: 14px; color: var(--ink); background: #fff; border: 1px solid #d1cdc3; border-radius: 4px; padding: 11px 12px; min-height: 44px; }
 textarea { resize: vertical; }
 input[type="checkbox"],input[type="radio"] { accent-color: #b84014; width: 18px; height: 18px; margin: 0; flex: 0 0 auto; }

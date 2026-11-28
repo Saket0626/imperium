@@ -114,7 +114,8 @@
               <p class="note">A second local recognizer heard this differently. Use it only if it matches what you said, then review and send normally.</p>
               <button id="transcript-shadow-use" type="button">Use this transcript</button>
             </section>
-            <form id="form" class="composer"><input id="text" maxlength="2000" autocomplete="off" placeholder="Ask VANCE anything…" aria-label="Message"><button id="send" type="submit" class="primary" disabled>Send <span aria-hidden="true">↗</span></button></form>
+            <form id="form" class="composer"><textarea id="text" rows="1" maxlength="2000" autocomplete="off" placeholder="Ask VANCE anything…" aria-label="Message" aria-describedby="composer-hint"></textarea><button id="send" type="submit" class="primary" disabled>Send <span aria-hidden="true">↗</span></button></form>
+            <p id="composer-hint" class="composer-hint"><span class="composer-desktop-hint">Enter to send · Shift+Enter for a new line</span><span class="composer-touch-hint">Return adds a line · Use Send</span></p>
             <div class="voice-controls"><button id="mic" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0014 0v-1M12 19v3M8 22h8"/></svg>Start microphone</button><button id="finish" type="button" disabled>Finish my turn</button><button id="stop" type="button" class="outline-danger" disabled>Stop speaking</button></div>
             <p class="note">Stop speaking interrupts playback, not external work. Check or correct a transcript before authorizing actions.</p>
           </div>

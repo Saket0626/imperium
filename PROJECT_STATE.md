@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Multiline conversation and draft entry
+
+- Actual authenticated desktop and 390×844 mobile Chromium now support exact
+  multiline text, appropriate Enter/Return behavior, IME/repeat safeguards,
+  preserved blocked drafts, bounded growth and visible line breaks in replies.
+  Two scripted calls, no provider requests/actions. Four screenshots; strict
+  graceful owned browser closure 11→0/root exit0. First-turn browser regression
+  passed across normal, private Company/mute and offline. [Evidence](docs/studio-multiline-composer.md).
+
+## Rejected Company reflection experiment
+
+- Matched actual native 4B baseline and null-action envelope candidate: each
+  0/3 specific reflection cases under strict audit, 4/5 holdout controls. The
+  candidate repeated the owner's disclosures verbatim; the baseline invented
+  a shared Sunday dinner. Both failed ambiguous work. Original saved report
+  plus immutable strict audit, source integrity and owned process/port closure
+  confirmed. No production change. [Evidence](docs/company-reflection-research.md).
+
 ## Independent Dropbox metadata and masked file/folder chooser
 
 - Thirteenth implemented connection family, not live owner consent. Exact
