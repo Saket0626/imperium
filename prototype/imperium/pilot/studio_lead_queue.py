@@ -287,8 +287,17 @@ def project(session, scope, generation):
                 )
                 actions_available = _table(db, "lead_actions")
                 leads = []
+                # Import lazily; lifecycle validates the existing closed row
+                # projection and never expands ordinary queue contact data.
+                from .studio_lead_lifecycle import _eligible as lifecycle_eligible
+
                 for row in records[:MAX_LEADS]:
                     if item := _lead(db, session, row, workflows, now, actions_available):
+                        item["manageable"] = bool(
+                            getattr(session, "local_review_enabled", False)
+                            and item["linked_action"] is None
+                            and lifecycle_eligible(db, session, row, workflows, now)
+                        )
                         leads.append(item)
                 result = {
                     "version": VERSION,

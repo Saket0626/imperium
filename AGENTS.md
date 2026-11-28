@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Eligible local owner-entered Studio-format leads with no historical action
+  link, broker task or proposal audit may be explicitly inspected and exactly
+  corrected or removed in normal authenticated Activity. Masked current ID/
+  timestamp, scope/generation/epoch, config and row fingerprint, one-use
+  confirmation and same-transaction revalidation; disabled workflows remain
+  disabled. Stale CLI proposal/sync and removed-event replay refuse. Preserve
+  original non-content audit and linked history; active local journal only,
+  not backup/forensic or provider deletion. No outreach or model authority.
+
 - Google Forms exact admitted form access only under separately verified
   identity and `forms.body.readonly`, not ownership/share authority. Exact
   title/document title and explicitly returned publication/acceptance flags;

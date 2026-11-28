@@ -596,7 +596,7 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .lead-workflow-list strong { color:var(--ink); font-size:13px; }
 .lead-workflow-list .task-meta { margin:4px 0 0; }
 .lead-workflow-list .lead-queue-stale { color:#8c4c19; }
-.lead-intake-open { min-height:44px; margin-top:3px; font-size:12px; }
+.lead-intake-open,.lead-lifecycle-open { min-height:44px; margin-top:3px; font-size:12px; }
 .lead-intake-form { margin:8px 0 2px; padding:12px; border:1px solid #cbbdab; background:#faf7f0; min-width:0; }
 .lead-intake-form h4 { margin:0 0 5px !important; }
 .lead-intake-field { display:grid; gap:5px; margin:12px 0; color:var(--ink); font-size:12px; }

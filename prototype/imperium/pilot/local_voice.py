@@ -1906,6 +1906,7 @@ class BrowserVoiceLab:
         active_transient = None
         transient_displayed = None
         lead_review = None
+        lead_lifecycle_review = None
         next_lead_poll = 0.0
         next_transient_poll = 0.0
         handler_done = False
@@ -1951,6 +1952,12 @@ class BrowserVoiceLab:
         def retire_lead_review():
             nonlocal lead_review
             old, lead_review = lead_review, None
+            if old is not None:
+                old[1].retire()
+
+        def retire_lead_lifecycle():
+            nonlocal lead_lifecycle_review
+            old, lead_lifecycle_review = lead_lifecycle_review, None
             if old is not None:
                 old[1].retire()
 
@@ -2928,6 +2935,7 @@ class BrowserVoiceLab:
                 studio_connections,
                 studio_briefing_controls,
                 studio_lead_intake,
+                studio_lead_lifecycle,
                 studio_lead_queue,
                 studio_memory,
                 studio_read_targets,
@@ -3126,6 +3134,19 @@ class BrowserVoiceLab:
                                 "generation": prior[3],
                             }
                         )
+                if lead_lifecycle_review is not None and time.monotonic() >= next_lead_poll:
+                    next_lead_poll = time.monotonic() + 0.5
+                    if lead_lifecycle_review[1].view() is None:
+                        prior = lead_lifecycle_review
+                        retire_lead_lifecycle()
+                        send(
+                            {
+                                "type": "studio-lead-lifecycle-retired",
+                                "request": prior[0],
+                                "scope": prior[2],
+                                "generation": prior[3],
+                            }
+                        )
                 communication = (
                     validate_communication(json.loads(active[0]).get("communication", {}))
                     if self.analysis_fixture is not None and message is not None
@@ -3271,6 +3292,7 @@ class BrowserVoiceLab:
                 }:
                     retire_transient()
                     retire_lead_review()
+                    retire_lead_lifecycle()
                 if (
                     kind == "transcript-review-dismiss"
                     and shadow is not None
@@ -3287,6 +3309,116 @@ class BrowserVoiceLab:
                     retire_transient()
                 elif kind == "studio-lead-intake-retire" and studio and set(value) == {"type"}:
                     retire_lead_review()
+                elif kind == "studio-lead-lifecycle-retire" and studio and set(value) == {"type"}:
+                    retire_lead_lifecycle()
+                elif (
+                    kind
+                    in {
+                        "studio-lead-lifecycle-inspect",
+                        "studio-lead-lifecycle-review",
+                        "studio-lead-lifecycle-confirm",
+                    }
+                    and studio
+                ):
+                    request_id, scope, generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    common = {"type", "request", "scope", "generation"}
+                    expected = {
+                        "studio-lead-lifecycle-inspect": {"workflow_id", "lead_label", "updated_at"},
+                        "studio-lead-lifecycle-review": {"inspect_request", "digest", "operation", "fields"},
+                        "studio-lead-lifecycle-confirm": {"review_request", "digest"},
+                    }[kind]
+                    previous = (
+                        "inspect_request"
+                        if kind.endswith("-review")
+                        else "review_request"
+                        if kind.endswith("-confirm")
+                        else None
+                    )
+                    if (
+                        set(value) != common | expected
+                        or type(request_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                        or (
+                            previous is not None
+                            and (
+                                type(value[previous]) is not str
+                                or not re.fullmatch(r"[a-f0-9]{24}", value[previous])
+                                or value[previous] == request_id
+                                or type(value["digest"]) is not str
+                                or not re.fullmatch(r"[a-f0-9]{64}", value["digest"])
+                            )
+                        )
+                    ):
+                        retire_lead_lifecycle()
+                        continue
+                    base = {"request": request_id, "scope": scope, "generation": generation}
+                    with work_lock, session.lock:
+                        idle = (
+                            pending_text is None
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        )
+                        if previous is None:
+                            retire_lead_review()
+                            retire_lead_lifecycle()
+                            slot = (
+                                studio_lead_lifecycle.prepare(
+                                    session,
+                                    scope,
+                                    generation,
+                                    value["workflow_id"],
+                                    value["lead_label"],
+                                    value["updated_at"],
+                                )
+                                if idle
+                                else None
+                            )
+                            view = slot.view() if slot is not None else None
+                            if view is not None:
+                                lead_lifecycle_review = (request_id, slot, scope, generation)
+                            response = {"type": kind, **base, "view": view}
+                        else:
+                            exact, lead_lifecycle_review = lead_lifecycle_review, None
+                            slot = (
+                                exact[1]
+                                if exact is not None and exact[0] == value[previous] and idle
+                                else None
+                            )
+                            if exact is not None and slot is None:
+                                exact[1].retire()
+                            if kind.endswith("-review"):
+                                view = (
+                                    slot.review(
+                                        session,
+                                        scope,
+                                        generation,
+                                        value["digest"],
+                                        value["operation"],
+                                        value["fields"],
+                                    )
+                                    if slot is not None
+                                    else None
+                                )
+                                if view is not None:
+                                    lead_lifecycle_review = (request_id, slot, scope, generation)
+                                response = {"type": kind, **base, "view": view}
+                            else:
+                                result = (
+                                    slot.confirm(session, scope, generation, value["digest"])
+                                    if slot is not None
+                                    else {"status": "changed"}
+                                )
+                                response = {"type": "studio-lead-lifecycle-result", **base, "result": result}
+                        send(response)
                 elif kind in {"studio-lead-intake-preview", "studio-lead-intake-confirm"} and studio:
                     request_id, scope, generation = (
                         value.get("request"),
@@ -3327,6 +3459,7 @@ class BrowserVoiceLab:
                             and not local_work_busy
                         )
                         if previewing:
+                            retire_lead_lifecycle()
                             retire_lead_review()
                             slot = (
                                 studio_lead_intake.prepare(
@@ -3462,6 +3595,7 @@ class BrowserVoiceLab:
                     send(response)
                 elif kind == "studio-lead-queue" and studio:
                     retire_lead_review()
+                    retire_lead_lifecycle()
                     request_id, scope, generation = (
                         value.get("request"),
                         value.get("scope"),
@@ -4529,6 +4663,7 @@ class BrowserVoiceLab:
         finally:
             retire_transient()
             retire_lead_review()
+            retire_lead_lifecycle()
             stop_priority_watch.set()
             if priority_watch is not None:
                 priority_watch.join(0.1)

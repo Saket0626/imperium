@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+[Owner lead correction and removal](studio-lead-queue.md) through exact
+normal local Activity reviews now has actual authenticated disposable Chromium
+evidence and 58 source cases. Only never-linked eligible Studio-format owner
+records may change; linked/cancelled action history, no-sent-effect and
+replay boundaries remain. Active local deletion only, no live lead outreach.
+
 Exact `60a7445091f573ce138a4b1f3f55b47fea5e3a25` archive/wheel: 299 runtime
 files match; 245 packaged tests passed; 24 Studio UI suites, offline-source
 contract and four voice UI suites passed against extracted JS, including a

@@ -41,6 +41,10 @@ CREATE TABLE IF NOT EXISTS lead_actions (
  availability TEXT, created REAL NOT NULL,
  UNIQUE(account_id,workflow_id,request_id)
 );
+CREATE TABLE IF NOT EXISTS owner_lead_tombstones (
+ account_id TEXT NOT NULL REFERENCES accounts(id), lead_id TEXT NOT NULL,
+ removed_at REAL NOT NULL, PRIMARY KEY(account_id,lead_id)
+);
 """
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 _EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_{}|~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}\Z")
@@ -392,6 +396,8 @@ def _record_intake(
 ):
     digest = identity(source, event_id, values)
     lead_id = identity("lead", account_id, workflow_id, source, event_id)
+    if owner_lead_tombstoned(db, account_id, lead_id):
+        raise ProviderError("lead-record-removed")
     old = db.execute("SELECT digest FROM lead_records WHERE id=?", (lead_id,)).fetchone()
     if old:
         if not allow_repeat or old[0] != digest:
@@ -431,6 +437,26 @@ def _record_intake(
     return lead_id
 
 
+OWNER_LEAD_TOMBSTONES = """CREATE TABLE IF NOT EXISTS owner_lead_tombstones (
+ account_id TEXT NOT NULL REFERENCES accounts(id), lead_id TEXT NOT NULL,
+ removed_at REAL NOT NULL, PRIMARY KEY(account_id,lead_id)
+)"""
+
+
+def owner_lead_tombstoned(db, account_id, lead_id):
+    # Older initialized stores need no schema mutation just to inspect/intake.
+    # The removal transaction installs its own tombstone table if necessary.
+    return bool(
+        db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='owner_lead_tombstones'"
+        ).fetchone()
+    ) and bool(
+        db.execute(
+            "SELECT 1 FROM owner_lead_tombstones WHERE account_id=? AND lead_id=?", (account_id, lead_id)
+        ).fetchone()
+    )
+
+
 def _record_reviewed_owner_intake(db, store, account_id, config, event_id, fields):
     """New owner-local reviewed intake inside the caller's fenced transaction.
 
@@ -454,7 +480,9 @@ def _record_reviewed_owner_intake(db, store, account_id, config, event_id, field
         raise ProviderError("lead-workflow-disabled")
     from .store import utc
 
-    proof = Evidence("owner", "lead.intake", event_id, utc(now), {"source": "local-owner-input"}).as_dict()
+    proof = Evidence(
+        "owner", "lead.intake", event_id, utc(now), {"source": "local-owner-input", "channel": "studio"}
+    ).as_dict()
     qualification = _qualify(values, proof, config)
     _record_intake(
         db,
@@ -792,6 +820,18 @@ class LeadWorkflow:
             db.execute("BEGIN IMMEDIATE")
             if not self._active(revision=revision, epoch=epoch):
                 raise ProviderError("lead-workflow-changed")
+            current = db.execute(
+                "SELECT id,digest,source,source_event FROM lead_records WHERE account_id=? AND workflow_id=? AND id=?",
+                (self.account_id, self.workflow_id, lead["id"]),
+            ).fetchone()
+            if (
+                current is None
+                or current["digest"] != lead["digest"]
+                or current["source"] != lead["source"]
+                or current["source_event"] != lead["source_event"]
+                or owner_lead_tombstoned(db, self.account_id, lead["id"])
+            ):
+                raise ProviderError("lead-record-changed")
             if kind == "meeting":
                 scope = _availability_scope(self.account_id, self.workflow_id, revision, epoch, lead["id"])
                 if not _availability_matches(
@@ -969,10 +1009,20 @@ class LeadWorkflow:
             if candidate > rank:
                 rank, stage = candidate, row["kind"] + ("_verified" if verified else "_proposed")
         with self.store.db() as db:
-            db.execute(
-                "UPDATE lead_records SET qualification=?,stage=?,updated=? WHERE id=?",
-                (encode(qualification), stage, self.store.clock(), lead_id),
+            changed = db.execute(
+                "UPDATE lead_records SET qualification=?,stage=?,updated=? WHERE id=? AND account_id=? AND workflow_id=? AND digest=?",
+                (
+                    encode(qualification),
+                    stage,
+                    self.store.clock(),
+                    lead_id,
+                    self.account_id,
+                    self.workflow_id,
+                    lead["digest"],
+                ),
             )
+            if changed.rowcount != 1:
+                raise ProviderError("lead-record-changed")
         result = self.get(lead_id)
         result["actions"] = actions
         return result

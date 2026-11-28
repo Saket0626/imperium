@@ -98,9 +98,8 @@ Contact fields appear only in the explicit local entry/review and existing
 owner lead record. No raw contact appears in conversational history, durable
 Activity details, model input, task arguments, browser storage or routine
 logs. Qualification is a local rules result, not a provider verification or
-external send. This slice does not configure workflows or provide new
-editing/deletion controls for saved owner records; that lifecycle remains a
-separate product gap.
+external send. New intake does not configure workflows. New records explicitly
+mark their verified owner provenance with `channel: studio`.
 
 The actual disposable browser run passed first try:
 `.vance/studio-lead-intake-browser-20261128/report.json` (3.90s). It recorded
@@ -114,10 +113,81 @@ closed from 16 active processes to zero (root exit code 0). Five focused
 source tests passed, including exact row/Activity readback and no sync; the
 51-test lead/management/queue source regression passed during integration,
 and deterministic V8 intake and existing queue DOM/wire checks passed.
+The refreshed pre-existing queue browser fixture also passed after adding
+intake controls (`.vance/studio-lead-queue-current-20261128/report.json`,
+2.36s): masked journal, saved revision refresh, private late-frame rejection,
+normal rejoin/end, offline hidden and mobile overflow checks; the existing
+action was unchanged and no provider/model call or spend occurred. The exact
+owned Windows Chrome job closed from 11 active processes to zero, root exit 0.
 
     $env:PYTHONPATH='prototype;prototype/tests;ops'
     .\.venv\Scripts\python.exe -m unittest test_pilot_studio_lead_intake test_pilot_leads test_pilot_management test_pilot_studio_lead_queue -q
     .\.venv\Scripts\python.exe ops/test_voice_studio_lead_intake.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output .vance/<new-lead-intake-browser-run>
+
+## Correct or remove an eligible local lead
+
+In the same explicit masked journal, **Manage local lead** is available only
+for a valid Studio-format owner record with no linked action history. This
+includes the exact reviewed owner-local source event and current record/audit;
+earlier Studio-format records with the original local-owner Evidence format
+are eligible only when the exact original audit also matches (an independently
+proven creation channel is not claimed for these legacy rows). Imported or
+arbitrary CLI-format leads are not exposed. Any historical action link, even
+failed or cancelled, makes this control unavailable. Surviving matching broker
+tasks or action audit history also block it, including incomplete links.
+
+Selecting the masked row first opens its exact private current values, never a
+contact inferred from a name or a model. Editing name/email/need and choosing
+**Review correction** displays the old and normalized replacement fields before
+**Save correction**. Existing record ID, source event and initial provenance
+are preserved; the current fields, digest, qualification under the saved
+rules and explicit correction evidence are updated. Alternatively **Review
+removal** displays the exact currently saved fields and a separate **Remove
+local lead** confirmation. Cancel, preview or opening a row alone never
+changes it. Owner privacy correction/removal can be performed while the valid
+workflow is disabled or expired; no workflow is enabled by these controls.
+
+The host resolves only a unique compatible row in the current bounded masked
+queue; ambiguous masks/timestamps fail closed. The single-use review is bound
+to the exact session, account epoch, scope, turn, workflow revision and config
+fingerprint, lead identity, full prior row fingerprint, operation and literal
+replacement data. Both review stages and confirmation expire or retire on
+scope/turn/mute/end/visibility changes. The `BEGIN IMMEDIATE` confirmation
+checks current authorization, exact row/config and absence of any action
+history before mutation; no external work, sync or model is invoked. A fresh
+read verifies the exact committed local result and generic audit before success.
+Old CLI proposals and synchronizations recheck the saved lead digest, preventing
+an old recipient payload or stale qualification from racing a correction.
+
+Removal deletes the active local lead row with SQLite secure deletion enabled
+and retains a non-content tombstone keyed to the exact lead identity, so an
+old event cannot reintroduce the row through CLI intake. Generic intake and
+lifecycle audits remain; neither stores the contact values. No provider state,
+action evidence or linked record is deleted or retracted. The result is **active
+local journal removal**, not forensic erasure or deletion of independently held
+backups/external information. Editing or deleting linked leads remains outside
+this slice; such records require separate lifecycle and evidence-retention
+design. Unconfirmed outcomes are inspected, not automatically retried.
+
+Actual disposable Chromium first-run acceptance:
+`.vance/studio-lead-lifecycle-browser-20261128/report.json` (5.43s). Five stages
+verified exact literal old/new preview and cancel, one normalized correction
+and rejected duplicate confirm, configuration drift/private turn/end review
+retirement, explicit disabled-workflow removal and masked refresh, and final
+unchanged linked cancelled task/legacy row with old-event replay refusal. One
+synthetic corrected/removed row only, no raw contact in the final live SQL
+dump, no additional action/task/grant, no model/provider calls or spend. Both
+desktop and 390px correction screenshots plus the distinct removal review were
+visually inspected; no horizontal overflow. The owned Windows Chrome job
+closed from 11 active processes to zero (root exit code 0).
+58 combined source tests passed (10.35s), including exact stale CLI proposal
+and sync, tombstoned event replay, config drift, incomplete historical link,
+legacy evidence and zero-provider checks. Deterministic V8 lifecycle/intake/
+queue DOM and wire regressions passed; historical reports are unchanged.
+
+    $env:PYTHONPATH='prototype;prototype/tests;ops'
+    .\.venv\Scripts\python.exe -m unittest test_pilot_studio_lead_lifecycle test_pilot_studio_lead_intake test_pilot_studio_lead_queue test_pilot_leads test_pilot_management -q
+    .\.venv\Scripts\python.exe ops/test_voice_studio_lead_lifecycle.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output .vance/<new-lead-lifecycle-browser-run>
 
 ## Verification
 

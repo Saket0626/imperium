@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Exact local lead correction/removal
+
+- Normal authenticated Activity offers **Manage local lead** only for exact
+  owner-entered Studio-format records with original intake audit and no
+  historical linked action, surviving broker task or proposal audit. Exact
+  literal current/replacement fields and distinct removal review; one-use
+  confirmation, session/current scope/generation/epoch, exact row/config
+  fingerprint and revision checked in `BEGIN IMMEDIATE`. Existing disabled/
+  expired workflow stays disabled; correction recalculates saved qualification.
+  Removal adds non-content ID tombstone and refuses exact intake replay;
+  stale CLI proposal/sync must match current row digest. No outbound work,
+  retraction, model, provider or backup/forensic deletion claim.
+- 58 combined source tests in10.35s, new lifecycle/intake/queue V8. Actual
+  authenticated disposable Chromium first run5.427s all five stages; exact
+  literal before/after and separate removal review, one synthetic correction,
+  duplicate/config drift/private/end fences, one removal while workflow disabled,
+  linked cancelled history/legacy unchanged, replay denied, no new action or
+  spend; 390px no overflow, desktop/mobile actual visual verification, job
+  total20 active11→0/root exit0. Private report
+  `.vance/studio-lead-lifecycle-browser-20261128/report.json`.
+  [Evidence](docs/studio-lead-queue.md).
+
 ## Exact Forms, lead intake and offline reference package
 
 - Verified remote implementation `60a7445091f573ce138a4b1f3f55b47fea5e3a25`.

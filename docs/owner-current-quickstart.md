@@ -71,6 +71,11 @@ For an existing enabled owner-intake lead workflow, **Add owner lead → Review
 owner lead → Save local lead** explicitly saves the reviewed fields in the
 local lead journal and evaluates the saved workflow rules. It does not send
 anything, create an outreach draft or resolve a recipient.
+Eligible owner-entered records that have never had linked work expose
+**Manage local lead**. Review current and replacement fields before saving a
+correction, or explicitly review removal from the active local journal.
+Records with historical action links are deliberately not editable here;
+removal never retracts anything sent or erases independent backups.
 
 Google Classroom, Microsoft OneNote, Trello, GitLab and Google Forms are restricted, local-only
 connectors demonstrated with fixtures, not live account connections. Their
