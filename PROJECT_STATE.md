@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Exact public forecast checkpoint package
+
+- `bc2aa35ef2b8a91d7afc70934ba2657b603fc187` archive-only wheel
+  2,406,557 bytes SHA-256
+  `d0220b2c6dc254889653f26845f22055e7fb573083da888dc7b066348f8a906e`;
+  all315 runtime path bytes matched, exact wheel import,92 focused archived
+  fixture tests48.382s (wall50.156s), public forecast, recent activity,
+  reminder, local voice/offline and audit. No dependency retrieval or
+  spend, no real NWS/provider/listener. `.vance/archive-nws-public-20261128/report.json`.
+
 ## Explicit credential-free public forecast
 
 - Separate normal authenticated Studio public NWS forecast, not account or

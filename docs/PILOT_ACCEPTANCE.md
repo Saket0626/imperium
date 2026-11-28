@@ -2,13 +2,18 @@
 
 ## Active acceptance gates
 
+Exact current `bc2aa35` archive wheel matched all315 runtime paths and
+92 focused archived tests, with new public lookup and unchanged local
+voice/privacy boundaries. Previous full `b3b5483` integrated suite remains
+the broader evidence; no live availability or human acceptance inferred.
+
 [Public NWS forecast](nws-public-forecast.md) offers an owner-reviewed,
 credential-free public read separate from connected services. Actual Chrome
 five stages verified no initial/preview request, exact two disposable GETs
 on confirm, generic audit only and privacy/expiry/retirement. No live NWS
 response, account, carrier or operational forecast validation.
 
-Current full exact runtime `b3b5483` archive-only wheel all311 runtime bytes
+Previous full integrated runtime `b3b5483` archive-only wheel all311 runtime bytes
 matched, 337 archived fixture tests across 37 modules passed. Prior live and
 human gates remain unchanged.
 
