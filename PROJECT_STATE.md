@@ -1,5 +1,28 @@
 # VANCE project state
 
+## GitLab exact temporary member project and ordinary issues
+
+- Twenty-second implemented family (fixture only), independently disclosed
+  broad provider `read_api` narrowed by exact case-sensitive full project
+  path and protected GID, current positive Reporter+ membership and active
+  human; token info exact member/app/scope/finite ≤2h before/after. Four/five
+  fixed HTTP reads (GraphQL query POST only, never mutations), bounded first
+  page ordinary nonconfidential issue metadata, no bodies/comments/links/
+  code/repository/clone/cursor. Separate synthetic public PKCE and exact
+  three reviewed steps, token-info proof despite omitted response scope,
+  synthetic refresh discarded, hard-disabled live setup; actual separate
+  registration/consent/EULA/privacy and schema unverified.14 provider/grant
+  +13 setup tests; 38 combined host/config/launcher/directory16.655s pass.
+- Shared transient-only audit and exact separate closed literal projection;
+  30 exact owner operations/15 chooser families and22 surfaces, six live
+  setup dependencies. Actual Chrome6 stages14 checked synthetic reads
+  (6 GET token info,8 GraphQL read POST) after explicit review, zero model/
+  spend, no provider literal in SQL/browser persistence/history/Activity,
+  private end/rejoin, revoke removes active view and Tasks peer intact;
+  desktop/mobile inspected, strict Chrome11→0. First run accepted.
+  `.vance/studio-gitlab-transient-browser-20261128/report.json`.
+  [Provider record](docs/gitlab-portable-read.md). Not real account access.
+
 ## Exact packaged Trello, pending controls and rejected offline study
 
 - Exact archive `3e0e862b1a2856b03fe88d4b9764fda11d0e209e`, offline wheel

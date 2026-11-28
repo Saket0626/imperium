@@ -2,6 +2,11 @@
 
 ## Active acceptance gates
 
+[GitLab](gitlab-portable-read.md) is fixture-verified exact active member
+project and bounded ordinary nonconfidential issue metadata, fixed query
+POSTs and token-info proof. Strict temporary review and generic audit;
+live app/consent/retention/schema unverified and setup unavailable.
+
 [Trello](trello-portable-read.md) provides fixture-verified independently
 admitted exact non-enterprise board and regular card metadata through the
 transient-only host, real disposable HTTP and browser, no provider result in

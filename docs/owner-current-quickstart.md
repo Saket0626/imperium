@@ -61,7 +61,7 @@ daily briefing. **Review stop → Stop future briefings** disables an exact
 saved schedule and cancels pending not-yet-issuing work only; anything already
 issuing or accepted is not retracted. **Keep schedule** changes nothing.
 
-Google Classroom, Microsoft OneNote and Trello are separate restricted, local-only
+Google Classroom, Microsoft OneNote, Trello and GitLab are separate restricted, local-only
 connectors demonstrated with fixtures, not live account connections. Their
 temporary result panels cannot be reopened from Activity; closing them or
 changing session context discards the returned material. Live setup is

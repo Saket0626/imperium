@@ -452,6 +452,27 @@ TRELLO = ReadProvider(
     ("subject", "workspace_id"),
     metadata_retention="transient-only",
 )
+GITLAB = ReadProvider(
+    "gitlab-read",
+    "gitlab",
+    "gitlab",
+    "gitlab",
+    "gitlab_provider",
+    "GitLabReadConnector",
+    "gitlab_connection",
+    "GitLabConnectionStore",
+    frozenset({"gitlab.project.get", "gitlab.issues.list"}),
+    (("gitlab", "GitLab"),),
+    "Connected GitLab account",
+    ("gitlab account",),
+    "gitlab",
+    "gitlab_subject",
+    ("gitlab", "gitlab-read"),
+    ("gitlab:%", "gitlab-read:%"),
+    "gitlab_plan",
+    ("subject", "client_id"),
+    metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -473,6 +494,7 @@ READ_PROVIDERS = (
     CLASSROOM,
     ONENOTE,
     TRELLO,
+    GITLAB,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

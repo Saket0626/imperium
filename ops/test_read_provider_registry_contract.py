@@ -46,6 +46,7 @@ CATALOG_FLAGS = {
     "google-classroom-read": "classroom",
     "microsoft-onenote-read": "onenote",
     "trello-read": "trello",
+    "gitlab-read": "gitlab",
 }
 
 

@@ -54,6 +54,7 @@ _CARDS = {
     "google-classroom-read": ("school", "Google Classroom", "Exact student course and transient coursework metadata", "CL"),
     "microsoft-onenote-read": ("work", "Microsoft OneNote", "Exact notebook, section and temporary page metadata", "ON"),
     "trello-read": ("work", "Trello", "Exact board and card temporary metadata", "TR"),
+    "gitlab-read": ("developer", "GitLab", "Exact member project and temporary issue metadata", "GL"),
 }
 _SETUP_GUIDES = {
     "notion-read": "notion",
@@ -72,12 +73,14 @@ _SETUP_GUIDES = {
     "google-classroom-read": "google-classroom",
     "microsoft-onenote-read": "microsoft-onenote",
     "trello-read": "trello",
+    "gitlab-read": "gitlab",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 _SETUP_DEPENDENCIES = {
     "google-classroom-read": "provider-policy-and-admission",
     "microsoft-onenote-read": "provider-policy-and-admission",
     "trello-read": "provider-policy-and-admission",
+    "gitlab-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",
     "slack-read": "private-https-redirect",
 }

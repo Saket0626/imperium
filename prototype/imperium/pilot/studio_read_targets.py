@@ -23,6 +23,7 @@ from .read_providers import (
     CLASSROOM,
     ONENOTE,
     TRELLO,
+    GITLAB,
 )
 from .studio_connections import _current
 
@@ -43,6 +44,7 @@ SUPPORTED = frozenset(
         CLASSROOM.namespace,
         ONENOTE.namespace,
         TRELLO.namespace,
+        GITLAB.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -413,6 +415,23 @@ def _choices(namespace, grant):
                     )
                     for binding in grant.cards
                 ),
+            ),
+        )
+    if namespace == GITLAB.namespace:
+        from .gitlab_provider import PROJECT_GET, ISSUES_LIST
+
+        return (
+            GITLAB,
+            "Project",
+            tuple(
+                (
+                    binding.full_path,
+                    (
+                        (PROJECT_GET, "Prepare project metadata", f'Read GitLab project metadata for project path "{binding.full_path}"'),
+                        (ISSUES_LIST, "Prepare 10-issue metadata", f'Read GitLab issues from project path "{binding.full_path}" limit 10'),
+                    ),
+                )
+                for binding in grant.projects
             ),
         )
     raise ValueError("unsupported-local-targets")

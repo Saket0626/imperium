@@ -31,6 +31,7 @@ REFS = {
     "google_classroom": "VANCE_GOOGLE_CLASSROOM_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "microsoft_onenote": "VANCE_MICROSOFT_ONENOTE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "trello": "VANCE_TRELLO_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "gitlab": "VANCE_GITLAB_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google": "VANCE_GOOGLE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "canvas": "VANCE_CANVAS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_workspace": "VANCE_WORKSPACE_STUDIO_FIXTURE_ENCRYPTION_KEY",
@@ -72,6 +73,8 @@ EXTRAS = {
     "VANCE_MICROSOFT_ONENOTE_CLIENT_SECRET": "synthetic-onenote-client-secret",
     "VANCE_TRELLO_ACCESS_TOKEN": "synthetic-trello-token",
     "VANCE_TRELLO_CLIENT_SECRET": "synthetic-trello-client-secret",
+    "VANCE_GITLAB_ACCESS_TOKEN": "synthetic-gitlab-token",
+    "VANCE_GITLAB_CLIENT_SECRET": "synthetic-gitlab-client-secret",
     "VANCE_NOTION_ACCESS_TOKEN": "synthetic-notion-access-token",
     "VANCE_TWILIO_AUTH_TOKEN": "synthetic-carrier-token",
     "VANCE_LOCAL_MODEL_KEY": "synthetic-model-key",
@@ -98,7 +101,7 @@ OS_ENV = (
 )
 PROTECT = r"""
 $ErrorActionPreference='Stop'
-foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CLASSROOM_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_ONENOTE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_TRELLO_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
+foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CLASSROOM_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_ONENOTE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_TRELLO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GITLAB_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
   $value=[Environment]::GetEnvironmentVariable($name,'Process')
   if(-not $value){continue}
   $raw=[Text.Encoding]::UTF8.GetBytes($value)
@@ -162,7 +165,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         config = {"version": 1, "state_directory": "state"}
         for provider in providers:
             config[provider] = {"enabled": True, "encryption_key_env": REFS[provider]}
-            if provider in {"google_classroom", "microsoft_onenote", "trello"}:
+            if provider in {"google_classroom", "microsoft_onenote", "trello", "gitlab"}:
                 config[provider]["metadata_retention"] = "transient-only"
         if extra:
             config.update(extra)
@@ -213,7 +216,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def recorded(self):
         return json.loads(self.result.read_text(encoding="utf-8"))
 
-    def test_existing_dpapi_seventeen_and_other_provider_process_keys_preserved_no_oauth(self):
+    def test_existing_dpapi_eighteen_and_other_provider_process_keys_preserved_no_oauth(self):
         self.write_config(*REFS)
         self.save_keys(
             "notion",
@@ -233,6 +236,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
             "google_classroom",
             "microsoft_onenote",
             "trello",
+            "gitlab",
         )
         others = {
             REFS[name]: KEYS[REFS[name]]
@@ -256,6 +260,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
                 "google_classroom",
                 "microsoft_onenote",
                 "trello",
+                "gitlab",
             }
         }
         result = self.launch("-WarmModel", "-Device", "vulkan", "-OpenBrowser", process_keys=others)
@@ -533,6 +538,28 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def test_trello_missing_transient_policy_refuses_before_key_or_worker(self):
         self.write_config("trello", extra={"trello": {"enabled": True, "encryption_key_env": REFS["trello"]}})
         self.save_keys("trello")
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.result.exists())
+
+    def test_gitlab_only_protected_key_not_setup_client_or_token(self):
+        self.write_config("gitlab")
+        missing = self.launch()
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("existing-protected-gitlab-key-unavailable", missing.stderr)
+        self.assertFalse(self.result.exists())
+        self.save_keys("gitlab")
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["gitlab"]])
+        (self.secrets / (REFS["gitlab"].lower() + ".dpapi")).write_bytes(b"fixture-not-dpapi")
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["gitlab"]])
+
+    def test_gitlab_missing_transient_policy_refuses_before_key_or_worker(self):
+        self.write_config("gitlab", extra={"gitlab": {"enabled": True, "encryption_key_env": REFS["gitlab"]}})
+        self.save_keys("gitlab")
         result = self.launch()
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.result.exists())

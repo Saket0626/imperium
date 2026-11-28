@@ -543,6 +543,8 @@ def default_catalog(
     include_onenote=False,
     trello_enabled=False,
     include_trello=False,
+    gitlab_enabled=False,
+    include_gitlab=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1701,6 +1703,35 @@ def default_catalog(
                     name, app, TRELLO_CAPABILITIES[name],
                     ReceiptContract(fields, "Verify exact admitted non-enterprise workspace board and regular card/list metadata in memory; local transient display only, generic audit, no content or writes.", True),
                     aliases, implementation="pilot" if trello_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
+            ),
+        )
+    if gitlab_enabled is True or include_gitlab is True:
+        from .gitlab_provider import CAPABILITIES as GITLAB_CAPABILITIES, PROJECT_GET, ISSUES_LIST
+
+        app = AppContract("gitlab", "gitlab", "GitLab", ("gitlab",))
+        apps = (*apps, app)
+        common = (
+            "account_id", "gitlab_subject", "client_id", "project_id", "project_path", "project",
+            "project_before_response", "project_after_response", "issues_retrieved", "token_before",
+            "token_after", "grant_namespace", "connection_revision", "admission_epoch", "account_epoch",
+            "task_epoch", "source", "untrusted_content", "metadata_retention", "membership_verified",
+            "minimum_access_level", "body_retrieved", "comments_retrieved", "links_retrieved",
+            "repository_retrieved", "confidential_retrieved", "recipient_authorized", "auto_import",
+        )
+        contracts = (
+            (PROJECT_GET, ("project metadata",), common),
+            (ISSUES_LIST, ("issues from", "issue metadata"),
+             (*common, "issues", "issue_count", "coverage", "complete", "partial_reason", "max_results", "issues_response")),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name, app, GITLAB_CAPABILITIES[name],
+                    ReceiptContract(fields, "Verify exact current active regular member, independently admitted project and ordinary nonconfidential issue metadata in memory; local transient display, generic audit, no body/repository or writes.", True),
+                    aliases, implementation="pilot" if gitlab_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),

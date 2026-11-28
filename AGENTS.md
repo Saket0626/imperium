@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- GitLab.com exact independently admitted case-sensitive full path and
+  stable Project GID, positive Reporter+ current membership, active human,
+  separate scoped finite `read_api` app/user token-info proof before/after.
+  Fixed GraphQL queries only, no arbitrary query, body, repository or write;
+  bounded nonconfidential issue page never complete inventory. Transient only,
+  generic audit, exact private fixture PKCE and hard-disabled live setup.
+
 - Connection directory setup dependencies are closed host metadata independent
   of saved authorization and untested reachability. Blocked surfaces are not
   advertised as runnable; distinguish Not configured, Not connected, Saved

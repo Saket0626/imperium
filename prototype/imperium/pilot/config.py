@@ -30,6 +30,7 @@ from .read_providers import (
     CLASSROOM,
     ONENOTE,
     TRELLO,
+    GITLAB,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -408,6 +409,10 @@ def configured_trello_capabilities(config):
     return configured_read_capabilities(config, TRELLO)
 
 
+def configured_gitlab_capabilities(config):
+    return configured_read_capabilities(config, GITLAB)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -526,6 +531,10 @@ def build_onenote_services(config, store):
 
 def build_trello_services(config, store):
     return build_read_services(config, store, TRELLO)
+
+
+def build_gitlab_services(config, store):
+    return build_read_services(config, store, GITLAB)
 
 
 def build(config, *, with_reasoning=True, rbm_role=None):

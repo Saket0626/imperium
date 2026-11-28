@@ -14,7 +14,14 @@ from test_voice_studio_workflow import browser
 import test_pilot_trello_transient_workflow as workflow
 
 
-BLOCKED = {"google-classroom-read", "microsoft-onenote-read", "trello-read", "discord-read", "slack-read"}
+BLOCKED = {
+    "google-classroom-read",
+    "microsoft-onenote-read",
+    "trello-read",
+    "gitlab-read",
+    "discord-read",
+    "slack-read",
+}
 
 
 def run(chrome, output):
@@ -147,7 +154,7 @@ def run(chrome, output):
                 search("")
                 assert len(visible()) == total
                 mark(
-                    "saved-authorization-separate-from-five-live-setup-dependencies",
+                    "saved-authorization-separate-from-closed-live-setup-dependencies",
                     directory_surfaces=total,
                     blocked=len(BLOCKED),
                     no_live_reachability_claim=True,
