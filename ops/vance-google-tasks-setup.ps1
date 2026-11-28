@@ -50,7 +50,7 @@ try {
     $vanceRepoPrefix = $vanceRepo.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
     if ($vanceClient.StartsWith($vanceRepoPrefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Keep desktop client outside checkout' }
     Assert-VanceNotReparse (Get-Item -LiteralPath $vanceClient -Force)
-    foreach ($vancePeer in @('google','google_workspace','google_sheets','google_contacts')) {
+    foreach ($vancePeer in @('google','google_workspace','google_sheets','google_contacts','google_slides')) {
         $vancePeerProfile = $vanceConfig[$vancePeer]
         if ($vancePeerProfile -is [Collections.IDictionary] -and $vancePeerProfile['client_secrets_file']) {
             $vancePeerClient = [IO.Path]::GetFullPath([string]$vancePeerProfile['client_secrets_file'],[IO.Path]::GetDirectoryName($vanceConfigPath))

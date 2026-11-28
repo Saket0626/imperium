@@ -64,6 +64,8 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "discord.messages.list",
         "dropbox.metadata.get",
         "dropbox.folder.list",
+        "slides.presentation.get",
+        "slides.page.read",
     }
 )
 
@@ -188,6 +190,9 @@ class Pilot:
         dropbox_manager=None,
         dropbox_connector=None,
         dropbox_capabilities=None,
+        google_slides_manager=None,
+        google_slides_connector=None,
+        google_slides_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -226,6 +231,8 @@ class Pilot:
         self.discord_capabilities = dict(discord_capabilities or {})
         self.dropbox_manager, self.dropbox_connector = dropbox_manager, dropbox_connector
         self.dropbox_capabilities = dict(dropbox_capabilities or {})
+        self.google_slides_manager, self.google_slides_connector = google_slides_manager, google_slides_connector
+        self.google_slides_capabilities = dict(google_slides_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -458,6 +465,7 @@ class Pilot:
             outlook_mail_enabled=bool(self.outlook_mail_capabilities),
             discord_enabled=bool(self.discord_capabilities),
             dropbox_enabled=bool(self.dropbox_capabilities),
+            slides_enabled=bool(self.google_slides_capabilities),
         ).select(route_text, scope)
         apps = {app for spec in enabled for app, _ in spec.apps}
         labels = {label for spec in enabled for _, label in spec.apps}

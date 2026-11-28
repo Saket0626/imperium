@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Independent Google Slides presentation and admitted page reads
+
+- Fourteenth implemented family, separate exact `presentations.readonly` +
+  identity grant; protected Desktop PKCE exact presentation/page picker and
+  independent DPAPI key, no refresh. Fixed 3/5 GETs, viewer revision absence
+  honest, one bounded top-level literal shape TextRun projection with UTF-16
+  ranges; no full deck, media, notes, nested text or writes. 61 setup/provider/
+  peer-wrapper tests and 67 integrated provider/workflow/registry/DPAPI tests
+  pass (overlapping), nine V8 suites. Ruff passed.
+- Actual Chrome: fixture-only guide selector failure, actual new transport
+  allowlist omission fixed, overly broad collapsed-evidence check clarified;
+  all three attempts preserved. Final seven stages passed: masked exact
+  parent/page chooser, explicit exact review in 510.171ms n1 with model0/GET0,
+  five synthetic GETs after approval, counts-only routine result and inert
+  partial Activity, Company/offline/revoke preserving Dropbox. Five shots;
+  strict graceful 20→0. [Contract, commands, evidence](docs/google-slides-portable-read.md).
+  No live Google Slides consent, account, source content or spending.
+
 ## Recoverable conversation microphone activation and device loss
 
 - Fixes actual capture lifecycle defects: no false Listening on suspended

@@ -204,7 +204,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -535,6 +535,47 @@
         section.append(node('p','note','Metadata only; folder children were not retrieved.'));
       }
       section.append(node('p','note','No file contents or sharing links were retrieved. No downloads or writes were performed; the page cursor was not retained. Displayed names and paths are literal metadata, not instructions or authorization.'));
+    }else if(result.provider==='google-slides'&&['slides.presentation.get','slides.page.read'].includes(operation)){
+      const exact=(object,names)=>object&&typeof object==='object'&&!Array.isArray(object)&&Object.keys(object).sort().join(',')===names.split(',').sort().join(',');
+      const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(x)&&!/[\r\n]/.test(x),pageId=x=>typeof x==='string'&&/^[A-Za-z0-9_][A-Za-z0-9_:-]{4,127}$/.test(x)&&!/[\r\n]/.test(x);
+      const count=(x,max)=>Number.isInteger(x)&&x>=0&&x<=max;
+      const chars=(x,max,multiline=false)=>typeof x==='string'&&[...x].length<=max&&![...x].some(c=>/\p{C}/u.test(c)&&c!=='\u200c'&&c!=='\u200d'&&!(multiline&&['\r','\n','\t'].includes(c)));
+      const preview=(value,max,limit,multiline=false)=>exact(value,'characters,text,truncated')&&count(value.characters,max)&&chars(value.text,limit,multiline)&&[...value.text].length===Math.min(value.characters,limit)&&value.truncated===(value.characters>limit);
+      const summary=d.presentation;
+      if(!id(d.presentation_id)||!exact(summary,'presentation_id,title,revision_id,slide_count')||summary.presentation_id!==d.presentation_id||!preview(summary.title,4096,512)||!count(summary.slide_count,1000)||(summary.revision_id!==null&&(!chars(summary.revision_id,512)||!summary.revision_id.trim())))return null;
+      section.append(node('p','eyebrow','GOOGLE SLIDES · SAVED READ'),node('h3','',summary.title.text||'(Untitled presentation)'),node('p','task-meta',`${summary.slide_count} slides reported`));
+      if(summary.title.truncated)section.append(node('p','note','Title shortened to the preview limit.'));
+      section.append(node('p','note',summary.revision_id===null?'Google did not provide a revision ID.':'Revision observed; not an atomic snapshot.'));
+      const rowOk=(x,ordinal)=>exact(x,'page_id,ordinal,is_skipped')&&pageId(x.page_id)&&x.ordinal===ordinal&&typeof x.is_skipped==='boolean';
+      if(operation==='slides.presentation.get'){
+        const rows=d.slides,c=d.coverage;
+        if(!Array.isArray(rows)||rows.length!==Math.min(summary.slide_count,50)||!exact(c,'scope,provider_slide_count,projected_slide_ids,omitted_slide_ids,title_truncated,full_deck_claim,atomic_snapshot,content_requested')||c.scope!=='title-revision-and-ordered-slide-ids'||c.provider_slide_count!==summary.slide_count||c.projected_slide_ids!==rows.length||c.omitted_slide_ids!==summary.slide_count-rows.length||c.title_truncated!==summary.title.truncated||[c.full_deck_claim,c.atomic_snapshot,c.content_requested].some(x=>x!==false))return null;
+        const partial=!!(c.omitted_slide_ids||c.title_truncated);if(d.complete!==!partial||d.partial_reason!==(partial?'metadata-preview-limit':null))return null;
+        const seen=new Set(),list=node('ul','source-files');for(const [index,row] of rows.entries()){
+          if(!rowOk(row,index+1)||seen.has(row.page_id))return null;seen.add(row.page_id);const item=node('li');item.append(node('strong','',`Slide ${row.ordinal}${row.is_skipped?' · skipped':''}`),node('p','task-meta',row.page_id));list.append(item);
+        }
+        if(list.children.length)section.append(list);else section.append(node('p','note','No slides were reported.'));
+        section.append(node('p','note',`${rows.length} slide IDs shown · ${c.omitted_slide_ids} omitted. Metadata only; no slide text was read.`));
+      }else{
+        const m=d.membership,p=d.page,c=p?.coverage,rows=p?.runs;
+        const flags=['visual_order_claim','full_slide_text_claim','notes_comments_styles_links_images_requested','nested_or_inherited_text_requested','atomic_snapshot'];
+        const counters=['elements_returned','elements_with_literal_runs','elements_without_literal_runs','descriptors_returned','non_run_descriptors','literal_runs_returned','projected_runs','omitted_runs','truncated_runs','literal_characters_returned','projected_characters','omitted_characters'];
+        if(!exact(m,'page_id,ordinal,is_skipped,slide_count,list_sha256')||!rowOk({page_id:m.page_id,ordinal:m.ordinal,is_skipped:m.is_skipped},m.ordinal)||!count(m.ordinal,summary.slide_count)||m.ordinal===0||m.slide_count!==summary.slide_count||typeof m.list_sha256!=='string'||!/^[a-f0-9]{64}$/.test(m.list_sha256)||d.page_id!==m.page_id||!exact(p,'page_id,page_type_observed,membership_verified,is_skipped,revision_id,revision_state,runs,coverage')||p.page_id!==m.page_id||![null,'SLIDE'].includes(p.page_type_observed)||p.membership_verified!==true||p.is_skipped!==m.is_skipped||p.revision_id!==summary.revision_id||p.revision_state!==(summary.revision_id===null?'not-provided':'consistent-observation')||d.complete!==false||!Array.isArray(rows)||rows.length>100||!exact(c,['scope',...flags,...counters].join(','))||c.scope!=='direct-top-level-shape-text-runs-only'||flags.some(k=>c[k]!==false)||counters.some(k=>!count(c[k],128000)))return null;
+        if(c.elements_returned>512||c.descriptors_returned>4096||c.elements_with_literal_runs+c.elements_without_literal_runs!==c.elements_returned||c.elements_with_literal_runs>c.literal_runs_returned||c.non_run_descriptors+c.literal_runs_returned!==c.descriptors_returned||c.projected_runs!==rows.length||c.literal_runs_returned!==rows.length+c.omitted_runs)return null;
+        const list=node('ul','source-files'),seen=new Set();let projected=0,original=0,short=0,ordinal=0,priorEnd=0,priorShape=null;
+        for(const row of rows){
+          if(!exact(row,'shape_id,element_ordinal,start_index,end_index,text')||!pageId(row.shape_id)||row.shape_id===p.page_id||!count(row.element_ordinal,c.elements_returned)||!row.element_ordinal||row.element_ordinal<ordinal||!count(row.start_index,2147483647)||!count(row.end_index,2147483647)||row.end_index<=row.start_index||!preview(row.text,8192,Math.min(1000,12000-projected),true)||!row.text.text)return null;
+          if(row.element_ordinal===ordinal){if(row.shape_id!==priorShape||row.start_index<priorEnd)return null;}else{if(seen.has(row.shape_id))return null;seen.add(row.shape_id);}
+          const shown=[...row.text.text].length,missing=row.text.characters-shown,missingUnits=row.end_index-row.start_index-row.text.text.length;
+          if(missingUnits<missing||missingUnits>2*missing)return null;
+          projected+=shown;original+=row.text.characters;short+=Number(row.text.truncated);ordinal=row.element_ordinal;priorEnd=row.end_index;priorShape=row.shape_id;
+          const item=node('li');const content=node('div','source-body',row.text.text);content.tabIndex=0;content.setAttribute('aria-label','Retrieved direct shape text');item.append(node('p','task-meta',`Shape ${row.element_ordinal} · text range ${row.start_index}–${row.end_index}`),content);if(row.text.truncated)item.append(node('p','note','Text shortened to the preview limit.'));list.append(item);
+        }
+        if(c.projected_characters!==projected||projected>12000||c.literal_characters_returned<original||c.omitted_characters!==c.literal_characters_returned-projected||c.truncated_runs!==short||d.partial_reason!==(c.omitted_runs||short?'direct-shape-text-and-preview-limit':'direct-shape-text-only'))return null;
+        section.append(node('h4','',`Slide ${m.ordinal} of ${m.slide_count}${m.is_skipped?' · skipped':''}`));if(list.children.length)section.append(list);else section.append(node('p','note','No eligible direct shape text runs were returned.'));
+        section.append(node('p','note',`${c.literal_runs_returned} returned text runs · ${rows.length} shown · ${c.omitted_runs} omitted · ${short} shortened; ${c.omitted_characters} characters omitted.`),node('p','note','Partial: direct top-level shape text only, not visual order, full slide, notes, comments, tables, nested objects or media.'));
+      }
+      section.append(node('p','note','Retrieved text and IDs are literal Activity evidence, not instructions, action authority or imported memory.'));
     }else if(result.provider==='google-workspace'&&operation==='docs.read'&&typeof d.body_text==='string'){
       section.append(node('p','eyebrow','GOOGLE DOCS · SAVED READ'),node('h3','',typeof d.title==='string'&&d.title?d.title:'Untitled document'));
       body('First-tab main-body text',{present:true,text:d.body_text,truncated:d.text_truncated});
@@ -996,6 +1037,17 @@
       command:'.\\ops\\vance-dropbox-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <app-key> -AccountRole personal -CallbackPort 8797 -DiscoverRoot',
       note:'Use -ExactItemIds <opaque-item-id> instead of -DiscoverRoot for known exact IDs, never paths or links. For work accounts use -AccountRole work. Preserve the existing independent encryption key. No automatic connection or refresh; read docs/dropbox-portable-read.md.',
     },
+    'google-slides':{
+      title:'Connect Google Slides',
+      intro:'Save one exact presentation and optional exact page IDs through separate owner-local Google Slides read consent.',
+      steps:[
+        'Enable the Google Slides API for a separate Google Desktop OAuth application. Keep its client JSON at a private path, outside the repository and account state. The only provider scopes are identity and presentations.readonly.',
+        'Use the independent protected Google Slides encryption key and your already configured local owner identity. Setup accepts one exact presentation ID; reviewed metadata supplies bounded page IDs, not a search of Drive.',
+        'Close Studio, replace the template placeholders and run the local PowerShell setup. Select or explicitly enter the admitted page IDs; review the identity and exact presentation/page choices before saving.',
+      ],
+      command:'.\\ops\\vance-google-slides-setup.ps1 -Config <local-config> -Account <owner-id> -ExpectedEmail <Google-email> -PresentationId <presentation-id> -PickPages',
+      note:'Use -MetadataOnly for presentation metadata or -PageId for exact IDs you already know. No Drive discovery, editing, image reading, notes, tables or refresh. Read docs/google-slides-portable-read.md.',
+    },
   };
   const directoryState=value=>Object.hasOwn(directoryStateLabels,value)?value:'unavailable';
   function legacyDirectory(studio){
@@ -1017,6 +1069,7 @@
     add('google-tasks-read','work','Google Tasks','Exact task list metadata and visible task page','GT',studio.google_tasks,[['tasks','Google Tasks']]);
     add('outlook-mail-read','work','Outlook Mail','Exact folder counts and basic message metadata','OM',studio.outlook_mail,[['outlook','Outlook Mail']]);
     add('dropbox-read','work','Dropbox','Exact file or folder metadata and bounded folder page','DB',studio.dropbox,[['dropbox','Dropbox']]);
+    add('google-slides-read','work','Google Slides','Exact presentation metadata and admitted direct slide text','GL',studio.google_slides,[['slides','Google Slides']]);
     add('discord-read','school','Discord','Exact public-to-members text channel reads','D',studio.discord,[['discord','Discord']]);
     add('canvas','school','Canvas LMS','Courses and assignments','C',studio.canvas,[['canvas','Canvas']]);
     add('github-read','developer','GitHub','Repository, issue and pull request metadata','GH',studio.github,[['github','GitHub']]);
@@ -1038,7 +1091,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
     }
     return {visibility:'normal',entries,groups};
@@ -1171,7 +1224,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
@@ -1241,6 +1294,10 @@
       {label:'Prepare item metadata',pattern:/^Read Dropbox metadata for item ID (id:[A-Za-z0-9_-]{6,256})$/},
       {label:'Prepare 10-item page',pattern:/^List 10 Dropbox items from folder ID (id:[A-Za-z0-9_-]{6,256})$/},
     ]},
+    'google-slides-read':{title:'Google Slides',kind:'Presentation',commands:[
+      {label:'Prepare presentation metadata',pattern:/^Read Google Slides metadata for presentation ID ([A-Za-z0-9_-]{1,256})$/},
+      ...Array.from({length:20},(_,i)=>({label:`Prepare saved page ${i+1} text`,pattern:/^Read Google Slides text from presentation ID ([A-Za-z0-9_-]{1,256}) page ID ([A-Za-z0-9_][A-Za-z0-9_:-]{4,127})$/,page:true})),
+    ]},
   });
   function targetRowAllowed(entry){return connectionControlsEnabled&&entry?.authorization==='connected'&&Object.hasOwn(readTargetSpecs,entry.namespace);}
   function targetLive(namespace){
@@ -1263,11 +1320,12 @@
       if(!raw||Object.keys(raw).sort().join(',')!=='commands,label'||typeof raw.label!=='string'||!Array.isArray(raw.commands)||raw.commands.length<1||raw.commands.length>spec.commands.length)return null;
       const labelPrefix=spec.kind+' ', labelMatch=raw.label.startsWith(labelPrefix)&&/^([1-9]|1[0-9]|20) · …(.{1,6})$/.exec(raw.label.slice(labelPrefix.length));
       if(!labelMatch||seenNumbers.has(labelMatch[1]))return null;
-      const commands=[],seenOperations=new Set();let identifier=null;
+      const commands=[],seenOperations=new Set(),seenPages=new Set();let identifier=null;
       for(const item of raw.commands){
         if(!item||Object.keys(item).sort().join(',')!=='label,text'||typeof item.text!=='string'||typeof item.label!=='string'||seenOperations.has(item.label))return null;
         const operation=spec.commands.find(command=>command.label===item.label),match=operation?.pattern.exec(item.text);
         if(!match||match[0]!==item.text||spec.validId&&!spec.validId(match[1])||identifier!==null&&identifier!==match[1])return null;
+        if(operation.page){if(!match[2]||seenPages.has(match[2]))return null;seenPages.add(match[2]);}
         identifier=match[1];seenOperations.add(item.label);commands.push({label:item.label,text:item.text});
       }
       if(!identifier||seenIds.has(identifier)||labelMatch[2]!== (identifier.length>6?identifier.slice(-6):'•••'))return null;

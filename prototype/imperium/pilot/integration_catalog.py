@@ -513,6 +513,8 @@ def default_catalog(
     include_discord=False,
     dropbox_enabled=False,
     include_dropbox=False,
+    slides_enabled=False,
+    include_slides=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1152,6 +1154,65 @@ def default_catalog(
                     ),
                     aliases,
                     implementation="pilot" if dropbox_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
+            ),
+        )
+    if slides_enabled is True or include_slides is True:
+        from .google_slides_provider import CAPABILITIES as SLIDES_CAPABILITIES, PRESENTATION_GET, PAGE_READ
+
+        slides_app = AppContract("slides", "google-slides", "Google Slides", ("google slides",))
+        apps = (*apps, slides_app)
+        common = (
+            "presentation_id",
+            "presentation",
+            "presentation_before",
+            "identity_before",
+            "identity_after",
+            "metadata_fields",
+            "comments_mode",
+            "complete",
+            "partial_reason",
+            "account_id",
+            "google_subject",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "untrusted_content",
+            "source",
+        )
+        contracts = (
+            (PRESENTATION_GET, ("metadata", "presentation details"), (*common, "slides", "coverage")),
+            (
+                PAGE_READ,
+                ("slide text", "slides text", "page id", "slide id"),
+                (
+                    *common,
+                    "page",
+                    "page_id",
+                    "membership",
+                    "page_fields",
+                    "page_response",
+                    "presentation_after",
+                ),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    slides_app,
+                    SLIDES_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact admitted presentation and page with Google identity and bounded direct shape text or ordered presentation metadata. Never full deck, notes, media, tables or writes.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if slides_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),

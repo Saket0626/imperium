@@ -8,7 +8,7 @@ ordinary typed literal request and independent action review remain mandatory.
 import sqlite3
 
 from .contracts import ProviderError
-from .read_providers import CONTACTS, SHEETS, TASKS, OUTLOOK_MAIL, DISCORD, DROPBOX
+from .read_providers import CONTACTS, SHEETS, TASKS, OUTLOOK_MAIL, DISCORD, DROPBOX, SLIDES
 from .studio_connections import _current
 
 
@@ -20,6 +20,7 @@ SUPPORTED = frozenset(
         OUTLOOK_MAIL.namespace,
         DISCORD.namespace,
         DROPBOX.namespace,
+        SLIDES.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -170,6 +171,34 @@ def _choices(namespace, grant):
                     ),
                 )
                 for value in grant.items
+            ),
+        )
+    if namespace == SLIDES.namespace:
+        from .google_slides_provider import PRESENTATION_GET, PAGE_READ
+
+        return (
+            SLIDES,
+            "Presentation",
+            tuple(
+                (
+                    binding.presentation_id,
+                    (
+                        (
+                            PRESENTATION_GET,
+                            "Prepare presentation metadata",
+                            f"Read Google Slides metadata for presentation ID {binding.presentation_id}",
+                        ),
+                        *(
+                            (
+                                PAGE_READ,
+                                f"Prepare saved page {number} text",
+                                f"Read Google Slides text from presentation ID {binding.presentation_id} page ID {page}",
+                            )
+                            for number, page in enumerate(binding.page_ids, 1)
+                        ),
+                    ),
+                )
+                for binding in grant.presentations
             ),
         )
     raise ValueError("unsupported-local-targets")

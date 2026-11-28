@@ -278,6 +278,25 @@ DROPBOX = ReadProvider(
     "dropbox_plan",
     ("subject", "root"),
 )
+SLIDES = ReadProvider(
+    "google-slides-read",
+    "google-slides",
+    "google_slides",
+    "google_slides",
+    "google_slides_provider",
+    "GoogleSlidesConnector",
+    "google_slides_connection",
+    "GoogleSlidesConnectionStore",
+    frozenset({"slides.presentation.get", "slides.page.read"}),
+    (("slides", "Google Slides"),),
+    "Connected Google Slides account",
+    ("google slides account",),
+    "slides",
+    "google_subject",
+    ("slides", "google-slides", "google-slides-read"),
+    ("slides:%", "google-slides:%", "google-slides-read:%"),
+    "google_slides_plan",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -291,6 +310,7 @@ READ_PROVIDERS = (
     OUTLOOK_MAIL,
     DISCORD,
     DROPBOX,
+    SLIDES,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Independent Google Slides exact presentation metadata or admitted parent/page
+  pair; separate exact `presentations.readonly` + identity grant and Desktop
+  PKCE profile, masked bounded presentation/page setup and chooser, protected
+  separate key/CAS. Fixed 3/5 GETs; revision absence honest; bounded direct
+  top-level literal TextRuns and UTF-16 ranges only, never full deck, nesting,
+  inherited/visual order, images, notes, comments, links, tables, or writes.
+  Raw provider text inert in authenticated structured evidence, not chat/model.
+
 - Dropbox independent closed user-linked metadata-only grant with exact
   account/team/root namespace and stable item ID+kind admission. Read RPC
   POSTs only for account/metadata/one nonrecursive folder page; no file
@@ -20,7 +28,7 @@
   missing. No fake setup command. Separate DPAPI key; setup token never passed
   to Studio. Saved target chooser supports exact granted Discord channel.
 
-- Eleven exact owner-literal Tasks/Contacts/Sheets/Outlook/Discord/Dropbox read operations
+- Thirteen exact owner-literal Tasks/Contacts/Sheets/Outlook/Discord/Dropbox/Slides read operations
   compile directly only after selected current authenticated owner input,
   exact closed arguments/schema/scope/admission and normal checker. Do not
   infer from model/memory/source or broaden to new ops. Preserve standing SMS

@@ -17,6 +17,11 @@ shortcut to compare; your voice preferences are not changed. See the
 
 - Check the microphone and preview the selected expressive voice in Audio setup. Choose a different stock voice from the workspace preferences. Text input
   remains available if microphone preparation is still underway or unavailable.
+  If audio activation or the microphone fails, retry from the workspace; VANCE
+  only reports listening once capture is actually active.
+- Use Shift+Enter for additional lines on desktop (Enter sends), or Return
+  and the explicit Send control on mobile. Unsent text is preserved when a
+  submission is blocked.
 - Try an ordinary question, correct a detail, ask for a local reminder, or say
   “repeat that” after a fully completed conversational reply. The model drives
   ordinary dialogue; repeats and exact reviewed work retain separate authority.

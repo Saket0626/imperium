@@ -1,4 +1,4 @@
-"""Closed owner-local desktop PKCE consent for Sheets, Contacts or Tasks online reads.
+"""Closed owner-local desktop PKCE consent for Sheets, Contacts, Tasks or Slides online reads.
 
 The default and existing public constants remain Sheets. No caller-supplied
 scope lists, redirect URLs, token endpoints or arbitrary OAuth profiles.
@@ -31,6 +31,7 @@ from .google import TOKEN_URL, _EMAIL, _unique_json_object, _reject_json_constan
 from .google_sheets_provider import SCOPES, _TOKEN
 from .google_contacts_provider import SCOPES as CONTACTS_SCOPES
 from .google_tasks_provider import SCOPES as TASKS_SCOPES
+from .google_slides_provider import SCOPES as SLIDES_SCOPES
 
 
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -74,6 +75,13 @@ _PROFILES = MappingProxyType(
             "/tasks/oauth/callback",
             "/tasks/oauth/complete",
             b"Google Tasks consent returned. Return to VANCE to review the exact task list admission. Nothing has been saved yet.",
+        ),
+        "slides": _Profile(
+            "slides",
+            SLIDES_SCOPES,
+            "/slides/oauth/callback",
+            "/slides/oauth/complete",
+            b"Google Slides consent returned. Return to VANCE to review the exact presentation and page admission. Nothing has been saved yet.",
         ),
     }
 )

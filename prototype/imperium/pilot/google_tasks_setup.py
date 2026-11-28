@@ -657,7 +657,7 @@ def main(argv=None):
         client = Path(profile["client_secrets_file"])
         if not client.is_absolute():
             raise ProviderError("tasks-oauth-client-invalid")
-        for peer in ("google", "google_workspace", "google_sheets", "google_contacts"):
+        for peer in ("google", "google_workspace", "google_sheets", "google_contacts", "google_slides"):
             other = config.get(peer, {}).get("client_secrets_file")
             if other and (args.config.resolve().parent / Path(other)).resolve() == client.resolve():
                 raise ProviderError("tasks-setup-client-not-independent")

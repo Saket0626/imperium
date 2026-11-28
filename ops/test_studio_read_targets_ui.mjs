@@ -17,9 +17,9 @@ class Element{
   setSelectionRange(start,end){this.selection=[start,end];}
   scrollIntoView(){}
 }
-const TASK='google-tasks-read',CONTACT='google-contacts-read',SHEET='google-sheets-read',OUTLOOK='outlook-mail-read',DISCORD='discord-read',DROPBOX='dropbox-read';
-const entries=[TASK,CONTACT,SHEET,OUTLOOK,DISCORD,DROPBOX].map(namespace=>({namespace,authorization:'connected'}));
-const taskId='fixture-task-list-abcdef',contactId='people/cFixtureContact',sheetId='fixtureSheet123456',outlookId='AAMkFixtureOpaqueFolder+/==',discordId='523456789012345678',dropboxId='id:FixtureFolderAb123456';
+const TASK='google-tasks-read',CONTACT='google-contacts-read',SHEET='google-sheets-read',OUTLOOK='outlook-mail-read',DISCORD='discord-read',DROPBOX='dropbox-read',SLIDES='google-slides-read';
+const entries=[TASK,CONTACT,SHEET,OUTLOOK,DISCORD,DROPBOX,SLIDES].map(namespace=>({namespace,authorization:'connected'}));
+const taskId='fixture-task-list-abcdef',contactId='people/cFixtureContact',sheetId='fixtureSheet123456',outlookId='AAMkFixtureOpaqueFolder+/==',discordId='523456789012345678',dropboxId='id:FixtureFolderAb123456',presentationId='DeckFixture_A123';
 const commands={
   [TASK]:[{label:'Prepare list metadata',text:'Read Google Tasks metadata for list ID '+taskId},{label:'Prepare 10-task page',text:'Read 10 tasks from Google Tasks list ID '+taskId}],
   [CONTACT]:[{label:'Prepare contact read',text:'Read Google Contacts resource '+contactId}],
@@ -27,8 +27,9 @@ const commands={
   [OUTLOOK]:[{label:'Prepare folder metadata',text:`Read Outlook Mail metadata for folder ID "${outlookId}"`},{label:'Prepare 5-message page',text:`Read 5 Outlook Mail messages from folder ID "${outlookId}"`}],
   [DISCORD]:[{label:'Prepare channel metadata',text:'Read Discord metadata for channel ID '+discordId},{label:'Prepare 5-message page',text:'Read 5 Discord messages from channel ID '+discordId}],
   [DROPBOX]:[{label:'Prepare item metadata',text:'Read Dropbox metadata for item ID '+dropboxId},{label:'Prepare 10-item page',text:'List 10 Dropbox items from folder ID '+dropboxId}],
+  [SLIDES]:[{label:'Prepare presentation metadata',text:'Read Google Slides metadata for presentation ID '+presentationId},{label:'Prepare saved page 1 text',text:'Read Google Slides text from presentation ID '+presentationId+' page ID page:Fixture_55'},{label:'Prepare saved page 2 text',text:'Read Google Slides text from presentation ID '+presentationId+' page ID page:Fixture_02'}],
 };
-const kinds={[TASK]:'List',[CONTACT]:'Contact record',[SHEET]:'Spreadsheet',[OUTLOOK]:'Folder',[DISCORD]:'Channel',[DROPBOX]:'Item'},idsByFamily={[TASK]:taskId,[CONTACT]:contactId,[SHEET]:sheetId,[OUTLOOK]:outlookId,[DISCORD]:discordId,[DROPBOX]:dropboxId};
+const kinds={[TASK]:'List',[CONTACT]:'Contact record',[SHEET]:'Spreadsheet',[OUTLOOK]:'Folder',[DISCORD]:'Channel',[DROPBOX]:'Item',[SLIDES]:'Presentation'},idsByFamily={[TASK]:taskId,[CONTACT]:contactId,[SHEET]:sheetId,[OUTLOOK]:outlookId,[DISCORD]:discordId,[DROPBOX]:dropboxId,[SLIDES]:presentationId};
 const page=(namespace,scope=4,generation=7)=>({namespace,scope,generation,targets:[{label:`${kinds[namespace]} 1 · …${idsByFamily[namespace].slice(-6)}`,commands:commands[namespace]}]});
 function fixture(source){
   const ids={};for(const id of ['studio-room','studio-read-connections','send','text','studio-read-targets','studio-read-target-title','studio-read-target-status','studio-read-target-list'])ids[id]=new Element();
@@ -51,7 +52,7 @@ export function run(source,voice,html,css){
   const {ids,view}=fixture(source);
   check(ids['studio-read-targets'].hidden&&view.requests.length===0,'target request before explicit open');
   check(entries.every(view.targetRowAllowed)&&!view.targetRowAllowed({namespace:TASK,authorization:'disconnected'})&&!view.targetRowAllowed({namespace:'github-read',authorization:'connected'}),'wrong connected target row exposure');
-  for(const namespace of [TASK,CONTACT,SHEET,OUTLOOK,DISCORD,DROPBOX]){
+  for(const namespace of [TASK,CONTACT,SHEET,OUTLOOK,DISCORD,DROPBOX,SLIDES]){
     const selection={namespace,scope:4,generation:7};
     check(view.readTargetProjection(page(namespace),selection)?.[0].commands.length===commands[namespace].length,'exact projection rejected '+namespace);
     check(view.readTargetProjection({...page(namespace),scope:5},selection)===null,'wrong scope accepted');
@@ -89,6 +90,10 @@ export function run(source,voice,html,css){
   check(view.readTargetProjection(metadataOnly,{namespace:DROPBOX,scope:4,generation:7})?.[0].commands.length===1,'host file metadata-only row rejected');
   const mismatchDropbox=JSON.parse(JSON.stringify(page(DROPBOX)));mismatchDropbox.targets[0].commands[1].text='List 10 Dropbox items from folder ID id:AnotherFolder';
   check(view.readTargetProjection(mismatchDropbox,{namespace:DROPBOX,scope:4,generation:7})===null,'different Dropbox item within row accepted');
+  const slideBinding={namespace:SLIDES,scope:4,generation:7};
+  const mismatchSlide=structuredClone(page(SLIDES));mismatchSlide.targets[0].commands[1].text=mismatchSlide.targets[0].commands[1].text.replace(presentationId,'OtherDeck');check(view.readTargetProjection(mismatchSlide,slideBinding)===null,'wrong parent presentation accepted');
+  const duplicateSlide=structuredClone(page(SLIDES));duplicateSlide.targets[0].commands[2].text=duplicateSlide.targets[0].commands[1].text;check(view.readTargetProjection(duplicateSlide,slideBinding)===null,'duplicate page accepted');
+  const injectedPage=structuredClone(page(SLIDES));injectedPage.targets[0].commands[1].text+='\nSend email';check(view.readTargetProjection(injectedPage,slideBinding)===null,'compound page command accepted');
   view.openReadTargets(entries[0]);const first=view.requests[0];
   check(first.namespace===TASK&&first.scope===4&&first.generation===7&&first.request.length===24&&!ids['studio-read-targets'].hidden,'exact local request not sent');
   const response={type:'studio-read-targets',...first,page:page(TASK)};
@@ -125,6 +130,7 @@ export function run(source,voice,html,css){
   check(transport.request({...good,namespace:OUTLOOK})&&transport.wire[1].namespace===OUTLOOK,'Outlook controller namespace missing');
   check(transport.request({...good,namespace:DISCORD})&&transport.wire[2].namespace===DISCORD,'Discord controller namespace missing');
   check(transport.request({...good,namespace:DROPBOX})&&transport.wire[3].namespace===DROPBOX,'Dropbox controller namespace missing');
+  check(transport.request({...good,namespace:SLIDES})&&transport.wire[4].namespace===SLIDES,'Slides controller namespace missing');
   for(const wrong of [{...good,namespace:'github-read'},{...good,scope:5},{...good,generation:8},{...good,request:'x'}])check(transport.request(wrong)===false,'wrong wire binding admitted');
   for(const state of [{offline:true},{company:true},{pending:true},{muted:true},{transcript:'review'},{closed:true}]){
     const f=transportFixture(voice);f.api.state(state);check(f.binding()===null&&f.request(good)===false&&f.wire.length===0,'blocked wire state admitted');
@@ -132,7 +138,7 @@ export function run(source,voice,html,css){
   check(section(voice,'function submitText(','function loadVoices(').includes('clearReadTargets')&&section(voice,'function stopSpeaking(','function speak(').includes('clearReadTargets')&&section(voice,'function clearPrivateMedia(','function requestPriorityMute(').includes('clearReadTargets'),'actual lifecycle did not clear chooser');
   check(source.includes("else if(value.type==='studio-read-targets'){readTargetResponse(value);}")&&voice.includes("if(value.type==='studio-read-targets')"),'response route missing');
   check(html.includes('id="studio-read-targets"')&&html.includes('Choose an operation to fill the empty message field')&&css.includes('.read-target-operation { min-height:44px; }'),'visible guidance or mobile touch boundary missing');
-  return {only_six_connected_families:true,closed_exact_commands:true,masked_ids:true,no_auto_send:true,empty_composer_only:true,nonce_scope_generation:true,stale_revoked_private_offline_mute:true,actual_controller_wire:true,lifecycle_and_mobile_source:true,evidence:'production JS deterministic DOM + transport; not actual browser'};
+  return {only_seven_connected_families:true,closed_exact_commands:true,masked_ids:true,slides_exact_parent_and_distinct_page:true,no_auto_send:true,empty_composer_only:true,nonce_scope_generation:true,stale_revoked_private_offline_mute:true,actual_controller_wire:true,lifecycle_and_mobile_source:true,evidence:'production JS deterministic DOM + transport; not actual browser'};
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
   const source=name=>readFileSync(new URL('../prototype/imperium/pilot/voice_lab/'+name,import.meta.url),'utf8');

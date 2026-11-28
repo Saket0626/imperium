@@ -214,8 +214,8 @@ explicit content scope. Actual provider entitlement and exact read permission
 are rechecked at dispatch; a saved scope is not a live read. Actual Chromium
 copied/edited 5→3 without model/work/provider before explicit Send; separate
 review and 15 fixture GETs after approval. No live Discord setup. Current
-model-free exact planner remains restricted to the seven explicitly accepted
-operations of the four earlier families, not Discord. See [Discord evidence](discord-portable-read.md).
+model-free exact planner was initially restricted to seven operations; the
+two exact Discord operations were subsequently admitted. See [Discord evidence](discord-portable-read.md).
 ## Dropbox extension
 
 Sixth chooser family. Exact admitted file and folder IDs are masked; the
@@ -223,5 +223,18 @@ metadata choice applies to either type, whereas only a saved folder-kind
 admission supplies the 10-item page choice. Actual Chromium copied/edited
 10→2 and explicitly sent/reviewed; 5 metadata read RPC fixture POSTs after
 approval, both provider continuation and local omission. The explicit
-model-free planner still admits only its original seven operations, not
-Dropbox. [Evidence](dropbox-portable-read.md).
+model-free planner subsequently admitted both exact Dropbox operations.
+[Evidence](dropbox-portable-read.md).
+
+## Google Slides extension
+
+Seventh chooser family. Masked presentation labels and unique numbered saved
+page controls are derived from the exact admitted presentation/page pairs,
+not discovered page IDs or inferred slide positions. The host rechecks each
+command and the UI validates the exact parent, unique page ID and scope. One
+presentation metadata control and up to 20 admitted page controls per deck
+remain editable-only. Actual Chromium copied the chosen exact page into the
+composer, and explicit Send reached separate review in 510.171 ms with zero
+reasoner calls. Five synthetic GETs after approval, direct shape text partial
+receipt and literal Activity, Company/offline/revoke with Dropbox preserved.
+See [Google Slides evidence](google-slides-portable-read.md).

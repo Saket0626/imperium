@@ -114,7 +114,7 @@ _CAL_CHANGE = re.compile(
 )
 _APP = (
     r"(?:github(?:\s+(?:repo(?:sitory)?|issue|pull request|pr))?|canvas\s+(?:course|courses|assignment|assignments|grades)|"
-    r"google drive|drive\s+(?:file|files|metadata|for)|google docs(?:\s+document)?|google sheets(?:\s+(?:metadata|spreadsheet|range))?|google contacts?(?:\s+resource)?|google tasks(?:\s+(?:metadata|list|tasks))?|tasks from (?:my )?google tasks|notion\s+(?:page|pages)|"
+    r"google drive|drive\s+(?:file|files|metadata|for)|google docs(?:\s+document)?|google sheets(?:\s+(?:metadata|spreadsheet|range))?|google slides(?:\s+(?:metadata|presentation|slide|text|page))?|google contacts?(?:\s+resource)?|google tasks(?:\s+(?:metadata|list|tasks))?|tasks from (?:my )?google tasks|notion\s+(?:page|pages)|"
     r"microsoft\s+to\s*do(?:\s+(?:task|tasks|list|lists))?|ms\s+to\s*do(?:\s+(?:task|tasks|list|lists))?|"
     r"slack\s+(?:channel|message|messages)|outlook\s+mail(?:\s+(?:folder|metadata|message|messages))?|discord\s+(?:channel|metadata|message|messages|recent\s+messages)|dropbox\s+(?:metadata|folder|item|items|entries|file|files))"
 )
@@ -134,6 +134,7 @@ def _direct_app_id(app):
         ("drive ", "drive"),
         ("google docs", "docs"),
         ("google sheets", "sheets"),
+        ("google slides", "slides"),
         ("google contact", "people"),
         ("google tasks", "tasks"),
         ("tasks from ", "tasks"),

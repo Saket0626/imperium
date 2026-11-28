@@ -2,6 +2,18 @@
 
 ## Active acceptance gates
 
+[Google Slides](google-slides-portable-read.md) has an independent exact
+presentation/page read grant, separate Desktop PKCE owner setup with a bounded
+metadata-only page picker, and actual authenticated browser fixture. Exact
+review is model-free; five fixture GETs after approval, partial direct shape
+text and absent viewer revision displayed honestly, private/offline and revoke
+with peer preservation. No actual account consent or provider data was read.
+
+The [microphone recovery](studio-microphone-recovery.md) fixture explicitly
+verified context activation, failed permission/device handling, two recovery
+paths and device/context loss in actual muted Chromium. It is not physical
+owner microphone, actual heard voice, carrier, or Hume acceptance.
+
 The [multiline Studio composer](studio-multiline-composer.md) has actual
 authenticated desktop and mobile browser evidence for editable draft,
 native keyboard, safe rejected submission, exact history and text display.
@@ -9,7 +21,7 @@ The matched [Company reflection experiment](company-reflection-research.md)
 failed specific reflective conversation quality and was not promoted; this
 remains a real product quality gap, not a passed companionship gate.
 
-The [exact owner-literal read lane](exact-owner-read-planning.md) covers eleven
+The [exact owner-literal read lane](exact-owner-read-planning.md) covers thirteen
 explicit connected read operations without model inference, including actual
 local browser Discord and Dropbox reviews at ~0.52s each before approval.
 

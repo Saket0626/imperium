@@ -22,6 +22,7 @@ from .read_providers import (
     OUTLOOK_MAIL,
     DISCORD,
     DROPBOX,
+    SLIDES,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -364,6 +365,10 @@ def configured_dropbox_capabilities(config):
     return configured_read_capabilities(config, DROPBOX)
 
 
+def configured_slides_capabilities(config):
+    return configured_read_capabilities(config, SLIDES)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -448,6 +453,10 @@ def build_discord_services(config, store):
 
 def build_dropbox_services(config, store):
     return build_read_services(config, store, DROPBOX)
+
+
+def build_slides_services(config, store):
+    return build_read_services(config, store, SLIDES)
 
 
 

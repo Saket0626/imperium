@@ -15,6 +15,12 @@ benefits the saved-target chooser: the user edits the prepared request and sends
 it, then reviews the matching exact action rather than waiting on a language
 model to return the literal identifier and count.
 
+Subsequent Google Slides admission adds two exact operations, making thirteen
+total. In the actual [Slides browser fixture](google-slides-portable-read.md),
+the exact chosen page reached review in 510.171 ms with zero model calls and
+no GET until separate approval. The five synthetic reads bracketed identity
+and current presentation membership.
+
 ## Local evidence
 
 ```powershell

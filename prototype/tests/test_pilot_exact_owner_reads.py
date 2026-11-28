@@ -22,12 +22,24 @@ import test_pilot_dropbox_workflow as fixture
 
 CASES = (
     (f"Read Google Tasks metadata for list ID {tasks.LIST}", "tasks.tasklist.get", tasks.META_ARGS),
-    (f"Read 10 tasks from Google Tasks list ID {tasks.LIST}", "tasks.tasks.list", {"tasklist_id": tasks.LIST, "max_results": 10}),
+    (
+        f"Read 10 tasks from Google Tasks list ID {tasks.LIST}",
+        "tasks.tasks.list",
+        {"tasklist_id": tasks.LIST, "max_results": 10},
+    ),
     (f"Read Google Contacts resource {contacts.RESOURCE}", "people.contact.get", contacts.ARGS),
     (f"Read Google Sheets metadata for spreadsheet ID {sheets.FILE}", "sheets.metadata.get", sheets.META),
     (sheets_workflow.EXACT, "sheets.range.read", sheets.ARGS),
-    (f'Read Outlook Mail metadata for folder ID "{outlook.FOLDER}"', "outlook.folder.get", outlook.FOLDER_ARGS),
-    (f'Read 5 Outlook Mail messages from folder ID "{outlook.FOLDER}"', "outlook.messages.list", {"folder_id": outlook.FOLDER, "max_results": 5}),
+    (
+        f'Read Outlook Mail metadata for folder ID "{outlook.FOLDER}"',
+        "outlook.folder.get",
+        outlook.FOLDER_ARGS,
+    ),
+    (
+        f'Read 5 Outlook Mail messages from folder ID "{outlook.FOLDER}"',
+        "outlook.messages.list",
+        {"folder_id": outlook.FOLDER, "max_results": 5},
+    ),
     (discord_workflow.META, "discord.channel.get", discord.META_ARGS),
     (discord_workflow.COUNT_FIRST, "discord.messages.list", discord.PAGE_ARGS),
     (fixture.META, "dropbox.metadata.get", dropbox.META_ARGS),
@@ -60,14 +72,22 @@ class ExactOwnerReadsTests(unittest.TestCase):
 
     def latest_action(self):
         with self.store.read_db() as db:
-            row = db.execute("SELECT id FROM tasks WHERE account_id=? AND kind='action' ORDER BY rowid DESC LIMIT 1", (self.account,)).fetchone()
+            row = db.execute(
+                "SELECT id FROM tasks WHERE account_id=? AND kind='action' ORDER BY rowid DESC LIMIT 1",
+                (self.account,),
+            ).fetchone()
         return self.store.task(row[0]) if row else None
 
     def no_model_usage(self):
         self.assertEqual(self.model.calls, 0)
         self.assertFalse(self.f.reasoning.calls)
         with self.store.read_db() as db:
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM usage WHERE provider IN ('reasoning','reasoning-tokens')").fetchone()[0], 0)
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM usage WHERE provider IN ('reasoning','reasoning-tokens')"
+                ).fetchone()[0],
+                0,
+            )
 
     def voice(self):
         self.pilot.sms_adapter = None
@@ -76,11 +96,16 @@ class ExactOwnerReadsTests(unittest.TestCase):
         return session
 
     def test_all_eleven_signed_exact_reads_no_model_or_reserve(self):
-        self.assertEqual({operation for _, operation, _ in CASES}, EXACT_OWNER_READ_OPERATIONS)
+        self.assertEqual(
+            {operation for _, operation, _ in CASES} | {"slides.presentation.get", "slides.page.read"},
+            EXACT_OWNER_READ_OPERATIONS,
+        )
         self.assertEqual(self.f.ingest(CASES[0][0], signed=False), "refused")
         self.assertEqual(self.f.ingest(CASES[0][0], sender="+15555550999"), "refused")
         self.assertEqual(self.case.action_count(), 0)
-        with patch.object(self.store, "reserve_reasoning", side_effect=AssertionError("model reservation forbidden")):
+        with patch.object(
+            self.store, "reserve_reasoning", side_effect=AssertionError("model reservation forbidden")
+        ):
             for text, operation, arguments in CASES:
                 with self.subTest(operation=operation):
                     self.assertEqual(self.f.ingest(text), "accepted")
@@ -88,7 +113,9 @@ class ExactOwnerReadsTests(unittest.TestCase):
                     action = self.latest_action()
                     self.assertIsNotNone(action)
                     self.assertEqual(action["state"], "proposed")
-                    self.assertEqual((action["args"]["name"], action["args"]["arguments"]), (operation, arguments))
+                    self.assertEqual(
+                        (action["args"]["name"], action["args"]["arguments"]), (operation, arguments)
+                    )
                     self.assertIsNone(action["approved_until"])
                     self.f.drain()
                     self.assertEqual(self.f.ingest("CANCEL " + action["id"]), "accepted")
@@ -99,7 +126,9 @@ class ExactOwnerReadsTests(unittest.TestCase):
             self.no_model_usage()
 
     def test_all_eleven_actual_studio_turns_exact_review_and_host_timing(self):
-        with patch.object(self.store, "reserve_reasoning", side_effect=AssertionError("model reservation forbidden")):
+        with patch.object(
+            self.store, "reserve_reasoning", side_effect=AssertionError("model reservation forbidden")
+        ):
             for text, operation, arguments in CASES:
                 with self.subTest(operation=operation):
                     session = self.voice()
@@ -164,12 +193,14 @@ class ExactOwnerReadsTests(unittest.TestCase):
         self.addCleanup(session.close)
         text = discord_workflow.COUNT_FIRST
         reply = session.generate(text, *session.begin(text))
-        self.assertIsNone(reply['action_id'])
+        self.assertIsNone(reply["action_id"])
         self.assertEqual(self.case.action_count(), 0)
         self.no_model_usage()
         text = discord_workflow.META
         reply = session.generate(text, *session.begin(text))
-        self.assertEqual(local_review.prepare(session, reply['action_id'])['operation'], 'discord.channel.get')
+        self.assertEqual(
+            local_review.prepare(session, reply["action_id"])["operation"], "discord.channel.get"
+        )
         self.no_model_usage()
 
     def test_wrong_owner_and_changed_schema_or_scope_fail_closed(self):
@@ -179,7 +210,11 @@ class ExactOwnerReadsTests(unittest.TestCase):
         with self.assertRaisesRegex(ProviderError, "external-read-proposal-unverified"):
             self.pilot.exact_owner_read_action(selected, "another-owner", text)
         self.assertFalse(self.pilot.exact_owner_read_binding_current(selected, "another-owner"))
-        self.assertFalse(self.pilot.exact_owner_read_binding_current(replace(selected, operation=replace(selected.operation, scopes=frozenset())), self.account))
+        self.assertFalse(
+            self.pilot.exact_owner_read_binding_current(
+                replace(selected, operation=replace(selected.operation, scopes=frozenset())), self.account
+            )
+        )
         original = self.pilot.dropbox_capabilities[operation]
         try:
             self.pilot.dropbox_capabilities[operation] = original | {"mutation": True}
@@ -213,8 +248,12 @@ class ExactOwnerReadsTests(unittest.TestCase):
         self.assertEqual(self.f.ingest(actual), "accepted")
         task = self.store.claim()
         self.assertEqual(task["kind"], "conversation")
-        self.assertTrue(self.pilot.exact_owner_read_source_current(self.account, task["args"]["event_id"], actual))
-        self.assertFalse(self.pilot.exact_owner_read_source_current(self.account, task["args"]["event_id"], changed))
+        self.assertTrue(
+            self.pilot.exact_owner_read_source_current(self.account, task["args"]["event_id"], actual)
+        )
+        self.assertFalse(
+            self.pilot.exact_owner_read_source_current(self.account, task["args"]["event_id"], changed)
+        )
         account = self.store.account(self.account)
         selected = self.pilot.external_selection(account, changed)
         with self.assertRaisesRegex(ProviderError, "tasks-connection-changed"):
@@ -271,7 +310,10 @@ class ExactOwnerReadsTests(unittest.TestCase):
 
     def test_ambiguous_wrong_compound_quoted_and_ordinary_model_paths(self):
         model = LocalModel()
-        model.plan = {"action": None, "reply": "A quiet weekend could include time outdoors and one easy activity."}
+        model.plan = {
+            "action": None,
+            "reply": "A quiet weekend could include time outdoors and one easy activity.",
+        }
         self.pilot.reasoner = model
         self.pilot.daily_model_calls = 30
         session = self.voice()
@@ -289,7 +331,9 @@ class ExactOwnerReadsTests(unittest.TestCase):
             with self.subTest(text=text):
                 reply = session.generate(text, *session.begin(text))
                 self.assertIsNone(reply["action_id"])
-                self.assertFalse((reply["timing"].get("planning_path") or "").endswith("-exact-owner-read-review"))
+                self.assertFalse(
+                    (reply["timing"].get("planning_path") or "").endswith("-exact-owner-read-review")
+                )
         before = len(model.calls)
         text = "Help me think through a quiet weekend plan."
         reply = session.generate(text, *session.begin(text))
