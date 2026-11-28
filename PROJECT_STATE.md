@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Exact integrated Slides, microphone and Company package
+
+- Archive exact remote `3dd4bfa1b8dc23382b05d7ece8f4c813c92fc3b5`, build
+  offline wheel 2,108,274 bytes SHA256
+  `daa86dc198b6329e3063fd741101a7ff005c9671a6339a581b9829cb67154219`.
+  254 runtime paths byte-identical/import from wheel proven; 78 exact package
+  tests in 72.424s including Slides setup/provider/workflow, owner DPAPI key
+  launcher, direct planner/chooser, capability truth, Company grounded recall
+  and original 156-claim evidence corpus. Nine archived production UI V8
+  suites and 15 exact archived mic lifecycle cases pass. No physical mic or
+  live provider claims. $0.
+
+## Multi-owner signed text intake and durable queue regression
+
+- Actual local SQLite and production signature/route/worker code, 20 fictional
+  owners ×3 turns/concurrent intake4. 60 accepted/60 deduplicated/60 each
+  changed-payload, wrong-account, wrong-sender and bad-signature refusals.
+  Reopened journal before drain; exact prior history and ordered turn per
+  owner, 60 scripted reasoning and synthetic submitted SMS, no delivered,
+  actions or provider HTTP. Intake median/p95 3.266/47.729ms n60; worker step
+  31.809/45.041ms n120, drain3.891s. 3-owner preflight also passed.
+  [Contract and limitations](docs/tenant-queue-rehearsal.md). Not scale,
+  real inference, production carrier or live owner evidence.
+
 ## Independent Google Slides presentation and admitted page reads
 
 - Fourteenth implemented family, separate exact `presentations.readonly` +

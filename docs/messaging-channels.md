@@ -833,6 +833,12 @@ receipts. A user does not need a Mac for a provider-backed business channel.
 The present SQLite/Windows single-owner pilot is not production-scale evidence;
 capacity, tenant isolation, queue ownership and recovery need their own tests.
 
+The [local multi-owner rehearsal](tenant-queue-rehearsal.md) now verifies
+20 disposable owners, 60 signed turns, cross-account routing and history,
+qualified deduplication, exact synthetic submissions and journal reopen.
+It uses the normal serial worker with a scripted reasoner and no carrier
+delivery. This is a bounded reliability regression, not deployment capacity.
+
 Apple Messages for Business is a possible channel to evaluate, not a guaranteed
 drop-in replacement for personal iMessage. Apple describes customer-initiated
 entry points and conversation controls. A current provider integration requires
