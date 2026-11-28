@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Prepare exact saved Google targets without memorizing provider IDs
+
+- Normal authenticated owner Studio connection rows for Tasks, Contacts and
+  Sheets can now explicitly open known admitted target suggestions. Masked
+  labels, only exact verified grant selectors and configured operations,
+  no credential/source pin or raw provider data. Copy to an empty editable
+  composer, no automatic Send, model, provider I/O, task, or authority.
+  Scope/generation/nonce, stale frame, capture, mute and epoch fences.
+- Five backend actual protected-store/session tests and nine V8 UI gates.
+  Actual owned Chromium complete after fixing a fixture-only missing local
+  streaming reasoning transport: all three grants, no pre-Send effects,
+  nonempty/stale denial, one explicit Send produced exact 10-task review,
+  approval executed exactly five synthetic GETs and verified partial result.
+  Private/interrupt/offline/revoke/priority/session end fences and peer grants
+  passed; strict graceful closure 25→0, root exit 0. No live provider calls.
+  [Admitted target chooser](docs/studio-admitted-targets.md).
+
 ## Rejected local Kokoro producer candidate
 
 - Isolated Sherpa-ONNX Kokoro alternative with exact bounded callback PCM,

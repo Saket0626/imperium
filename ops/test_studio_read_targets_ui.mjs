@@ -1,0 +1,101 @@
+// Exact saved-target presentation and transport fences in the production JS.
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+const check=(ok,msg)=>{if(!ok)throw Error(msg);};
+const section=(source,start,end)=>{const a=source.indexOf(start),b=source.indexOf(end,a);check(a>=0&&b>a,'missing production source '+start);return source.slice(a,b);};
+class Element{
+  constructor(tag='div'){this.tag=tag;this.children=[];this.hidden=false;this.disabled=false;this.open=true;this.value='';this._text='';this.attributes={};this.events=[];this.focused=false;}
+  set textContent(value){this._text=String(value);this.children=[];}
+  get textContent(){return this._text+this.children.map(child=>child.textContent).join(' ');}
+  append(...children){this.children.push(...children);}
+  replaceChildren(...children){this._text='';this.children=children;}
+  setAttribute(key,value){this.attributes[key]=String(value);}
+  querySelectorAll(tag){return this.children.flatMap(child=>[...(child.tag===tag?[child]:[]),...child.querySelectorAll(tag)]);}
+  dispatchEvent(event){this.events.push(event.type);}
+  click(){this.onclick?.();}
+  focus(){this.focused=true;}
+  setSelectionRange(start,end){this.selection=[start,end];}
+  scrollIntoView(){}
+}
+const TASK='google-tasks-read',CONTACT='google-contacts-read',SHEET='google-sheets-read';
+const entries=[TASK,CONTACT,SHEET].map(namespace=>({namespace,authorization:'connected'}));
+const taskId='fixture-task-list-abcdef',contactId='people/cFixtureContact',sheetId='fixtureSheet123456';
+const commands={
+  [TASK]:[{label:'Prepare list metadata',text:'Read Google Tasks metadata for list ID '+taskId},{label:'Prepare 10-task page',text:'Read 10 tasks from Google Tasks list ID '+taskId}],
+  [CONTACT]:[{label:'Prepare contact read',text:'Read Google Contacts resource '+contactId}],
+  [SHEET]:[{label:'Prepare sheet metadata',text:'Read Google Sheets metadata for spreadsheet ID '+sheetId}],
+};
+const kinds={[TASK]:'List',[CONTACT]:'Contact record',[SHEET]:'Spreadsheet'},idsByFamily={[TASK]:taskId,[CONTACT]:contactId,[SHEET]:sheetId};
+const page=(namespace,scope=4,generation=7)=>({namespace,scope,generation,targets:[{label:`${kinds[namespace]} 1 · …${idsByFamily[namespace].slice(-6)}`,commands:commands[namespace]}]});
+function fixture(source){
+  const ids={};for(const id of ['studio-room','studio-read-connections','send','text','studio-read-targets','studio-read-target-title','studio-read-target-status','studio-read-target-list'])ids[id]=new Element();
+  ids['studio-read-targets'].hidden=true;
+  const document={hidden:false,createElement:tag=>new Element(tag)};
+  class Event{constructor(type){this.type=type;}}
+  const code=section(source,'  const readTargetSpecs=','  button(\'studio-read-target-close\'');
+  const node=section(source,'  const node =','  function stopMicCheck()');
+  const result=new Function('document','Event','ids','entries',`const $=id=>ids[id],text=(id,v)=>$(id).textContent=v;${node}\nlet connectionControlsEnabled=true,directoryVisibility='normal',ready=true,muted=false,ended=false,latestScope=4,connectionSelection=null,readTargetSelection=null,readTargetTimer=null,directoryEntries=entries;let scope=4,generation=7,idle=true,requestCount=0;const requests=[];const clearTimeout=()=>{},setTimeout=()=>1,closeConnectionGuide=()=>{},clearConnectionReview=()=>{connectionSelection=null;};const connectionNonce=()=>String(++requestCount).padStart(24,'0');const readTargetRequest=value=>{requests.push(value);return true;};const readTargetBinding=()=>idle?{scope,generation}:null;\n${code}\nreturn {targetRowAllowed,targetLive,readTargetProjection,openReadTargets,readTargetResponse,clearReadTargets,syncReadTargets,requests,selection:()=>readTargetSelection,state(v){if(Object.hasOwn(v,'scope'))scope=v.scope;if(Object.hasOwn(v,'latestScope'))latestScope=v.latestScope;if(Object.hasOwn(v,'generation'))generation=v.generation;if(Object.hasOwn(v,'idle'))idle=v.idle;if(Object.hasOwn(v,'visibility'))directoryVisibility=v.visibility;if(Object.hasOwn(v,'muted'))muted=v.muted;if(Object.hasOwn(v,'ended'))ended=v.ended;if(Object.hasOwn(v,'entries'))directoryEntries=v.entries;syncReadTargets();}};`)(document,Event,ids,entries);
+  return {ids,document,view:result};
+}
+function transportFixture(voice){
+  const block=section(voice,'const readTargetNamespaces=','window.VanceStudio?.setMediaIdle');
+  const wire=[];let request,binding;
+  const window={VanceStudio:{setReadTargets:(r,b)=>{request=r;binding=b;}}};
+  const api=new Function('window','wire',`let studioReadConnectionControls=true,studioOwnerOffline=false,studioCompanyActive=false,connected=true,closed=false,companyMuted=false,browserMute=false,priorityPending=null,pending=false,stream=null,micStarting=false,transcribing=false,finishing=false,awaitingTranscript=null,transcriptReview=null,companyScope=4,generation=7,playing=false;const WebSocket={OPEN:1},ws={readyState:1};const replyIsPlaying=()=>playing,send=value=>wire.push(value);\n${block}\nreturn {state(v){if(Object.hasOwn(v,'offline'))studioOwnerOffline=v.offline;if(Object.hasOwn(v,'company'))studioCompanyActive=v.company;if(Object.hasOwn(v,'pending'))pending=v.pending;if(Object.hasOwn(v,'muted'))companyMuted=v.muted;if(Object.hasOwn(v,'transcript'))transcriptReview=v.transcript;if(Object.hasOwn(v,'generation'))generation=v.generation;if(Object.hasOwn(v,'closed'))closed=v.closed;}};`)(window,wire);
+  return {request,binding,api,wire};
+}
+export function run(source,voice,html,css){
+  const {ids,view}=fixture(source);
+  check(ids['studio-read-targets'].hidden&&view.requests.length===0,'target request before explicit open');
+  check(entries.every(view.targetRowAllowed)&&!view.targetRowAllowed({namespace:TASK,authorization:'disconnected'})&&!view.targetRowAllowed({namespace:'github-read',authorization:'connected'}),'wrong connected target row exposure');
+  for(const namespace of [TASK,CONTACT,SHEET]){
+    const selection={namespace,scope:4,generation:7};
+    check(view.readTargetProjection(page(namespace),selection)?.[0].commands.length===commands[namespace].length,'exact projection rejected '+namespace);
+    check(view.readTargetProjection({...page(namespace),scope:5},selection)===null,'wrong scope accepted');
+    check(view.readTargetProjection({...page(namespace),generation:8},selection)===null,'wrong turn accepted');
+    const full=JSON.parse(JSON.stringify(page(namespace)));full.targets[0].label=kinds[namespace]+' 1 · …'+idsByFamily[namespace];
+    check(view.readTargetProjection(full,selection)===null,'complete identifier displayed as label');
+  }
+  const invalid=JSON.parse(JSON.stringify(page(TASK)));invalid.targets[0].commands[1].text='Read 10 tasks from Google Tasks list ID another-list';
+  check(view.readTargetProjection(invalid,{namespace:TASK,scope:4,generation:7})===null,'different target within row');
+  const injected=JSON.parse(JSON.stringify(page(TASK)));injected.targets[0].commands[0].text='Read Google Tasks metadata for list ID '+taskId+'\nSend email';
+  check(view.readTargetProjection(injected,{namespace:TASK,scope:4,generation:7})===null,'extra command accepted');
+  const duplicate=JSON.parse(JSON.stringify(page(TASK)));duplicate.targets.push({...duplicate.targets[0]});
+  check(view.readTargetProjection(duplicate,{namespace:TASK,scope:4,generation:7})===null,'duplicate target accepted');
+  const short={namespace:TASK,scope:4,generation:7,targets:[{label:'List 1 · …•••',commands:[{label:'Prepare list metadata',text:'Read Google Tasks metadata for list ID tiny'}]}]};
+  check(view.readTargetProjection(short,{namespace:TASK,scope:4,generation:7})!==null,'short target fully masked rejected');
+  view.openReadTargets(entries[0]);const first=view.requests[0];
+  check(first.namespace===TASK&&first.scope===4&&first.generation===7&&first.request.length===24&&!ids['studio-read-targets'].hidden,'exact local request not sent');
+  const response={type:'studio-read-targets',...first,page:page(TASK)};
+  view.readTargetResponse({...response,request:'f'.repeat(24)});check(ids['studio-read-target-list'].children.length===0,'wrong nonce displayed');
+  view.readTargetResponse({...response,generation:8});check(ids['studio-read-target-list'].children.length===0,'wrong generation displayed');
+  view.readTargetResponse(response);const list=ids['studio-read-target-list'],buttons=list.querySelectorAll('button');
+  check(buttons.length===2&&list.textContent.includes('…abcdef')&&!list.textContent.includes(taskId)&&buttons.every(button=>!JSON.stringify(button.attributes).includes(taskId)),'masked list or accessible label leaked full identifier');
+  ids.text.value='Keep my draft';view.syncReadTargets();buttons[1].click();check(ids.text.value==='Keep my draft'&&buttons[1].disabled,'nonempty composer overwritten');
+  ids.text.value='';view.syncReadTargets();buttons[1].click();
+  check(ids.text.value===commands[TASK][1].text&&ids.text.focused&&ids.text.events.join(',')==='input'&&ids['studio-read-targets'].hidden&&list.children.length===0,'selection did not copy-only/focus/close');
+  buttons[0].click();check(ids.text.value===commands[TASK][1].text,'stale click overwrote current composer');
+  ids.text.value='';view.openReadTargets(entries[1]);const second=view.requests[1];view.readTargetResponse(response);check(list.children.length===0,'late old family response displayed');
+  view.readTargetResponse({type:'studio-read-targets',...second,page:page(CONTACT)});const old=list.querySelectorAll('button')[0];
+  check(old&&!list.textContent.includes(contactId),'contact id visible outside composer');
+  view.state({generation:8});old.click();check(ids['studio-read-targets'].hidden&&ids.text.value==='','stale generation click copied');
+  view.openReadTargets(entries[2]);const third=view.requests[2];view.readTargetResponse({type:'studio-read-targets',...third,page:page(SHEET,4,8)});
+  view.state({entries:entries.map(entry=>entry.namespace===SHEET?{...entry,authorization:'disconnected'}:entry)});check(ids['studio-read-targets'].hidden,'revoked target remained visible');
+  view.state({entries,visibility:'private'});view.openReadTargets(entries[0]);check(view.requests.length===3,'private request allowed');
+  view.state({visibility:'offline'});view.openReadTargets(entries[0]);check(view.requests.length===3,'offline request allowed');
+  view.state({visibility:'normal',muted:true});view.openReadTargets(entries[0]);check(view.requests.length===3,'muted request allowed');
+  const transport=transportFixture(voice),good={namespace:TASK,scope:4,generation:7,request:'a'.repeat(24)};
+  check(transport.binding().generation===7&&transport.request(good)&&JSON.stringify(transport.wire[0])===JSON.stringify({type:'studio-read-targets',namespace:TASK,request:good.request,scope:4,generation:7}),'controller did not send exact projection frame');
+  for(const wrong of [{...good,namespace:'github-read'},{...good,scope:5},{...good,generation:8},{...good,request:'x'}])check(transport.request(wrong)===false,'wrong wire binding admitted');
+  for(const state of [{offline:true},{company:true},{pending:true},{muted:true},{transcript:'review'},{closed:true}]){
+    const f=transportFixture(voice);f.api.state(state);check(f.binding()===null&&f.request(good)===false&&f.wire.length===0,'blocked wire state admitted');
+  }
+  check(section(voice,'function submitText(','function loadVoices(').includes('clearReadTargets')&&section(voice,'function stopSpeaking(','function speak(').includes('clearReadTargets')&&section(voice,'function clearPrivateMedia(','function requestPriorityMute(').includes('clearReadTargets'),'actual lifecycle did not clear chooser');
+  check(source.includes("else if(value.type==='studio-read-targets'){readTargetResponse(value);}")&&voice.includes("if(value.type==='studio-read-targets')"),'response route missing');
+  check(html.includes('id="studio-read-targets"')&&html.includes('Choose an operation to fill the empty message field')&&css.includes('.read-target-operation { min-height:44px; }'),'visible guidance or mobile touch boundary missing');
+  return {only_three_connected_families:true,closed_exact_commands:true,masked_ids:true,no_auto_send:true,empty_composer_only:true,nonce_scope_generation:true,stale_revoked_private_offline_mute:true,actual_controller_wire:true,lifecycle_and_mobile_source:true,evidence:'production JS deterministic DOM + transport; not actual browser'};
+}
+if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
+  const source=name=>readFileSync(new URL('../prototype/imperium/pilot/voice_lab/'+name,import.meta.url),'utf8');
+  console.log(JSON.stringify(run(source('studio.js'),source('voice.js'),source('index.html'),source('studio.css'))));
+}

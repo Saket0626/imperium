@@ -2801,7 +2801,7 @@ class BrowserVoiceLab:
                 studio and self.local_reminders and not session.crew_profile
             )
             external_execution = bool(session.local_review_enabled and self.external_reviews)
-            from . import studio_connections, studio_memory, studio_reminders
+            from . import studio_connections, studio_memory, studio_read_targets, studio_reminders
 
             next_reminder_poll = self.clock()
             last_reminder_projection = None
@@ -3127,6 +3127,41 @@ class BrowserVoiceLab:
                     # A manual refresh may also settle missed/expired local
                     # reminders; there is no external worker or contact.
                     poll_reminders(force=True)
+                elif kind == "studio-read-targets" and studio:
+                    request_id, scope, namespace, generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("namespace"),
+                        value.get("generation"),
+                    )
+                    if (
+                        set(value) != {"type", "request", "scope", "namespace", "generation"}
+                        or not isinstance(request_id, str)
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                        or type(namespace) is not str
+                        or namespace not in studio_read_targets.SUPPORTED
+                    ):
+                        continue
+                    with work_lock:
+                        page = (
+                            studio_read_targets.project(session, namespace, scope, generation)
+                            if pending_text is None and not listening and finishing_capture is None
+                            else None
+                        )
+                    send(
+                        {
+                            "type": kind,
+                            "request": request_id,
+                            "scope": scope,
+                            "namespace": namespace,
+                            "generation": generation,
+                            "page": page,
+                        }
+                    )
                 elif (
                     kind == "studio-read-connection-preview"
                     and studio

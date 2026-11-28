@@ -21,6 +21,7 @@
   let memoryEnabled=false, memoryRequest=null, memoryOpen=false, memoryPending=null, memoryOffset=0, memoryMore=false, memoryContextReady=false;
   let memoryEditEnabled=false, memoryWrite=null, memoryWritable=false, memoryEditor=null, memoryMutation=null;
   let connectionControlsEnabled=false, connectionRequest=null, connectionEntries=[], connectionSelection=null, connectionTimer=null;
+  let readTargetRequest=null, readTargetBinding=null, readTargetSelection=null, readTargetTimer=null;
   let directoryVisibility='unavailable', directoryEntries=[], directoryGroups=[], directorySignature='', directoryFilter='all', guideSelection=null;
   let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
   let speakerContext = null, speakerEpoch = 0;
@@ -57,6 +58,7 @@
   window.vanceStopSetupChecks=stopChecks;
   function stage(index, focus=true) {
     if(index<0||index>=steps.length)return;
+    clearReadTargets();
     stopChecks();
     currentStep=index;
     const [key,caption,number]=artwork[index];
@@ -189,7 +191,7 @@
     }
   });
   window.addEventListener('pagehide',stopChecks);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopChecks();syncStarters();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();}syncStarters();renderConnectionControls();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -234,6 +236,7 @@
   function advanceScope(scope){
     if(!Number.isSafeInteger(scope)||scope<0||scope<=latestScope)return false;
     if(starterContext&&scope!==starterContext.scope)retireStarters();
+    clearReadTargets();
     latestScope=scope;
     reviewGenerationFloor=Math.max(reviewGenerationFloor,latestTurnGeneration);
     clearReminders();
@@ -462,7 +465,7 @@
     if(!ready||ended||muted||typeof refresh!=='function'||refreshTimer!==null)return;
     refreshTimer=setTimeout(()=>{refreshTimer=null;if(ready&&!ended&&!muted)refresh();},200);
   }
-  button('studio-refresh',scheduleRefresh);
+  button('studio-refresh',()=>{clearReadTargets();scheduleRefresh();});
   const canSend=()=>ready&&!ended&&!muted&&!$('send').disabled&&typeof sendText==='function';
   // First-turn suggestions are static examples, not account data, saved
   // prompts, service availability claims or a second route to execution.
@@ -871,6 +874,7 @@
   }
   function openConnectionGuide(entry){
     if(!ready||muted||ended||directoryVisibility!=='normal'||connectionSelection?.pending||!setupGuides[entry.setup_guide])return;
+    clearReadTargets();
     clearConnectionReview(true);guideSelection=entry.namespace;
     const guide=setupGuides[entry.setup_guide],body=$('studio-connection-guide-body');
     const steps=node('ol','connection-guide-steps');
@@ -921,10 +925,15 @@
         }
         copy.append(appStates);row.append(mark,copy);
         const actions=node('div','connection-directory-actions'),allow=connectionEntries.find(item=>item.namespace===entry.namespace);
+        if(targetRowAllowed(entry)){
+          const choose=node('button','connection-action connection-target-link','Choose saved target');choose.type='button';choose.dataset.targetNamespace=entry.namespace;
+          choose.setAttribute('aria-label','Choose a saved target for '+entry.label);
+          choose.onclick=()=>{if(choose.isConnected)openReadTargets(entry);};actions.append(choose);
+        }
         if(allow){
           const remove=node('button','connection-action','Review removal');remove.type='button';remove.dataset.namespace=allow.namespace;
           remove.setAttribute('aria-label','Review local removal of '+entry.label);
-          remove.onclick=()=>{if(remove.isConnected&&connectionLive()&&!connectionSelection?.pending){closeConnectionGuide();requestConnectionReview(allow);}};
+          remove.onclick=()=>{if(remove.isConnected&&connectionLive()&&!connectionSelection?.pending){clearReadTargets();closeConnectionGuide();requestConnectionReview(allow);}};
           actions.append(remove);
         }
         if(entry.setup_guide){
@@ -943,10 +952,12 @@
     const can=connectionLive()&&!connectionSelection?.pending;
     for(const control of $('studio-read-connection-list').querySelectorAll('button[data-namespace]'))control.disabled=!can;
     for(const control of $('studio-read-connection-list').querySelectorAll('button[data-setup-guide]'))control.disabled=!ready||muted||ended||!!connectionSelection?.pending;
+    for(const control of $('studio-read-connection-list').querySelectorAll('button[data-target-namespace]'))control.disabled=!targetLive(control.dataset.targetNamespace);
     $('studio-read-connection-review').hidden=!connectionSelection?.proof;
     $('studio-read-connection-confirm').disabled=!can||!connectionSelection?.proof;
     $('studio-read-connection-cancel').disabled=!!connectionSelection?.pending;
     text('studio-read-connection-target',connectionSelection?.proof?.label??'');
+    syncReadTargets();
   }
   function clearConnectionReview(cancel=false){
     clearTimeout(connectionTimer);connectionTimer=null;
@@ -954,6 +965,7 @@
     connectionSelection=null;text('studio-read-connection-status','');renderConnectionControls();
   }
   function clearConnectionControls(){
+    clearReadTargets();
     clearTimeout(connectionTimer);connectionTimer=null;connectionEntries=[];connectionSelection=null;
     directoryVisibility='unavailable';directoryEntries=[];directoryGroups=[];directorySignature='';directoryFilter='all';
     $('studio-connection-search').value='';closeConnectionGuide();text('studio-read-connection-status','');
@@ -967,6 +979,7 @@
       directoryFilter='all';$('studio-connection-search').value='';closeConnectionGuide();
     }else if(guideSelection&&!meta.entries.some(item=>item.namespace===guideSelection&&item.setup_guide))closeConnectionGuide();
     const signature=JSON.stringify([meta,entries]);
+    if(readTargetSelection&&(signature!==directorySignature||meta.visibility!=='normal'||!meta.entries.some(entry=>entry.namespace===readTargetSelection.namespace&&entry.authorization==='connected')))clearReadTargets();
     directoryVisibility=meta.visibility;directoryEntries=meta.entries;directoryGroups=meta.groups;connectionEntries=entries;
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
@@ -975,10 +988,10 @@
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
-  $('studio-connection-search').addEventListener('input',()=>{closeConnectionGuide();applyDirectoryFilter();});
+  $('studio-connection-search').addEventListener('input',()=>{clearReadTargets();closeConnectionGuide();applyDirectoryFilter();});
   $('studio-connection-filters').addEventListener('click',event=>{
     const value=event.target?.dataset?.connectionFilter;if(!['all','saved','setup'].includes(value))return;
-    directoryFilter=value;closeConnectionGuide();applyDirectoryFilter();
+    directoryFilter=value;clearReadTargets();closeConnectionGuide();applyDirectoryFilter();
   });
   button('studio-connection-guide-close',closeConnectionGuide);
   function connectionNonce(){return Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');}
@@ -1013,7 +1026,101 @@
   }
   button('studio-read-connection-confirm',submitConnectionRemoval);
   button('studio-read-connection-cancel',()=>clearConnectionReview(true));
-  $('studio-read-connections').addEventListener('toggle',event=>{if(!event.target.open&&!connectionSelection?.pending){clearConnectionReview(true);closeConnectionGuide();}});
+  $('studio-read-connections').addEventListener('toggle',event=>{if(!event.target.open){clearReadTargets();if(!connectionSelection?.pending){clearConnectionReview(true);closeConnectionGuide();}}renderConnectionControls();});
+  // This chooser only exposes exact local read admissions. Closed command
+  // syntax, masked labels and exact scope/generation/nonce are presentation
+  // checks; the server still independently binds/reviews any later Send.
+  const readTargetSpecs=Object.freeze({
+    'google-tasks-read':{title:'Google Tasks',kind:'List',commands:[
+      {label:'Prepare list metadata',pattern:/^Read Google Tasks metadata for list ID ([A-Za-z0-9_-]{1,254}={0,2})$/},
+      {label:'Prepare 10-task page',pattern:/^Read 10 tasks from Google Tasks list ID ([A-Za-z0-9_-]{1,254}={0,2})$/},
+    ]},
+    'google-contacts-read':{title:'Google Contacts',kind:'Contact record',commands:[
+      {label:'Prepare contact read',pattern:/^Read Google Contacts resource (people\/c[A-Za-z0-9_-]{1,255})$/},
+    ]},
+    'google-sheets-read':{title:'Google Sheets',kind:'Spreadsheet',commands:[
+      {label:'Prepare sheet metadata',pattern:/^Read Google Sheets metadata for spreadsheet ID ([A-Za-z0-9_-]{1,256})$/},
+    ]},
+  });
+  function targetRowAllowed(entry){return connectionControlsEnabled&&entry?.authorization==='connected'&&Object.hasOwn(readTargetSpecs,entry.namespace);}
+  function targetLive(namespace){
+    if(!connectionControlsEnabled||directoryVisibility!=='normal'||!ready||muted||ended||document.hidden||$('studio-room').hidden||
+       connectionSelection?.pending||!$('studio-read-connections').open||$('send').disabled||$('text').disabled||typeof readTargetRequest!=='function'||typeof readTargetBinding!=='function'||
+       !directoryEntries.some(entry=>entry.namespace===namespace&&targetRowAllowed(entry)))return null;
+    const binding=readTargetBinding();
+    return binding&&Number.isSafeInteger(binding.scope)&&binding.scope>=0&&binding.scope===latestScope&&Number.isSafeInteger(binding.generation)&&binding.generation>=0?binding:null;
+  }
+  function targetBound(selection){
+    if(!selection||readTargetSelection!==selection)return false;
+    const binding=targetLive(selection.namespace);
+    return !!binding&&binding.scope===selection.scope&&binding.generation===selection.generation;
+  }
+  function readTargetProjection(page,selection){
+    const spec=readTargetSpecs[selection.namespace];
+    if(!spec||!page||Object.keys(page).sort().join(',')!=='generation,namespace,scope,targets'||page.namespace!==selection.namespace||page.scope!==selection.scope||page.generation!==selection.generation||!Array.isArray(page.targets)||page.targets.length<1||page.targets.length>20)return null;
+    const rows=[],seenIds=new Set(),seenNumbers=new Set();
+    for(const raw of page.targets){
+      if(!raw||Object.keys(raw).sort().join(',')!=='commands,label'||typeof raw.label!=='string'||!Array.isArray(raw.commands)||raw.commands.length<1||raw.commands.length>spec.commands.length)return null;
+      const labelPrefix=spec.kind+' ', labelMatch=raw.label.startsWith(labelPrefix)&&/^([1-9]|1[0-9]|20) · …(.{1,6})$/.exec(raw.label.slice(labelPrefix.length));
+      if(!labelMatch||seenNumbers.has(labelMatch[1]))return null;
+      const commands=[],seenOperations=new Set();let identifier=null;
+      for(const item of raw.commands){
+        if(!item||Object.keys(item).sort().join(',')!=='label,text'||typeof item.text!=='string'||typeof item.label!=='string'||seenOperations.has(item.label))return null;
+        const operation=spec.commands.find(command=>command.label===item.label),match=operation?.pattern.exec(item.text);
+        if(!match||match[0]!==item.text||identifier!==null&&identifier!==match[1])return null;
+        identifier=match[1];seenOperations.add(item.label);commands.push({label:item.label,text:item.text});
+      }
+      if(!identifier||seenIds.has(identifier)||labelMatch[2]!== (identifier.length>6?identifier.slice(-6):'•••'))return null;
+      seenNumbers.add(labelMatch[1]);seenIds.add(identifier);rows.push({label:raw.label,commands});
+    }
+    return rows;
+  }
+  function clearReadTargets(){
+    clearTimeout(readTargetTimer);readTargetTimer=null;readTargetSelection=null;
+    $('studio-read-targets').hidden=true;text('studio-read-target-title','');text('studio-read-target-status','');$('studio-read-target-list').replaceChildren();
+  }
+  function syncReadTargets(){
+    const selection=readTargetSelection;
+    if(!selection)return;
+    if(!targetBound(selection)){clearReadTargets();return;}
+    const empty=$('text').value==='';
+    for(const control of $('studio-read-target-list').querySelectorAll('button'))control.disabled=!empty;
+    if(selection.rows)text('studio-read-target-status',empty?'Saved admission only. Nothing has been retrieved.':'Clear your current message before copying a saved-target request.');
+  }
+  function copyReadTarget(selection,command){
+    if(!targetBound(selection)||!selection.rows?.some(row=>row.commands.includes(command))||$('text').value!=='')return;
+    const composer=$('text');composer.value=command.text;
+    composer.dispatchEvent(new Event('input',{bubbles:true}));clearReadTargets();composer.focus();composer.setSelectionRange?.(composer.value.length,composer.value.length);
+  }
+  function openReadTargets(entry){
+    const binding=targetLive(entry.namespace);if(!binding)return;
+    clearReadTargets();closeConnectionGuide();if(connectionSelection)clearConnectionReview(true);
+    const selection={namespace:entry.namespace,scope:binding.scope,generation:binding.generation,request:connectionNonce(),pending:true,rows:null};
+    readTargetSelection=selection;text('studio-read-target-title',readTargetSpecs[entry.namespace].title);text('studio-read-target-status','Reading saved admissions on this device…');$('studio-read-targets').hidden=false;
+    if(!targetBound(selection)||readTargetRequest({namespace:selection.namespace,scope:selection.scope,generation:selection.generation,request:selection.request})!==true){clearReadTargets();return;}
+    readTargetTimer=setTimeout(()=>{if(readTargetSelection===selection&&selection.pending){selection.pending=false;text('studio-read-target-status','No saved-target response. Close and refresh before trying again.');}},8000);
+    $('studio-read-targets').scrollIntoView({block:'nearest'});
+  }
+  function readTargetResponse(value){
+    const selection=readTargetSelection;
+    if(!selection?.pending||value.request!==selection.request||value.scope!==selection.scope||value.generation!==selection.generation||value.namespace!==selection.namespace)return;
+    if(!targetBound(selection)){clearReadTargets();return;}
+    clearTimeout(readTargetTimer);readTargetTimer=null;selection.pending=false;
+    const rows=Object.keys(value).sort().join(',')==='generation,namespace,page,request,scope,type'?readTargetProjection(value.page,selection):null;
+    if(!rows){text('studio-read-target-status','Saved targets are unavailable. Refresh before trying again.');return;}
+    selection.rows=rows;
+    for(const row of rows){
+      const target=node('article','read-target-row'),operations=node('div','read-target-operations');target.append(node('h4','',row.label));
+      for(const command of row.commands){
+        const control=node('button','read-target-operation',command.label);control.type='button';control.setAttribute('aria-label',command.label+' for '+row.label);
+        control.onclick=()=>copyReadTarget(selection,command);operations.append(control);
+      }
+      target.append(operations);$('studio-read-target-list').append(target);
+    }
+    syncReadTargets();
+  }
+  button('studio-read-target-close',clearReadTargets);
+  $('text').addEventListener('input',syncReadTargets);
   function memoryEditLive(){return memoryLive()&&memoryEditEnabled&&memoryWritable&&memoryOpen&&!memoryPending&&!memoryMutation&&typeof memoryWrite==='function'&&typeof mediaIdle==='function'&&mediaIdle();}
   function closeMemoryEditor(){
     memoryEditor=null;$('studio-memory-editor').hidden=true;$('studio-memory-forget-panel').hidden=true;
@@ -1129,7 +1236,7 @@
     syncStarters();
   }
   function end(){
-    ready=false;ended=true;muted=false;retireStarters();localReview=false;remindersEnabled=false;memoryEnabled=false;stopChecks();clearReview();clearReminders();clearSummary('Private session ended.');
+    ready=false;ended=true;muted=false;retireStarters();clearReadTargets();localReview=false;remindersEnabled=false;memoryEnabled=false;stopChecks();clearReview();clearReminders();clearSummary('Private session ended.');
     clearTimeout(refreshTimer);refreshTimer=null;
     text('studio-header-state','Session ended');$('studio-ready-dot').className='offline';
     $('studio-refresh').disabled=true;
@@ -1137,7 +1244,7 @@
   }
   // Capture phase ensures review details disappear immediately on an explicit
   // mute/exit even if the existing controller's transport response is delayed.
-  $('priority').addEventListener('click',()=>{muted=true;retireStarters();stopChecks();clearReview();clearReminders();clearSummary('Session muted.');},true);
+  $('priority').addEventListener('click',()=>{muted=true;retireStarters();clearReadTargets();stopChecks();clearReview();clearReminders();clearSummary('Session muted.');},true);
   $('leave').addEventListener('click',end,true);
   $('text').addEventListener('input',syncStarters);
   const observer=new MutationObserver(syncControls);
@@ -1157,6 +1264,8 @@
     setMemory(callback){memoryRequest=callback;renderMemoryControls();},
     setMemoryMutation(callback){memoryWrite=callback;renderMemoryControls();},
     setConnectionRequest(callback){connectionRequest=callback;renderConnectionControls();},
+    setReadTargets(request,binding){readTargetRequest=request;readTargetBinding=binding;renderConnectionControls();},
+    clearReadTargets,
     setMediaIdle(callback){mediaIdle=callback;syncControls();},
     setStarterIdle(callback){starterIdle=callback;syncStarters();},
     syncStarterAvailability:syncStarters,
@@ -1179,6 +1288,7 @@
       }else if(value.type==='context-changed'||value.type==='priority-stop'){
         if(value.type==='context-changed'&&Number.isSafeInteger(value.company?.scope)&&value.company.scope<latestScope)return;
         retireStarters();
+        clearReadTargets();
         muted=value.type==='priority-stop'||value.company?.muted===true;
         advanceScope(value.company?.scope);
         reviewGenerationFloor=Math.max(reviewGenerationFloor,latestTurnGeneration);
@@ -1190,6 +1300,7 @@
           latestTurnGeneration=value.generation;
         }
         retireStarters();
+        clearReadTargets();
         clearMemory();
         clearConnectionReview();
         if(currentReview?.state==='proposed')clearReview();
@@ -1203,6 +1314,7 @@
       else if(value.type==='studio-memory-result'){memoryResult(value);}
       else if(value.type==='studio-read-connection-review'){readConnectionReview(value);}
       else if(value.type==='studio-read-connection-result'){connectionResult(value);}
+      else if(value.type==='studio-read-targets'){readTargetResponse(value);}
       else if(value.type==='studio-memory-reset'){if(Number.isSafeInteger(value.scope)){if(value.scope<latestScope)return;advanceScope(value.scope);memoryContextReady=false;scheduleRefresh();}clearMemory();}
       else if(value.type==='reply'||value.type==='work-result'||value.type==='work-progress'){
         if(Number.isSafeInteger(value.company?.scope)&&value.company.scope<latestScope)return;

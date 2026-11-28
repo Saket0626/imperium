@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Saved-target chooser is explicit normal authenticated owner projection of
+  exact protected read selectors (initial Tasks/Contacts/Sheets). No discovery,
+  provider I/O, credentials/source pin, aliases, imported data, model, action
+  or authority. Masked labels and empty editable composer only; explicit Send
+  and existing exact review still required. Scope/generation/nonce and grant
+  recheck; clear on privacy, capture/interruption, invalid refresh, mute/end.
+
 - Google Tasks is an independent closed read-only grant, exact literal list
   ID with 3-GET metadata or 5-GET bounded visible/unassigned page proof.
   Date-only due, explicit partial coverage, never retain continuation token;

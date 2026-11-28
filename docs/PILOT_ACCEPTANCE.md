@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+The [saved-target chooser](studio-admitted-targets.md) has actual authenticated
+Chromium evidence: exact Tasks/Contacts/Sheets admitted selectors, masked UI,
+no work before explicit Send, one reviewed Tasks page with five fixture GETs,
+private/offline/priority/revoke fences and preserved peers. It does not grant
+provider authority or establish live account access.
+
 [Google Tasks](google-tasks-portable-read.md) now has actual authenticated
 Chromium exact-read, partial/date-only Activity, Company/offline isolation,
 revocation and peer-preservation fixture evidence. The separate owner-local

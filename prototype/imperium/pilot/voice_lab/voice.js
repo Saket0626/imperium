@@ -9,7 +9,7 @@ let preroll=[], turnStart=0, endSpeech=0, lastVoice=0, samples=[], sample=null, 
 let preferredVoice=null,confirmedVoice=null;
 let stockVoiceState=null,stockPreview=null,stockSelectionPending=false;
 let neuralKey=null,neuralPending=null,neuralPlayback=null,neuralStream=null,neuralStreaming=false;
-let studioLocalReview=false,studioReminderAvailable=false,studioMemoryAvailable=false,studioMemoryEditAvailable=false,studioReadConnectionControls=false,studioOwnerOffline=false,studioActionId=null;
+let studioLocalReview=false,studioReminderAvailable=false,studioMemoryAvailable=false,studioMemoryEditAvailable=false,studioReadConnectionControls=false,studioOwnerOffline=false,studioCompanyActive=null,studioActionId=null;
 let captureId=null, extraSilence=0, explicitPatience=false, savedPatience=null;
 let wireCapture=null,finishing=false,micEpoch=0,micStarting=false,awaitingTranscript=null,submittedRequest=null;
 let transcriptReview=null,transcriptShadowEnabled=false,transcriptShadowBinding=null,transcriptShadowAlternate=null;
@@ -289,6 +289,7 @@ function receiveAvailability(value){
   availability=value;renderAvailability();
 }
 function companyPreference(value){
+  studioCompanyActive=typeof value?.active==='boolean'?value.active:null;
   companyMuted=browserMute||priorityPending!==null||value?.muted===true;
   const oldScope=companyScope;
   if(Number.isSafeInteger(value?.scope))companyScope=Math.max(companyScope,value.scope);
@@ -336,6 +337,7 @@ function submitText(text,review=null){
   if(/^(priority mute|human channel)[.! ]*$/i.test(text)){requestPriorityMute(review);return;}
   if(!connected||!text||browserMute||priorityPending!==null)return;
   window.VanceStudio?.retireStarters?.();
+  window.VanceStudio?.clearReadTargets?.();
   stopStockPreview();
   studioMessage({type:'studio-memory-reset'});
   prepareNeuralStream();
@@ -542,6 +544,7 @@ function cancelSpeechOutput(includePending=true){
   return active;
 }
 function stopSpeaking(notify=true,keepCapture=false,{nextTurn=false}={}){
+  window.VanceStudio?.clearReadTargets?.();
   dismissTranscriptShadow(notify);
   const active=cancelSpeechOutput();
   const request=submittedRequest?.id;
@@ -744,7 +747,7 @@ async function microphone(){
   if(micStarting){await shutdownMic();return;}
   if(stream){if(transcribing)releaseCapture(true);else if(!finishing)await shutdownMic();return;}
   if(pending||replyIsPlaying()||speechSynthesis.speaking)stopSpeaking(true,false,{nextTurn:true});
-  const epoch=++micEpoch;micStarting=true;window.VanceStudio?.syncStarterAvailability?.();
+  const epoch=++micEpoch;micStarting=true;window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.syncStarterAvailability?.();
   try{
     const ownedStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:false},video:false});
     if(epoch!==micEpoch||!connected||!crewContactCurrent()){ownedStream.getTracks().forEach(track=>track.stop());return;}
@@ -846,10 +849,21 @@ window.VanceStudio?.setConnectionRequest?.(value=>{
   if(value.operation==='confirm'&&(typeof value.digest!=='string'||!/^[a-f0-9]{64}$/.test(value.digest)))return false;
   send({type:'studio-read-connection-'+value.operation,namespace:value.namespace,scope:value.scope,request:value.request,...(value.operation==='confirm'?{digest:value.digest}:{})});return true;
 });
+const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read']);
+function readTargetBinding(){
+  if(!studioReadConnectionControls||studioOwnerOffline||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||replyIsPlaying()||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
+  return {scope:companyScope,generation};
+}
+window.VanceStudio?.setReadTargets?.(value=>{
+  const binding=readTargetBinding();
+  if(!binding||!value||!readTargetNamespaces.has(value.namespace)||value.scope!==binding.scope||value.generation!==binding.generation||typeof value.request!=='string'||!/^[a-f0-9]{24}$/.test(value.request))return false;
+  send({type:'studio-read-targets',namespace:value.namespace,request:value.request,scope:value.scope,generation:value.generation});return true;
+},readTargetBinding);
 window.VanceStudio?.setMediaIdle?.(()=>!pending&&!stream&&!micStarting&&!transcribing&&!finishing&&!awaitingTranscript&&!replyIsPlaying());
 window.VanceStudio?.setStarterIdle?.(()=>connected&&!closed&&ws.readyState===WebSocket.OPEN&&!browserMute&&!companyMuted&&priorityPending===null&&!pending&&!stream&&!micStarting&&!transcribing&&!finishing&&!awaitingTranscript&&transcriptReview===null&&!replyIsPlaying());
 function clearPrivateMedia(notify=false){
   window.VanceStudio?.retireStarters?.();
+  window.VanceStudio?.clearReadTargets?.();
   stopSpeaking(notify);shutdownMic();clearActivity();suspendSpeech();clearTranscriptReview();
   heard=0;reply='';presentedReply=null;el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
 }
@@ -904,6 +918,11 @@ ws.onmessage=({data})=>{
   }
   if(['studio-read-connection-review','studio-read-connection-result'].includes(value.type)){
     if(connected&&studioReadConnectionControls&&!companyMuted&&!browserMute&&priorityPending===null&&Number.isSafeInteger(value.scope)&&value.scope>=companyScope)studioMessage(value);
+    return;
+  }
+  if(value.type==='studio-read-targets'){
+    const binding=readTargetBinding();
+    if(binding&&readTargetNamespaces.has(value.namespace)&&value.scope===binding.scope&&value.generation===binding.generation&&typeof value.request==='string'&&/^[a-f0-9]{24}$/.test(value.request))studioMessage(value);
     return;
   }
   if(value.type==='local-review'){
@@ -1033,10 +1052,11 @@ ws.onmessage=({data})=>{
   if(value.type==='stock-voice-selected'){voicePreference(value.voice);stockVoiceSnapshot(value.stock_voice);studioRefresh();return;}
   if(value.type==='stock-voice-error'){stockSelectionPending=false;stockControls();el('stock-voice-status').textContent=typeof value.message==='string'?value.message:'Voice unavailable.';return;}
   if(value.type==='voice-selection-error'){if(confirmedVoice&&voices.some(v=>v.voiceURI===confirmedVoice))el('voice').value=confirmedVoice;status(value.message);return;}
-  if(value.type==='interrupted'){dismissTranscriptShadow(false);generation=value.generation;heard=0;reply='';if(value.context_saved===false||value.journal_saved===false)status("Speech stopped. Part of this conversation couldn't be saved.");return;}
+  if(value.type==='interrupted'){window.VanceStudio?.clearReadTargets?.();dismissTranscriptShadow(false);generation=value.generation;heard=0;reply='';if(value.context_saved===false||value.journal_saved===false)status("Speech stopped. Part of this conversation couldn't be saved.");return;}
   if(value.type==='status-withdrawn'){
     const request=value.request??null;
     if(!presentedReply||value.generation!==generation||request!==presentedReply.request||!Number.isSafeInteger(value.next_generation)||value.next_generation<=generation)return;
+    window.VanceStudio?.clearReadTargets?.();
     if(request===(submittedRequest?.id??null))stopSpeaking(false);else cancelSpeechOutput(false);
     generation=value.next_generation;heard=0;reply='';
     presentedReply.line.textContent='VANCE: That saved status has changed.';
@@ -1046,6 +1066,7 @@ ws.onmessage=({data})=>{
   if(value.type==='listening-only'){
     if(value.request&&value.request!==submittedRequest?.id)return;
     if(!Number.isInteger(value.generation)||value.generation<generation)return;
+    window.VanceStudio?.clearReadTargets?.();
     cancelSpeechOutput();generation=value.generation;pending=false;submittedRequest=null;awaitingTranscript=null;heard=0;reply='';presentedReply=null;
     el('partial').textContent='';status('Listening. Say “you can answer now” when you want a reply.');beginWatch();return;
   }

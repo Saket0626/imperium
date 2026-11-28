@@ -1,0 +1,152 @@
+"""Local-only composer suggestions from exact existing read admissions.
+
+The projection is transient and does not query a provider, discover a target,
+create work, store an alias, select a recipient, or grant permission. The
+ordinary typed literal request and independent action review remain mandatory.
+"""
+
+import sqlite3
+
+from .contracts import ProviderError
+from .read_providers import CONTACTS, SHEETS, TASKS
+from .studio_connections import _current
+
+
+SUPPORTED = frozenset((CONTACTS.namespace, SHEETS.namespace, TASKS.namespace))
+MAX_TARGETS = 20
+
+
+def _choices(namespace, grant):
+    if namespace == TASKS.namespace:
+        from .google_tasks_provider import METADATA, TASKS_LIST
+
+        return (
+            TASKS,
+            "List",
+            tuple(
+                (
+                    value,
+                    (
+                        (
+                            METADATA,
+                            "Prepare list metadata",
+                            f"Read Google Tasks metadata for list ID {value}",
+                        ),
+                        (
+                            TASKS_LIST,
+                            "Prepare 10-task page",
+                            f"Read 10 tasks from Google Tasks list ID {value}",
+                        ),
+                    ),
+                )
+                for value in grant.tasklist_ids
+            ),
+        )
+    if namespace == CONTACTS.namespace:
+        from .google_contacts_provider import CONTACT_GET
+
+        return (
+            CONTACTS,
+            "Contact record",
+            tuple(
+                (
+                    value.resource_name,
+                    (
+                        (
+                            CONTACT_GET,
+                            "Prepare contact read",
+                            f"Read Google Contacts resource {value.resource_name}",
+                        ),
+                    ),
+                )
+                for value in grant.contacts
+            ),
+        )
+    if namespace == SHEETS.namespace:
+        from .google_sheets_provider import METADATA
+
+        return (
+            SHEETS,
+            "Spreadsheet",
+            tuple(
+                (
+                    value,
+                    (
+                        (
+                            METADATA,
+                            "Prepare sheet metadata",
+                            f"Read Google Sheets metadata for spreadsheet ID {value}",
+                        ),
+                    ),
+                )
+                for value in grant.spreadsheet_ids
+            ),
+        )
+    raise ValueError("unsupported-local-targets")
+
+
+def project(session, namespace, scope, generation):
+    """Show bounded owner-reviewed IDs, never a credential or external data.
+
+    Check active session, private/mute state, grant admission and configuration
+    before and after materializing the exact selectors. The supplied live
+    generation also binds it to the current browser turn, not a stale reply.
+    """
+    if (
+        type(namespace) is not str
+        or namespace not in SUPPORTED
+        or type(scope) is not int
+        or type(generation) is not int
+        or scope < 0
+        or generation < 0
+    ):
+        return None
+    try:
+        with session.lock:
+            if session.generation != generation or session.busy or session.listening_context is not None:
+                return None
+            initial = _current(session, namespace, scope)
+            if initial is None:
+                return None
+            manager, proof = initial
+            grant = manager.load(session.account_id)
+            if (
+                grant is None
+                or grant.namespace != namespace
+                or grant.account_id != session.account_id
+                or grant.revision != proof["revision"]
+                or grant.account_epoch != proof["admission"]
+            ):
+                return None
+            spec, label, choices = _choices(namespace, grant)
+            if not 1 <= len(choices) <= MAX_TARGETS:
+                return None
+            plan = spec.plan()
+            contracts = getattr(session.pilot, spec.runtime + "_capabilities", {})
+            targets = []
+            for number, (value, suggestions) in enumerate(choices, 1):
+                commands = []
+                for operation, title, command in suggestions:
+                    contract = contracts.get(operation)
+                    if type(contract) is not dict or not set(contract.get("scopes", ())) <= grant.scopes:
+                        continue
+                    args = plan.exact_arguments(command, operation)
+                    if args is None or not plan.matches_admitted(grant, args):
+                        return None
+                    commands.append({"label": title, "text": command})
+                if commands:
+                    tail = value[-6:] if len(value) > 6 else "•••"
+                    targets.append({"label": f"{label} {number} · …{tail}", "commands": commands})
+            final = _current(session, namespace, scope)
+            if not targets or final is None or final[0] is not manager or final[1] != proof:
+                return None
+            if session.generation != generation:
+                return None
+            return {
+                "namespace": namespace,
+                "scope": scope,
+                "generation": generation,
+                "targets": targets,
+            }
+    except (ProviderError, OSError, sqlite3.Error, AttributeError, ValueError, TypeError):
+        return None
