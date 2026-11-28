@@ -20,7 +20,7 @@
   missing. No fake setup command. Separate DPAPI key; setup token never passed
   to Studio. Saved target chooser supports exact granted Discord channel.
 
-- Seven exact owner-literal Tasks/Contacts/Sheets/Outlook read operations
+- Eleven exact owner-literal Tasks/Contacts/Sheets/Outlook/Discord/Dropbox read operations
   compile directly only after selected current authenticated owner input,
   exact closed arguments/schema/scope/admission and normal checker. Do not
   infer from model/memory/source or broaden to new ops. Preserve standing SMS

@@ -9,6 +9,10 @@ The matched [Company reflection experiment](company-reflection-research.md)
 failed specific reflective conversation quality and was not promoted; this
 remains a real product quality gap, not a passed companionship gate.
 
+The [exact owner-literal read lane](exact-owner-read-planning.md) covers eleven
+explicit connected read operations without model inference, including actual
+local browser Discord and Dropbox reviews at ~0.52s each before approval.
+
 [Dropbox](dropbox-portable-read.md) has exact independent read admission,
 owner-local metadata-only PKCE picker and actual local
 Chromium fixture of file/folder chooser, separate reviewed folder read,

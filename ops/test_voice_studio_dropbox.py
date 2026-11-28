@@ -65,7 +65,7 @@ def run(chrome, output):
             )
             click("#setup-skip")
             js(
-                "document.getElementById('speak').checked=false;document.getElementById('speak').dispatchEvent(new Event('change'))"
+                "document.getElementById('speak').checked=false;document.getElementById('speak').dispatchEvent(new Event('change'));window.fixtureReplyTimings=[];ws.addEventListener('message',event=>{try{const value=JSON.parse(event.data);if(value.type==='reply'&&value.timing)window.fixtureReplyTimings.push(value.timing);}catch{}});"
             )
             until(lambda: js("!document.getElementById('send').disabled"), seconds=30)
 
@@ -168,6 +168,7 @@ def run(chrome, output):
                 f.reasoning.response = Response(
                     {"reply": "", "action": {"name": dropbox.FOLDER_LIST, "arguments": fixture.FOLDER_ARGS}}
                 )
+                review_started = time.perf_counter()
                 turn(workflow.COUNT_FIRST, js, click)
                 until(
                     lambda: js(
@@ -175,6 +176,10 @@ def run(chrome, output):
                     ),
                     seconds=30,
                 )
+                review_ready_ms = (time.perf_counter() - review_started) * 1000
+                timing = js("window.fixtureReplyTimings.at(-1)")
+                assert len(f.reasoning.calls) == prior and timing["planning_path"] == "dropbox-exact-owner-read-review" and timing["model_ms"] == 0, timing
+                mark(exact_send_model_calls=0, review_ready_ms=round(review_ready_ms, 3), exact_host_timing={key: timing[key] for key in ("planning_path", "model_ms", "host_planning_ms", "proposal_ms", "reasoning_and_proposal_ms")})
                 payload = js(
                     "Object.fromEntries(Array.from(document.querySelectorAll('.action-payload > div'),e=>[e.querySelector('dt').textContent,e.querySelector('dd').textContent]))"
                 )

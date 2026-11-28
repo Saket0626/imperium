@@ -14,7 +14,10 @@ import test_pilot_google_sheets_provider as sheets
 import test_pilot_google_sheets_workflow as sheets_workflow
 import test_pilot_google_tasks_provider as tasks
 import test_pilot_outlook_mail_provider as outlook
-import test_pilot_outlook_mail_workflow as fixture
+import test_pilot_discord_provider as discord
+import test_pilot_discord_workflow as discord_workflow
+import test_pilot_dropbox_provider as dropbox
+import test_pilot_dropbox_workflow as fixture
 
 
 CASES = (
@@ -25,6 +28,10 @@ CASES = (
     (sheets_workflow.EXACT, "sheets.range.read", sheets.ARGS),
     (f'Read Outlook Mail metadata for folder ID "{outlook.FOLDER}"', "outlook.folder.get", outlook.FOLDER_ARGS),
     (f'Read 5 Outlook Mail messages from folder ID "{outlook.FOLDER}"', "outlook.messages.list", {"folder_id": outlook.FOLDER, "max_results": 5}),
+    (discord_workflow.META, "discord.channel.get", discord.META_ARGS),
+    (discord_workflow.COUNT_FIRST, "discord.messages.list", discord.PAGE_ARGS),
+    (fixture.META, "dropbox.metadata.get", dropbox.META_ARGS),
+    (fixture.COUNT_FIRST, "dropbox.folder.list", dropbox.FOLDER_ARGS),
 )
 
 
@@ -42,7 +49,7 @@ class NoReadyModel:
 
 class ExactOwnerReadsTests(unittest.TestCase):
     def setUp(self):
-        self.case = fixture.OutlookWorkflowTests()
+        self.case = fixture.DropboxWorkflowTests()
         self.case.setUp()
         self.addCleanup(self.case.doCleanups)
         self.f = self.case.f
@@ -68,7 +75,7 @@ class ExactOwnerReadsTests(unittest.TestCase):
         session.local_review_enabled = True
         return session
 
-    def test_all_seven_signed_exact_reads_no_model_or_reserve(self):
+    def test_all_eleven_signed_exact_reads_no_model_or_reserve(self):
         self.assertEqual({operation for _, operation, _ in CASES}, EXACT_OWNER_READ_OPERATIONS)
         self.assertEqual(self.f.ingest(CASES[0][0], signed=False), "refused")
         self.assertEqual(self.f.ingest(CASES[0][0], sender="+15555550999"), "refused")
@@ -91,7 +98,7 @@ class ExactOwnerReadsTests(unittest.TestCase):
             self.assertFalse(self.f.google_http.calls)
             self.no_model_usage()
 
-    def test_all_seven_actual_studio_turns_exact_review_and_host_timing(self):
+    def test_all_eleven_actual_studio_turns_exact_review_and_host_timing(self):
         with patch.object(self.store, "reserve_reasoning", side_effect=AssertionError("model reservation forbidden")):
             for text, operation, arguments in CASES:
                 with self.subTest(operation=operation):
@@ -117,7 +124,7 @@ class ExactOwnerReadsTests(unittest.TestCase):
         # The old active policy explicitly permits this already admitted
         # payload. Host compilation must not add review or dispatch itself.
         self.store.grant(self.account, operation, arguments, self.f.now + 600)
-        with self.case.peer.server(tasks.metadata_reads()) as http:
+        with self.case.peer.peer.peer.server(tasks.metadata_reads()) as http:
             self.assertEqual(self.f.ingest(text), "accepted")
             self.assertTrue(self.pilot.run_once())
             action = self.latest_action()
@@ -133,7 +140,7 @@ class ExactOwnerReadsTests(unittest.TestCase):
         text, operation, arguments = CASES[0]
         session = self.voice()
         self.addCleanup(session.close)
-        with self.case.peer.server(tasks.metadata_reads()) as http:
+        with self.case.peer.peer.peer.server(tasks.metadata_reads()) as http:
             reply = session.generate(text, *session.begin(text))
             review = local_review.prepare(session, reply["action_id"])
             self.assertEqual((review["operation"], review["arguments"]), (operation, arguments))
@@ -145,6 +152,26 @@ class ExactOwnerReadsTests(unittest.TestCase):
             self.assertFalse(local_review.run_approved(self.pilot, self.account, reply["action_id"]))
         self.no_model_usage()
 
+    def test_discord_metadata_only_scope_does_not_compile_a_message_page(self):
+        peer = self.case.peer
+        peer.manager.publish(
+            self.account,
+            expected_revision=peer.manager.revision(self.account),
+            expected_epoch=peer.epoch(),
+            credentials=peer.credentials(scopes=discord.p.METADATA_SCOPES),
+        )
+        session = self.voice()
+        self.addCleanup(session.close)
+        text = discord_workflow.COUNT_FIRST
+        reply = session.generate(text, *session.begin(text))
+        self.assertIsNone(reply['action_id'])
+        self.assertEqual(self.case.action_count(), 0)
+        self.no_model_usage()
+        text = discord_workflow.META
+        reply = session.generate(text, *session.begin(text))
+        self.assertEqual(local_review.prepare(session, reply['action_id'])['operation'], 'discord.channel.get')
+        self.no_model_usage()
+
     def test_wrong_owner_and_changed_schema_or_scope_fail_closed(self):
         text, operation, _ = CASES[-1]
         selected = self.pilot.external_selection(self.store.account(self.account), text)
@@ -153,12 +180,12 @@ class ExactOwnerReadsTests(unittest.TestCase):
             self.pilot.exact_owner_read_action(selected, "another-owner", text)
         self.assertFalse(self.pilot.exact_owner_read_binding_current(selected, "another-owner"))
         self.assertFalse(self.pilot.exact_owner_read_binding_current(replace(selected, operation=replace(selected.operation, scopes=frozenset())), self.account))
-        original = self.pilot.outlook_mail_capabilities[operation]
+        original = self.pilot.dropbox_capabilities[operation]
         try:
-            self.pilot.outlook_mail_capabilities[operation] = original | {"mutation": True}
+            self.pilot.dropbox_capabilities[operation] = original | {"mutation": True}
             self.assertFalse(self.pilot.exact_owner_read_binding_current(selected, self.account))
         finally:
-            self.pilot.outlook_mail_capabilities[operation] = original
+            self.pilot.dropbox_capabilities[operation] = original
         manager = self.case.manager
         grant = manager.load(self.account)
         with patch.object(manager, "load", return_value=replace(grant, scopes=frozenset())):
@@ -255,6 +282,8 @@ class ExactOwnerReadsTests(unittest.TestCase):
             "Read Google Contacts for Sam",
             CASES[3][0] + " and Google Tasks",
             CASES[5][0].replace(outlook.FOLDER, "Inbox"),
+            fixture.COUNT_FIRST.replace(dropbox.FOLDER, dropbox.FILE),
+            discord_workflow.COUNT_FIRST + " and send a message",
             'The note says "' + CASES[-1][0] + '". Explain it.',
         ):
             with self.subTest(text=text):

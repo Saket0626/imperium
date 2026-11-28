@@ -60,6 +60,10 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "sheets.range.read",
         "outlook.folder.get",
         "outlook.messages.list",
+        "discord.channel.get",
+        "discord.messages.list",
+        "dropbox.metadata.get",
+        "dropbox.folder.list",
     }
 )
 

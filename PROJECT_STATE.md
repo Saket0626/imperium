@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Exact Discord and Dropbox owner reads without inference
+
+- Four additional explicitly allowlisted metadata/page operations now compile
+  from the persisted authenticated current owner literal (11 total). Existing
+  exact scope/schema/grant and approval/dispatch checks remain. 26 combined
+  exact/Discord/Dropbox/Outlook tests pass, plus an exact metadata-only Discord
+  scope case. Actual Chromium repeats the masked chooser and exact unapproved
+  review, with **zero model calls**: Dropbox 518.325ms (host planning 68.656ms),
+  Discord 512.310ms (host planning 75.331ms). One browser sample each, no
+  general latency claim. Five synthetic read-only RPC POSTs and 15 synthetic
+  GETs occur only after independent approval; receipts, privacy/offline and
+  peer-preserving revoke pass. Both strict graceful closure 20→0/root exit0.
+  [.vance evidence documented](docs/exact-owner-read-planning.md). $0.
+
 ## Exact integrated Dropbox and multiline package
 
 - Archive exact remote `7eb7cdf93f0f123ef253376d0399b482dcd2164a`, offline
