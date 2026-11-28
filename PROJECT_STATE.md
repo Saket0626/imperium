@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Faster independent reply-claim fixture setup
+
+- The unchanged 156-case reply corpus can now reuse a separately initialized,
+  integrity-checked, checkpointed synthetic database image for each wording
+  profile. Every case still has an exclusively created and byte-verified
+  independent DB, actual Pilot/channel, unchanged input/grader and raw
+  journal evidence. Unknown mutable Store fields use the original constructor;
+  `--bootstrap fresh` remains available. No production Store changes.
+- Two matched four-case-per-strategy comparisons in opposite orders produced
+  identical graded response/journal projections and proved mutation isolation.
+  Bootstrap 249.247→75.005ms and 269.157→68.385ms; total wall 624.178→447.802ms
+  and 607.763→402.726ms. Additional default template smoke six profiles/channels
+  passed. These are small fixture samples (28–34% measured wall improvement),
+  not a full-corpus speed or end-user latency claim. Prior original exact-wheel
+  156/156 guard evidence is unchanged. [Fixture method and commands](docs/reply-claim-fixture-bootstrap.md).
+
 ## Structured voice evaluation and pinned smaller-model comparison
 
 - Audio Decisions now has an isolated provider-neutral structured-answer
@@ -60,8 +76,10 @@
   retry closure initially unverified, later absence confirmed; successful
   real Chrome start/closure with final helper still open. Source-only QA
   improvement, no production authority change. [Activity and QA](docs/studio-activity-layout.md).
-  Exact packaged rerun remains pending under the current host load; this
-  checkpoint preserves source/WS/partial desktop evidence, not full UX
+  Combined isolated wheel from committed `a31dd3084046e7fc0ede261065d482edd853a61a`
+  built offline, 224 runtime files byte-identical, all 47 selected wheel
+  imports/tests passed (111.848s), archived V8 Studio controls and voice-wire
+  fixture passed. This closes the selected package gate, not full browser UX
   acceptance.
 
 ## Exact Google Sheets reads and optional Quick start
@@ -94,10 +112,11 @@
   exclusion, PowerShell syntax/PlanOnly CPU+Vulkan pass. Actual shortcut
   installation now verified: two exact new Quick start names, prior nine
   retained, **11** total, correct preferred/offline arguments and no
-  reconnect, no shortcut launched. Exact packaged rerun still pending under
-  measured host contention. This source/browser-verified checkpoint is preserved
-  without claiming final packaged acceptance; the staged
-  source snapshot is exact and its newer snooze/UI changes are isolated.
+  reconnect, no shortcut launched. Combined `a31dd30` exact package rerun
+  passed: 224 runtime files byte-identical, 47 selected packaged tests covering
+  Sheets provider/setup/workflow, model preference, owner protected keys,
+  Sheets setup launcher, reminder snooze and fixture-process ownership.
+  No live provider, real owner reminder change or production deployment claim.
   [Quick start](docs/studio-model-preference.md).
 
 ## Warm lease continuity, cross-channel history and draft grounding

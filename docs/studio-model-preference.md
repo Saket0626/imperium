@@ -117,3 +117,12 @@ $env:PYTHONPATH='prototype;prototype/tests;ops'
 
 A real owner Quick start cold/warm timing and physical conversation are
 separate evidence and were not part of these fixtures.
+
+Owner-local follow-up: two optional Quick start shortcuts were actually
+installed and independently reread from the Windows Start Menu; the prior
+nine remained, for eleven total. Neither shortcut was launched. The combined
+offline wheel from `a31dd3084046e7fc0ede261065d482edd853a61a` matched 224
+runtime paths byte-for-byte; all 47 selected packaged tests passed, including
+model preference, protected owner keys and the Sheets setup launcher. This
+establishes installed entry-point definitions and packaged policy, not real
+warm/cold launch timing or a heard conversation.
