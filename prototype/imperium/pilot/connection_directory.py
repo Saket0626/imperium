@@ -51,6 +51,7 @@ _CARDS = {
     "linear-read": ("work", "Linear", "Exact project and bounded issue metadata", "L"),
     "asana-read": ("work", "Asana", "Exact project and bounded task metadata", "A"),
     "onedrive-read": ("work", "OneDrive", "Exact owned file/folder metadata and bounded folder page", "OD"),
+    "google-classroom-read": ("school", "Google Classroom", "Exact student course and transient coursework metadata", "CL"),
 }
 _SETUP_GUIDES = {
     "notion-read": "notion",
@@ -66,6 +67,7 @@ _SETUP_GUIDES = {
     "linear-read": "linear",
     "asana-read": "asana",
     "onedrive-read": "onedrive",
+    "google-classroom-read": "google-classroom",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 

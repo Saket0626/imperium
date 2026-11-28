@@ -14,7 +14,13 @@ import requests
 
 from .contracts import ProviderError
 from .google import USERINFO_URL, _EMAIL, _unique_json_object, _reject_json_constant
-from .google_sheets_oauth import TokenCandidate, await_consent, exchange, load_client
+from .google_sheets_oauth import (
+    TokenCandidate,
+    await_consent,
+    exchange,
+    load_client,
+    assert_classroom_peer_config,
+)
 from .google_slides_connection import GoogleSlidesConnectionStore
 from .google_slides_provider import (
     API,
@@ -620,10 +626,18 @@ def main(argv=None):
         client = Path(profile["client_secrets_file"])
         if not client.is_absolute():
             raise ProviderError("slides-oauth-client-invalid")
-        for peer in ("google", "google_workspace", "google_sheets", "google_contacts", "google_tasks"):
+        for peer in (
+            "google",
+            "google_workspace",
+            "google_sheets",
+            "google_contacts",
+            "google_tasks",
+            "google_classroom",
+        ):
             other = config.get(peer, {}).get("client_secrets_file")
             if other and (args.config.resolve().parent / Path(other)).resolve() == client.resolve():
                 raise ProviderError("slides-setup-client-not-independent")
+        assert_classroom_peer_config(config, "google_slides")
         path = Path(config["state_directory"]) / "pilot.sqlite3"
         if not path.is_file():
             raise ProviderError("slides-setup-owner-store-unavailable")
@@ -634,6 +648,7 @@ def main(argv=None):
 
         def acquire(review):
             desktop = load_client(client, profile="slides")
+            assert_classroom_peer_config(config, "google_slides", own_client_id=desktop.client_id)
             proof = await_consent(desktop, review.expected_email, profile="slides")
             return exchange(desktop, proof, clock=store.clock, profile="slides")
 

@@ -1,5 +1,17 @@
 # VANCE working agreement
 
+- Transient-only reads (initially Google Classroom) are strictly normal,
+  authenticated, exact local Studio reviews. The full provider receipt stays
+  in memory; durable publication is only the closed generic audit, with no
+  assistant history reply or provider metadata. One session-bound result
+  is displayed literally for at most 60 seconds from capture, never replayed
+  or sent to a model, speech, carrier, export or automatic copy. Clear on
+  turn, close, privacy, mute, scope, expiry, revocation and disconnect. No
+  fallback to a generic durable worker. Classroom uses exact owner-selected
+  active course IDs, positive Student membership and no grades, submissions,
+  roster or content. The live setup launcher is deliberately disabled until
+  applicable account policy, registered app and consent are established.
+
 - Studio daily briefing stop is an explicit exact single-use preview and
   separate confirmation for existing verified saved schedule, with material
   fingerprint/epoch/scope/generation checks. Keep is no-op; existing cancel

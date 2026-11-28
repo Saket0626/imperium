@@ -1903,6 +1903,9 @@ class BrowserVoiceLab:
         last_context_scope = None
         worker_busy = False
         local_work_busy = False
+        active_transient = None
+        transient_displayed = None
+        next_transient_poll = 0.0
         handler_done = False
         recognizer: Any = None
         analysis: Any = None
@@ -1935,6 +1938,37 @@ class BrowserVoiceLab:
         priority_id = saved_priority = cleared_priority = retired_priority = None
         priority_watch = None
         stop_priority_watch = threading.Event()
+
+        def retire_transient():
+            nonlocal active_transient, transient_displayed
+            slot, active_transient = active_transient, None
+            transient_displayed = None
+            if slot is not None:
+                slot.close()
+
+        def poll_transient():
+            nonlocal next_transient_poll
+            slot = transient_displayed
+            now = time.monotonic()
+            if slot is None or now < next_transient_poll:
+                return
+            next_transient_poll = now + 0.5
+            # Only generic audit + exact binding remain after consume. This
+            # local recheck never re-fetches provider metadata.
+            if slot.presentation_current():
+                return
+            if active_transient is slot:
+                binding = slot.binding
+                retire_transient()
+                send(
+                    {
+                        "type": "studio-transient-retired",
+                        "scope": binding.scope,
+                        "generation": binding.generation,
+                        "action_id": binding.action_id,
+                        "digest": binding.action_digest,
+                    }
+                )
 
         def retire_shadow(scope=None):
             nonlocal shadow_scope, shadow_finished_at
@@ -2038,6 +2072,7 @@ class BrowserVoiceLab:
 
         def publish_context_changed(voice_session: LocalVoiceSession, **extra):
             nonlocal last_context_scope
+            retire_transient()
             retire_shadow()
             current_company = voice_session.company_snapshot()
             last_context_scope = current_company.get("scope")
@@ -3167,6 +3202,7 @@ class BrowserVoiceLab:
                         availability = snapshot
                         send({"type": "company-availability", **snapshot})
                 poll_reminders()
+                poll_transient()
                 if message is None:
                     now = self.clock()
                     if now >= next_playback_recovery:
@@ -3200,6 +3236,18 @@ class BrowserVoiceLab:
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
+                if kind in {
+                    "text",
+                    "interrupt",
+                    "mic-start",
+                    "cancel-reply",
+                    "priority-mute",
+                    "home-drafts",
+                    "studio-read-connection-confirm",
+                    "studio-memory-mutate",
+                    "local-review-cancel",
+                }:
+                    retire_transient()
                 if (
                     kind == "transcript-review-dismiss"
                     and shadow is not None
@@ -3212,6 +3260,8 @@ class BrowserVoiceLab:
                         and value["generation"] == shadow_scope.generation
                     ):
                         retire_shadow(shadow_scope)
+                elif kind == "studio-transient-retire" and studio and set(value) == {"type"}:
+                    retire_transient()
                 elif kind == "studio-state" and studio and set(value) == {"type"}:
                     send(
                         {
@@ -3725,15 +3775,56 @@ class BrowserVoiceLab:
                         if approval != "approved":
                             send(result_message(approval))
                             continue
+                        from .read_providers import BY_OPERATION
+                        from .transient_read import capture
+
+                        retire_transient()
+                        task = self.pilot.store.task(action_id)
+                        spec = BY_OPERATION.get(task["args"].get("name")) if task else None
+                        ephemeral = None
+                        if spec is not None and getattr(spec, "metadata_retention", None) == "transient-only":
+                            ephemeral = capture(session, action_id, spec.namespace, spec.provider)
+                            if ephemeral is None:
+                                # A local transient result cannot fall back to
+                                # durable work. Retire only the still-exact
+                                # waiting review; never mutate a lost scope.
+                                with session.lock:
+                                    with session.store.read_db() as db:
+                                        current = local_review._row(session, db, action_id, require_turn=True)
+                                    exact_waiting = bool(
+                                        current is not None
+                                        and current["state"] == "waiting"
+                                        and current["action_digest"] == digest
+                                    )
+                                    if exact_waiting:
+                                        local_review.cancel(session, action_id, digest)
+                                    activity = (
+                                        local_review.status(session, action_id) if exact_waiting else None
+                                    )
+                                send(
+                                    {
+                                        "type": "local-review-result",
+                                        "action_id": action_id,
+                                        "status": "temporary-view-unavailable",
+                                        "activity": activity,
+                                    }
+                                )
+                                continue
+                        active_transient = ephemeral
                         # Local approval is durable before any provider call.
                         # Only the exact locally-approved action is claimed.
                         with work_lock:
                             local_work_busy = True
 
-                        def execute_local_review(action=action_id, result=result_message):
-                            nonlocal local_work_busy
+                        def execute_local_review(action=action_id, result=result_message, slot=ephemeral):
+                            nonlocal local_work_busy, active_transient, transient_displayed
                             try:
-                                local_review.run_approved(self.pilot, self.account_id, action)
+                                if slot is None:
+                                    local_review.run_approved(self.pilot, self.account_id, action)
+                                else:
+                                    local_review.run_approved(
+                                        self.pilot, self.account_id, action, transient=slot
+                                    )
                                 if connection.state is State.OPEN and session._valid():
                                     outcome = local_review.status(session, action)
                                     send(
@@ -3744,6 +3835,21 @@ class BrowserVoiceLab:
                                             "activity": outcome,
                                         }
                                     )
+                                    if slot is not None:
+                                        # Send once to the same active local browser.
+                                        # Generic status is distinct and cannot recover this view.
+                                        with session.lock:
+                                            frame = slot.consume()
+                                            if (
+                                                frame is not None
+                                                and active_transient is slot
+                                                and connection.state is State.OPEN
+                                                and slot.presentation_current()
+                                            ):
+                                                send(frame)
+                                                if active_transient is slot:
+                                                    transient_displayed = slot
+                                            frame = None
                             except ConnectionClosed:
                                 pass
                             except Exception:
@@ -3751,6 +3857,10 @@ class BrowserVoiceLab:
                                     if session._valid():
                                         send(result("worker-error", action=action))
                             finally:
+                                if slot is not None and transient_displayed is not slot:
+                                    slot.close()
+                                    if active_transient is slot:
+                                        active_transient = None
                                 with work_lock:
                                     local_work_busy = False
                                     if (
@@ -4324,6 +4434,7 @@ class BrowserVoiceLab:
             except Exception:
                 pass
         finally:
+            retire_transient()
             stop_priority_watch.set()
             if priority_watch is not None:
                 priority_watch.join(0.1)

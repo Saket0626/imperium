@@ -27,6 +27,7 @@ from .read_providers import (
     LINEAR,
     ASANA,
     ONEDRIVE,
+    CLASSROOM,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -310,6 +311,10 @@ def _configured_independent_read_capabilities(config, spec):
         or type(key_name) is not str
         or not key_name
         or key_name in other_keys
+        or (
+            spec.metadata_retention == "transient-only"
+            and profile.get("metadata_retention") != "transient-only"
+        )
     ):
         raise ValueError(error)
     if "rbm" in config:
@@ -389,6 +394,10 @@ def configured_onedrive_capabilities(config):
     return configured_read_capabilities(config, ONEDRIVE)
 
 
+def configured_classroom_capabilities(config):
+    return configured_read_capabilities(config, CLASSROOM)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -419,6 +428,7 @@ def _build_independent_read_services(config, store, spec):
             grant.account_epoch,
             manager.load,
             clock=store.clock,
+            **({"transient_output": True} if spec.metadata_retention == "transient-only" else {}),
         )
 
     return manager, connector, capabilities
@@ -494,6 +504,10 @@ def build_asana_services(config, store):
 
 def build_onedrive_services(config, store):
     return build_read_services(config, store, ONEDRIVE)
+
+
+def build_classroom_services(config, store):
+    return build_read_services(config, store, CLASSROOM)
 
 
 def build(config, *, with_reasoning=True, rbm_role=None):

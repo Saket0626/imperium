@@ -12,7 +12,13 @@ from urllib.parse import quote
 from .contracts import ProviderError
 from .google import USERINFO_URL, _EMAIL
 from .google_sheets_connection import SheetsConnectionStore
-from .google_sheets_oauth import TokenCandidate, await_consent, exchange, load_client
+from .google_sheets_oauth import (
+    TokenCandidate,
+    await_consent,
+    exchange,
+    load_client,
+    assert_classroom_peer_config,
+)
 from .google_sheets_provider import (
     NAMESPACE,
     SCOPES,
@@ -164,6 +170,7 @@ def setup_owner_sheets(
     replace_existing=False,
     consent=await_consent,
     token_exchange=exchange,
+    verify_client=None,
     session=None,
     monotonic=time.monotonic,
 ):
@@ -175,6 +182,7 @@ def setup_owner_sheets(
     if (
         type(manager) is not SheetsConnectionStore
         or manager.namespace != NAMESPACE
+        or (verify_client is not None and not callable(verify_client))
         or type(replace_existing) is not bool
         or type(expected_email) is not str
         or len(expected_email) > 254
@@ -237,6 +245,8 @@ def setup_owner_sheets(
                 return False
 
         client = load_client(client_secrets_file)
+        if verify_client is not None:
+            verify_client(client)
         if (
             confirm_initial(
                 InitialReview(
@@ -412,10 +422,18 @@ def main(argv=None):
         client = Path(profile["client_secrets_file"])
         if not client.is_absolute():
             raise ProviderError("sheets-oauth-client-invalid")
-        for peer in ("google", "google_workspace", "google_contacts", "google_tasks", "google_slides"):
+        for peer in (
+            "google",
+            "google_workspace",
+            "google_contacts",
+            "google_tasks",
+            "google_slides",
+            "google_classroom",
+        ):
             other = config.get(peer, {}).get("client_secrets_file")
             if other and (args.config.resolve().parent / Path(other)).resolve() == client.resolve():
                 raise ProviderError("sheets-setup-client-not-independent")
+        assert_classroom_peer_config(config, "google_sheets")
         path = Path(config["state_directory"]) / "pilot.sqlite3"
         if not path.is_file():
             raise ProviderError("sheets-setup-owner-store-unavailable")
@@ -423,6 +441,13 @@ def main(argv=None):
         manager, _, offered = build_sheets_services(config, store)
         if manager is None or set(offered) != set(profile["operations"]):
             raise ProviderError("sheets-setup-profile-unavailable")
+        peer_check = {}
+        if config.get("google_classroom") is not None:
+
+            def verify_client(desktop):
+                assert_classroom_peer_config(config, "google_sheets", own_client_id=desktop.client_id)
+
+            peer_check["verify_client"] = verify_client
         result = setup_owner_sheets(
             store,
             manager,
@@ -434,6 +459,7 @@ def main(argv=None):
             confirm_admission=_confirm_admission,
             operations=tuple(offered),
             replace_existing=args.replace_existing,
+            **peer_check,
         )
     except (EOFError, KeyboardInterrupt):
         print(

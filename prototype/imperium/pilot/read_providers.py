@@ -29,6 +29,7 @@ class ReadProvider:
     plan_module: str | None = None
     connector_identity_fields: tuple[str, ...] = ("subject",)
     catalog_flag: str | None = None
+    metadata_retention: str = "durable"
 
     def contract(self):
         return import_module("." + self.adapter, __package__)
@@ -387,6 +388,27 @@ ONEDRIVE = ReadProvider(
     "onedrive_plan",
     ("subject", "tenant_id", "drive_id"),
 )
+CLASSROOM = ReadProvider(
+    "google-classroom-read",
+    "google-classroom",
+    "google_classroom",
+    "google_classroom",
+    "google_classroom_provider",
+    "GoogleClassroomConnector",
+    "google_classroom_connection",
+    "GoogleClassroomConnectionStore",
+    frozenset({"classroom.course.get", "classroom.coursework.list"}),
+    (("classroom", "Google Classroom"),),
+    "Connected Google Classroom account",
+    ("google classroom account",),
+    "classroom",
+    "google_subject",
+    ("classroom", "google-classroom", "google-classroom-read"),
+    ("classroom:%", "google-classroom:%", "google-classroom-read:%"),
+    "google_classroom_plan",
+    catalog_flag="classroom",
+    metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -405,6 +427,7 @@ READ_PROVIDERS = (
     LINEAR,
     ASANA,
     ONEDRIVE,
+    CLASSROOM,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

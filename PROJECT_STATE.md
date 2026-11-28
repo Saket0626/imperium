@@ -1,5 +1,37 @@
 # VANCE project state
 
+## Google Classroom transient-only review (fixture implementation)
+
+- Separate scoped protected student grant, positive exact ACTIVE enrollment,
+  five fixed metadata GETs or seven bounded published coursework GETs;
+  no grades, roster, submissions, descriptions, body, materials, answers or
+  pagination. Fixture Desktop PKCE and separate grant publication prove
+  selected identity and current reviewed course only; actual live setup is
+  hard-disabled pending policy, registration and consent.
+- New host retention contract: local exact review only, rechecked during
+  dispatch; full provider evidence validated in memory. Save only generic
+  five-field audit after the existing durable authorization check, no reply
+  history or result metadata. Temporary projection is single-use and
+  session/generation/action bound, with a 60-second maximum lifetime from
+  capture. No carrier/model/history/playback result, no restored result
+  or generic-worker fallback. Missing capture retires exact waiting work.
+  Source combined179 tests126.825s (original claim corpus included),
+  deterministic production JS closed-schema/one-use/TTL/copy gates pass.
+  Fourth independent exact authenticated wire normal→private→normal test
+  passed, plus actual Chromium 6 stages with 19 checked synthetic GETs,
+  zero model/real provider/spend, literal desktop/mobile panel, generic
+  Activity, no returned literal in SQL, private/new-turn clearing, late
+  duplicate refusal, out-of-band revoke and clean rejoin with peer intact.
+  Exact Chrome job 11→0. Two earlier actual browser attempts ended the
+  session safely after entering private scope; not deterministically
+  reproduced on the instrumented third attempt. Do not claim uninterrupted
+  private session reliability from one success. Evidence
+  `.vance/classroom-transient-browser-20261128-diagnostic/report.json`.
+  Nineteenth implemented family (fixture only), 23 exact compiled owner
+  reads, 12 chooser families. Live Classroom remains disabled.
+  [Provider record](docs/google-classroom-portable-read.md) and
+  [host contract](docs/transient-reviewed-read-contract.md).
+
 ## Actual shared Studio within-utterance correction — failed reasoning gate
 
 - Actual disposable authenticated shared Studio with native pinned Qwen3-4B

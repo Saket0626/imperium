@@ -2,6 +2,14 @@
 
 ## Active acceptance gates
 
+[Google Classroom](google-classroom-portable-read.md) introduces exact local
+reviewed transient-only student metadata, with no durable returned content,
+model/speech/carrier rendering or reopen-from-history. Actual live setup is
+explicitly disabled pending registered app access, provider and school policy
+as applicable, and separate consent. The reusable
+[transient contract](transient-reviewed-read-contract.md) is a privacy/authority
+boundary, not evidence of a live account connection.
+
 [Daily briefing stop](studio-briefing-controls.md) independently verifies
 explicit exact local review and confirmed cancellation of future pending
 work, never retraction or resuming without a fresh reviewed schedule. Actual

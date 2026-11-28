@@ -43,6 +43,7 @@ CATALOG_FLAGS = {
     "linear-read": "linear",
     "asana-read": "asana",
     "onedrive-read": "onedrive",
+    "google-classroom-read": "classroom",
 }
 
 

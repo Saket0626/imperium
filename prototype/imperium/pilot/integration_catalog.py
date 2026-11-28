@@ -537,6 +537,8 @@ def default_catalog(
     include_asana=False,
     onedrive_enabled=False,
     include_onedrive=False,
+    classroom_enabled=False,
+    include_classroom=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1527,6 +1529,80 @@ def default_catalog(
                     ),
                     aliases,
                     implementation="pilot" if onedrive_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
+            ),
+        )
+    if classroom_enabled is True or include_classroom is True:
+        from .google_classroom_provider import (
+            CAPABILITIES as CLASSROOM_CAPABILITIES,
+            COURSE_GET,
+            COURSEWORK_LIST,
+        )
+
+        app = AppContract("classroom", "google-classroom", "Google Classroom", ("google classroom",))
+        apps = (*apps, app)
+        common = (
+            "course_id",
+            "account_id",
+            "google_subject",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "untrusted_content",
+            "source",
+            "metadata_retention",
+            "identity_before",
+            "identity_after",
+            "enrollment_before",
+            "enrollment_after",
+            "course",
+            "course_before_response",
+            "coursework_retrieved",
+            "grades_retrieved",
+            "submissions_retrieved",
+            "roster_retrieved",
+            "descriptions_retrieved",
+            "materials_retrieved",
+            "answers_retrieved",
+            "recipient_authorized",
+            "auto_import",
+        )
+        contracts = (
+            (COURSE_GET, ("metadata for course", "course metadata"), common),
+            (
+                COURSEWORK_LIST,
+                ("coursework from course", "coursework metadata", "coursework from"),
+                (
+                    *common,
+                    "coursework",
+                    "coursework_count",
+                    "coverage",
+                    "complete",
+                    "partial_reason",
+                    "max_results",
+                    "course_after",
+                    "course_after_response",
+                    "page_response",
+                ),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    app,
+                    CLASSROOM_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Validate exact current student enrollment and bounded active course/published coursework evidence in memory only; local explicitly reviewed transient display, generic audit, no grades, submissions, roster, content retention or writes.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if classroom_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),

@@ -32,6 +32,12 @@ answer/draft. Shift+Enter adds lines on desktop; Return adds lines on mobile
 and the Send button submits. Stop speaking stops local playback, not external
 work. The human-channel priority mute is separate.
 
+The most recent shared speech correction trial recognized the full corrected
+utterance but the local model answered the earlier subject. Until the repair
+is validated, inspect the recognized transcript and restate the corrected
+question by itself if VANCE misunderstood it. Exact action-review gates are
+separate from this ordinary-conversation limitation.
+
 Wording (Butler, Robotic, Friend), stock voice, local speaking locale, speed
 and pronunciation are independent controls. Preview and reset are explicit.
 An unavailable regional playback voice gives text rather than silently using
@@ -43,6 +49,13 @@ In Activity, inspect the bounded owner-entered lead journal or a configured
 daily briefing. **Review stop → Stop future briefings** disables an exact
 saved schedule and cancels pending not-yet-issuing work only; anything already
 issuing or accepted is not retracted. **Keep schedule** changes nothing.
+
+Google Classroom is a separate restricted, local-only connector under
+fixture verification, not a live account connection. Its temporary result
+panel cannot be reopened from Activity; closing it or changing session
+context discards the returned material. Do not try a live setup: the launcher
+is deliberately disabled pending registration, account-policy and consent
+verification.
 
 ## What is verified, and what is not
 

@@ -15,7 +15,13 @@ import requests
 
 from .contracts import ProviderError
 from .google import USERINFO_URL, _EMAIL, _unique_json_object, _reject_json_constant
-from .google_sheets_oauth import TokenCandidate, await_consent, exchange, load_client
+from .google_sheets_oauth import (
+    TokenCandidate,
+    await_consent,
+    exchange,
+    load_client,
+    assert_classroom_peer_config,
+)
 from .google_tasks_connection import GoogleTasksConnectionStore
 from .google_tasks_provider import (
     API,
@@ -657,10 +663,18 @@ def main(argv=None):
         client = Path(profile["client_secrets_file"])
         if not client.is_absolute():
             raise ProviderError("tasks-oauth-client-invalid")
-        for peer in ("google", "google_workspace", "google_sheets", "google_contacts", "google_slides"):
+        for peer in (
+            "google",
+            "google_workspace",
+            "google_sheets",
+            "google_contacts",
+            "google_slides",
+            "google_classroom",
+        ):
             other = config.get(peer, {}).get("client_secrets_file")
             if other and (args.config.resolve().parent / Path(other)).resolve() == client.resolve():
                 raise ProviderError("tasks-setup-client-not-independent")
+        assert_classroom_peer_config(config, "google_tasks")
         path = Path(config["state_directory"]) / "pilot.sqlite3"
         if not path.is_file():
             raise ProviderError("tasks-setup-owner-store-unavailable")
@@ -671,6 +685,7 @@ def main(argv=None):
 
         def acquire(review):
             desktop = load_client(client, profile="tasks")
+            assert_classroom_peer_config(config, "google_tasks", own_client_id=desktop.client_id)
             proof = await_consent(desktop, review.expected_email, profile="tasks")
             return exchange(desktop, proof, clock=store.clock, profile="tasks")
 

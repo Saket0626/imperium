@@ -74,6 +74,8 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "asana.tasks.list",
         "onedrive.item.get",
         "onedrive.folder.list",
+        "classroom.course.get",
+        "classroom.coursework.list",
     }
 )
 
@@ -213,6 +215,9 @@ class Pilot:
         onedrive_manager=None,
         onedrive_connector=None,
         onedrive_capabilities=None,
+        google_classroom_manager=None,
+        google_classroom_connector=None,
+        google_classroom_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -267,6 +272,11 @@ class Pilot:
         self.asana_capabilities = dict(asana_capabilities or {})
         self.onedrive_manager, self.onedrive_connector = onedrive_manager, onedrive_connector
         self.onedrive_capabilities = dict(onedrive_capabilities or {})
+        self.google_classroom_manager, self.google_classroom_connector = (
+            google_classroom_manager,
+            google_classroom_connector,
+        )
+        self.google_classroom_capabilities = dict(google_classroom_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -1515,6 +1525,11 @@ class Pilot:
         operation = selection.operation.name
         spec = BY_PROVIDER[selection.operation.provider]
         error_code = spec.error_prefix + "-connection-changed"
+        if spec.metadata_retention == "transient-only":
+            return self._reply(
+                task,
+                f"Open your normal local VANCE Studio to review this {spec.label} read. Its result isn't saved or sent by text.",
+            )
         exact = self.exact_owner_read_action(selection, account_id, text)
 
         def binding_current():
@@ -1645,7 +1660,7 @@ class Pilot:
             return False
         return self.store.current(task)
 
-    def _action(self, task):
+    def _action(self, task, *, transient=None):
         from .presence import COMPANY_CAPABILITIES
 
         name, args = task["args"]["name"], task["args"]["arguments"]
@@ -1664,7 +1679,11 @@ class Pilot:
         if name in LOCAL_CAPABILITIES:
             return self._local_action(task, name, args)
         if read_target(name) is not None:
-            return self._external_action(task, name, args)
+            return (
+                self._external_action(task, name, args)
+                if transient is None
+                else self._external_action(task, name, args, transient=transient)
+            )
         if self.connector is None:
             raise ProviderError("connection-not-configured")
 
@@ -1710,7 +1729,7 @@ class Pilot:
         )
         self.store.finish(task, "verified", result=evidence.as_dict(), reply=reply)
 
-    def _external_action(self, task, name, args):
+    def _external_action(self, task, name, args, *, transient=None):
         """Shared journal publication for separately admitted read-only providers."""
         account_id = task["account_id"]
         binding = self.store.external_read_binding(task["args"])
@@ -1720,6 +1739,14 @@ class Pilot:
         namespace, manager, factory, capabilities, provider = profile
         revision = binding[1]
         spec = BY_NAMESPACE[namespace]
+        transient_only = spec.metadata_retention == "transient-only"
+        if transient_only:
+            from .transient_read import TransientReadSlot
+
+            if type(transient) is not TransientReadSlot or not transient.dispatch_allowed(task):
+                raise ProviderError("transient-local-review-required")
+        elif transient is not None:
+            raise ProviderError("transient-policy-mismatch")
         canvas = namespace == "canvas"
         prefix = spec.error_prefix
         grant = manager.load(account_id) if manager is not None else None
@@ -1738,7 +1765,14 @@ class Pilot:
         if not isinstance(connector, connector_type):
             raise ProviderError(prefix + "-connector-not-configured")
         try:
-            evidence = connector.execute(name, args, task["id"], lambda: self._action_authorized(task))
+            evidence = connector.execute(
+                name,
+                args,
+                task["id"],
+                lambda: (
+                    self._action_authorized(task) and (not transient_only or transient.dispatch_allowed(task))
+                ),
+            )
         finally:
             connector.close()
         if (
@@ -1769,6 +1803,29 @@ class Pilot:
         # The provider authenticates its own admission; only this host knows
         # the durable account task epoch and can attach it to the receipt.
         evidence.data["task_epoch"] = task["epoch"]
+        if transient_only:
+            # Adapter's closed display projection is never a durable result or
+            # reply. Commit generic verification before offering one live frame.
+            adapter = spec.contract()
+            audit = adapter.durable_audit_receipt(name, args, evidence)
+            projection = adapter.transient_display(name, args, evidence)
+            if audit is None or projection is None or not transient.dispatch_allowed(task):
+                raise ProviderError(prefix + "-result-unverified")
+            with self.store.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                if not self.store.current(task, _db=db) or not self.external_binding_current(
+                    account_id, name, revision
+                ):
+                    raise ProviderError(prefix + "-connection-changed")
+                if not (task["approved_until"] is not None and task["approved_until"] > self.store.clock()):
+                    raise ProviderError("permission-missing-or-revoked")
+                if not self.store.finish(task, "verified", result=audit, transient_audit=True, _db=db):
+                    raise ProviderError(prefix + "-connection-changed")
+            transient.publish(projection, audit)
+            self.store.record_usage(
+                task, provider, units=1, latency_ms=(time.monotonic() - started) * 1000, outcome="verified"
+            )
+            return
         account = self.store.account(account_id)
         reply = render_receipt(
             name,
@@ -2248,7 +2305,7 @@ class Pilot:
         reply, evidence = status
         self._reply(task, reply, presentation={"work_status": evidence})
 
-    def _run_task(self, task, *, status_only=False):
+    def _run_task(self, task, *, status_only=False, transient=None):
         if self.owner_offline:
             from .offline_owner import review_task_current
 
@@ -2273,7 +2330,10 @@ class Pilot:
                 else:
                     self._conversation(task)
             elif task["kind"] == "action":
-                self._action(task)
+                if transient is None:
+                    self._action(task)
+                else:
+                    self._action(task, transient=transient)
             elif task["kind"] == "revision_reconcile":
                 revisions.reconcile(self, task)
             elif task["kind"] == "google_recheck":

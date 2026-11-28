@@ -1820,10 +1820,23 @@ class Store:
             ).fetchone()
             is None
             or type(receipt) is not dict
-            or type(receipt.get("data")) is not dict
         ):
             return False
         namespace, revision = binding
+        spec = BY_OPERATION.get(arguments.get("name"))
+        if spec is None or spec.namespace != namespace:
+            return False
+        if spec.metadata_retention == "transient-only":
+            from .transient_read import audit_receipt_matches
+
+            # Only generic host audit for an exact local review. The full
+            # provider evidence has already been validated in the executor;
+            # no provider data or reusable receipt is admitted to this store.
+            return type(arguments.get("local_review")) is dict and audit_receipt_matches(
+                receipt, spec.provider, arguments["name"]
+            )
+        if type(receipt.get("data")) is not dict:
+            return False
         data = receipt["data"]
         return (
             receipt.get("provider") == _READ_PROVIDER_NAMES[namespace]
@@ -2365,6 +2378,13 @@ class Store:
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
+        spec = BY_OPERATION.get(name)
+        if (
+            spec is not None
+            and spec.metadata_retention == "transient-only"
+            and not (local_review is True and source == "voice" and messages_binding is None)
+        ):
+            return None
         if len(name + encode(args)) > 1000:
             raise ValueError("action-too-long-for-sms-review")
         with self.db() if _db is None else nullcontext(_db) as db:
@@ -2786,6 +2806,9 @@ class Store:
         external_read=None,
     ):
         """Commit the exact action, review text and conversation result as one transaction."""
+        spec = BY_OPERATION.get(name)
+        if spec is not None and spec.metadata_retention == "transient-only":
+            return False
         if len(name + encode(args)) > 1000:
             raise ValueError("action-too-long-for-sms-review")
         with self.db() as db:
@@ -4054,8 +4077,20 @@ class Store:
         return True
 
     def finish(
-        self, task, state, *, result=None, error=None, retry_at=None, reply=None, reply_expires=None, _db=None
+        self, task, state, *, result=None, error=None, retry_at=None, reply=None,
+        reply_expires=None, transient_audit=False, _db=None
     ):
+        spec = BY_OPERATION.get(task.get("args", {}).get("name")) if task.get("kind") == "action" else None
+        if spec is not None and spec.metadata_retention == "transient-only":
+            # Reject even an accidentally supplied raw result or a
+            # count-bearing durable success reply at the final write boundary.
+            if (
+                (state == "verified" and (reply is not None or transient_audit is not True))
+                or (state != "verified" and (result is not None or transient_audit is not False))
+            ):
+                return False
+        elif transient_audit is not False:
+            return False
         with self.db() if _db is None else nullcontext(_db) as db:
             if _db is None:
                 db.execute("BEGIN IMMEDIATE")

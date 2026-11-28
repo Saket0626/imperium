@@ -50,12 +50,21 @@ try {
     $vanceRepoPrefix = $vanceRepo.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
     if ($vanceClient.StartsWith($vanceRepoPrefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Keep desktop client outside checkout' }
     Assert-VanceNotReparse (Get-Item -LiteralPath $vanceClient -Force)
-    foreach ($vancePeer in @('google','google_workspace','google_sheets','google_contacts','google_slides')) {
+    foreach ($vancePeer in @('google','google_workspace','google_sheets','google_contacts','google_slides','google_classroom')) {
         $vancePeerProfile = $vanceConfig[$vancePeer]
         if ($vancePeerProfile -is [Collections.IDictionary] -and $vancePeerProfile['client_secrets_file']) {
             $vancePeerClient = [IO.Path]::GetFullPath([string]$vancePeerProfile['client_secrets_file'],[IO.Path]::GetDirectoryName($vanceConfigPath))
             if ($vancePeerClient.Equals($vanceClient,[StringComparison]::OrdinalIgnoreCase)) { throw 'Separate desktop client required' }
         }
+    }
+    $vanceClassroomPeer = $vanceConfig['google_classroom']
+    if ($vanceClassroomPeer -is [Collections.IDictionary]) {
+        $vanceClassroomRef = $vanceClassroomPeer['encryption_key_env']
+        if ($vanceClassroomRef -is [string] -and ($vanceClassroomRef -ieq $vanceKeyRef -or
+            ($vanceClassroomRef -match '^[A-Za-z_][A-Za-z0-9_]{0,127}$' -and
+             [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process') -and
+             [Environment]::GetEnvironmentVariable($vanceClassroomRef,'Process') -ceq [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process')))) { throw 'Separate Classroom key required' }
+        if ($vanceProfile['client_id'] -and $vanceClassroomPeer['client_id'] -ceq $vanceProfile['client_id']) { throw 'Separate Classroom client required' }
     }
     $vanceState = [IO.Path]::GetFullPath([string]$vanceConfig['state_directory'],[IO.Path]::GetDirectoryName($vanceConfigPath))
     $vanceJournal = Join-Path $vanceState 'pilot.sqlite3'
@@ -82,6 +91,10 @@ try {
     $vanceFailure = 'tasks-protected-key-unavailable'
     $vanceKey = Get-VanceProviderSecret $vanceKeyRef $vanceRoot
     if ($vanceKey -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Invalid key' }
+    if ($vanceClassroomPeer -is [Collections.IDictionary]) {
+        $vanceClassroomRef = $vanceClassroomPeer['encryption_key_env']
+        if ($vanceClassroomRef -is [string] -and $vanceClassroomRef -cmatch '^VANCE_GOOGLE_CLASSROOM_[A-Z0-9_]*ENCRYPTION_KEY$' -and [Environment]::GetEnvironmentVariable($vanceClassroomRef,'Process') -ceq $vanceKey) { throw 'Separate Classroom key required' }
+    }
     $vanceFailure = 'tasks-setup-launch-failed'
     $vancePython = Join-Path $vanceRepo '.vance\activity-env\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $vancePython -PathType Leaf)) { $vancePython = Join-Path $vanceRepo '.venv\Scripts\python.exe' }

@@ -329,7 +329,7 @@ def _claim(pilot, account_id, action_id):
     return store.task(action_id)
 
 
-def run_approved(pilot, account_id, action_id):
+def run_approved(pilot, account_id, action_id, *, transient=None):
     """Execute exactly one approved local review using the existing durable worker.
 
     No global run_once, carrier queue, other action, or connector fallback.
@@ -342,10 +342,31 @@ def run_approved(pilot, account_id, action_id):
         and not getattr(pilot, "local_reminders_enabled", False)
     ):
         return False
+    from .read_providers import BY_OPERATION
+    from .transient_read import TransientReadSlot
+
+    selected = pilot.store.task(action_id)
+    spec = (
+        BY_OPERATION.get(selected["args"].get("name"))
+        if selected and selected["account_id"] == account_id
+        else None
+    )
+    if spec is not None and spec.metadata_retention == "transient-only":
+        if (
+            type(transient) is not TransientReadSlot
+            or transient.binding.action_id != action_id
+            or transient.binding.account != account_id
+        ):
+            return False
+    elif transient is not None:
+        return False
     pilot.sync_google_disconnect(account_id)
     pilot.sync_canvas_connection(account_id)
     task = _claim(pilot, account_id, action_id)
     if task is None:
         return False
-    pilot._run_task(task)
+    if transient is None:
+        pilot._run_task(task)
+    else:
+        pilot._run_task(task, transient=transient)
     return True

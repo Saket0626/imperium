@@ -25,7 +25,13 @@ from .google_contacts_provider import (
     _TOKEN,
     _metadata_projection,
 )
-from .google_sheets_oauth import TokenCandidate, await_consent, exchange, load_client
+from .google_sheets_oauth import (
+    TokenCandidate,
+    await_consent,
+    exchange,
+    load_client,
+    assert_classroom_peer_config,
+)
 from .store import Store
 from .supervision import RuntimeLock
 
@@ -504,10 +510,18 @@ def main(argv=None):
         client = Path(profile["client_secrets_file"])
         if not client.is_absolute():
             raise ProviderError("contacts-oauth-client-invalid")
-        for peer in ("google", "google_workspace", "google_sheets", "google_tasks", "google_slides"):
+        for peer in (
+            "google",
+            "google_workspace",
+            "google_sheets",
+            "google_tasks",
+            "google_slides",
+            "google_classroom",
+        ):
             other = config.get(peer, {}).get("client_secrets_file")
             if other and (args.config.resolve().parent / Path(other)).resolve() == client.resolve():
                 raise ProviderError("contacts-setup-client-not-independent")
+        assert_classroom_peer_config(config, "google_contacts")
         path = Path(config["state_directory"]) / "pilot.sqlite3"
         if not path.is_file():
             raise ProviderError("contacts-setup-owner-store-unavailable")
@@ -528,6 +542,7 @@ def main(argv=None):
 
         def acquire(review):
             desktop = load_client(client, profile="contacts")
+            assert_classroom_peer_config(config, "google_contacts", own_client_id=desktop.client_id)
             proof = await_consent(desktop, review.expected_email, profile="contacts")
             return exchange(desktop, proof, clock=store.clock, profile="contacts")
 

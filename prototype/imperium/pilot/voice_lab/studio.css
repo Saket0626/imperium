@@ -582,3 +582,13 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .briefing-stop-review h4 { margin:0 0 8px; font-size:13px; }
 .briefing-stop-review .controls button { min-height:44px; }
 .briefing-schedule-row button { min-height:44px; margin-top:8px; font-size:12px; }
+
+/* Temporary Classroom read: inert literal, no copy/export/audio controls. */
+.transient-read { border-color:#c6bfae; background:#f8f5ed; min-width:0; user-select:none; overflow-wrap:anywhere; }
+.transient-read h3 { font-size:15px; margin:0; }
+.transient-read h4 { margin:12px 0 5px; font-size:14px; }
+.transient-read .eyebrow { font-size:9px; margin:0 0 4px; }
+.transient-read button { min-height:44px; }
+.transient-read ul { list-style:none; margin:10px 0; padding:0; }
+.transient-read li { padding:10px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.transient-read li:last-child { border-bottom:1px solid var(--line); }

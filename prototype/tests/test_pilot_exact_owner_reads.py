@@ -109,6 +109,8 @@ class ExactOwnerReadsTests(unittest.TestCase):
                 "asana.tasks.list",
                 "onedrive.item.get",
                 "onedrive.folder.list",
+                "classroom.course.get",
+                "classroom.coursework.list",
             },
             EXACT_OWNER_READ_OPERATIONS,
         )

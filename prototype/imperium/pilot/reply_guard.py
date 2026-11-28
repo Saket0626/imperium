@@ -49,7 +49,7 @@ _SOURCE_RESULT = re.compile(
     re.IGNORECASE,
 )
 _EXTERNAL_SOURCE_RESULT = re.compile(
-    r"\b(?:your\s+(?:canvas|google drive|drive|google docs|google sheets|google slides|google contacts?|google tasks|outlook mail|outlook calendar|discord|dropbox|linear (?:projects?|issues?|metadata)|asana (?:projects?|tasks?|metadata)|onedrive|github|notion|microsoft to do|microsoft todo|slack)|(?:canvas|google drive|google docs|google sheets|google contacts?|google tasks|outlook mail|github|notion|microsoft to do|microsoft todo|slack)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check|issue|repository|repo|pull request|pr|page|blocks?|task lists?|tasks?|list|folder|mail|channel|messages?|spreadsheet|cells?|range|tab|record|resource)\b)"
+    r"\b(?:your\s+(?:canvas|google drive|drive|google docs|google sheets|google slides|google contacts?|google tasks|outlook mail|outlook calendar|discord|dropbox|linear (?:projects?|issues?|metadata)|asana (?:projects?|tasks?|metadata)|onedrive|google classroom|github|notion|microsoft to do|microsoft todo|slack)|(?:canvas|google drive|google docs|google sheets|google contacts?|google tasks|outlook mail|github|notion|microsoft to do|microsoft todo|slack)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check|issue|repository|repo|pull request|pr|page|blocks?|task lists?|tasks?|list|folder|mail|channel|messages?|spreadsheet|cells?|range|tab|record|resource)\b)"
     r"[^.!?\n]{0,65}\b(?:found|showed|shows|returned|confirmed|reported|contains|has|lists|says)\b",
     re.IGNORECASE,
 )
@@ -57,14 +57,14 @@ _EXTERNAL_SOURCE_RESULT = re.compile(
 # withhold an ordinary explanation that a channel or file has an ID. Specific results
 # and owner-possession claims still require a receipt.
 _ADDITIONAL_READ_SOURCE_RESULT = re.compile(
-    r"\b(?:discord|dropbox|google slides|outlook calendar|linear|asana|onedrive)\s+(?:project|issues?|tasks?|channel|messages?|metadata|folder|files?|items?|entries|presentation|slide|page|text|calendar|events?|read|lookup|check)\b[^.!?\n]{0,65}\b(?:found|showed|shows|returned|confirmed|reported|says)\b",
+    r"\b(?:discord|dropbox|google slides|outlook calendar|linear|asana|onedrive|google classroom)\s+(?:course|coursework|project|issues?|tasks?|channel|messages?|metadata|folder|files?|items?|entries|presentation|slide|page|text|calendar|events?|read|lookup|check)\b[^.!?\n]{0,65}\b(?:found|showed|shows|returned|confirmed|reported|says)\b",
     re.IGNORECASE,
 )
 _PORTABLE_READ_RESULT = re.compile(
     r"\b(?:i(?:'ve| have|'ll| will)?|we(?:'ve| have|'ll| will)?)\s+"
     r"(?:(?:already|just|successfully|now)\s+){0,3}"
     r"(?:read|retrieved?|fetched?|found|listed?|accessed?|opened?)\b[^.!?\n]{0,100}"
-    r"\b(?:notion|microsoft to do|microsoft todo|ms to do|ms todo|slack|google sheets|spreadsheet|google slides|google contacts?|google tasks|outlook mail|outlook calendar|discord|dropbox|linear (?:projects?|issues?|metadata|workspace)|asana (?:projects?|tasks?|metadata|workspace)|onedrive)\b",
+    r"\b(?:notion|microsoft to do|microsoft todo|ms to do|ms todo|slack|google sheets|spreadsheet|google slides|google contacts?|google tasks|outlook mail|outlook calendar|discord|dropbox|linear (?:projects?|issues?|metadata|workspace)|asana (?:projects?|tasks?|metadata|workspace)|onedrive|google classroom)\b",
     re.IGNORECASE,
 )
 _GITHUB_STATE_RESULT = re.compile(

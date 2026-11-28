@@ -1,4 +1,4 @@
-"""Closed owner-local desktop PKCE consent for Sheets, Contacts, Tasks or Slides online reads.
+"""Closed owner-local desktop PKCE consent for Sheets, Contacts, Tasks, Slides or Classroom online reads.
 
 The default and existing public constants remain Sheets. No caller-supplied
 scope lists, redirect URLs, token endpoints or arbitrary OAuth profiles.
@@ -32,6 +32,7 @@ from .google_sheets_provider import SCOPES, _TOKEN
 from .google_contacts_provider import SCOPES as CONTACTS_SCOPES
 from .google_tasks_provider import SCOPES as TASKS_SCOPES
 from .google_slides_provider import SCOPES as SLIDES_SCOPES
+from .google_classroom_provider import SCOPES as CLASSROOM_SCOPES
 
 
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -83,8 +84,55 @@ _PROFILES = MappingProxyType(
             "/slides/oauth/complete",
             b"Google Slides consent returned. Return to VANCE to review the exact presentation and page admission. Nothing has been saved yet.",
         ),
+        "classroom": _Profile(
+            "classroom",
+            CLASSROOM_SCOPES,
+            "/classroom/oauth/callback",
+            "/classroom/oauth/complete",
+            b"Google Classroom consent returned. Return to VANCE for private exact student course review. Nothing has been saved yet.",
+        ),
     }
 )
+
+
+def assert_classroom_peer_config(config, own_name, *, own_client_id=None):
+    """Prevent mutual Classroom credential/key aliasing without reading a peer secret file."""
+    if type(config) is not dict or own_name not in (
+        "google_sheets",
+        "google_contacts",
+        "google_tasks",
+        "google_slides",
+    ):
+        raise ProviderError("google-oauth-profile-invalid")
+    peer = config.get("google_classroom")
+    if peer is None:
+        return
+    own = config.get(own_name)
+    if type(peer) is not dict or type(own) is not dict:
+        raise ProviderError("google-classroom-peer-invalid")
+    own_ref, peer_ref = own.get("encryption_key_env"), peer.get("encryption_key_env")
+    safe_ref = r"[A-Za-z_][A-Za-z0-9_]{0,127}"
+    if (
+        type(own_ref) is str
+        and type(peer_ref) is str
+        and (
+            own_ref.casefold() == peer_ref.casefold()
+            or re.fullmatch(safe_ref, own_ref)
+            and re.fullmatch(safe_ref, peer_ref)
+            and os.environ.get(own_ref)
+            and os.environ.get(own_ref) == os.environ.get(peer_ref)
+        )
+    ):
+        raise ProviderError("google-classroom-peer-key-collision")
+    peer_id = peer.get("client_id")
+    candidate = own_client_id if own_client_id is not None else own.get("client_id")
+    if peer_id is not None and (
+        type(peer_id) is not str
+        or not _CLIENT_ID.fullmatch(peer_id)
+        or candidate is not None
+        and candidate == peer_id
+    ):
+        raise ProviderError("google-classroom-peer-client-collision")
 
 
 def _profile(name):

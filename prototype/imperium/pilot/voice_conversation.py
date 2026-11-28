@@ -172,8 +172,12 @@ def _external_voice_review(
     from .read_providers import BY_PROVIDER
 
     spec = BY_PROVIDER[selection.operation.provider]
+    if spec.metadata_retention == "transient-only" and not local_review:
+        return f"Open your normal local VANCE Studio to review this {spec.label} read. Its result isn't saved or sent by text.", None
     provider = "Canvas" if spec.provider == "canvas" else dict(spec.apps).get(selection.app_id, spec.label)
     exact = pilot.exact_owner_read_action(selection, account_id, text)
+    if spec.metadata_retention == "transient-only" and exact is None:
+        return pilot.external_details_reply(selection), None
 
     def bound():
         if exact is not None and cancellation is not None:

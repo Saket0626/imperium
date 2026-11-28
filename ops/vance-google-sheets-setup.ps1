@@ -45,12 +45,21 @@ try {
     $vanceRepoPrefix = $vanceRepo.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
     if ($vanceClient.StartsWith($vanceRepoPrefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Keep desktop client outside checkout' }
     Assert-NotReparse (Get-Item -LiteralPath $vanceClient -Force)
-    foreach ($vancePeer in @('google','google_workspace','google_contacts','google_tasks','google_slides')) {
+    foreach ($vancePeer in @('google','google_workspace','google_contacts','google_tasks','google_slides','google_classroom')) {
         $vancePeerProfile = $vanceConfig[$vancePeer]
         if ($vancePeerProfile -is [Collections.IDictionary] -and $vancePeerProfile['client_secrets_file']) {
             $vancePeerClient = [IO.Path]::GetFullPath([string]$vancePeerProfile['client_secrets_file'],[IO.Path]::GetDirectoryName($vanceConfigPath))
             if ($vancePeerClient.Equals($vanceClient,[StringComparison]::OrdinalIgnoreCase)) { throw 'Separate desktop client required' }
         }
+    }
+    $vanceClassroomPeer = $vanceConfig['google_classroom']
+    if ($vanceClassroomPeer -is [Collections.IDictionary]) {
+        $vanceClassroomRef = $vanceClassroomPeer['encryption_key_env']
+        if ($vanceClassroomRef -is [string] -and ($vanceClassroomRef -ieq $vanceKeyRef -or
+            ($vanceClassroomRef -match '^[A-Za-z_][A-Za-z0-9_]{0,127}$' -and
+             [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process') -and
+             [Environment]::GetEnvironmentVariable($vanceClassroomRef,'Process') -ceq [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process')))) { throw 'Separate Classroom key required' }
+        if ($vanceProfile['client_id'] -and $vanceClassroomPeer['client_id'] -ceq $vanceProfile['client_id']) { throw 'Separate Classroom client required' }
     }
     $vanceState = [IO.Path]::GetFullPath([string]$vanceConfig['state_directory'],[IO.Path]::GetDirectoryName($vanceConfigPath))
     if (-not (Test-Path -LiteralPath (Join-Path $vanceState 'pilot.sqlite3') -PathType Leaf)) { throw 'Existing owner store required' }
@@ -60,7 +69,11 @@ try {
     $vanceKeyPath = Join-Path $vanceRoot ($vanceKeyRef.ToLowerInvariant() + '.dpapi')
     $vanceKey = [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process')
     if ($InitializeEncryptionKey) {
-        $vanceFailure = 'sheets-key-initialization-refused'
+        if ($vanceClassroomPeer -is [Collections.IDictionary]) {
+        $vanceClassroomRef = $vanceClassroomPeer['encryption_key_env']
+        if ($vanceClassroomRef -is [string] -and $vanceClassroomRef -cmatch '^VANCE_GOOGLE_CLASSROOM_[A-Z0-9_]*ENCRYPTION_KEY$' -and [Environment]::GetEnvironmentVariable($vanceClassroomRef,'Process') -ceq $vanceKey) { throw 'Separate Classroom key required' }
+    }
+    $vanceFailure = 'sheets-key-initialization-refused'
         $vanceSheetsState = Join-Path $vanceState 'google-sheets'
         if ($vanceKey -or (Test-Path -LiteralPath $vanceKeyPath) -or ((Test-Path -LiteralPath $vanceSheetsState) -and (Get-ChildItem -LiteralPath $vanceSheetsState -Force | Select-Object -First 1))) { throw 'Existing key or Sheets state' }
         $vanceRaw = [byte[]]::new(32)

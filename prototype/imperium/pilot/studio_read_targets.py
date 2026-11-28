@@ -20,6 +20,7 @@ from .read_providers import (
     LINEAR,
     ASANA,
     ONEDRIVE,
+    CLASSROOM,
 )
 from .studio_connections import _current
 
@@ -37,6 +38,7 @@ SUPPORTED = frozenset(
         LINEAR.namespace,
         ASANA.namespace,
         ONEDRIVE.namespace,
+        CLASSROOM.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -316,6 +318,31 @@ def _choices(namespace, grant):
                     ),
                 )
                 for binding in grant.items
+            ),
+        )
+    if namespace == CLASSROOM.namespace:
+        from .google_classroom_provider import COURSE_GET, COURSEWORK_LIST
+
+        return (
+            CLASSROOM,
+            "Course",
+            tuple(
+                (
+                    value,
+                    (
+                        (
+                            COURSE_GET,
+                            "Prepare course metadata",
+                            f"Read Google Classroom metadata for course ID {value}",
+                        ),
+                        (
+                            COURSEWORK_LIST,
+                            "Prepare coursework metadata",
+                            f"Read Google Classroom coursework from course ID {value} limit 10",
+                        ),
+                    ),
+                )
+                for value in grant.course_ids
             ),
         )
     raise ValueError("unsupported-local-targets")
