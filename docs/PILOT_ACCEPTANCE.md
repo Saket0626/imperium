@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+[Concise spoken-answer native comparison](concise-spoken-answer-study.md)
+met its paired speed gate (~21% and1.74s), but failed the predeclared
+scientific completeness gate in both arms; no promotion. Actual local voice
+primary latency and model quality still open. Current [responsive onboarding](studio-onboarding-responsive.md)
+26 actual stage views passed including all12 mobile first-arrival controls
+and art, no physical microphone/listening claim.
+
 The [native offline waiting-audio gate](studio-spoken-wait-study.md) now uses
 the real pinned Qwen, Vosk and selected Alba renderer together, actual 14/14
 synthetic browser gates, first accurate reply and exact complete playback,

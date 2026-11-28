@@ -43,6 +43,20 @@ preference commands, exact review/context retirement and revisiting setup.
 Fixture Chrome controller, not physical microphone/keyboard/human UX study;
 no native model, provider traffic, actual listening or spend.
 
+November 28 current recheck after the optional waiting audio, Company game
+and local lead follow-up UI: the fixture static file map now serves both new
+production companion/draft panel scripts; the browser requires their exports
+loaded on all navigations. No production HTML, imagery, typography or layout
+change in this recheck. Actual strict owned Chromium passed all 26 stage views
+again, all 12 mobile initial arrivals with Continue and entire active artwork
+visible, scrollY=0 at each. Desktop 1440×900 welcome CAD/hand and rhythm
+metronome, and 320×568 Audio speaker/mic visually inspected. Six keyboard
+targets remained visible at the smallest size (44px device controls); safe
+inset/reduced motion/Back/entry/revisit passed. Exact owned browser job total20
+active11→0, acknowledged close, root0. Private report
+`.vance/studio-onboarding-current-20261128/report.json`; no physical device,
+native model, live provider or spend.
+
 ```powershell
 & .vance/activity-env/Scripts/python.exe ops/test_studio_onboarding_flow.py --output .vance/NEW-onboarding-check --expect-improved
 & .vance/activity-env/Scripts/python.exe ops/test_voice_studio_ui.py --out .vance/NEW-studio-ui

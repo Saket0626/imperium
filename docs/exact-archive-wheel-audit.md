@@ -89,6 +89,13 @@ corrected scenario independently repeated1.835s and1.816s, both pass. The
 complete 646 tests were not rerun after this test-only repair; do not label
 the initial aggregate as a full pass. No actual handset/provider was used.
 
+Separate exact same-wheel `test_pilot_profile_threads`, `test_pilot_profiles`,
+`test_pilot_reasoning`, `test_pilot_expression_order`, `test_pilot_expression`,
+`test_pilot_hume_readiness` passed114/114 in7.285s (process7.969s), private
+`style-expression-fixtures.log`. Versioned dialogue/style boundaries and
+optional analysis transport/ordering are fixture evidence, not actual Hume
+provider access, physical audio or human comfort.
+
 ```powershell
 # The archived runtime was imported first. Corrected fixture source is from
 # the reviewed checkout; no production source change.

@@ -40,6 +40,8 @@ e('patience').oninput=()=>calls.push(['pace',e('patience').value]);e('leave').on
 FILES = {
     "/": (UI / "index.html", "text/html"),
     "/studio.js": (UI / "studio.js", "text/javascript"),
+    "/company-game-panel.js": (UI / "company_game_panel.js", "text/javascript; charset=utf-8"),
+    "/lead-followup-panel.js": (UI / "lead-followup-panel.js", "text/javascript; charset=utf-8"),
     "/studio.css": (UI / "studio.css", "text/css"),
     "/assets/assistant-workspace.jpg": (UI / "assets/assistant-workspace.jpg", "image/jpeg"),
     "/assets/sound-study.jpg": (UI / "assets/sound-study.jpg", "image/jpeg"),

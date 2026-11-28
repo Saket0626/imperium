@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Rejected concise spoken prompt and current responsive onboarding gate
+
+- Matched pinned native Qwen3-4B Vulkan6/4096, seven standalone ordinary
+  provider-free offline voice target pairs plus unchanged explicit detail,
+  correction, uncertainty, and actual host work-denial controls. Candidate
+  changes only a scoped concise-delivery addendum, no answer templates or
+  authority. Native paired median gain1.737s/21.17%, wall medians9.364→7.896s,
+  p95 18.848→9.816s; generation median8.515→5.711s, output57→39 tokens,
+  aggregate455→269. But both arms omit required sky wavelength mechanism,
+  independently confirmed raw scientific quality (not just keyword); other
+  six targets/three controls and host denial pass, candidate neutron-star
+  grammar rough. Strict quality gate fails: rejected, no tuning or runtime
+  promotion despite speed. Four source tests0.189s and Ruff, native child/
+  port closed, exact source integrity. [Record](docs/concise-spoken-answer-study.md),
+  `.vance/concise-spoken-answer-20261128/report.json`. No audio/user/spend.
+- Current responsive onboarding actual strict owned Chromium26 stage views
+  at six desktop/mobile sizes, all12 first mobile arrivals show whole art
+  and Continue, scrollY0, 320×568 visible 44px mic/keyboard/exit targets,
+  safe-area/reduced-motion/revisit workspace current. Both newly shipped
+  static panel scripts served and loaded in the fixture (fixture mapping
+  corrected, production art/transition unchanged). Actual desktop welcome
+  transparent CAD+hand, rhythm metronome and shortest mobile audio imagery
+  visually checked; job total20 active11→0/root0. No physical mic or native
+  model/provider/spend. `.vance/studio-onboarding-current-20261128/report.json`,
+  [record](docs/studio-onboarding-responsive.md).
+
 ## Actual full native waiting-audio path and current cross-channel regression
 
 - Full native normal provider-free offline Studio with installed Vulkan6/4096
@@ -31,6 +57,10 @@
   full rerun. No real carrier/provider effect or spend.
   `.vance/package-audit-local-pilot-20261128/cross-channel-fixtures.log`,
   [record](docs/exact-archive-wheel-audit.md).
+- Same exact wheel separate six profile/thread/reasoning/expression-order/
+  expression/Hume-readiness fixture modules114/114 passed7.285s (process
+  7.969s). No real Hume key, media access, provider or audio claim.
+  `.vance/package-audit-local-pilot-20261128/style-expression-fixtures.log`.
 
 ## Current exact local product package and installed standard readiness
 
