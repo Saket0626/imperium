@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Pocket producer measurement and rejected buffering candidate
+
+- Matched actual pinned Pocket float32 vs supported int8 `--quantize`,
+  same Alba voice, two short/two long direct fast-consumer repeats per mode;
+  no browser/inference competition, no real listener. Long wall median
+  14.954→8.829s, first PCM 760.9→480.8ms, sustained audio/wall median
+  0.614→1.005×, but one int8 long clip only 0.705× with multi-second frame
+  gaps; one short sample also sub-real-time. Variability high at n=2.
+  Both owned sidecars closed, local Vosk 0 edits/60 expected words per
+  mode (machine screen only, no subjective quality or retained raw audio).
+- Actual fixed 120ms worklet compared against isolated bounded adaptive
+  startup/starvation rebuffer on five synthetic/eight captured metadata
+  schedules; exact sample/ACK/Stop preserved but six onset/max-gap
+  regressions and no material wins. Rejected; cannot buffer away a
+  slower-than-real-time producer. Current runtime unchanged. Next one
+  matched browser measurement to separate transport contribution.
+  [Measured study and reproducibility](docs/pocket-speech-smoothness-study.md).
+
 ## Exact word boundaries in bounded local speech
 
 - Existing long sentence hard 180 Unicode spoken/original range cap could
