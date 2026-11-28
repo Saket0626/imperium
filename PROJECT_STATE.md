@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Exact packaged Outlook/chooser/starter runtime
+
+- From exact remote `1cd264cff16666e80ec65fe22a6593645e474ddf` archive,
+  offline wheel built with existing environment (`--no-index --no-deps
+  --no-build-isolation`), 2,034,853 bytes SHA256
+  `f841b02020af1cdee14b760c3e07f2597f2aa5d9e2d2013fa7c528ebf88a4d64`.
+  All 241 installed runtime paths byte-identical, imports from wheel.
+  63 selected package tests in 49.300s pass, including Outlook provider/grant/
+  setup/workflow, existing To Do OAuth, Windows wrapper, saved targets,
+  direct capability truth and original 156-case claims corpus. Archived
+  V8 Outlook 7, chooser 9, starters 11, Tasks 8 gates pass. Proof
+  `.vance/owner-outlook-exact-1cd264c/verification.json`; fixture/$0 only.
+
 ## Independent Outlook Mail basic metadata and saved-folder chooser
 
 - Eleventh implemented connection family, not an eleventh live account.
