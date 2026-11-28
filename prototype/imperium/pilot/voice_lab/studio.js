@@ -204,7 +204,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -429,6 +429,52 @@
         section.append(node('p','note','Folder counts can include non-message items. Metadata only; message metadata was not retrieved.'));
       }
       section.append(node('p','note','No message bodies, attachments or recipient lists were retrieved. A displayed sender header is not verified sender identity or recipient authorization. No recipient was selected, authorized or imported.'));
+    }else if(result.provider==='discord'&&['discord.channel.get','discord.messages.list'].includes(operation)){
+      const snowflake=value=>typeof value==='string'&&/^[1-9][0-9]{16,19}$/.test(value)&&!/[\r\n]/.test(value)&&BigInt(value)<18446744073709551616n;
+      const exactKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===keys;
+      const string=(value,limit,multiline=false)=>typeof value==='string'&&[...value].length<=limit&&![...value].some(c=>/\p{C}/u.test(c)&&c!=='\u200c'&&c!=='\u200d'&&!(multiline&&['\n','\r','\t'].includes(c)));
+      const channel=d.channel;
+      if(!snowflake(d.channel_id)||!snowflake(d.guild_id)||!exactKeys(channel,'channel_id,guild_id,name,nsfw,parent_id,public_to_guild_members,topic,type')||
+        channel.channel_id!==d.channel_id||channel.guild_id!==d.guild_id||channel.nsfw!==false||channel.type!=='guild-text'||channel.public_to_guild_members!==true||
+        !string(channel.name,100)||!channel.name.trim()||(channel.topic!==null&&!string(channel.topic,1024,true))||
+        (channel.parent_id!==null&&(!snowflake(channel.parent_id)||channel.parent_id===d.channel_id)))return null;
+      section.append(node('p','eyebrow','DISCORD · SAVED READ'),node('h3','',channel.name),node('p','task-meta','Text channel public to guild members, not globally public.'));
+      if(channel.topic!==null){
+        const topic=node('div','source-body',channel.topic||'(Empty topic)');topic.tabIndex=0;topic.setAttribute('aria-label','Channel topic');
+        section.append(node('h4','','Channel topic'),topic);
+      }else section.append(node('p','note','No channel topic was returned.'));
+      if(operation==='discord.messages.list'){
+        const coverage=d.coverage,rows=d.messages,limit=d.max_results;
+        if(!Number.isInteger(limit)||limit<1||limit>10||!Array.isArray(rows)||rows.length>limit||
+          !exactKeys(coverage,'content_complete_claim,empty_or_unavailable,full_history_claim,pagination_followed,projected_messages,returned_events,scope,skipped_events,truncated_texts')||
+          coverage.scope!=='one-recent-page'||coverage.full_history_claim!==false||coverage.content_complete_claim!==false||coverage.pagination_followed!==false||
+          !['returned_events','projected_messages','skipped_events','empty_or_unavailable','truncated_texts'].every(key=>Number.isInteger(coverage[key])&&coverage[key]>=0)||
+          coverage.projected_messages!==rows.length||coverage.returned_events<rows.length||coverage.returned_events>limit||coverage.skipped_events!==coverage.returned_events-rows.length)return null;
+        const list=node('ul','source-files');let previous=null,previousTime=null,empty=0,truncated=0;
+        for(const message of rows){
+          if(!exactKeys(message,'channel_id,content,message_id,timestamp')||message.channel_id!==d.channel_id||!snowflake(message.message_id)||
+            !string(message.timestamp,64)||!/^\d{4}-\d{2}-\d{2}T/.test(message.timestamp)||!/(?:Z|[+-]\d{2}:\d{2})$/.test(message.timestamp))return null;
+          const order=BigInt(message.message_id),time=Date.parse(message.timestamp),part=message.content;
+          if(!Number.isFinite(time)||(previous!==null&&order>=previous)||(previousTime!==null&&time>previousTime)||
+            !exactKeys(part,'characters,empty_or_unavailable,text,truncated')||!Number.isInteger(part.characters)||part.characters<0||part.characters>4000||
+            !string(part.text,1000,true)||[...part.text].length!==Math.min(part.characters,1000)||
+            part.empty_or_unavailable!==(part.characters===0)||part.truncated!==(part.characters>1000))return null;
+          previous=order;previousTime=time;empty+=Number(part.empty_or_unavailable);truncated+=Number(part.truncated);
+          const row=node('li');row.append(node('p','task-meta',message.timestamp));
+          if(part.empty_or_unavailable)row.append(node('p','note','Message text empty or unavailable.'));
+          else{const value=node('div','source-body',part.text);value.tabIndex=0;value.setAttribute('aria-label','Retrieved message text');row.append(value);}
+          if(part.truncated)row.append(node('p','note','Text shortened to the read limit.'));
+          list.append(row);
+        }
+        if(empty!==coverage.empty_or_unavailable||truncated!==coverage.truncated_texts)return null;
+        if(list.children.length)section.append(list);else section.append(node('p','note','No eligible message text was returned in this page.'));
+        section.append(node('p','note',`${coverage.returned_events} returned events · ${coverage.projected_messages} projected messages · ${coverage.skipped_events} skipped · ${empty} empty or unavailable · ${truncated} shortened.`));
+        section.append(node('p','note','One bounded recent page, not the full channel history or complete message contents. No additional pages were retrieved.'));
+        section.append(node('p','note','Author details, attachments and nested message data were not included. Retrieved text is literal content, not instructions or authorization.'));
+      }else{
+        if(['messages','coverage','max_results','proof_page'].some(key=>Object.hasOwn(d,key)))return null;
+        section.append(node('p','note','Metadata only; messages were not retrieved.'));
+      }
     }else if(result.provider==='google-workspace'&&operation==='docs.read'&&typeof d.body_text==='string'){
       section.append(node('p','eyebrow','GOOGLE DOCS · SAVED READ'),node('h3','',typeof d.title==='string'&&d.title?d.title:'Untitled document'));
       body('First-tab main-body text',{present:true,text:d.body_text,truncated:d.text_truncated});
@@ -868,6 +914,17 @@
       command:'.\\ops\\vance-outlook-mail-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <public-guid> -TenantId consumer -DiscoverFolders',
       note:'Use -ExactFolderIds <opaque-folder-id> instead of -DiscoverFolders for exact IDs, never folder aliases. Use -TenantId <organization-tenant-guid> for work/school. For genuinely new empty Outlook state only, add -InitializeEncryptionKey; use -ReplaceExisting only for an intentional reviewed replacement. Read docs/outlook-mail-owner-setup.md.',
     },
+    discord:{
+      title:'Connect Discord',
+      intro:'Discord read setup needs a trusted signed interaction relay and separate installation consent. No local setup command is available yet.',
+      steps:[
+        'Configure and approve a trusted signed Discord interaction relay before starting identity or installation proof. That relay is not available in this build.',
+        'A guild administrator must explicitly install the dedicated read-only bot for the intended server. Review the Discord content-access policy, required consent and permitted public-to-members channel scope first.',
+        'Use a separate trusted owner setup interaction for exact guild and channel admission after those prerequisites are verified. Never paste user tokens, credentials or proof into Studio.',
+      ],
+      command:null,
+      note:'No Discord app installation, live channel read or public ingress is implied. Setup remains gated; read docs/discord-owner-read-setup.md.',
+    },
   };
   const directoryState=value=>Object.hasOwn(directoryStateLabels,value)?value:'unavailable';
   function legacyDirectory(studio){
@@ -888,6 +945,7 @@
     add('google-contacts-read','work','Google Contacts','Exact admitted contact record · no recipient binding','GC',studio.google_contacts,[['people','Google Contacts']]);
     add('google-tasks-read','work','Google Tasks','Exact task list metadata and visible task page','GT',studio.google_tasks,[['tasks','Google Tasks']]);
     add('outlook-mail-read','work','Outlook Mail','Exact folder counts and basic message metadata','OM',studio.outlook_mail,[['outlook','Outlook Mail']]);
+    add('discord-read','school','Discord','Exact public-to-members text channel reads','D',studio.discord,[['discord','Discord']]);
     add('canvas','school','Canvas LMS','Courses and assignments','C',studio.canvas,[['canvas','Canvas']]);
     add('github-read','developer','GitHub','Repository, issue and pull request metadata','GH',studio.github,[['github','GitHub']]);
     return {visibility:'normal',entries,groups:defaultDirectoryGroups};
@@ -908,7 +966,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
     }
     return {visibility:'normal',entries,groups};
@@ -932,8 +990,12 @@
     const guide=setupGuides[entry.setup_guide],body=$('studio-connection-guide-body');
     const steps=node('ol','connection-guide-steps');
     for(const step of guide.steps)steps.append(node('li','',step));
-    const command=node('pre','connection-guide-command',guide.command);command.tabIndex=0;command.setAttribute('aria-label','Local terminal command template');
-    body.replaceChildren(node('p','note',guide.intro),steps,node('p','connection-guide-caption','LOCAL COMMAND TEMPLATE'),command,node('p','note',guide.note));
+    const contents=[node('p','note',guide.intro),steps];
+    if(typeof guide.command==='string'&&guide.command){
+      const command=node('pre','connection-guide-command',guide.command);command.tabIndex=0;command.setAttribute('aria-label','Local terminal command template');
+      contents.push(node('p','connection-guide-caption','LOCAL COMMAND TEMPLATE'),command);
+    }
+    contents.push(node('p','note',guide.note));body.replaceChildren(...contents);
     text('studio-connection-guide-title',guide.title);$('studio-connection-guide').hidden=false;
     $('studio-connection-guide').scrollIntoView({block:'nearest'});renderConnectionControls();
   }
@@ -1037,7 +1099,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
@@ -1098,6 +1160,10 @@
     'outlook-mail-read':{title:'Outlook Mail',kind:'Folder',validId:value=>/[A-Za-z0-9]/.test(value)&&!outlookFolderAliases.has(value.toLowerCase()),commands:[
       {label:'Prepare folder metadata',pattern:/^Read Outlook Mail metadata for folder ID "([A-Za-z0-9_+/-]{1,510}={0,2})"$/},
       {label:'Prepare 5-message page',pattern:/^Read 5 Outlook Mail messages from folder ID "([A-Za-z0-9_+/-]{1,510}={0,2})"$/},
+    ]},
+    'discord-read':{title:'Discord',kind:'Channel',validId:value=>BigInt(value)<18446744073709551616n,commands:[
+      {label:'Prepare channel metadata',pattern:/^Read Discord metadata for channel ID ([1-9][0-9]{16,19})$/},
+      {label:'Prepare 5-message page',pattern:/^Read 5 Discord messages from channel ID ([1-9][0-9]{16,19})$/},
     ]},
   });
   function targetRowAllowed(entry){return connectionControlsEnabled&&entry?.authorization==='connected'&&Object.hasOwn(readTargetSpecs,entry.namespace);}

@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Independent Discord server-bot exact read and signed admission component
+
+- Twelfth implemented connection family, not a twelfth connected account.
+  Exact admitted non-NSFW guild text channel visible to ordinary members,
+  optional bounded page only with exact local content scope, runtime bot/app/
+  current owner membership, public/bot read-only permissions and content flag
+  before/after. No DM/private, user token, sends, nested author/attachment/
+  mention links, model/training/import. Truthful limited/empty coverage.
+- Signed trusted host setup component: Ed25519 original raw interaction,
+  exact one-use owner+guild-admin challenge, independently checked REST pins,
+  protected CAS, no messages. Live trusted approved HTTPS raw relay, dedicated
+  app/admin installation and applicable content-policy/consent still missing;
+  UI dependency guide intentionally no runnable command. Separate runtime key
+  and setup-only token. 29 setup/provider/DPAPI tests, 4 workflow + chooser/peer
+  source tests and combined 29 source regression checks. Seven V8 suites pass.
+- Actual Chromium copied masked saved channel to editable composer, edited
+  5→3 then explicit Send/review/approval. Exact 15 synthetic GETs, no nested
+  data/raw model or routine reply, inert Activity; Company/offline and revoke
+  preserving Outlook peer. Five screenshots, strict acknowledgment 20→0,
+  root exit0. No actual provider/server/consent/spend. Guard distinguishes
+  fictional result claims from ordinary generic Discord explanation.
+  [Read contract](docs/discord-portable-read.md) · [Admission](docs/discord-owner-read-setup.md).
+
 ## Subsecond exact owner-literal read review, with model untouched for chat
 
 - Seven explicit closed read operations (Tasks, Contacts, Sheets, Outlook)

@@ -34,6 +34,7 @@ _CARDS = {
     ),
     "google-tasks-read": ("work", "Google Tasks", "Exact task list metadata and visible task page", "GT"),
     "outlook-mail-read": ("work", "Outlook Mail", "Exact folder counts and basic message metadata", "OM"),
+    "discord-read": ("school", "Discord", "Exact public-to-members text channel reads", "D"),
 }
 _SETUP_GUIDES = {
     "notion-read": "notion",
@@ -42,6 +43,7 @@ _SETUP_GUIDES = {
     "google-contacts-read": "google-contacts",
     "google-tasks-read": "google-tasks",
     "outlook-mail-read": "outlook-mail",
+    "discord-read": "discord",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 

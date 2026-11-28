@@ -20,6 +20,7 @@ from .read_providers import (
     CONTACTS,
     TASKS,
     OUTLOOK_MAIL,
+    DISCORD,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -354,6 +355,10 @@ def configured_outlook_mail_capabilities(config):
     return configured_read_capabilities(config, OUTLOOK_MAIL)
 
 
+def configured_discord_capabilities(config):
+    return configured_read_capabilities(config, DISCORD)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -431,6 +436,10 @@ def build_tasks_services(config, store):
 
 def build_outlook_mail_services(config, store):
     return build_read_services(config, store, OUTLOOK_MAIL)
+
+
+def build_discord_services(config, store):
+    return build_read_services(config, store, DISCORD)
 
 
 def build(config, *, with_reasoning=True, rbm_role=None):

@@ -205,3 +205,14 @@ $env:PYTHONPATH='prototype;prototype/tests;ops'
 & .vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_exact_owner_reads test_pilot_google_contacts_workflow test_pilot_google_sheets_workflow test_pilot_google_tasks_workflow test_pilot_outlook_mail_workflow
 & .vance/activity-env/Scripts/python.exe ops/test_voice_studio_read_targets.py --output .vance/studio-read-targets-exact-fast-20261128
 ```
+
+## Discord extension
+
+Fifth chooser family: only exact admitted channel selectors, masked labels,
+metadata choice and 5-message page choice only if the saved grant includes
+explicit content scope. Actual provider entitlement and exact read permission
+are rechecked at dispatch; a saved scope is not a live read. Actual Chromium
+copied/edited 5→3 without model/work/provider before explicit Send; separate
+review and 15 fixture GETs after approval. No live Discord setup. Current
+model-free exact planner remains restricted to the seven explicitly accepted
+operations of the four earlier families, not Discord. See [Discord evidence](discord-portable-read.md).

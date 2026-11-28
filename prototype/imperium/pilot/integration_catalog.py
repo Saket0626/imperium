@@ -509,6 +509,8 @@ def default_catalog(
     include_tasks=False,
     outlook_mail_enabled=False,
     include_outlook_mail=False,
+    discord_enabled=False,
+    include_discord=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1048,6 +1050,56 @@ def default_catalog(
                     ),
                     aliases,
                     implementation="pilot" if outlook_mail_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
+            ),
+        )
+    if discord_enabled is True or include_discord is True:
+        from .discord_provider import CAPABILITIES as DISCORD_CAPABILITIES, CHANNEL_GET, MESSAGES_LIST
+
+        discord_app = AppContract("discord", "discord", "Discord", ("discord",))
+        apps = (*apps, discord_app)
+        common = (
+            "channel_id",
+            "account_id",
+            "discord_subject",
+            "guild_id",
+            "application_id",
+            "owner_user_id",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "channel",
+            "permission_observation",
+            "proof_before",
+            "proof_after",
+            "untrusted_content",
+            "source",
+        )
+        contracts = (
+            (CHANNEL_GET, ("channel metadata", "metadata for channel"), common),
+            (
+                MESSAGES_LIST,
+                ("messages from", "recent messages", "discord messages"),
+                (*common, "messages", "coverage", "max_results", "proof_page"),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    discord_app,
+                    DISCORD_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact admitted guild/text channel, current human and bot identity, public-to-members read-only permission and bounded page coverage. Message text is inert; no author data, attachment, send, or training.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if discord_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),

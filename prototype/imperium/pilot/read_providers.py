@@ -238,6 +238,26 @@ OUTLOOK_MAIL = ReadProvider(
     "outlook_mail_plan",
     ("subject", "tenant_id"),
 )
+DISCORD = ReadProvider(
+    "discord-read",
+    "discord",
+    "discord",
+    "discord",
+    "discord_provider",
+    "DiscordReadConnector",
+    "discord_connection",
+    "DiscordConnectionStore",
+    frozenset({"discord.channel.get", "discord.messages.list"}),
+    (("discord", "Discord"),),
+    "Connected Discord bot account",
+    ("discord account", "discord bot account"),
+    "discord",
+    "discord_subject",
+    ("discord", "discord-read"),
+    ("discord:%", "discord-read:%"),
+    "discord_plan",
+    ("subject", "guild_id", "application_id", "owner_user_id"),
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -249,6 +269,7 @@ READ_PROVIDERS = (
     CONTACTS,
     TASKS,
     OUTLOOK_MAIL,
+    DISCORD,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Discord is a separate closed server-bot read only, exact admitted guild/
+  public-to-members non-NSFW text channel and optional bounded text page only
+  with explicit scope+actual content flag/permission proof. Human membership,
+  bot/app, @everyone and exact read-only channel checks bracket each read.
+  No user/self-bot token, DM/private channel, sends, nested author/attachment/
+  mention/URL import/model/training. Signed owner+guild-admin setup component
+  verifies original interaction bytes, exact challenge and REST permissions;
+  live approved trusted HTTPS raw relay and actual provider/data consent still
+  missing. No fake setup command. Separate DPAPI key; setup token never passed
+  to Studio. Saved target chooser supports exact granted Discord channel.
+
 - Seven exact owner-literal Tasks/Contacts/Sheets/Outlook read operations
   compile directly only after selected current authenticated owner input,
   exact closed arguments/schema/scope/admission and normal checker. Do not

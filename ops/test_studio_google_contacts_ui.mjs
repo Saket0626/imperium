@@ -35,6 +35,8 @@ function runScopeMessages(source,result,detail,task) {
     let latestTurnGeneration=-1,reviewGenerationFloor=-1,memoryContextReady=false,lastProfile=null,lastSpeed=null,currentReview=null,reviewPending=false;
     let remindersEnabled=false,reminderScope=-1,manageReminders=false,memoryEnabled=false,memoryEditEnabled=false,connectionControlsEnabled=false;
     let guideSelection=null,lastDirectory=null,connectionClears=0,refreshes=0,reviewRequests=0;
+    // Unrelated first-turn and saved-target controls have their own DOM/wire fixtures.
+    let starterContext=null;const retireStarters=()=>{starterContext=null;},admitStarters=()=>{},clearReadTargets=()=>{};
     const clearMemory=()=>{},renderMemoryControls=()=>{},clearReminders=()=>{},clearConnectionReview=()=>{},stopChecks=()=>{},syncControls=()=>{},requestReminderList=()=>{},queueMicrotask=callback=>callback();
     const clearConnectionControls=()=>{guideSelection=null;lastDirectory=null;connectionClears++;};
     const setConnectionDirectory=studio=>{lastDirectory=directoryProjection(studio);};

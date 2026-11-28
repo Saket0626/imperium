@@ -8,11 +8,13 @@ ordinary typed literal request and independent action review remain mandatory.
 import sqlite3
 
 from .contracts import ProviderError
-from .read_providers import CONTACTS, SHEETS, TASKS, OUTLOOK_MAIL
+from .read_providers import CONTACTS, SHEETS, TASKS, OUTLOOK_MAIL, DISCORD
 from .studio_connections import _current
 
 
-SUPPORTED = frozenset((CONTACTS.namespace, SHEETS.namespace, TASKS.namespace, OUTLOOK_MAIL.namespace))
+SUPPORTED = frozenset(
+    (CONTACTS.namespace, SHEETS.namespace, TASKS.namespace, OUTLOOK_MAIL.namespace, DISCORD.namespace)
+)
 MAX_TARGETS = 20
 
 
@@ -105,6 +107,31 @@ def _choices(namespace, grant):
                     ),
                 )
                 for value in grant.folder_ids
+            ),
+        )
+    if namespace == DISCORD.namespace:
+        from .discord_provider import CHANNEL_GET, MESSAGES_LIST
+
+        return (
+            DISCORD,
+            "Channel",
+            tuple(
+                (
+                    value,
+                    (
+                        (
+                            CHANNEL_GET,
+                            "Prepare channel metadata",
+                            f"Read Discord metadata for channel ID {value}",
+                        ),
+                        (
+                            MESSAGES_LIST,
+                            "Prepare 5-message page",
+                            f"Read 5 Discord messages from channel ID {value}",
+                        ),
+                    ),
+                )
+                for value in grant.channel_ids
             ),
         )
     raise ValueError("unsupported-local-targets")

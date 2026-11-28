@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+[Discord](discord-portable-read.md) fixture evidence verifies a masked exact
+channel chooser and reviewed public-to-members read, 15 fixed synthetic GETs,
+no raw nested data/model/sends, private/offline isolation and local revoke
+with peer preservation. The signed host admission component passed fixtures;
+live approved raw interaction relay, admin bot installation and consent/policy
+remain missing. No live server or messages were used.
+
 [Outlook Mail](outlook-mail-portable-read.md) adds independently admitted
 exact folder metadata and bounded basic message headers. Actual authenticated
 Chromium verifies masked saved-target copy, exact edited review, seven fixture

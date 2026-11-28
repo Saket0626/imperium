@@ -17,16 +17,17 @@ class Element{
   setSelectionRange(start,end){this.selection=[start,end];}
   scrollIntoView(){}
 }
-const TASK='google-tasks-read',CONTACT='google-contacts-read',SHEET='google-sheets-read',OUTLOOK='outlook-mail-read';
-const entries=[TASK,CONTACT,SHEET,OUTLOOK].map(namespace=>({namespace,authorization:'connected'}));
-const taskId='fixture-task-list-abcdef',contactId='people/cFixtureContact',sheetId='fixtureSheet123456',outlookId='AAMkFixtureOpaqueFolder+/==';
+const TASK='google-tasks-read',CONTACT='google-contacts-read',SHEET='google-sheets-read',OUTLOOK='outlook-mail-read',DISCORD='discord-read';
+const entries=[TASK,CONTACT,SHEET,OUTLOOK,DISCORD].map(namespace=>({namespace,authorization:'connected'}));
+const taskId='fixture-task-list-abcdef',contactId='people/cFixtureContact',sheetId='fixtureSheet123456',outlookId='AAMkFixtureOpaqueFolder+/==',discordId='523456789012345678';
 const commands={
   [TASK]:[{label:'Prepare list metadata',text:'Read Google Tasks metadata for list ID '+taskId},{label:'Prepare 10-task page',text:'Read 10 tasks from Google Tasks list ID '+taskId}],
   [CONTACT]:[{label:'Prepare contact read',text:'Read Google Contacts resource '+contactId}],
   [SHEET]:[{label:'Prepare sheet metadata',text:'Read Google Sheets metadata for spreadsheet ID '+sheetId}],
   [OUTLOOK]:[{label:'Prepare folder metadata',text:`Read Outlook Mail metadata for folder ID "${outlookId}"`},{label:'Prepare 5-message page',text:`Read 5 Outlook Mail messages from folder ID "${outlookId}"`}],
+  [DISCORD]:[{label:'Prepare channel metadata',text:'Read Discord metadata for channel ID '+discordId},{label:'Prepare 5-message page',text:'Read 5 Discord messages from channel ID '+discordId}],
 };
-const kinds={[TASK]:'List',[CONTACT]:'Contact record',[SHEET]:'Spreadsheet',[OUTLOOK]:'Folder'},idsByFamily={[TASK]:taskId,[CONTACT]:contactId,[SHEET]:sheetId,[OUTLOOK]:outlookId};
+const kinds={[TASK]:'List',[CONTACT]:'Contact record',[SHEET]:'Spreadsheet',[OUTLOOK]:'Folder',[DISCORD]:'Channel'},idsByFamily={[TASK]:taskId,[CONTACT]:contactId,[SHEET]:sheetId,[OUTLOOK]:outlookId,[DISCORD]:discordId};
 const page=(namespace,scope=4,generation=7)=>({namespace,scope,generation,targets:[{label:`${kinds[namespace]} 1 · …${idsByFamily[namespace].slice(-6)}`,commands:commands[namespace]}]});
 function fixture(source){
   const ids={};for(const id of ['studio-room','studio-read-connections','send','text','studio-read-targets','studio-read-target-title','studio-read-target-status','studio-read-target-list'])ids[id]=new Element();
@@ -49,7 +50,7 @@ export function run(source,voice,html,css){
   const {ids,view}=fixture(source);
   check(ids['studio-read-targets'].hidden&&view.requests.length===0,'target request before explicit open');
   check(entries.every(view.targetRowAllowed)&&!view.targetRowAllowed({namespace:TASK,authorization:'disconnected'})&&!view.targetRowAllowed({namespace:'github-read',authorization:'connected'}),'wrong connected target row exposure');
-  for(const namespace of [TASK,CONTACT,SHEET,OUTLOOK]){
+  for(const namespace of [TASK,CONTACT,SHEET,OUTLOOK,DISCORD]){
     const selection={namespace,scope:4,generation:7};
     check(view.readTargetProjection(page(namespace),selection)?.[0].commands.length===commands[namespace].length,'exact projection rejected '+namespace);
     check(view.readTargetProjection({...page(namespace),scope:5},selection)===null,'wrong scope accepted');
@@ -71,6 +72,14 @@ export function run(source,voice,html,css){
   }
   const unquoted=JSON.parse(JSON.stringify(page(OUTLOOK)));unquoted.targets[0].commands[0].text=`Read Outlook Mail metadata for folder ID ${outlookId}`;
   check(view.readTargetProjection(unquoted,{namespace:OUTLOOK,scope:4,generation:7})===null,'noncanonical Outlook literal accepted');
+  for(const id of ['023456789012345678','18446744073709551616','1234567890123456','#course-notices','"523456789012345678"','523456789012345678\n']){
+    const bad={namespace:DISCORD,scope:4,generation:7,targets:[{label:'Channel 1 · …'+id.slice(-6),commands:[{label:'Prepare channel metadata',text:'Read Discord metadata for channel ID '+id}]}]};
+    check(view.readTargetProjection(bad,{namespace:DISCORD,scope:4,generation:7})===null,'noncanonical or out-of-range Discord snowflake admitted');
+  }
+  const maximum='18446744073709551615',validMax={namespace:DISCORD,scope:4,generation:7,targets:[{label:'Channel 1 · …'+maximum.slice(-6),commands:[{label:'Prepare channel metadata',text:'Read Discord metadata for channel ID '+maximum}]}]};
+  check(view.readTargetProjection(validMax,{namespace:DISCORD,scope:4,generation:7})!==null,'exact maximum uint64 snowflake rejected');
+  const mismatched=JSON.parse(JSON.stringify(page(DISCORD)));mismatched.targets[0].commands[1].text='Read 5 Discord messages from channel ID 623456789012345678';
+  check(view.readTargetProjection(mismatched,{namespace:DISCORD,scope:4,generation:7})===null,'different Discord channel within row accepted');
   view.openReadTargets(entries[0]);const first=view.requests[0];
   check(first.namespace===TASK&&first.scope===4&&first.generation===7&&first.request.length===24&&!ids['studio-read-targets'].hidden,'exact local request not sent');
   const response={type:'studio-read-targets',...first,page:page(TASK)};
@@ -94,9 +103,14 @@ export function run(source,voice,html,css){
   view.state({muted:false});view.openReadTargets(entries[3]);const fourth=view.requests[3];view.readTargetResponse({type:'studio-read-targets',...fourth,page:page(OUTLOOK,4,8)});const outlookButtons=list.querySelectorAll('button');
   check(outlookButtons.length===2&&!list.textContent.includes(outlookId)&&outlookButtons.every(button=>!JSON.stringify(button.attributes).includes(outlookId)),'Outlook full folder ID leaked');
   outlookButtons[1].click();check(ids.text.value===commands[OUTLOOK][1].text&&ids['studio-read-targets'].hidden,'Outlook page command not copied exactly');
+  ids.text.value='';view.openReadTargets(entries[4]);const fifth=view.requests[4];view.readTargetResponse({type:'studio-read-targets',...fifth,page:page(DISCORD,4,8)});
+  const discordButtons=list.querySelectorAll('button');
+  check(discordButtons.length===2&&list.textContent.includes('…345678')&&!list.textContent.includes(discordId)&&discordButtons.every(button=>!JSON.stringify(button.attributes).includes(discordId)),'Discord full channel ID leaked outside composer');
+  discordButtons[1].click();check(ids.text.value===commands[DISCORD][1].text&&ids['studio-read-targets'].hidden,'Discord page command not copied exactly');
   const transport=transportFixture(voice),good={namespace:TASK,scope:4,generation:7,request:'a'.repeat(24)};
   check(transport.binding().generation===7&&transport.request(good)&&JSON.stringify(transport.wire[0])===JSON.stringify({type:'studio-read-targets',namespace:TASK,request:good.request,scope:4,generation:7}),'controller did not send exact projection frame');
   check(transport.request({...good,namespace:OUTLOOK})&&transport.wire[1].namespace===OUTLOOK,'Outlook controller namespace missing');
+  check(transport.request({...good,namespace:DISCORD})&&transport.wire[2].namespace===DISCORD,'Discord controller namespace missing');
   for(const wrong of [{...good,namespace:'github-read'},{...good,scope:5},{...good,generation:8},{...good,request:'x'}])check(transport.request(wrong)===false,'wrong wire binding admitted');
   for(const state of [{offline:true},{company:true},{pending:true},{muted:true},{transcript:'review'},{closed:true}]){
     const f=transportFixture(voice);f.api.state(state);check(f.binding()===null&&f.request(good)===false&&f.wire.length===0,'blocked wire state admitted');
@@ -104,7 +118,7 @@ export function run(source,voice,html,css){
   check(section(voice,'function submitText(','function loadVoices(').includes('clearReadTargets')&&section(voice,'function stopSpeaking(','function speak(').includes('clearReadTargets')&&section(voice,'function clearPrivateMedia(','function requestPriorityMute(').includes('clearReadTargets'),'actual lifecycle did not clear chooser');
   check(source.includes("else if(value.type==='studio-read-targets'){readTargetResponse(value);}")&&voice.includes("if(value.type==='studio-read-targets')"),'response route missing');
   check(html.includes('id="studio-read-targets"')&&html.includes('Choose an operation to fill the empty message field')&&css.includes('.read-target-operation { min-height:44px; }'),'visible guidance or mobile touch boundary missing');
-  return {only_four_connected_families:true,closed_exact_commands:true,masked_ids:true,no_auto_send:true,empty_composer_only:true,nonce_scope_generation:true,stale_revoked_private_offline_mute:true,actual_controller_wire:true,lifecycle_and_mobile_source:true,evidence:'production JS deterministic DOM + transport; not actual browser'};
+  return {only_five_connected_families:true,closed_exact_commands:true,masked_ids:true,no_auto_send:true,empty_composer_only:true,nonce_scope_generation:true,stale_revoked_private_offline_mute:true,actual_controller_wire:true,lifecycle_and_mobile_source:true,evidence:'production JS deterministic DOM + transport; not actual browser'};
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
   const source=name=>readFileSync(new URL('../prototype/imperium/pilot/voice_lab/'+name,import.meta.url),'utf8');

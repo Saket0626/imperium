@@ -702,6 +702,10 @@ def render_receipt(
         from .outlook_mail_provider import render_outlook_receipt
 
         return render_outlook_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability in {"discord.channel.get", "discord.messages.list"}:
+        from .discord_provider import render_discord_receipt
+
+        return render_discord_receipt(capability, args, evidence, profile=profile) or fallback
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)

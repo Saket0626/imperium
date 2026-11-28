@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile, render_event
 
 
-VERSION = "vance-reply-guard-v15"
+VERSION = "vance-reply-guard-v16"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -49,15 +49,22 @@ _SOURCE_RESULT = re.compile(
     re.IGNORECASE,
 )
 _EXTERNAL_SOURCE_RESULT = re.compile(
-    r"\b(?:your\s+(?:canvas|google drive|drive|google docs|google sheets|google contacts?|google tasks|outlook mail|github|notion|microsoft to do|microsoft todo|slack)|(?:canvas|google drive|google docs|google sheets|google contacts?|google tasks|outlook mail|github|notion|microsoft to do|microsoft todo|slack)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check|issue|repository|repo|pull request|pr|page|blocks?|task lists?|tasks?|list|folder|mail|channel|messages?|spreadsheet|cells?|range|tab|record|resource)\b)"
+    r"\b(?:your\s+(?:canvas|google drive|drive|google docs|google sheets|google contacts?|google tasks|outlook mail|discord|github|notion|microsoft to do|microsoft todo|slack)|(?:canvas|google drive|google docs|google sheets|google contacts?|google tasks|outlook mail|github|notion|microsoft to do|microsoft todo|slack)\s+(?:course|assignment|file|document|metadata|search|read|lookup|check|issue|repository|repo|pull request|pr|page|blocks?|task lists?|tasks?|list|folder|mail|channel|messages?|spreadsheet|cells?|range|tab|record|resource)\b)"
     r"[^.!?\n]{0,65}\b(?:found|showed|shows|returned|confirmed|reported|contains|has|lists|says)\b",
+    re.IGNORECASE,
+)
+# Discord is a general messaging product as well as a read provider. Do not
+# withhold an ordinary explanation that a channel has an ID. Specific results
+# and owner-possession claims still require a receipt.
+_DISCORD_SOURCE_RESULT = re.compile(
+    r"\bdiscord\s+(?:channel|messages?|metadata|read|lookup|check)\b[^.!?\n]{0,65}\b(?:found|showed|shows|returned|confirmed|reported|says)\b",
     re.IGNORECASE,
 )
 _PORTABLE_READ_RESULT = re.compile(
     r"\b(?:i(?:'ve| have|'ll| will)?|we(?:'ve| have|'ll| will)?)\s+"
     r"(?:(?:already|just|successfully|now)\s+){0,3}"
     r"(?:read|retrieved?|fetched?|found|listed?|accessed?|opened?)\b[^.!?\n]{0,100}"
-    r"\b(?:notion|microsoft to do|microsoft todo|ms to do|ms todo|slack|google sheets|spreadsheet|google contacts?|google tasks|outlook mail)\b",
+    r"\b(?:notion|microsoft to do|microsoft todo|ms to do|ms todo|slack|google sheets|spreadsheet|google contacts?|google tasks|outlook mail|discord)\b",
     re.IGNORECASE,
 )
 _GITHUB_STATE_RESULT = re.compile(
@@ -278,6 +285,7 @@ def present(reply, preferences, *, channel, user_text, company=False):
                 ("delivery", _INBOX),
                 ("source-result", _SOURCE_RESULT),
                 ("source-result", _EXTERNAL_SOURCE_RESULT),
+                ("source-result", _DISCORD_SOURCE_RESULT),
                 ("source-result", _GITHUB_STATE_RESULT),
                 ("source-result", _PORTABLE_READ_RESULT),
             )
