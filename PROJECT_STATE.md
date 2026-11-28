@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Actual stock voice blind listening comparison (owner-ready local artifact)
+
+- Standalone offline A–D listener includes all 24 exact previously generated
+  public local Pocket WAVs (three matched phrases, two takes, four voices),
+  verified pinned report and PCM, separate voice key, no capture, network,
+  model, storage or preference writes. Optional ratings/download only;
+  actual human hearing not claimed. Current local artifact
+  `.vance/owner-voice-listening-20261128-2/listener/index.html`, 4,756,994B,
+  SHA-256 `a57fb6e9817c4375295084d9dd4bd3f0ffba4abff7674807ab329826478699e4`.
+- Three source builder tests, Ruff/mypy pass. Actual owned muted Chromium
+  first run5.58s all five stages (one native WAV ended, another interrupted,
+  Stop, exact take/scenario change, optional fixture download with human
+  self-report false, zero HTTP resources, responsive mobile390, separate key).
+  Actual desktop/mobile screenshots inspected; job total21 active12→0/root
+  exit0. Zero human ratings or spend. [Record](docs/local-stock-voices.md).
+
 ## Curated MCP read boundary feasibility (lab only)
 
 - Official 2025-11-25 lifecycle/transport/tools/authorization and GitHub

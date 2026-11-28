@@ -58,6 +58,11 @@ local model; this is not a general offline encyclopedia or a live lookup.
 
 Wording (Butler, Robotic, Friend), stock voice, local speaking locale, speed
 and pronunciation are independent controls. Preview and reset are explicit.
+On the current machine, compare the four actual local expressive voices
+blind using `.vance/owner-voice-listening-20261128-2/listener/index.html`.
+It contains 24 pinned synthetic recordings, optional ratings and a separate
+voice-name reveal. Choose your favorite in Studio after comparing; the page
+does not change preferences, use your microphone, or upload anything.
 An unavailable regional playback voice gives text rather than silently using
 the wrong region. The current English expressive renderer and system voices
 do not establish multilingual recognition, independent expressiveness control,

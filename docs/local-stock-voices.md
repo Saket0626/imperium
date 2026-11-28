@@ -87,3 +87,41 @@ human naturalness, mixed-language delivery, carrier and Hume benefit remain
 unverified. No model/provider calls or spending were needed for the speech
 probe; the browser model dialogue used an injected fixture, not live owner
 reasoning or external action.
+
+## Listen and choose on the current owner machine
+
+Open `.vance/owner-voice-listening-20261128-2/listener/index.html` directly
+in a browser. The standalone local page presents four anonymous A–D voices
+with the same three synthetic moments and two actual recorded takes each.
+Play any combination, switch scenes/takes, optionally rate overall clarity
+and comfort/fit, and choose a favorite. Names are in a separate key reached
+by an explicit reveal link after listening; selecting a favorite here
+does not change Studio settings. Downloading ratings is optional and
+local; playback-end events alone do not establish human hearing.
+
+The new builder admits only the original pinned public stock report SHA-256
+`f156c40a9a15201d97259fb2e1c67e0f6c47ce1b8432154535180e146186d849`
+and all 24 exact PCM hashes, mono signed16 at24kHz, exact bounded container.
+No capture or synthesis, new dependency, owner data or external requests.
+The anonymous self-contained listener has a hashed script CSP, data media
+only, no network, no tracking/storage, no mic or automatic download; the
+voice key is separate. Output actual 4,756,994 bytes, SHA-256
+`a57fb6e9817c4375295084d9dd4bd3f0ffba4abff7674807ab329826478699e4`.
+
+Three builder checks pass (exact blinded sample mapping, script CSP,
+modified report/PCM/trailing bytes/nonfresh output refusal), Ruff/mypy.
+Actual owned muted Chromium first run passed all five stages: no autoplay,
+real WAV playback (B ended, A interrupted, C explicitly stopped), take
+and scenario changes, expected-text reveal, exact optional machine fixture
+JSON downloaded with self_reported_listening false, no HTTP page resources,
+desktop/mobile390 fit and separate key link. Desktop and mobile actual
+screenshots visually inspected, job total21 active12→0, root exit0. Private
+report `.vance/owner-voice-listening-browser-20261128/report.json`. Zero
+human ratings, no physical hearing or live Hume evaluation claim.
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests;ops'
+.\.vance\activity-env\Scripts\python.exe -m unittest test_stock_voice_listening_builder -q
+.\.vance\activity-env\Scripts\python.exe ops/build_stock_voice_listening.py --source .vance/stock-voice-bank-dynamic-1 --output .vance/NEW-listener
+.\.vance\activity-env\Scripts\python.exe ops/test_stock_voice_listening_browser.py --listener .vance/NEW-listener/listener/index.html --output .vance/NEW-listener-browser
+```
