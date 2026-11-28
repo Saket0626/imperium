@@ -122,3 +122,46 @@ behavior. The final full fixture and screenshot preserve positive
 evidence separately. Native selected-voice listening quality, live
 microphone simultaneous acknowledgment and carrier voice are not
 verified and are not enabled by this optional initial experiment.
+
+## Native stock phrase follow-up
+
+The existing pinned float32 Pocket renderer was exercised separately with
+the exact status literal and all four installed, hash-verified English
+stock embeddings. The probe calls the same selected-stock
+`PocketSpeech.render` used by the authenticated idle media route and the
+same `valid_wav` gate. Each clip was held only in RAM; WAV/PCM hashes,
+sample counts, transport-frame parity, rates, peaks and timings were
+recorded. The native renderer and public loopback stock bank both closed
+before the local Vosk recognition screen loaded.
+
+| Stock voice | First PCM (ms) | Complete WAV (ms) | Audio duration (s) | PCM samples | Vosk word errors (6 expected) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| George | 125.2 | 686.2 | 2.04 | 48,960 | 0 |
+| Alba | 168.4 | 706.1 | 2.04 | 48,960 | 0 |
+| Anna | 174.3 | 758.5 | 2.20 | 52,800 | 0 |
+| Marius | 179.1 | 650.5 | 1.96 | 47,040 | 0 |
+
+All four closed WAVs satisfied the nonempty 24 kHz mono signed PCM and
+maximum four-second bound with exact transport/sample parity. Vosk
+recognized the exact six words in every clip. The inferred first word was
+at 0.21–0.24 seconds within the audio and the last word ended between
+1.65 and 1.83 seconds. The result verifies renderability and an automated
+word screen for one native take per voice, not subjective comfort, audible
+onset on the user's hardware, sustained performance or a combined native
+browser playback trial. No runtime/default or eligibility changes were
+made, and the feature remains explicit session-only opt-in.
+
+Reproduce with existing installed assets, no download or provider:
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.venv/Scripts/python.exe -u ops/probe_spoken_wait_stock.py --out .vance/spoken-wait-stock-new-run --rounds 1
+```
+
+Evidence: `.vance/spoken-wait-stock-20261128-2/report.json` (4/4 valid,
+4/4 exact Vosk, owned native process and both loopback ports closed,
+no raw audio stored). The preserved first preflight report
+`.vance/spoken-wait-stock-20261128/report.json` has zero rendered rows:
+the fixture initially called the existing stop context manager without
+entering it and failed before asset verification or native launch. The
+corrected invocation did not change the renderer or study gate.

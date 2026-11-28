@@ -14,6 +14,14 @@ database was not changed by the isolated attempt. The next live owner
 check requires fresh consent with the existing `google-connect` command;
 do not display the saved authorization as a guarantee of reachability.
 
+On November 28, a read-only installed Windows Start Menu inspection found
+**Reconnect Google and open VANCE**. Its target is PowerShell with the
+existing owner Studio launcher and explicit `-ReconnectGoogle`, not Offline.
+The launcher requires the owner's fresh same-account consent; this inspection
+did not launch it, refresh a token or make a provider request. Open that
+shortcut when the owner is ready to reconnect; a fresh isolated read and
+consequential-action authorization remain separate acceptance steps.
+
 The [November 22 rehearsal](batch-a-evidence.md#rehearse-authenticated-sms-against-live-calendar-availability)
 also reached live Calendar from an authenticated SMS fixture and matched
 the saved result to Google's response. That run used a read-only Calendar

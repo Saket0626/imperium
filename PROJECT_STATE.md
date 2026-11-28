@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Actual waiting-phrase native stock screen and installed Google reconnect
+
+- Same fixed status phrase rendered through pinned actual Pocket selected
+  stock bank: George/Alba/Anna/Marius all4 valid 24kHz mono signed16 clip
+  and transport/sample/hash parity, first PCM125/168/174/179ms, complete
+  WAV686/706/759/651ms, duration2.04/2.04/2.20/1.96s. After strict owned
+  native/asset/port closure, local Vosk matched all six words4/4. RAM-only
+  PCM, no human/acoustic/full browser native/model/phone claim, no default
+  change. `.vance/spoken-wait-stock-20261128-2/report.json`,
+  [Record](docs/studio-spoken-wait-study.md). $0.
+- Read-only inspection found existing Start Menu **Reconnect Google and
+  open VANCE**, PowerShell owner launcher explicit `-ReconnectGoogle`, not
+  Offline. No launch/refresh/consent/HTTP. Owner same-account consent remains
+  prerequisite, followed by fresh actual read and independent approved work.
+  [Guide](docs/owner-current-quickstart.md).
+
 ## Optional spoken waiting acknowledgment (experimental, off by default)
 
 - Voice panel explicit session-only enable prepares one fixed truthful local

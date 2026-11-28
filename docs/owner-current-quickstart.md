@@ -13,8 +13,13 @@ On the configured Windows owner machine use the Start Menu:
   local model conversation, local speech, drafts and local reminders.
 - **VANCE Studio - Quick start** — existing owner configuration for separately
   authorized connected work. Saved authorization is not a live reachability
-  guarantee. If the existing Google grant needs reconnection, use the
-  documented owner-local setup path before a real connected request.
+  guarantee.
+- **Reconnect Google and open VANCE** — exact installed owner shortcut for
+  the existing Gmail/Calendar grant that reported reconnection required.
+  It opens Google's official consent in the browser before starting Studio;
+  choose the same previously authorized account. No upgrade or purchase is
+  required by the launcher. This is owner-initiated consent, not an automatic
+  renewal, and restoring the saved grant does not prove an external action.
 - **VANCE Studio - Offline** — standard cold local launch. The latest actual
   headless readiness probe measured about 41 seconds before the private
   browser was usable, with all four pinned local voices available. A warm
