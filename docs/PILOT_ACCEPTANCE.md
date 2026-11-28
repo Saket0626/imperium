@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+[Google Forms](google-forms-portable-read.md) exact approved temporary title
+and publication/acceptance flags, fixture-only current identity and form
+access (not ownership). No questions, responses or sharing. Actual checked
+synthetic HTTP/browser demonstrated missing publication remains unknown;
+live app/consent/retention and setup still gated.
+
 [GitLab](gitlab-portable-read.md) is fixture-verified exact active member
 project and bounded ordinary nonconfidential issue metadata, fixed query
 POSTs and token-info proof. Strict temporary review and generic audit;

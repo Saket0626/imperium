@@ -15,7 +15,8 @@ app-level statuses. The count refers to connection surfaces, not live accounts,
 live setup availability or operation count. At the Trello checkpoint there are
 21 surfaces (Google account plus the 20 named read-provider families in the
 closed host registry). GitLab subsequently adds one more transient-only
-surface and one blocked-setup dependency (22 surfaces total). None of these
+surface and one blocked-setup dependency, followed by Forms (23 surfaces
+total). None of these
 counts establishes live connections.
 
 The host emits a closed metadata-only vance-connections-v1 projection of
@@ -28,7 +29,7 @@ not inaccurately marked connected or merely missing setup.
 
 Live setup dependencies are a separate closed host field, not inferred from
 authorization or provider reachability. Google Classroom, Microsoft OneNote and
-Trello and GitLab have a provider-policy/admission dependency; Discord needs an approved
+Trello, GitLab and Google Forms have a provider-policy/admission dependency; Discord needs an approved
 signed interaction relay; Slack needs a private HTTPS redirect host. These
 cards show **Live setup unavailable** and the exact dependency, independently
 of any saved authorization. An unconfigured blocked card reads **Not

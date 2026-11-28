@@ -83,6 +83,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "trello.card.get",
         "gitlab.project.get",
         "gitlab.issues.list",
+        "forms.form.get",
     }
 )
 
@@ -234,6 +235,9 @@ class Pilot:
         gitlab_manager=None,
         gitlab_connector=None,
         gitlab_capabilities=None,
+        google_forms_manager=None,
+        google_forms_connector=None,
+        google_forms_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -302,6 +306,8 @@ class Pilot:
         self.trello_capabilities = dict(trello_capabilities or {})
         self.gitlab_manager, self.gitlab_connector = gitlab_manager, gitlab_connector
         self.gitlab_capabilities = dict(gitlab_capabilities or {})
+        self.google_forms_manager, self.google_forms_connector = google_forms_manager, google_forms_connector
+        self.google_forms_capabilities = dict(google_forms_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None

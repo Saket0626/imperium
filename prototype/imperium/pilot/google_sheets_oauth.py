@@ -1,4 +1,4 @@
-"""Closed owner-local desktop PKCE consent for Sheets, Contacts, Tasks, Slides or Classroom online reads.
+"""Closed owner-local desktop PKCE consent for Sheets, Contacts, Tasks, Slides, Classroom or Forms online reads.
 
 The default and existing public constants remain Sheets. No caller-supplied
 scope lists, redirect URLs, token endpoints or arbitrary OAuth profiles.
@@ -33,6 +33,7 @@ from .google_contacts_provider import SCOPES as CONTACTS_SCOPES
 from .google_tasks_provider import SCOPES as TASKS_SCOPES
 from .google_slides_provider import SCOPES as SLIDES_SCOPES
 from .google_classroom_provider import SCOPES as CLASSROOM_SCOPES
+from .google_forms_provider import SCOPES as FORMS_SCOPES
 
 
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -91,12 +92,19 @@ _PROFILES = MappingProxyType(
             "/classroom/oauth/complete",
             b"Google Classroom consent returned. Return to VANCE for private exact student course review. Nothing has been saved yet.",
         ),
+        "forms": _Profile(
+            "forms",
+            FORMS_SCOPES,
+            "/forms/oauth/callback",
+            "/forms/oauth/complete",
+            b"Google Forms consent returned. Return to VANCE for private exact form metadata review. Nothing has been saved yet.",
+        ),
     }
 )
 
 
 def assert_classroom_peer_config(config, own_name, *, own_client_id=None):
-    """Prevent mutual Classroom credential/key aliasing without reading a peer secret file."""
+    """Prevent mutual Classroom/Forms credential aliasing without reading peer files."""
     if type(config) is not dict or own_name not in (
         "google_sheets",
         "google_contacts",
@@ -104,12 +112,17 @@ def assert_classroom_peer_config(config, own_name, *, own_client_id=None):
         "google_slides",
     ):
         raise ProviderError("google-oauth-profile-invalid")
-    peer = config.get("google_classroom")
+    _assert_peer_config(config, own_name, "google_classroom", own_client_id)
+    _assert_peer_config(config, own_name, "google_forms", own_client_id)
+
+
+def _assert_peer_config(config, own_name, peer_name, own_client_id):
+    peer = config.get(peer_name)
     if peer is None:
         return
     own = config.get(own_name)
     if type(peer) is not dict or type(own) is not dict:
-        raise ProviderError("google-classroom-peer-invalid")
+        raise ProviderError(peer_name.replace("_", "-") + "-peer-invalid")
     own_ref, peer_ref = own.get("encryption_key_env"), peer.get("encryption_key_env")
     safe_ref = r"[A-Za-z_][A-Za-z0-9_]{0,127}"
     if (
@@ -123,7 +136,7 @@ def assert_classroom_peer_config(config, own_name, *, own_client_id=None):
             and os.environ.get(own_ref) == os.environ.get(peer_ref)
         )
     ):
-        raise ProviderError("google-classroom-peer-key-collision")
+        raise ProviderError(peer_name.replace("_", "-") + "-peer-key-collision")
     peer_id = peer.get("client_id")
     candidate = own_client_id if own_client_id is not None else own.get("client_id")
     if peer_id is not None and (
@@ -132,7 +145,7 @@ def assert_classroom_peer_config(config, own_name, *, own_client_id=None):
         or candidate is not None
         and candidate == peer_id
     ):
-        raise ProviderError("google-classroom-peer-client-collision")
+        raise ProviderError(peer_name.replace("_", "-") + "-peer-client-collision")
 
 
 def _profile(name):

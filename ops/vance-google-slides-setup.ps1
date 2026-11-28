@@ -54,7 +54,7 @@ try {
     $vanceRepoPrefix = $vanceRepo.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
     if ($vanceClient.StartsWith($vanceRepoPrefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Keep desktop client outside checkout' }
     Assert-VanceNotReparse (Get-Item -LiteralPath $vanceClient -Force)
-    foreach ($vancePeer in @('google','google_workspace','google_sheets','google_contacts','google_tasks','google_classroom')) {
+    foreach ($vancePeer in @('google','google_workspace','google_sheets','google_contacts','google_tasks','google_classroom','google_forms')) {
         $vancePeerProfile = $vanceConfig[$vancePeer]
         if ($vancePeerProfile -is [Collections.IDictionary] -and $vancePeerProfile['client_secrets_file']) {
             $vancePeerClient = [IO.Path]::GetFullPath([string]$vancePeerProfile['client_secrets_file'],[IO.Path]::GetDirectoryName($vanceConfigPath))
@@ -69,6 +69,15 @@ try {
              [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process') -and
              [Environment]::GetEnvironmentVariable($vanceClassroomRef,'Process') -ceq [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process')))) { throw 'Separate Classroom key required' }
         if ($vanceProfile['client_id'] -and $vanceClassroomPeer['client_id'] -ceq $vanceProfile['client_id']) { throw 'Separate Classroom client required' }
+    }
+    $vanceFormsPeer = $vanceConfig['google_forms']
+    if ($vanceFormsPeer -is [Collections.IDictionary]) {
+        $vanceFormsRef = $vanceFormsPeer['encryption_key_env']
+        if ($vanceFormsRef -is [string] -and ($vanceFormsRef -ieq $vanceKeyRef -or
+            ($vanceFormsRef -match '^[A-Za-z_][A-Za-z0-9_]{0,127}$' -and
+             [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process') -and
+             [Environment]::GetEnvironmentVariable($vanceFormsRef,'Process') -ceq [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process')))) { throw 'Separate Forms key required' }
+        if ($vanceProfile['client_id'] -and $vanceFormsPeer['client_id'] -ceq $vanceProfile['client_id']) { throw 'Separate Forms client required' }
     }
     $vanceState = [IO.Path]::GetFullPath([string]$vanceConfig['state_directory'],[IO.Path]::GetDirectoryName($vanceConfigPath))
     $vanceJournal = Join-Path $vanceState 'pilot.sqlite3'
@@ -95,6 +104,10 @@ try {
     $vanceFailure = 'slides-protected-key-unavailable'
     $vanceKey = Get-VanceProviderSecret $vanceKeyRef $vanceRoot
     if ($vanceKey -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Invalid key' }
+    if ($vanceFormsPeer -is [Collections.IDictionary]) {
+        $vanceFormsRef = $vanceFormsPeer['encryption_key_env']
+        if ($vanceFormsRef -is [string] -and $vanceFormsRef -cmatch '^VANCE_GOOGLE_FORMS_[A-Z0-9_]*ENCRYPTION_KEY$' -and [Environment]::GetEnvironmentVariable($vanceFormsRef,'Process') -ceq $vanceKey) { throw 'Separate Forms key required' }
+    }
     if ($vanceClassroomPeer -is [Collections.IDictionary]) {
         $vanceClassroomRef = $vanceClassroomPeer['encryption_key_env']
         if ($vanceClassroomRef -is [string] -and $vanceClassroomRef -cmatch '^VANCE_GOOGLE_CLASSROOM_[A-Z0-9_]*ENCRYPTION_KEY$' -and [Environment]::GetEnvironmentVariable($vanceClassroomRef,'Process') -ceq $vanceKey) { throw 'Separate Classroom key required' }

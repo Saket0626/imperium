@@ -80,11 +80,13 @@ try {
     if ($vanceTrelloConfigured -and $vanceConfig['trello']['metadata_retention'] -cne 'transient-only') { throw 'Trello transient-only runtime required' }
     $vanceGitLabConfigured = -not $Offline -and $vanceConfig['gitlab'] -is [Collections.IDictionary] -and $vanceConfig['gitlab']['enabled'] -eq $true
     if ($vanceGitLabConfigured -and $vanceConfig['gitlab']['metadata_retention'] -cne 'transient-only') { throw 'GitLab transient-only runtime required' }
+    $vanceFormsConfigured = -not $Offline -and $vanceConfig['google_forms'] -is [Collections.IDictionary] -and $vanceConfig['google_forms']['enabled'] -eq $true
+    if ($vanceFormsConfigured -and $vanceConfig['google_forms']['metadata_retention'] -cne 'transient-only') { throw 'Forms transient-only runtime required' }
     $vanceOneDriveConfigured = -not $Offline -and $vanceConfig['onedrive'] -is [Collections.IDictionary] -and $vanceConfig['onedrive']['enabled'] -eq $true
     $vanceAsanaConfigured = -not $Offline -and $vanceConfig['asana'] -is [Collections.IDictionary] -and $vanceConfig['asana']['enabled'] -eq $true
     $vanceLinearConfigured = -not $Offline -and $vanceConfig['linear'] -is [Collections.IDictionary] -and $vanceConfig['linear']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured) {
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -222,6 +224,13 @@ try {
         $vanceFailure = 'existing-protected-gitlab-key-unavailable'
         $vanceProviderKeys[$vanceGitLabEnv] = Get-VanceProviderSecret $vanceGitLabEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceGitLabEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing GitLab read key required' }
+    }
+    if ($vanceFormsConfigured) {
+        $vanceFormsEnv = $vanceConfig['google_forms']['encryption_key_env']
+        if ($vanceFormsEnv -cnotmatch '^VANCE_GOOGLE_FORMS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Forms key reference' }
+        $vanceFailure = 'existing-protected-forms-key-unavailable'
+        $vanceProviderKeys[$vanceFormsEnv] = Get-VanceProviderSecret $vanceFormsEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceFormsEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Forms read key required' }
     }
     if ($vanceGitHubConfigured) {
         $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']

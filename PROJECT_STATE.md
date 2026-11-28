@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Google Forms exact temporary publication metadata
+
+- Twenty-third implemented family (fixture only), independent exact Google
+  subject/openid-email/forms.body.readonly and admitted form ID. Four fixed
+  GETs, two exact form checks bracket verified identity; field mask title/
+  document title and explicitly returned publication/acceptance only.
+  Blank vs omitted and bool/null independent, no ownership/share authority,
+  questions, responses, answers, Drive links or writes. Synthetic independent
+  Desktop profile and three checks, hard-disabled live setup; 12 isolated
+  provider/grant,11 setup,89 existing/new Google peer source and copied
+  Windows regression50.679s, no real app/consent/managed policy.46 root
+  combined29.025s,6 host/key7.714s.
+- Strict transient-only and generic audit, masked exact 20-target chooser;
+  31 exact owner operations/16 chooser families;23 surfaces/seven setup
+  dependencies. Actual authenticated Chrome6 stages12 fixed synthetic GETs
+  (6 identity,6 Forms), known/legacy unknown/reopened flags, literal render,
+  no provider literal SQL/model/spend, private/end/rejoin/revoke peer intact,
+  mobile390 and strict owned closure. [Record](docs/google-forms-portable-read.md),
+  `.vance/studio-forms-transient-20261128/report.json`.
+- Refreshed previously changed lead queue actual Chromium 5 stages2.359s,
+  existing masked journal/workflow Add button, stale revision/privacy/late
+  frame/normal rejoin/offline/end, existing task unchanged, zero provider,
+  model or spend. `.vance/studio-lead-queue-current-20261128/report.json`.
+
 ## Sourced direct offline facts: default normal owner Studio
 
 - Distinct deterministic exact local reference projection using the six-region

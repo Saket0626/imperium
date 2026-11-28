@@ -105,6 +105,7 @@ class ConnectionDirectoryTests(unittest.TestCase):
             {
                 "trello-read": "provider-policy-and-admission",
                 "gitlab-read": "provider-policy-and-admission",
+                "google-forms-read": "provider-policy-and-admission",
                 "microsoft-onenote-read": "provider-policy-and-admission",
                 "google-classroom-read": "provider-policy-and-admission",
                 "discord-read": "signed-interaction-relay",

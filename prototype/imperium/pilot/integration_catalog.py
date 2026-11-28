@@ -545,6 +545,8 @@ def default_catalog(
     include_trello=False,
     gitlab_enabled=False,
     include_gitlab=False,
+    forms_enabled=False,
+    include_forms=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1734,6 +1736,27 @@ def default_catalog(
                     aliases, implementation="pilot" if gitlab_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
+            ),
+        )
+    if forms_enabled is True or include_forms is True:
+        from .google_forms_provider import CAPABILITIES as FORMS_CAPABILITIES, FORM_GET
+
+        app = AppContract("forms", "google-forms", "Google Forms", ("google forms",))
+        apps = (*apps, app)
+        fields = (
+            "form_id", "form", "account_id", "google_subject", "grant_namespace", "connection_revision",
+            "admission_epoch", "account_epoch", "task_epoch", "untrusted_content", "source", "metadata_retention",
+            "identity_before", "identity_after", "form_before_response", "form_after_response", "ownership_verified",
+            "questions_retrieved", "responses_retrieved", "answers_retrieved", "sharing_retrieved", "links_retrieved",
+            "recipient_authorized", "auto_import",
+        )
+        operations = (
+            *operations,
+            OperationContract.from_capability(
+                FORM_GET, app, FORMS_CAPABILITIES[FORM_GET],
+                ReceiptContract(fields, "Verify exact admitted form access and explicit publication metadata in memory; no ownership, responses, question content or write; one transient local display and generic audit.", True),
+                ("metadata for form", "form metadata"),
+                implementation="pilot" if forms_enabled is True else "candidate",
             ),
         )
     return IntegrationCatalog(apps, operations)

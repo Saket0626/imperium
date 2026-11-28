@@ -24,6 +24,7 @@ from .read_providers import (
     ONENOTE,
     TRELLO,
     GITLAB,
+    FORMS,
 )
 from .studio_connections import _current
 
@@ -45,6 +46,7 @@ SUPPORTED = frozenset(
         ONENOTE.namespace,
         TRELLO.namespace,
         GITLAB.namespace,
+        FORMS.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -432,6 +434,20 @@ def _choices(namespace, grant):
                     ),
                 )
                 for binding in grant.projects
+            ),
+        )
+    if namespace == FORMS.namespace:
+        from .google_forms_provider import FORM_GET
+
+        return (
+            FORMS,
+            "Form",
+            tuple(
+                (
+                    value,
+                    ((FORM_GET, "Prepare form metadata", f'Read Google Forms metadata for form ID "{value}"'),),
+                )
+                for value in grant.form_ids
             ),
         )
     raise ValueError("unsupported-local-targets")

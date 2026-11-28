@@ -473,6 +473,27 @@ GITLAB = ReadProvider(
     ("subject", "client_id"),
     metadata_retention="transient-only",
 )
+FORMS = ReadProvider(
+    "google-forms-read",
+    "google-forms",
+    "google_forms",
+    "google_forms",
+    "google_forms_provider",
+    "GoogleFormsConnector",
+    "google_forms_connection",
+    "GoogleFormsConnectionStore",
+    frozenset({"forms.form.get"}),
+    (("forms", "Google Forms"),),
+    "Connected Google Forms account",
+    ("google forms account",),
+    "forms",
+    "google_subject",
+    ("forms", "google-forms", "google-forms-read"),
+    ("forms:%", "google-forms:%", "google-forms-read:%"),
+    "google_forms_plan",
+    catalog_flag="forms",
+    metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -495,6 +516,7 @@ READ_PROVIDERS = (
     ONENOTE,
     TRELLO,
     GITLAB,
+    FORMS,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

@@ -467,7 +467,7 @@ def _select_candidates(review):
 def _contact_arg(value):
     parts = value.split("=", 1)
     if len(parts) != 2:
-        raise argparse.ArgumentTypeError("Expected one exact people/c…=CONTACT-source-ID binding")
+        raise argparse.ArgumentTypeError("Expected one exact people/câ€¦=CONTACT-source-ID binding")
     row = ContactBinding(*parts)
     try:
         admitted_contacts((row,))
@@ -517,6 +517,7 @@ def main(argv=None):
             "google_tasks",
             "google_slides",
             "google_classroom",
+            "google_forms",
         ):
             other = config.get(peer, {}).get("client_secrets_file")
             if other and (args.config.resolve().parent / Path(other)).resolve() == client.resolve():

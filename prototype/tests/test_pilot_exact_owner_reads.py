@@ -118,6 +118,7 @@ class ExactOwnerReadsTests(unittest.TestCase):
                 "trello.card.get",
                 "gitlab.project.get",
                 "gitlab.issues.list",
+                "forms.form.get",
             },
             EXACT_OWNER_READ_OPERATIONS,
         )

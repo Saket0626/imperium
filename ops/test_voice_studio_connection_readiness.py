@@ -19,6 +19,7 @@ BLOCKED = {
     "microsoft-onenote-read",
     "trello-read",
     "gitlab-read",
+    "google-forms-read",
     "discord-read",
     "slack-read",
 }

@@ -55,6 +55,7 @@ _CARDS = {
     "microsoft-onenote-read": ("work", "Microsoft OneNote", "Exact notebook, section and temporary page metadata", "ON"),
     "trello-read": ("work", "Trello", "Exact board and card temporary metadata", "TR"),
     "gitlab-read": ("developer", "GitLab", "Exact member project and temporary issue metadata", "GL"),
+    "google-forms-read": ("work", "Google Forms", "Exact temporary form and publication metadata", "GF"),
 }
 _SETUP_GUIDES = {
     "notion-read": "notion",
@@ -74,6 +75,7 @@ _SETUP_GUIDES = {
     "microsoft-onenote-read": "microsoft-onenote",
     "trello-read": "trello",
     "gitlab-read": "gitlab",
+    "google-forms-read": "google-forms",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 _SETUP_DEPENDENCIES = {
@@ -81,6 +83,7 @@ _SETUP_DEPENDENCIES = {
     "microsoft-onenote-read": "provider-policy-and-admission",
     "trello-read": "provider-policy-and-admission",
     "gitlab-read": "provider-policy-and-admission",
+    "google-forms-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",
     "slack-read": "private-https-redirect",
 }

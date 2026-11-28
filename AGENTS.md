@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Google Forms exact admitted form access only under separately verified
+  identity and `forms.body.readonly`, not ownership/share authority. Exact
+  title/document title and explicitly returned publication/acceptance flags;
+  absent is unknown, blank distinct; no questions/responses/answers/links or
+  writes. Strict transient output and generic audit; actual live desktop
+  setup remains gated, independent isolated Google client/key profile.
+
 - Owner lead intake is exact local review and one-use confirmed journal write
   only, for an enabled current saved owner-intake workflow. Reuse existing
   lead normalization/qualification in same transaction with exact current

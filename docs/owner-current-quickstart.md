@@ -72,7 +72,7 @@ owner lead → Save local lead** explicitly saves the reviewed fields in the
 local lead journal and evaluates the saved workflow rules. It does not send
 anything, create an outreach draft or resolve a recipient.
 
-Google Classroom, Microsoft OneNote, Trello and GitLab are separate restricted, local-only
+Google Classroom, Microsoft OneNote, Trello, GitLab and Google Forms are restricted, local-only
 connectors demonstrated with fixtures, not live account connections. Their
 temporary result panels cannot be reopened from Activity; closing them or
 changing session context discards the returned material. Live setup is

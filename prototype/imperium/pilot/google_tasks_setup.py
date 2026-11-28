@@ -584,7 +584,7 @@ def _print_metadata(row, index=None):
     prefix = f"{index}. " if index is not None else "  "
     title = row.title or "(empty title)"
     if row.title_truncated:
-        title += f"… ({row.title_characters} characters total)"
+        title += f"â€¦ ({row.title_characters} characters total)"
     print(f"{prefix}{title} [{row.tasklist_id}]")
 
 
@@ -670,6 +670,7 @@ def main(argv=None):
             "google_contacts",
             "google_slides",
             "google_classroom",
+            "google_forms",
         ):
             other = config.get(peer, {}).get("client_secrets_file")
             if other and (args.config.resolve().parent / Path(other)).resolve() == client.resolve():
