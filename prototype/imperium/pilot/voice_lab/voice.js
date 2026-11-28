@@ -79,8 +79,8 @@ function requestEndpoint(){
   send({type:'mic-end-check',capture:capture.id,check:id,cursor:Math.max(0,capture.next-capture.origin),silence_ms:Math.floor(silenceMs),
     patience_ms:basePatience(),explicit:explicitPatience,extra_ms:patienceAllowance()});
 }
-function cancelCapture(){
-  if(submittedRequest)send({type:'cancel-reply',request:submittedRequest.id});
+function cancelCapture(nextTurn=false){
+  if(submittedRequest)send({type:'cancel-reply',request:submittedRequest.id,...(nextTurn===true?{next_turn:true}:{})});
   if(wireCapture){node?.port.postMessage({type:'cancel',capture:wireCapture.id});send({type:'mic-cancel',capture:wireCapture.id});}
   wireCapture=null;submittedRequest=null;awaitingTranscript=null;finishing=false;transcribing=false;captureId=null;extraSilence=0;preroll=[];voicedMs=0;silenceMs=0;hadSpeech=false;el('finish').disabled=true;
 }
@@ -342,7 +342,10 @@ function submitText(text,review=null){
   clearWorkProgress();
   // Retire unfinished microphone setup before admitting the typed turn.
   if(micStarting)shutdownMic();
-  if(pending||replyIsPlaying()||speechSynthesis.speaking)stopSpeaking(true,false,{nextTurn:true});else cancelCapture();
+  // Only this exact presentation request preserves a fully completed reply
+  // during idle typed-input teardown. The host decides actual eligibility.
+  const repeatControl=/^(?:please,? )?(?:(?:can|could) you )?(?:say that again|repeat that)(?:,? please)?$/.test(text.toLowerCase().trim().replace(/\s+/g,' ').replace(/[.!? ]+$/,''));
+  if(pending||replyIsPlaying()||speechSynthesis.speaking)stopSpeaking(true,false,{nextTurn:true});else cancelCapture(repeatControl);
   endSpeech=performance.now();turnStart=0;
   const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
   submittedRequest={id,auto:true,timing:{kind:'text',sentAt:endSpeech}};pending=true;
@@ -538,7 +541,7 @@ function stopSpeaking(notify=true,keepCapture=false,{nextTurn=false}={}){
   status('Paused. Pending work has not been cancelled.');
   return active;
 }
-function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=false,allowDisplay=true,aliasSpans=null,pronunciationConflict=false){
+function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=false,allowDisplay=true,aliasSpans=null,pronunciationConflict=false,replayed=false){
   stopStockPreview();
   const epoch=++playEpoch,turnSample=sample,clock=sample&&sampleClocks.get(sample);
   const voice=voices.find(v=>v.voiceURI===el('voice').value);
@@ -560,12 +563,13 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
   const canSpeak=!invalidAliases&&!companyMuted&&el('speak').checked&&(useNeural||!!voice);
   if(pronunciationConflict)el('studio-pronunciation-status').textContent='Conflicting pronunciation guides matched. VANCE will use the original spelling. Edit or reset the conflicting guides.';
   if(replyPresentation)send({type:'reply-presentation',generation,request,mode:canSpeak?'speech':'text'});
-  const line=entry(canSpeak?'VANCE · generated reply':'VANCE · text only',text);
+  const replyLabel=replayed?(canSpeak?'VANCE · repeated reply':'VANCE · repeated text'):(canSpeak?'VANCE · generated reply':'VANCE · text only');
+  const line=entry(replyLabel,text);
   presentedReply={request,line};
   if(!canSpeak){
-    status(invalidAliases?'Speech unavailable. Reply shown as text; no speech playback recorded.':'Reply shown as text; no speech playback recorded.');
+    status(invalidAliases?'Speech unavailable. Reply shown as text; no speech playback recorded.':replayed?'Repeated reply shown as text.':'Reply shown as text; no speech playback recorded.');
     if(replyPresentation&&replyDisplay&&allowDisplay){
-      const turn=generation,binding=presentedReply,expected=`VANCE · text only: ${text}`;
+      const turn=generation,binding=presentedReply,expected=`${replyLabel}: ${text}`;
       // A display receipt is only for the exact complete DOM text after a
       // rendering opportunity, not an inference that a person read it.
       requestAnimationFrame(()=>requestAnimationFrame(()=>{
@@ -1058,7 +1062,7 @@ ws.onmessage=({data})=>{
     if(/^company (on(?: [a-z0-9_-]{1,32})?|off|clear|erase)[.! ]*$/i.test(value.text.trim()))el('thread').replaceChildren();
     if(/^(priority mute|human channel)[.! ]*$/i.test(value.text.trim())){stopSpeaking(false);shutdownMic();suspendSpeech();}
     generation=value.generation;studioActionId=null;studioMessage({type:'turn',generation});heard=0;reply='';presentedReply=null;pending=true;entry('You',value.text);el('partial').textContent='';
-    endSpeech=endSpeech||performance.now();sample=newSample(generation);samples.push(sample);if(samples.length>100)samples.shift();status('Thinking locally…');beginWatch();return;
+    endSpeech=endSpeech||performance.now();sample=newSample(generation);samples.push(sample);if(samples.length>100)samples.shift();status(value.replayed===true?'Repeating your last reply…':'Thinking locally…');beginWatch();return;
   }
   if(value.type==='playback-pending'){
     if(!pending||sample?.generation!==generation||value.generation!==generation||(value.request??null)!==(submittedRequest?.id??null))return;
@@ -1077,7 +1081,7 @@ ws.onmessage=({data})=>{
     if(studioLocalReview&&typeof value.action_id==='string'&&/^[a-f0-9]{32}$/.test(value.action_id)){
       studioActionId=value.action_id;send({type:'local-review-prepare',action_id:studioActionId});
     }
-    const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery,value.request??null,value.apply_pronunciations===true,value.action_id==null&&value.work_action_id==null,value.pronunciation_aliases??null,value.pronunciation_conflict===true);return;
+    const clock=sampleClocks.get(sample);clock.replyAt=performance.now();sample.received_reply_ms=elapsed(clock.replyAt,clock.origin);sample.turn_to_reply_ms=elapsed(clock.replyAt,clock.turnAt);sample.playback_request_to_reply_ms=elapsed(clock.replyAt,clock.playbackAt);stageTimes(sample,value.timing,['reasoning_and_proposal_ms','model_ms','proposal_ms','tool_ms','playback_refresh_ms']);metrics();speak(reply,value.voice,value.delivery,value.request??null,value.apply_pronunciations===true,value.action_id==null&&value.work_action_id==null,value.pronunciation_aliases??null,value.pronunciation_conflict===true,value.replayed===true);return;
   }
   if(value.type==='error'){if(value.request&&value.request!==submittedRequest?.id)return;if(value.generation!==undefined&&value.generation!==generation)return;if(value.context_changed===true){clearPrivateMedia();companyPreference(value.company);generation=value.live_generation;}pending=false;status(value.message);}
   if(value.type==='waiting'){if(value.request&&value.request!==submittedRequest?.id)return;status(value.message);}

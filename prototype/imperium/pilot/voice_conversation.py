@@ -758,6 +758,16 @@ def respond(
             timings["model_guard"] = guarded.evidence
             if guarded.reason is None and revision is None and not _is_work_request(_normalized_text(text)):
                 timings["apply_pronunciations"] = True
+                if (
+                    mail_contact is None
+                    and recipient is None
+                    and not bound_question_answer
+                    and not context_reduced
+                ):
+                    from .voice_repeat import ordinary_dialogue
+
+                    if ordinary_dialogue(text, reply, guarded.reason):
+                        timings["_repeat_eligible"] = True
         if revision:
             revisions.awaiting_details(pilot.store, revision)
             reply = revisions.clarification_reply(revision, reply)

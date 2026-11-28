@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Explicit repeat of completed conversational speech or text
+
+- In normal owner Studio (online or explicit offline) “say that again” or
+  “repeat that” can present the same exact last fully acknowledged ordinary
+  conversational reply, with the current voice/speech preference. No second
+  model call, extra durable turn, work proposal, approval, dispatch or receipt.
+  The source is a RAM pointer/digest, only after exact played/displayed ACK;
+  same session/scope/epoch and latest immutable message rechecked at playback.
+  Partial/hidden/revised/work/approval/private/crew/reconnect sources excluded;
+  Stop/mute invalidates independent generated transport. Closed range fence
+  and transient repeat ACK prevent duplicate/stale playback or false history.
+- 50 distinct source tests passed including actual authenticated loopback WS,
+  fake buffered/streamed media, unchanged SQL/model count, private/epoch and
+  duplicate/stale media rejection. Production JS blocks passed deterministic
+  V8 label/Unicode and exact input teardown contract; Ruff/Mypy passed. No
+  real browser/mic recognition, human hearing or external effect claimed.
+  [Repeat control and gates](docs/local-voice-repeat.md).
+
 ## Faster independent reply-claim fixture setup
 
 - The unchanged 156-case reply corpus can now reuse a separately initialized,

@@ -528,6 +528,11 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
         if timings is not None:
             timings["planning_path"] = "offline-owner-dialogue"
             timings["model_guard"] = guarded.evidence
+            if not context and not reminder_intent and plan.get("host_context_reduced") is not True:
+                from .voice_repeat import ordinary_dialogue
+
+                if ordinary_dialogue(text, guarded.text, guarded.reason):
+                    timings["_repeat_eligible"] = True
         return guarded.text, None
     if (
         not isinstance(action, dict)

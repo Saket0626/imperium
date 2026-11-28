@@ -59,6 +59,7 @@ from .recognition import PREPARATION_CPU_SECONDS, RecognitionError, RecognitionW
 from .revisions import DROP_CONTROLS, control_name, control_text
 from .store import Store
 from .voice_conversation import respond
+from .voice_repeat import RepeatSource, requested as repeat_requested
 from .company_controls import acknowledged_request, local_crew_mute_pending, settle_local_crew_mute
 from .company_controls import view as company_view
 from .company_controls import voice_capture_policy
@@ -198,6 +199,12 @@ class LocalVoiceSession:
         self.reply_aliases: tuple[Alias, ...] = ()
         self.browser_pronunciations = False
         self.reply_uses_journal = False
+        self._repeat_candidate: RepeatSource | None = None
+        self._repeat_source: RepeatSource | None = None
+        self._repeat_active = False
+        self._repeat_heard = 0
+        self._repeat_media_end = 0
+        self._repeat_requests: set[str] = set()
         self._pending_prefix: _PlayedPrefix | None = None
         self.playback_offer: tuple[str, dict[str, Any]] | None = None
         self.browser_status: _BrowserStatus | None = None
@@ -309,11 +316,23 @@ class LocalVoiceSession:
         # Called inside Store transactions too; read-only WAL connection is safe.
         from .presence import current_db
 
-        if (
-            self.closed
-            or generation != self.generation
-            or not self._valid(require_transport=require_transport)
-        ):
+        if self.closed or generation != self.generation:
+            return False
+        if self._repeat_active:
+            source = self._repeat_source
+            try:
+                with self.store.read_db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                    return bool(
+                        self._active_session(db, require_transport=require_transport) is not None
+                        and source is not None
+                        and self.reply is not None
+                        and source.exact_text(db, self.account_id, self.id) == self.reply
+                        and self._repeat_active
+                        and generation == self.generation
+                    )
+            except (sqlite3.Error, ProviderError, OSError, ValueError):
+                return False
+        if not self._valid(require_transport=require_transport):
             return False
         event_id = self.event_id
         if not event_id:
@@ -322,9 +341,21 @@ class LocalVoiceSession:
         with self.store.read_db(snapshot=False) as db:
             return current_db(db, self.account_id, event_id)
 
-    def interrupt(self):
+    def interrupt(self, *, preserve_repeat=False):
         with self.lock:
-            event_id = self.event_id
+            # Only a next-turn teardown of an already complete source can
+            # preserve the RAM pointer. A Stop, active replay, failed/pending
+            # response, or actual new turn always retires it.
+            retained = (
+                self._repeat_source
+                if preserve_repeat and not self._repeat_active and self.reply is None
+                else None
+            )
+            event_id = None if self._repeat_active or retained is not None else self.event_id
+            self._repeat_candidate = None
+            self._repeat_source = retained
+            self._repeat_active = False
+            self._repeat_heard = self._repeat_media_end = 0
             self.reply = None
             self.reply_aliases = ()
             self.playback_offer = None
@@ -337,6 +368,117 @@ class LocalVoiceSession:
             self.token = Cancellation()
             self.interruption_persisted = self._finish_interrupt(event_id, timeout=CONTROL_WRITE_TIMEOUT)
             return self.generation
+
+    def disqualify_repeat(self, generation):
+        """A later host-side work presentation is not replayable dialogue."""
+        with self.lock:
+            if generation == self.generation:
+                self._repeat_candidate = None
+
+    def _remember_complete_reply(self):
+        # Called only after the original full playback/display receipt was
+        # successfully committed. New input clears the previous candidate.
+        self._repeat_source = self._repeat_candidate
+        self._repeat_candidate = None
+
+    def _finish_repeat(self):
+        # A replay is a transient presentation, never a new SQL turn or ACK.
+        self._repeat_active = False
+        self._repeat_heard = self._repeat_media_end = 0
+        self.reply = None
+        self.reply_aliases = ()
+        self.browser_status = None
+
+    def repeat(self, request_id, *, expected_context, received_at):
+        """Return the same last eligible literal reply under a new media generation."""
+        if (
+            type(request_id) is not str
+            or not CAPTURE_ID.fullmatch(request_id)
+            or type(expected_context) is not int
+            or expected_context < 0
+            or type(received_at) not in (int, float)
+            or not math.isfinite(received_at)
+        ):
+            raise ProviderError("voice-repeat-unavailable")
+        with self.lock:
+            if request_id in self._repeat_requests or len(self._repeat_requests) >= 256:
+                raise ProviderError("voice-repeat-unavailable")
+            self._repeat_requests.add(request_id)
+            source = self._repeat_source
+            if (
+                self._carrier_live is not None
+                or self.crew_profile
+                or self.busy
+                or self._repeat_active
+                or self.reply is not None
+                or self._pending_prefix is not None
+                or source is None
+                or source.scope != expected_context
+                or self.listening_only(expected_context)
+                or not self.started_at <= received_at <= self.store.clock()
+            ):
+                raise ProviderError("voice-repeat-unavailable")
+            try:
+                with self.store.read_db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                    account = self._active_session(db, preferences=True)
+                    literal = source.exact_text(db, self.account_id, self.id) if account is not None else None
+                    communication = (
+                        validate_communication(json.loads(account[0]).get("communication", {}))
+                        if literal is not None and account is not None
+                        else None
+                    )
+            except (sqlite3.Error, ProviderError, OSError, ValueError):
+                literal = communication = None
+            if literal is None or communication is None:
+                self._repeat_source = None
+                raise ProviderError("voice-repeat-unavailable")
+            generation = self.interrupt(preserve_repeat=True)
+            self.event_id, self.request_id = source.event_id, request_id
+            self._repeat_source = source
+            self._repeat_active = True
+            self.reply_uses_journal = False
+            try:
+                value = {
+                    "type": "reply",
+                    "generation": generation,
+                    "request": request_id,
+                    "action_id": None,
+                    "action_state": None,
+                    "replayed": True,
+                    "apply_pronunciations": source.apply_pronunciations,
+                    "company": self.company_snapshot(),
+                    "voice": communication["voice"],
+                    "timing": {
+                        "reasoning_and_proposal_ms": 0.0,
+                        "model_ms": 0.0,
+                        "proposal_ms": 0.0,
+                        "tool_ms": None,
+                        "tool_state": "not-dispatched",
+                        "planning_path": "local-repeat",
+                        "suppress_work_progress": True,
+                    },
+                }
+                self._bind_reply(literal, value)
+                if not self.current(generation):
+                    raise ProviderError("voice-repeat-unavailable")
+            except (sqlite3.Error, ProviderError, OSError, ValueError):
+                self.interrupt()
+                raise ProviderError("voice-repeat-unavailable") from None
+            return value | {"text": literal}
+
+    def claim_repeat_media(self, generation, start, end):
+        """Duplicate or backwards neural ranges cannot trigger a second replay."""
+        with self.lock:
+            if not self._repeat_active:
+                return generation == self.generation and self.reply is not None
+            if (
+                self.reply is None
+                or not self.current(generation)
+                or not 0 <= self._repeat_media_end <= start < end <= len(self.reply)
+            ):
+                return False
+            self._repeat_media_end = end
+            return True
 
     def _finish_interrupt(self, event_id, *, timeout):
         prefix = self._pending_prefix
@@ -612,6 +754,7 @@ class LocalVoiceSession:
                         raise
                     raise ProviderError("voice-journal-busy", retryable=True) from None
                 self.reply_uses_journal = "work_status" in timings or "local_reminder_status" in timings
+                repeat_eligible = timings.pop("_repeat_eligible", False) is True
                 communication = validate_communication(
                     self.store.account(self.account_id)["preferences"].get("communication", {})
                 )
@@ -636,6 +779,19 @@ class LocalVoiceSession:
                 if analysis_delivery is not None and not self.reply_uses_journal:
                     value.update(analysis_delivery(communication))
                 self._bind_reply(reply, value)
+                company = value["company"]
+                if (
+                    repeat_eligible
+                    and self._carrier_live is None
+                    and not self.crew_profile
+                    and action_id is None
+                    and not self.reply_uses_journal
+                    and not company["active"]
+                    and not company.get("muted")
+                ):
+                    self._repeat_candidate = RepeatSource.capture(
+                        event_id, generation, company["scope"], reply, value["apply_pronunciations"]
+                    )
                 self._remember_home_status(event_id, status)
                 return value | {"text": reply}
         except Exception:
@@ -877,6 +1033,11 @@ class LocalVoiceSession:
                 or self.playback_offer is not None
             ):
                 return False
+            if self._repeat_active:
+                if self._repeat_heard or not self.current(generation):
+                    return False
+                self._finish_repeat()
+                return True
             try:
                 with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
                     db.execute("BEGIN IMMEDIATE")
@@ -907,6 +1068,7 @@ class LocalVoiceSession:
                 self.history_persisted = False
                 return False
             self.history_persisted = True
+            self._remember_complete_reply()
             self.reply = None
             self.reply_aliases = ()
             self.browser_status = None
@@ -957,6 +1119,15 @@ class LocalVoiceSession:
                 )
             ):
                 raise ValueError("local-voice-playback-ack")
+            if self._repeat_active:
+                if not self.current(generation):
+                    return False
+                if heard < self._repeat_heard:
+                    raise ValueError("local-voice-playback-ack")
+                self._repeat_heard = heard
+                if complete:
+                    self._finish_repeat()
+                return True
             prefix = _PlayedPrefix(self.event_id, self.reply[:heard], self.reply_uses_journal)
             try:
                 with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
@@ -991,6 +1162,7 @@ class LocalVoiceSession:
                 self._pending_prefix = None
             self.history_persisted = True
             if complete:
+                self._remember_complete_reply()
                 focus = self._home_status_focus
                 if focus is not None and focus.event_id == self.event_id:
                     focus.played_at = self.store.clock()
@@ -1003,6 +1175,10 @@ class LocalVoiceSession:
         with self.lock:
             # The live fence and private RAM cleanup cannot depend on a writer lock.
             self.closed = True
+            self._repeat_candidate = self._repeat_source = None
+            self._repeat_active = False
+            self._repeat_heard = self._repeat_media_end = 0
+            self._repeat_requests.clear()
             self.listening_context = None
             self.reply = None
             self.reply_aliases = ()
@@ -1433,6 +1609,9 @@ class BrowserVoiceLab:
                 if work_grant is None:
                     error("stale")
                     return
+            elif not session.claim_repeat_media(generation, start, end):
+                error("stale")
+                return
             with self.speech_media_lock:
                 self.speech_media = connection
             if not current():
@@ -1577,6 +1756,8 @@ class BrowserVoiceLab:
                 work_grant, rendered = self._claim_work_speech(token, generation, start, end)
                 if work_grant is None:
                     return connection.respond(HTTPStatus.CONFLICT, "Work changed")
+            elif not session.claim_repeat_media(generation, start, end):
+                return connection.respond(HTTPStatus.CONFLICT, "Reply changed")
             try:
                 audio = self.speech_renderer.render(rendered, current=current)
             except LocalSpeechError:
@@ -2110,6 +2291,7 @@ class BrowserVoiceLab:
                             foreground_work.visible = False
                         foreground_work.browser_delivery = (generation, request_id)
                         reply["work_action_id"] = foreground_work.action_id
+                        session.disqualify_repeat(generation)
                 send(reply)
 
         def feed_frames(frames, communication):
@@ -2363,6 +2545,60 @@ class BrowserVoiceLab:
                                 intake_context,
                                 expected_priority,
                             ) = pending
+                            if studio and repeat_requested(current_text):
+                                # This exact presentation control is not a
+                                # reasoning intake and creates no new journal
+                                # user or assistant turn. Clear only transient
+                                # progress/analysis presentation, not work.
+                                reply_work = foreground_work = echo_reply = None
+                                if analysis is not None and capture == analysis.binding:
+                                    analysis.invalidate()
+                                try:
+                                    repeat_value = session.repeat(
+                                        request_id,
+                                        expected_context=expected_context,
+                                        received_at=received_at,
+                                    )
+                                except ProviderError:
+                                    send(
+                                        {
+                                            "type": "error",
+                                            "request": request_id,
+                                            "code": "voice-repeat-unavailable",
+                                            "message": "I don't have a completed conversation reply to repeat here.",
+                                        }
+                                    )
+                                    continue
+                                generation = repeat_value["generation"]
+                                send(
+                                    {
+                                        "type": "turn",
+                                        "generation": generation,
+                                        "request": request_id,
+                                        "text": current_text,
+                                        "replayed": True,
+                                    }
+                                )
+                                # Match the normal publication fence while
+                                # holding the same work lock; never attach an
+                                # action or foreground receipt to repetition.
+                                if pending_text is None and session.current(generation):
+                                    echo_reply = (
+                                        generation,
+                                        spoken_reference(repeat_value["text"], session.reply_aliases),
+                                    )
+                                    send(repeat_value)
+                                else:
+                                    session.interrupt()
+                                    send(
+                                        {
+                                            "type": "error",
+                                            "request": request_id,
+                                            "code": "voice-repeat-unavailable",
+                                            "message": "That reply is no longer available to repeat.",
+                                        }
+                                    )
+                                continue
                             # Starting the journal and publishing its generation are
                             # atomic with respect to a stop or replacement request.
                             try:
@@ -2787,15 +3023,19 @@ class BrowserVoiceLab:
                 # Snapshot only published starts; begin/publish share this lock.
                 with work_lock:
                     pending, active_event = pending_text, session.event_id
+                    active_generation, active_repeat = session.generation, session._repeat_active
                 stale_pending = pending is not None and pending[3] != session.context_generation()
-                stale_active = active_event is not None and not company_current(
-                    self.pilot.store, self.account_id, active_event
+                stale_active = active_event is not None and (
+                    not company_current(self.pilot.store, self.account_id, active_event)
+                    or (active_repeat and not session.current(active_generation))
                 )
                 # Store reads stay outside the control lock. A worker may consume
                 # pending/start a different turn while those reads are in flight.
                 with work_lock:
                     changed = (stale_pending and pending_text is pending) or (
-                        stale_active and session.event_id == active_event
+                        stale_active
+                        and session.event_id == active_event
+                        and session.generation == active_generation
                     )
                     if changed:
                         session.interrupt()
@@ -3411,7 +3651,7 @@ class BrowserVoiceLab:
                             if presentation != (session.generation, "text"):
                                 session.acknowledge(value["generation"], value["heard"])
                             pending_text = None
-                            new_generation = session.interrupt()
+                            new_generation = session.interrupt(preserve_repeat=value.get("next_turn") is True)
                             if not keep_capture:
                                 if not value.get("next_turn"):
                                     foreground_work = None
@@ -3693,7 +3933,9 @@ class BrowserVoiceLab:
                             send(
                                 {
                                     "type": "interrupted",
-                                    "generation": session.interrupt(),
+                                    "generation": session.interrupt(
+                                        preserve_repeat=value.get("next_turn") is True
+                                    ),
                                     "external_work_cancelled": False,
                                     "context_saved": session.history_persisted,
                                     "journal_saved": session.interruption_persisted,
