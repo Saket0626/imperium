@@ -2,6 +2,10 @@
 
 ## Active acceptance gates
 
+Current full exact runtime `b3b5483` archive-only wheel all311 runtime bytes
+matched, 337 archived fixture tests across 37 modules passed. Prior live and
+human gates remain unchanged.
+
 [Recent conversation activity](studio-conversation-activity.md) verifies
 metadata-only channel continuity and truthful delivery/presentation status
 through existing fixture transport and authenticated local Studio. Four
@@ -15,7 +19,7 @@ unchanged controls; same PCM, fixed gap and exact browser qualification.
 Native and Chrome close, no Hume request, human ratings or endpoint/latency
 acceptance. Real owner listening and optional live Hume remain open.
 
-Exact committed runtime `6fe984c`: archive-built wheel matched all309
+Preceding committed runtime `6fe984c`: archive-built wheel matched all309
 runtime paths and passed87 targeted archived fixture tests, exact wheel
 import. This extends the preceding integrated package/voice evidence; it
 does not rerun unchanged provider/inference suites.

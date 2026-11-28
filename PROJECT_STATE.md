@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Full exact archive regression after conversation activity
+
+- `b3b5483a7aef00bb7872ec6e8d7c6f91bafe0404` archive-only wheel
+  2,387,597 bytes SHA-256
+  `69be7576184cdccabb7062dbb396fe1779af6bdd7d6e22478a1f6f53ad9ad0fa`;
+  all311 runtime path bytes exact, wheel-first import and37 archived fixture
+  modules337/337 tests167.834s (fixture wall169.563s), no dependency fetch,
+  source-tree runtime imports or spending. Includes latest source reminder,
+  science, conversation activity and prior provider/work/voice/offline, no
+  live provider or native listening inference. `.vance/archive-conversation-activity-20261128/report.json`.
+
 ## Recent conversation activity metadata
 
 - Explicit current-owner normal Privacy/Company & memory inspection: channel,
