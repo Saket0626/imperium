@@ -1,0 +1,434 @@
+diff --git a/prototype/imperium/pilot/local_voice.py b/prototype/imperium/pilot/local_voice.py
+index 973eb8f..673a464 100644
+--- a/prototype/imperium/pilot/local_voice.py
++++ b/prototype/imperium/pilot/local_voice.py
+@@ -60,6 +60,7 @@ from .revisions import DROP_CONTROLS, control_name, control_text
+ from .store import Store
+ from .voice_conversation import respond
+ from .voice_repeat import RepeatSource, requested as repeat_requested
++from .post_drain_echo_review import PostDrainEchoReview
+ from .company_controls import acknowledged_request, local_crew_mute_pending, settle_local_crew_mute
+ from .company_controls import view as company_view
+ from .company_controls import voice_capture_policy
+@@ -1376,9 +1377,13 @@ class BrowserVoiceLab:
+         speech_renderer=None,
+         local_reviews=False,
+         transcript_shadow_decoder=None,
++        post_drain_echo_review_trial=False,
+     ):
+         self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
+         self.model, self.clock = model, clock
++        # Research-only lab opt-in. No owner/UI/managed default selects it
++        # before the held-out echo and exact review comparison passes.
++        self.post_drain_echo_review_trial = post_drain_echo_review_trial is True
+         self.origin = f"http://127.0.0.1:{port}"
+         self.token = secrets.token_urlsafe(32)
+         self.expires = clock() + lifetime
+@@ -1862,6 +1867,7 @@ class BrowserVoiceLab:
+         echo_reply: tuple[int, str] | None = None
+         work_echo: tuple[int, str] | None = None
+         presentation: tuple[int, str] | None = None
++        post_drain = PostDrainEchoReview(clock=self.clock) if self.post_drain_echo_review_trial else None
+         activity = None
+         activity_failure_sent = None
+         endpoint = EndpointPolicy(clock=self.clock)
+@@ -2316,6 +2322,49 @@ class BrowserVoiceLab:
+                             }
+                         )
+ 
++        def post_drain_clear(scope, *, media_idle=True):
++            # Reuse the existing strict ordinary-completion source proof,
++            # including current normal owner scope and exact played journal.
++            # No additional authority follows from its presence.
++            if (
++                post_drain is None
++                or session is None
++                or session.closed
++                or session.crew_profile
++                or session.busy
++                or session.reply is not None
++                or session._repeat_active
++                or session._carrier_live is not None
++                or priority_id != cleared_priority
++                or session.listening_only(scope)
++                or presentation != (session.generation, "speech")
++            ):
++                return False
++            source = session._repeat_source
++            if source is None or (source.generation, source.scope) != (session.generation, scope):
++                return False
++            with work_lock:
++                if (
++                    pending_text is not None
++                    or worker_busy
++                    or local_work_busy
++                    or foreground_work is not None
++                    or (work_echo is not None and work_echo[0] == session.generation)
++                ):
++                    return False
++            with self.speech_media_lock:
++                if self.work_speech_grant is not None or (media_idle and self.speech_media is not None):
++                    return False
++            try:
++                with session.store.read_db(timeout=CONTROL_WRITE_TIMEOUT) as db:
++                    return bool(
++                        session._active_session(db) is not None
++                        and source.exact_text(db, session.account_id, session.id) is not None
++                        and session._repeat_source is source
++                    )
++            except (sqlite3.Error, ProviderError, OSError, ValueError):
++                return False
++
+         def decoded(source_end_sample, final, text):
+             nonlocal watch, confirmed_capture, auto, fragments
+             if session is None:
+@@ -2336,6 +2385,25 @@ class BrowserVoiceLab:
+                 try:
+                     work_reference = work_echo[1] if work_echo and work_echo[0] == watch_generation else ""
+                     decision = watch.offer(text, final=final, reply=reference, work_update=work_reference)
++                    recovered = False
++                    if post_drain is not None and post_drain.armed(media.capture):
++                        clear = post_drain_clear(capture_context) and not work_reference
++                        if decision is None and post_drain.offer(
++                            watch_generation,
++                            capture_context,
++                            media.capture,
++                            text,
++                            reference,
++                            final=final,
++                            clear=clear,
++                        ):
++                            # A freshly captured exact repetition is still
++                            # acoustically ambiguous. Manual review only; no
++                            # interrupt, ACK, new user turn or action.
++                            decision = {"review_required": True, "basis": "local-recognition"}
++                            recovered = True
++                        elif decision is not None:
++                            post_drain.abandon_capture()
+                 except ValueError as error:
+                     raise CaptureError("capture-transcript-bounds") from error
+                 if decision is None:
+@@ -2358,6 +2426,7 @@ class BrowserVoiceLab:
+                         "generation": watch_generation,
+                         "review_required": decision["review_required"],
+                         "source_samples": source_end_sample,
++                        **({"post_drain_review": True} if recovered else {}),
+                     }
+                 )
+                 return False
+@@ -2451,6 +2520,8 @@ class BrowserVoiceLab:
+             nonlocal media, listening, reviewed_capture, fragments, watch, confirmed_capture, endpoint
+             nonlocal finishing_capture, capture_finish_intake, capture_context
+             retire_shadow()
++            if post_drain is not None:
++                post_drain.abandon_capture()
+             if media:
+                 media.stop()
+                 self.capture_stats = media.snapshot()
+@@ -3783,7 +3854,32 @@ class BrowserVoiceLab:
+                     playback_generation = value["generation"]
+                     if presentation == (playback_generation, "text"):
+                         continue
+-                    session.acknowledge(playback_generation, value["heard"], complete=value["complete"])
++                    ordinary = session._repeat_candidate if post_drain is not None else None
++                    explicit_speech = presentation == (playback_generation, "speech")
++                    accepted = session.acknowledge(playback_generation, value["heard"], complete=value["complete"])
++                    if (
++                        post_drain is not None
++                        and accepted
++                        and explicit_speech
++                        and ordinary is not None
++                        and session._repeat_source is ordinary
++                        and ordinary.generation == playback_generation == session.generation
++                        and value["complete"] is True
++                        and value["heard"] == ordinary.characters
++                        and echo_reply is not None
++                        and echo_reply[0] == playback_generation
++                    ):
++                        post_drain.complete(
++                            playback_generation,
++                            ordinary.scope,
++                            echo_reply[1][:2000],
++                            accepted=True,
++                            ordinary=True,
++                            full=True,
++                            # The primary media socket may still be closing
++                            # after drain; fresh admission rechecks idle.
++                            clear=post_drain_clear(ordinary.scope, media_idle=False),
++                        )
+                     if (
+                         playback_generation == session.generation
+                         and echo_reply
+@@ -3912,6 +4008,19 @@ class BrowserVoiceLab:
+                     except (CaptureError, RecognitionError) as error:
+                         audio_error(error)
+                         continue
++                    if (
++                        post_drain is not None
++                        and watch is not None
++                        and echo_reply is not None
++                        and echo_reply[0] == watch_generation
++                    ):
++                        post_drain.fresh_watch(
++                            watch_generation,
++                            capture_context,
++                            capture,
++                            echo_reply[1][:2000],
++                            clear=not review_required and post_drain_clear(capture_context),
++                        )
+                     if self.analysis_fixture:
+                         send({"type": "capture", "capture": binding.turn, "analysis": analysis.snapshot()})
+                     listening, auto = True, value["auto"] and not review_required
+diff --git a/prototype/imperium/pilot/voice_lab/voice.js b/prototype/imperium/pilot/voice_lab/voice.js
+index e52d3ec..5958618 100644
+--- a/prototype/imperium/pilot/voice_lab/voice.js
++++ b/prototype/imperium/pilot/voice_lab/voice.js
+@@ -1018,6 +1018,17 @@ ws.onmessage=({data})=>{
+   if(value.type==='recognition-state'){recognitionState(value);return;}
+   if(value.type==='speech-confirmed'){
+     if(!wireCapture?.watch||value.capture!==wireCapture.id||value.generation!==generation)return;
++    if(value.post_drain_review===true){
++      // Bounded lab recovery applies only to a fresh post-playback watch.
++      // It must never call Stop, change a played prefix or stop actual work.
++      if(value.review_required!==true||pending||replyIsPlaying()||workAudioActive()||
++        speechSynthesis.speaking||companyMuted||browserMute||priorityPending!==null){
++        send({type:'mic-cancel',capture:wireCapture.id});wireCapture=null;beginWatch();return;
++      }
++      wireCapture.watch=false;wireCapture.confirmed=true;wireCapture.auto=false;
++      transcribing=true;hadSpeech=true;voicedMs=0;silenceMs=0;lastVoice=performance.now();el('finish').disabled=false;
++      status('Listening. Review the transcript before sending; it may include earlier playback.');return;
++    }
+     const pausedWork=workAudioActive();
+     const interrupted=stopSpeaking(true,true);wireCapture.watch=false;wireCapture.confirmed=true;if(value.review_required)wireCapture.auto=false;
+     transcribing=true;hadSpeech=true;voicedMs=0;silenceMs=0;lastVoice=performance.now();el('finish').disabled=false;
+diff --git a/prototype/imperium/pilot/post_drain_echo_review.py b/prototype/imperium/pilot/post_drain_echo_review.py
+new file mode 100644
+--- /dev/null
++++ b/prototype/imperium/pilot/post_drain_echo_review.py
+@@ -0,0 +1,103 @@
++"""Lab-only recovery for stale lexical echo after completed ordinary playback.
++
++This never identifies a speaker, proves acoustic silence, stops playback,
++admits a turn, or authorizes work. A matching final may only reach manual
++review in a fresh, tightly bounded post-drain watch capture.
++"""
++
++from dataclasses import dataclass
++from hashlib import sha256
++import time
++
++from .voice_interruption import FILLER, is_backchannel, words
++
++
++RESIDUAL_GRACE_SECONDS = 1.0
++MAX_COMPLETION_AGE_SECONDS = 30.0
++
++
++def _digest(text):
++    return sha256(text.encode("utf-8")).digest()
++
++
++@dataclass(frozen=True)
++class _Completion:
++    generation: int
++    scope: int
++    reference: bytes
++    at: float
++
++
++class PostDrainEchoReview:
++    def __init__(self, *, clock=time.monotonic):
++        self.clock = clock
++        self._completion: _Completion | None = None
++        self._capture: str | None = None
++
++    def clear(self):
++        self._completion = None
++        self._capture = None
++
++    def abandon_capture(self):
++        self._capture = None
++
++    def armed(self, capture):
++        return self._capture == capture
++
++    def complete(self, generation, scope, reference, *, accepted, ordinary, full, clear):
++        """The caller owns exact accepted full primary receipt verification."""
++        if not (accepted and ordinary and full and clear and reference.strip()):
++            return False
++        self._completion = _Completion(generation, scope, _digest(reference), self.clock())
++        # The capture which existed at drain may contain pre-drain speech.
++        # It cannot be rearmed by late ASR text or a duplicate ACK.
++        self._capture = None
++        return True
++
++    def _bound(self, generation, scope, reference, *, clear):
++        current = self._completion
++        if current is None:
++            return False
++        age = self.clock() - current.at
++        if (
++            not clear
++            or generation != current.generation
++            or scope != current.scope
++            or _digest(reference) != current.reference
++            or not 0 <= age <= MAX_COMPLETION_AGE_SECONDS
++        ):
++            self.clear()
++            return False
++        return True
++
++    def fresh_watch(self, generation, scope, capture, reference, *, clear):
++        self._capture = None
++        if not self._bound(generation, scope, reference, clear=clear):
++            return False
++        assert self._completion is not None
++        if self.clock() - self._completion.at < RESIDUAL_GRACE_SECONDS:
++            return False
++        self._capture = capture
++        return True
++
++    def offer(self, generation, scope, capture, text, reference, *, final, clear):
++        if self._capture != capture or not self._bound(generation, scope, reference, clear=clear):
++            return False
++        if not final:
++            return False
++        tokens = words(text)
++        original = words(reference)
++        # Exact contiguous normalized words only, not a fuzzy or truncated
++        # last-word match. Do not turn a hum or a single control into a review.
++        if (
++            len(tokens) < 2
++            or is_backchannel(tokens)
++            or sum(token not in FILLER for token in tokens) < 2
++            or not any(
++                original[offset : offset + len(tokens)] == tokens
++                for offset in range(len(original) - len(tokens) + 1)
++            )
++        ):
++            return False
++        self.clear()  # one review recovery per accepted primary playback
++        return True
+diff --git a/prototype/tests/test_pilot_post_drain_echo_review.py b/prototype/tests/test_pilot_post_drain_echo_review.py
+new file mode 100644
+--- /dev/null
++++ b/prototype/tests/test_pilot_post_drain_echo_review.py
+@@ -0,0 +1,118 @@
++"""Pure timing/nonce/lexical recovery boundaries; no model or audio."""
++
++import unittest
++
++from imperium.pilot.post_drain_echo_review import PostDrainEchoReview
++
++
++REPLY = "The copper telescope mount is sturdy. You can stop whenever you like."
++
++
++class PostDrainEchoReviewTests(unittest.TestCase):
++    def setUp(self):
++        self.now = 0.0
++        self.gate = PostDrainEchoReview(clock=lambda: self.now)
++
++    def complete(self, **kw):
++        return self.gate.complete(
++            7, 3, REPLY, **({"accepted": True, "ordinary": True, "full": True, "clear": True} | kw)
++        )
++
++    def fresh(self, capture="fresh", **kw):
++        return self.gate.fresh_watch(
++            kw.pop("generation", 7),
++            kw.pop("scope", 3),
++            capture,
++            kw.pop("reference", REPLY),
++            clear=kw.pop("clear", True),
++        )
++
++    def offer(self, text=REPLY, capture="fresh", **kw):
++        return self.gate.offer(
++            kw.pop("generation", 7),
++            kw.pop("scope", 3),
++            capture,
++            text,
++            kw.pop("reference", REPLY),
++            final=kw.pop("final", True),
++            clear=kw.pop("clear", True),
++        )
++
++    def test_only_fresh_watch_after_grace_final_exact_match_once(self):
++        self.assertFalse(self.fresh("old"))
++        self.assertTrue(self.complete())
++        self.now = 2
++        self.assertFalse(self.offer(capture="old"))
++        self.assertTrue(self.fresh())
++        self.assertFalse(self.offer(final=False))
++        self.assertFalse(self.offer("The copper telescope mount is sturd"))
++        self.assertTrue(self.offer("The copper telescope mount is sturdy."))
++        self.assertFalse(self.offer())
++        self.assertFalse(self.fresh("new"))
++
++    def test_partial_failed_nonordinary_and_work_complete_cannot_arm(self):
++        for flag in ("accepted", "ordinary", "full", "clear"):
++            with self.subTest(flag=flag):
++                self.gate.clear()
++                self.now = 0
++                self.assertFalse(self.complete(**{flag: False}))
++                self.now = 2
++                self.assertFalse(self.fresh())
++                self.assertFalse(self.offer())
++
++    def test_early_capture_never_rearms_just_because_time_passes(self):
++        self.complete()
++        self.now = 0.9
++        self.assertFalse(self.fresh("early"))
++        self.now = 3
++        self.assertFalse(self.offer(capture="early"))
++        self.assertTrue(self.fresh("new"))
++        self.assertTrue(self.offer(capture="new"))
++
++    def test_stale_scope_generation_reference_expiry_or_work_retires(self):
++        for changed in (
++            {"generation": 8},
++            {"scope": 4},
++            {"reference": "Different reply"},
++            {"clear": False},
++        ):
++            with self.subTest(changed=changed):
++                self.gate.clear()
++                self.now = 0
++                self.complete()
++                self.now = 2
++                self.assertTrue(self.fresh())
++                self.assertFalse(self.offer(**changed))
++                self.assertFalse(self.offer())
++        self.gate.clear()
++        self.now = 0
++        self.complete()
++        self.now = 31
++        self.assertFalse(self.fresh())
++
++    def test_noise_filler_controls_and_changed_facts_never_use_echo_recovery(self):
++        self.complete()
++        self.now = 2
++        self.fresh()
++        for text in (
++            "",
++            "mm hm",
++            "uh",
++            "stop",
++            "sturdy",
++            "the silver telescope mount",
++            "the copper Friday mount",
++        ):
++            with self.subTest(text=text):
++                self.assertFalse(self.offer(text))
++        self.assertTrue(self.offer("You can stop whenever you like."))
++
++    def test_retired_capture_and_changed_work_cannot_revive(self):
++        self.complete()
++        self.now = 2
++        self.fresh()
++        self.gate.abandon_capture()
++        self.assertFalse(self.offer())
++        self.assertTrue(self.fresh("another"))
++        self.assertFalse(self.offer(capture="another", final=False, clear=False))
++        self.assertFalse(self.offer(capture="another"))

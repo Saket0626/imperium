@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Rejected post-drain lexical echo recovery
+
+- Explicit lab-only candidate for fresh post-drain watch capture after
+  accepted exact primary full playback, bounded grace/current scope and no
+  work echo; substantive exact old-reply final could reach manual review
+  only, never submit/stop/work. 6 pure/4 actual WS fixtures and 12 V8 passed.
+- Actual 22 matched real Vosk synthetic rows, exact original 81-character
+  full played receipt, model1/tasks0/user messages1/no interrupted events
+  each, owned loopback rooms closed. Positive repeated speech at4.0s could
+  recover; identical delayed-echo relabel and independent clean echo at3.1s
+  triggered unwanted review. Noisy echo ordinary false review1.6s in both;
+  quiet0.7s/hesitation1.6s/date repair0.9s and old/early/backchannel/noise/
+  silence controls unchanged. Gate false, no promotion/stop/comfort claim.
+- Removed exact candidate runtime hunks/module/test; normalized local_voice
+  and voice.js matched committed source before unrelated Dropbox wire edit.
+  Exact research patch/hashes/harness outside default package, applies only
+  in disposable checkout. [Study](docs/post-drain-echo-review-study.md). $0.
+
 ## Exact integrated Discord and host-planner package verification
 
 - Exact remote `4cb23a3c9bf1f3b263c26e96ca7efaead199563c` archived, offline
