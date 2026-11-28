@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Exact integrated Discord and host-planner package verification
+
+- Exact remote `4cb23a3c9bf1f3b263c26e96ca7efaead199563c` archived, offline
+  wheel build from existing environment: 2,056,846 bytes, SHA256
+  `1fd43234d1a41f1eb6533c0f342d43cb7d2b180301bf61c6cf8619b73fecac36`.
+  All 245 runtime paths byte-identical and wheel import proven. 66 selected
+  exact package tests in 58.268s (Discord read/grant/signed admission/
+  workflow/DPAPI, owner exact planner, chooser, capability truth, original
+  156-case claim corpus). Exact archived seven V8 suites: Discord, chooser,
+  starters, Outlook, Tasks, Contacts, reminder snooze all pass. Proof
+  `.vance/owner-discord-exact-4cb23a3/verification.json`. $0 fixtures only.
+
 ## Independent Discord server-bot exact read and signed admission component
 
 - Twelfth implemented connection family, not a twelfth connected account.
