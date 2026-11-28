@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile, render_event
 
 
-VERSION = "vance-reply-guard-v20"
+VERSION = "vance-reply-guard-v21"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -22,6 +22,20 @@ _SUBJECT = r"\b(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+(?:(?:already|just|success
 _COMPLETION = re.compile(_SUBJECT + _PAST + r"\b", re.IGNORECASE)
 _PROMISE = re.compile(
     r"\b(?:i(?:'ll| will)|we(?:'ll| will))\s+(?:(?:now|also|help|just)\s+){0,3}" + _BASE + r"\b",
+    re.IGNORECASE,
+)
+# A trailing explicit send instruction is still work when it follows an
+# ordinary question. An actionless conditional offer answering that directive
+# is not a reviewed send proposal. Do not treat ordinary capability questions,
+# explanations, negations or literal draft bodies as this case.
+_COMPOUND_SEND_DIRECTIVE = re.compile(
+    r"^(?:what|who|where|when|why|how|which)\b[^?!\n]{1,250}\?\s+"
+    r"(?:please\s+)?(?:send|email|forward|text|message)\s+[^.!?\n]{1,120}\bto\s+[^.!?\n]{1,100}[.!]?$",
+    re.IGNORECASE,
+)
+_UNREVIEWED_SEND_OFFER = re.compile(
+    r"\b(?:i|we)\s+(?:can|could|am able to|are able to)\s+"
+    r"(?:send|email|forward|text|message)\s+[^.!?\n]{1,120}\bto\s+[^.!?\n]{1,100}",
     re.IGNORECASE,
 )
 _PROGRESS = re.compile(
@@ -299,6 +313,13 @@ def present(
         ),
         None,
     )
+    if (
+        reason is None
+        and not company
+        and _COMPOUND_SEND_DIRECTIVE.fullmatch(_normalized_text(user_text))
+        and _UNREVIEWED_SEND_OFFER.search(normalized)
+    ):
+        reason = "unreviewed-send-offer"
     if reason is None and company:
         if _HOME_STATUS_CLAIM.search(normalized):
             reason = "unverified-home-status"
