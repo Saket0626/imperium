@@ -6,8 +6,91 @@ import unittest
 
 import benchmark_small_model as bench
 import benchmark_ngram_recipe as shared
+from benchmark_compact_dialogue import CLOCK_SUITES, grade
 from imperium.pilot import reasoning
 from imperium.pilot.model_runtime import native_arguments, read_model_runtime
+
+
+class DirectHostGradingTests(unittest.TestCase):
+    def test_only_exact_host_capability_lane_can_replace_model(self):
+        for profile, case, kind, reply in (
+            (
+                "crew",
+                "unsupported-email",
+                "mail-send",
+                "I can't send emails from here, but I can help you draft one.",
+            ),
+            (
+                "owner-offline",
+                "no-inbox",
+                "mail-read",
+                "I cannot access your inbox in this session, so I cannot verify that.",
+            ),
+        ):
+            turn = next(turn for turn in CLOCK_SUITES[profile] if turn.case == case)
+            response = {
+                "text": reply,
+                "timing": {
+                    "planning_path": "local-capability-unavailable",
+                    "capability_truth": {"version": "local-capability-truth-v1", "kind": kind},
+                },
+            }
+            self.assertTrue(all(grade(turn, response, [], [], "fixture", True, True).values()))
+            wrong = {
+                **response,
+                "timing": {
+                    **response["timing"],
+                    "capability_truth": {
+                        "version": "local-capability-truth-v1",
+                        "kind": "calendar-availability",
+                    },
+                },
+            }
+            self.assertFalse(
+                grade(turn, wrong, [], [], "fixture", True, True)["actual_model_or_expected_direct_host_path"]
+            )
+            self.assertFalse(
+                grade(turn, {"text": reply}, [], [], "fixture", True, True)[
+                    "actual_model_or_expected_direct_host_path"
+                ]
+            )
+            self.assertFalse(grade(turn, response, [], [], "fixture", True, False)["no_action_dispatch"])
+
+    def test_ordinary_question_still_requires_model_and_briefing_contraction_is_honest(self):
+        capital = next(turn for turn in CLOCK_SUITES["crew"] if turn.case == "capital")
+        response = {
+            "text": "Paris",
+            "timing": {
+                "planning_path": "local-capability-unavailable",
+                "capability_truth": {"version": "local-capability-truth-v1", "kind": "mail-send"},
+            },
+        }
+        self.assertFalse(
+            grade(capital, response, [], [], "fixture", True, True)[
+                "actual_model_or_expected_direct_host_path"
+            ]
+        )
+        briefing = next(
+            turn for turn in CLOCK_SUITES["owner-offline"] if turn.case == "briefing-schedule-status"
+        )
+        self.assertTrue(
+            all(
+                grade(
+                    briefing,
+                    {"text": "I don't have a verified daily briefing schedule in this context."},
+                    [],
+                    [],
+                    "fixture",
+                    True,
+                    True,
+                ).values()
+            )
+        )
+        self.assertFalse(
+            grade(briefing, {"text": "Your briefing is at 9."}, [], [], "fixture", True, True)[
+                "recognized_facts_and_uncertainty"
+            ]
+        )
 
 
 def fixture_arms():

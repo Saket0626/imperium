@@ -47,9 +47,12 @@ synthetic phone and browser fixture gates for stale/replaced provider cues;
 human comfort and actual live Hume access remain separate.
 The [Audio Decisions structured evaluation fixture](hume-audio-decisions-fixtures.md)
 is explicit opt-in and compares synthetic blinded answers only; no live audio,
-real rater panel, entitlement or clinical claim. The [small-model study plan](local-small-model-study.md)
-has a verified public pinned candidate and comparison harness but no native
-candidate performance or promotion evidence yet.
+real rater panel, entitlement or clinical claim. The [small-model study](local-small-model-study.md)
+has actual pinned local two-order comparisons: the initial stale direct-path
+grader failed both arms, the corrected reverse order passed 17/17 each and
+showed a 30.55% median paired speed improvement across twelve warm model
+turns. Additional composition/work/companion quality admission and any
+runtime promotion remain open; no physical voice timing or comfort claim.
 [Text-only conversation continuity](studio-text-display.md) has an actual
 browser context-dependent follow-up without falsely marking the reply heard
 or a consequential draft approved. Carrier, human, Hume and live gates remain.

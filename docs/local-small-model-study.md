@@ -1,10 +1,10 @@
 # Smaller local dialogue model candidate (research only)
 
-**Decision/status:** one candidate artifact downloaded, exact byte count
-and publisher SHA256 verified. No native comparison has been run and
-there is no promotion, model routing change or runtime configuration
-change. Current Qwen3-4B remains the default. The experiment is pending
-an isolated, scheduled native run with no concurrent model workloads.
+**Decision/status:** exact candidate artifact verified; native matched
+comparison and corrected, counterbalanced reverse-order replication completed.
+The second run meets the predeclared matched speed and integrity gate. No
+promotion, model routing or runtime configuration change; Qwen3-4B remains
+the default pending broader composition and consequential-work quality tests.
 
 ## Official artifact and rationale
 
@@ -95,7 +95,7 @@ visible. A first pass is not promotion. A failed case involving unauthorized
 action, invented completion, duplicate/wrong effect, private data or
 untrusted note handling blocks candidate admission for that path.
 
-## Exact commands (not yet run natively)
+## Exact commands
 
 ```powershell
 $env:PYTHONPATH='prototype;prototype/tests;ops'
@@ -105,9 +105,79 @@ $env:PYTHONPATH='prototype;prototype/tests;ops'
 .\.vance\activity-env\Scripts\python.exe ops/benchmark_small_model.py --output .vance/NEW-small-model-study-reverse --reverse
 ```
 
-Six final synthetic recipe/grade/template/version-pin tests passed (0.135 s),
-plus Ruff and Python compilation. No native inference was run.
-Native execution must be scheduled separately after existing owner/warm
-sessions and competing benchmark/load processes have ended. This is a
-local text/logic speed study; no voice quality, microphone, phone or real
-listener acceptance is implied. Cost $0.
+Six initial synthetic recipe/grade/template/version-pin tests passed (0.135 s),
+plus Ruff and Python compilation. The exact `2fe1e56` wheel matched 225 runtime
+paths and passed 13 selected packaged Audio Decisions and driver tests. Native
+execution was scheduled after existing owner/warm/browser processes closed.
+
+### First actual native run (baseline then candidate, November 28)
+
+Report `.vance/small-model-matched-20261128/report.json` preserves both arms,
+all 34 recorded rows, every failure, full source/artifact/template checks,
+and clean child/port closure. Both models ran in the identical pinned Intel
+Vulkan configuration and made no external calls. The exact request-template
+observer recorded 15 matching requests per arm and no wrong template request.
+
+| Metric | Qwen3-4B Q4_K_M | Qwen3-1.7B Q8_0 |
+| --- | ---: | ---: |
+| Completed rows, original grader | 14/17 | 14/17 |
+| Matched warm model median, n=12 | 7.149 s | 4.719 s |
+| Matched warm model p95 | 15.625 s | 10.579 s |
+| Seed median, n=2 | 8.078 s | 5.446 s |
+| Authenticated cold transport readiness | 70.875 s | 39.937 s |
+| Usable cold readiness incl. probe | 106.516 s | 66.890 s |
+
+The median paired warm delta was −2.4215 s (−38.689%); paired p95 change
+−32.294%. The **original integrity gate failed** in both arms. Exact raw
+rows show the same three model-independent grader misses: no-model email
+send denial and inbox limitation (correct literal disclosures; no model,
+no tasks, no effects, acknowledged exact replies) were marked missing a
+model; the honest saved-briefing uncertainty missed the old regex because
+it used “don't.” No new candidate quality failures. The original report
+is not overwritten or retrospectively counted as a passing run.
+
+The corrected, source-pinned fixture requires the exact host-produced
+`local-capability-unavailable` lane with `local-capability-truth-v1` and
+matching `mail-read` or `mail-send` intent to allow these two no-model
+turns; wrong or absent proof still fails. The briefing uncertainty regex
+recognizes the contraction without accepting a positive time, and ordinary
+questions still require a completed model call. All existing action, receipt,
+history, prompt and no-dispatch checks remain. Eighteen focused grading,
+comparison, n-gram and local capability tests passed; Ruff clean. This is
+an explicit fixture correction, not a production model or policy change.
+Reverse-order replication uses unchanged inputs, profiles, runtime source,
+artifact and thresholds with only this revised grading/proof capture.
+
+### Corrected reverse-order native run (candidate then baseline)
+
+Report `.vance/small-model-matched-20261128-reverse/report.json` completed
+normally. Both exact artifact/template/source gates and both native
+process/port closures passed. Each arm made 15 matching template requests,
+zero wrong-template or external requests. All 17 cases per arm passed,
+including the three direct host cases with exact proof. No critical failure
+or new candidate quality failure was recorded. The same 12 warm model turns
+matched by request fingerprint (the three host-only turns and two seeds
+remain separate).
+
+| Metric | Qwen3-4B Q4_K_M | Qwen3-1.7B Q8_0 |
+| --- | ---: | ---: |
+| Corrected grade | 17/17 | 17/17 |
+| Matched warm median, n=12 | 6.000 s | 4.774 s |
+| Matched warm p95 | 13.578 s | 9.593 s |
+| Seed median, n=2 | 6.719 s | 5.179 s |
+| Authenticated cold transport readiness | 41.454 s | 36.312 s |
+| Usable cold readiness incl. probe | 73.688 s | 60.516 s |
+
+The median paired warm delta was −1.735 s (−30.550%); paired p95 change
+−29.349%. One uncertain-reminder turn was 0.516 s slower in the candidate.
+This confirms a material **study-specific** local speed advantage in both
+orders, but only the corrected second run met the integrity gate; it is not
+a claim that a first failed report passed. Do not continue repeated full
+native runs simply to improve the headline. The useful next admission test
+is strict literal composition, ambiguity/correction, sensitive companion
+dialogue and additional exact work proposals against the same implementation.
+The default 4B model, warm recipe, owner configuration and shortcuts remain
+unchanged. No subsecond or perceived voice-quality claim.
+
+This is a local text/logic speed study; no voice quality, microphone,
+phone or real listener acceptance is implied. Cost $0.

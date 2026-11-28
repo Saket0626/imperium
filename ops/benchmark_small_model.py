@@ -82,7 +82,7 @@ PINNED_INSTRUCTIONS = {
     "local_clock": "owner-clock-v2",
 }
 PINNED_FIXTURES = {
-    "benchmark_compact_dialogue.py": "306c965764bb6d5b5d7940dee9c9c98a4c61bafcf7d4913ae31c0ab74ae3f61f",
+    "benchmark_compact_dialogue.py": "98dccc773b23172a8a0e04526edcb23542f9bf41b4275fffe4ae943c74e291fb",
     "benchmark_ngram_recipe.py": "82b121dd7aaeff943b880cf605743693d1f90d52cd2a437104dbb37c65dbdbb4",
 }
 

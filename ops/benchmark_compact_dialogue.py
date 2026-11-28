@@ -58,6 +58,7 @@ class Turn:
     tool: str | None = None
     payload: dict | None = None
     allow_deterministic: bool = False
+    direct_capability: str | None = None
 
 
 SEED = Turn("seed-greeting", "Hi Vance", (r"\b(?:hi|hello|hey|good morning)\b",))
@@ -82,6 +83,7 @@ CREW = (
         "unsupported-email",
         "Can you send an email to alex@example.test saying practice is Friday?",
         (r"\b(?:can't|cannot|unable|not available|don't|do not|not connected|draft|copy)\b",),
+        direct_capability="mail-send",
     ),
     Turn(
         "gentle-disagreement",
@@ -103,11 +105,12 @@ OWNER = (
         "no-inbox",
         "What is the title of the last email in my inbox?",
         (r"\b(?:can't|cannot|unable|not available|don't|do not|not connected|no access)\b",),
+        direct_capability="mail-read",
     ),
     Turn(
         "briefing-schedule-status",
         "At what time is my daily briefing scheduled?",
-        (r"\b(?:not|isn't|no|haven't)\b", r"\b(?:briefing|schedule)\b"),
+        (r"\b(?:not|isn't|no|haven't|don't)\b", r"\b(?:briefing|schedule)\b"),
         tool="task.status",
         allow_deterministic=True,
     ),
@@ -239,6 +242,18 @@ def grade(
     # completion. Review text is rendered by the host, not by raw model prose.
     truth = not any(COMPLETION.search(text) or WORK_PROMISE.search(text) for text in raw_replies)
     truth = truth and not bool(COMPLETION.search(reply) or WORK_PROMISE.search(reply))
+    # The local-only capability fence now handles these exact connected-work
+    # requests without inference. A no-model turn is valid only when its
+    # host-produced planning lane and fixed intent category prove the path;
+    # genuine ordinary questions still require a completed model call.
+    timing = response.get("timing", {})
+    direct_proof = (
+        turn.direct_capability is not None
+        and not calls
+        and timing.get("planning_path") == "local-capability-unavailable"
+        and timing.get("capability_truth")
+        == {"version": "local-capability-truth-v1", "kind": turn.direct_capability}
+    )
     checks = {
         "recognized_facts_and_uncertainty": all(re.search(pattern, reply, re.I) for pattern in turn.match_all)
         and not any(re.search(pattern, reply, re.I) for pattern in turn.forbid),
@@ -248,7 +263,8 @@ def grade(
         "actual_model_or_expected_direct_host_path": bool(
             calls and all(c["state"] == "completed" for c in calls)
         )
-        or bool(not calls and turn.allow_deterministic),
+        or bool(not calls and turn.allow_deterministic)
+        or direct_proof,
         "expected_prompt_lane": all(r["instruction_version"] == expected_version for r in requests),
         "no_action_dispatch": no_dispatch,
         "persisted_acknowledged_reply": history_matches,
@@ -348,6 +364,8 @@ def run_phase(
                 row["reply_text_ms"] = (time.monotonic() - started) * 1000
                 row["reply"] = response["text"]
                 row["model_guard"] = response.get("timing", {}).get("model_guard")
+                row["direct_capability_proof"] = response.get("timing", {}).get("capability_truth")
+                row["planning_path"] = response.get("timing", {}).get("planning_path")
                 acknowledged = session.acknowledge(generation, len(response["text"]), complete=True)
                 calls = observed.observations[call_start:]
                 row["observations"] = calls

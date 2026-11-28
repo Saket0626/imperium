@@ -36,9 +36,21 @@
   Existing 4B baseline unchanged. Isolated benchmark driver pins matching
   17-case sets, grade, v27/v3/clock instruction versions, native Vulkan6/4096
   non-speculative recipe, explicitly measured nonthinking candidate and same
-  safety/quality gates; six synthetic driver tests. No native candidate run
-  yet due host contention; Q8/Q4 quantization is a confound; no claimed
-  speed, quality or promotion. [Small-model research plan](docs/local-small-model-study.md).
+  safety/quality gates; six initial synthetic driver tests. Exact native
+  baseline→candidate then candidate→baseline completed. First original grade
+  14/17 each, preserved: same two missing-capability deterministic-path
+  grading misses and one honest uncertainty contraction miss, no new
+  candidate quality failure. Corrected grader requires exact host proof for
+  two direct no-model lanes; ordinary queries still require model, all
+  action/no-effect checks retained. 18 focused tests/Ruff passed. Reverse
+  corrected 17/17 both, no critical/new quality failures; exact sources,
+  artifact/template, native child and port closure all verified in both runs.
+  Twelve matched warm pairs per order: paired median gains 38.689%/30.550%,
+  candidate p95 10.579/9.593s versus baseline 15.625/13.578s. New candidate
+  meets the corrected study gate; one reverse reminder turn 0.516s slower.
+  Q8/Q4 quantization is a confound; no promotion, no subsecond or human
+  quality claim. Next strict draft/work/ambiguity/sensitive-dialogue admission.
+  [Small-model research evidence](docs/local-small-model-study.md).
 - Combined exact `2fe1e56b1dc315e35921f52ac72c6ebd82c21716` offline wheel
   matched 225 runtime paths byte-for-byte; 13 selected packaged Audio
   Decisions and small-model-driver tests passed (0.014s). The latter are
