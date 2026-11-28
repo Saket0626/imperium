@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- For every closed read-provider admission, run
+  `ops/test_read_provider_registry_contract.py` via unittest: adapter operations,
+  exact catalog/schema/scope, runtime slots, directory/UI labels, separate
+  chooser transport and presentation namespace sets, owner launcher must agree.
+  This is a local wiring invariant, not live provider admission.
+
 - Independent Google Slides exact presentation metadata or admitted parent/page
   pair; separate exact `presentations.readonly` + identity grant and Desktop
   PKCE profile, masked bounded presentation/page setup and chooser, protected

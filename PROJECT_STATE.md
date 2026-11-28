@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Closed connection registry cross-layer audit
+
+- Local regression covers all current 13 independent read providers, their
+  unique registry/catalog/adapter/permission/schema/scope/runtime ownership,
+  exact-read plan hooks, directory/operation labels, seven-family browser
+  chooser presentation and transport allowlists, and launcher profiles.
+  It catches the actual missing transport namespace found during Slides
+  integration. Two tests pass (0.079s); scopes intentionally compare sets,
+  all remaining operation capability fields exact. No external requests.
+
 ## Exact integrated Slides, microphone and Company package
 
 - Archive exact remote `3dd4bfa1b8dc23382b05d7ece8f4c813c92fc3b5`, build
