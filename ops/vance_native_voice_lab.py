@@ -28,6 +28,7 @@ CAPTURE = ROOT.parent / "prototype/imperium/pilot/voice_lab/capture.js"
 ASSETS = {
     "/": ("text/html; charset=utf-8", PAGE / "index.html"),
     "/voice.js": ("text/javascript; charset=utf-8", PAGE / "voice.js"),
+    "/timing.js": ("text/javascript; charset=utf-8", PAGE / "timing.js"),
     "/capture.js": ("text/javascript; charset=utf-8", CAPTURE),
     "/voice.css": ("text/css; charset=utf-8", PAGE / "voice.css"),
     "/onboarding.js": ("text/javascript; charset=utf-8", PAGE / "onboarding.js"),

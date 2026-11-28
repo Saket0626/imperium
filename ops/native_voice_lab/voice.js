@@ -43,6 +43,8 @@ let starting = false;
 let micOpening = false;
 const historyFrames = [];
 const playing = new Set();
+const playingRanges = new WeakMap();
+const timing = window.VanceNativeTiming?.create();
 
 function controls() {
   const active = starting || Boolean(socket || context);
@@ -55,6 +57,7 @@ function controls() {
 
 function stopPlayback() {
   for (const source of playing) {
+    timing?.retired(playingRanges.get(source), performance.now());
     source.onended = null;
     try { source.stop(); } catch {}
     try { source.disconnect(); } catch {}
@@ -64,9 +67,11 @@ function stopPlayback() {
 }
 
 function interrupt() {
+  if ((busy && !discard) || playing.size) timing?.interrupted(performance.now());
   stopPlayback();
   if (busy && !discard && socket?.readyState === WebSocket.OPEN) {
     discard = true;
+    timing?.cancelSent(performance.now());
     socket.send("interrupt");
   }
   controls();
@@ -78,6 +83,7 @@ function release() {
   const oldMic = microphone, oldCapture = capture, oldContext = context, oldSocket = socket;
   microphone = capture = context = socket = deferred = null;
   stopPlayback();
+  timing?.clear();
   oldMic?.getTracks().forEach((track) => { try { track.stop(); } catch {} });
   clearTimeout(micWatch);
   clearTimeout(readyWatch);
@@ -102,6 +108,7 @@ function release() {
 function submit() {
   busy = true;
   discard = false;
+  timing?.submitted(performance.now());
   socket.send("finish");
   status("VANCE is responding…");
 }
@@ -184,6 +191,7 @@ function onPcm(pcm) {
 }
 
 function play(pcm) {
+  const range = timing?.arrival(pcm.byteLength / 2, performance.now(), discard || !context);
   if (discard || !context) return;
   const samples = new Int16Array(pcm);
   const buffer = context.createBuffer(1, samples.length, rate);
@@ -201,19 +209,25 @@ function play(pcm) {
   source.onended = () => {
     if (current !== epoch || ownedContext !== context || !playing.has(source)) return;
     playing.delete(source);
+    timing?.drained(range, performance.now());
     try { source.disconnect(); } catch {}
     if (socket && !busy && !utterance && !playing.size) status("Listening…");
     controls();
   };
   playing.add(source);
+  playingRanges.set(source, range);
   const at = nextPlay >= context.currentTime ? nextPlay : context.currentTime + .065;
+  const scheduleCall = timing ? performance.now() : 0;
+  const plannedAt = timing ? scheduleCall + Math.max(0, (at - context.currentTime) * 1000) : 0;
   source.start(at);
+  timing?.scheduled(range, scheduleCall, plannedAt);
   nextPlay = at + buffer.duration;
   status("VANCE is speaking");
   controls();
 }
 
-function responseEnded() {
+function responseEnded(responseStatus) {
+  timing?.done(responseStatus, performance.now());
   busy = discard = false;
   if (!deferred && !playing.size && socket) status("Listening…");
   if (deferred) {
@@ -386,6 +400,7 @@ async function start() {
     } else if (!ready || micFrames === 0) {
       return;
     } else if (event.type === "reply-start") {
+      timing?.begin(rate, performance.now());
       reply = document.createElement("p");
       byId("thread").append(reply);
     } else if (event.type === "text" && reply && !discard) {
@@ -395,7 +410,7 @@ async function start() {
       endCheck.complete = event.complete === true;
       endCheck.resolved = true;
     } else if (event.type === "reply-end") {
-      responseEnded();
+      responseEnded(event.status);
     }
   };
   ownedSocket.onerror = () => {
