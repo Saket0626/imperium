@@ -20,17 +20,17 @@ export function run(source){
     const el=id=>inputs[id]||(inputs[id]={});
     const send=value=>frames.push(value);
     const crewContactCurrent=()=>true,stopStockPreview=()=>{},studioMessage=()=>{},prepareNeuralStream=()=>{};
-    const clearTranscriptReview=()=>{},clearWorkProgress=()=>{},shutdownMic=()=>{},replyIsPlaying=()=>false;
+    const clearTranscriptReview=()=>{},clearWorkProgress=()=>{},shutdownMic=()=>{},replyIsPlaying=()=>false,retireReplyCopy=()=>{};
     const stopSpeaking=()=>{throw Error('unexpected speech stop')},requestPriorityMute=()=>{throw Error('unexpected mute')};
     let connected=true,browserMute=false,priorityPending=null,micStarting=false,pending=false;
     let submittedRequest={id:'0'.repeat(24)},wireCapture=null,awaitingTranscript=null,finishing=false,transcribing=false;
     let captureId=null,extraSilence=0,preroll=[],voicedMs=0,silenceMs=0,hadSpeech=false,endSpeech=0,turnStart=0;
-    const speechSynthesis={speaking:false};const crypto={getRandomValues:value=>value.fill(1)};
+    const speechSynthesis={speaking:false},window={};const crypto={getRandomValues:value=>value.fill(1)};
     const performance={now:()=>1};
     ${cancel}
     ${submit}
     let playEpoch=0,sample=null,sampleClocks=new Map(),voices=[],neuralKey=null,pronunciationProtocol=false;
-    let companyMuted=false,replyPresentation=true,replyDisplay=true,presentedReply=null,generation=5,closed=false;
+    let companyMuted=false,replyPresentation=true,replyDisplay=true,replyCopyProtocol=false,presentedReply=null,generation=5,closed=false;
     const speechChunks=()=>[],literalAliasPlan=()=>null,codepoints=text=>Array.from(text).length;
     const status=text=>statuses.push(text),document={visibilityState:'visible'},getComputedStyle=()=>({visibility:'visible'});
     const entry=(label,text)=>{const line={textContent:label+': '+text,isConnected:true,getClientRects:()=>[1],closest:()=>null};lines.push(line.textContent);return line;};

@@ -97,6 +97,7 @@ PLAYBACK_PROTOCOL = "vance-status-playback-v1"
 BROWSER_STATUS_POLL_SECONDS = 0.1
 PRESENTATION_PROTOCOL = "vance-reply-presentation-v1"
 DISPLAY_PROTOCOL = "vance-reply-display-v1"
+COPY_PROTOCOL = "vance-reply-copy-v1"
 WORK_PROGRESS_PROTOCOL = "vance-foreground-work-v1"
 WORK_RESULT_PROTOCOL = "vance-foreground-result-v1"
 COMPANY_STATUS_PROTOCOL = "vance-company-status-v1"
@@ -380,6 +381,37 @@ class LocalVoiceSession:
         # successfully committed. New input clears the previous candidate.
         self._repeat_source = self._repeat_candidate
         self._repeat_candidate = None
+
+    def copy_source_scope(self, generation, request):
+        """Current completed ordinary reply only; never return clipboard text."""
+        if type(generation) is not int or type(request) is not str or not CAPTURE_ID.fullmatch(request):
+            return None
+        with self.lock:
+            source = self._repeat_source
+            if (
+                self._carrier_live is not None
+                or self.crew_profile
+                or self.busy
+                or self._repeat_active
+                or self.reply is not None
+                or self._pending_prefix is not None
+                or source is None
+                or source.generation != generation
+                or generation != self.generation
+                or request != self.request_id
+                or self.listening_only(source.scope)
+            ):
+                return None
+            try:
+                with self.store.read_db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                    if (
+                        self._active_session(db) is not None
+                        and source.exact_text(db, self.account_id, self.id) is not None
+                    ):
+                        return source.scope
+            except (sqlite3.Error, ProviderError, OSError, ValueError):
+                pass
+            return None
 
     def _finish_repeat(self):
         # A replay is a transient presentation, never a new SQL turn or ACK.
@@ -2741,6 +2773,7 @@ class BrowserVoiceLab:
                     "studio_protocol",
                     "transcript_shadow_protocol",
                     "pronunciation_protocol",
+                    "copy_protocol",
                 }
                 or auth.get("playback_protocol", PLAYBACK_PROTOCOL) != PLAYBACK_PROTOCOL
                 or auth.get("work_progress_protocol", WORK_PROGRESS_PROTOCOL) != WORK_PROGRESS_PROTOCOL
@@ -2754,6 +2787,8 @@ class BrowserVoiceLab:
                 or auth.get("transcript_shadow_protocol", TRANSCRIPT_SHADOW_PROTOCOL)
                 != TRANSCRIPT_SHADOW_PROTOCOL
                 or auth.get("pronunciation_protocol", PRONUNCIATION_PROTOCOL) != PRONUNCIATION_PROTOCOL
+                or auth.get("copy_protocol", COPY_PROTOCOL) != COPY_PROTOCOL
+                or ("copy_protocol" in auth and "studio_protocol" not in auth)
                 or type(auth["token"]) is not str
                 or not secrets.compare_digest(auth["token"], self.token)
                 or self.clock() >= self.expires
@@ -2766,6 +2801,7 @@ class BrowserVoiceLab:
             work_media_enabled = "work_speech_media_protocol" in auth and self.speech_renderer is not None
             company_status = "company_status_protocol" in auth
             studio = "studio_protocol" in auth
+            copy_protocol = "copy_protocol" in auth
             acquired = self.slot.acquire(blocking=False)
             if (
                 not acquired
@@ -2906,6 +2942,9 @@ class BrowserVoiceLab:
                     **({"work_speech_media_protocol": WORK_SPEECH_MEDIA_PROTOCOL} if work_media_enabled else {}),
                     "presentation_protocol": PRESENTATION_PROTOCOL,
                     "display_protocol": DISPLAY_PROTOCOL,
+                    **(
+                        {"copy_protocol": COPY_PROTOCOL} if copy_protocol and not session.crew_profile else {}
+                    ),
                     **(
                         {"pronunciation_protocol": PRONUNCIATION_PROTOCOL}
                         if session.browser_pronunciations
@@ -3770,7 +3809,20 @@ class BrowserVoiceLab:
                         or value["request"] != session.request_id
                     ):
                         continue
-                    session.acknowledge_displayed(generation, value["request"], value["characters"])
+                    accepted = session.acknowledge_displayed(
+                        generation, value["request"], value["characters"]
+                    )
+                    if accepted and copy_protocol:
+                        scope = session.copy_source_scope(generation, value["request"])
+                        if scope is not None:
+                            send(
+                                {
+                                    "type": "reply-copy-available",
+                                    "generation": generation,
+                                    "request": value["request"],
+                                    "scope": scope,
+                                }
+                            )
                     if not session.history_persisted:
                         send(
                             {
@@ -3783,7 +3835,21 @@ class BrowserVoiceLab:
                     playback_generation = value["generation"]
                     if presentation == (playback_generation, "text"):
                         continue
-                    session.acknowledge(playback_generation, value["heard"], complete=value["complete"])
+                    accepted = session.acknowledge(
+                        playback_generation, value["heard"], complete=value["complete"]
+                    )
+                    if accepted and value["complete"] and copy_protocol:
+                        request = session.request_id
+                        scope = session.copy_source_scope(playback_generation, request)
+                        if scope is not None:
+                            send(
+                                {
+                                    "type": "reply-copy-available",
+                                    "generation": playback_generation,
+                                    "request": request,
+                                    "scope": scope,
+                                }
+                            )
                     if (
                         playback_generation == session.generation
                         and echo_reply
@@ -3796,6 +3862,43 @@ class BrowserVoiceLab:
                                 "type": "history-unavailable",
                                 "generation": value["generation"],
                                 "message": "I couldn't save the played portion of that reply to context.",
+                            }
+                        )
+                elif (
+                    kind == "reply-copy-prepare"
+                    and copy_protocol
+                    and set(value)
+                    == {
+                        "type",
+                        "generation",
+                        "request",
+                        "scope",
+                        "nonce",
+                    }
+                ):
+                    generation, request, scope, nonce = (
+                        value["generation"],
+                        value["request"],
+                        value["scope"],
+                        value["nonce"],
+                    )
+                    if (
+                        type(generation) is int
+                        and type(scope) is int
+                        and scope >= 0
+                        and type(request) is str
+                        and CAPTURE_ID.fullmatch(request)
+                        and type(nonce) is str
+                        and CAPTURE_ID.fullmatch(nonce)
+                    ):
+                        send(
+                            {
+                                "type": "reply-copy-ready",
+                                "generation": generation,
+                                "request": request,
+                                "scope": scope,
+                                "nonce": nonce,
+                                "available": session.copy_source_scope(generation, request) == scope,
                             }
                         )
                 elif kind == "stock-voice-select" and set(value) == {"type", "voice_id"}:

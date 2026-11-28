@@ -22,7 +22,7 @@ function fixture(source,initial={}){
     const status=text=>el('status').textContent=text;
     const send=value=>events.push(value),crewContactCurrent=()=>crewContact;
     const window={},speechSynthesis={speaking:false},ws={readyState:1},WebSocket={OPEN:1};
-    const stopStockPreview=()=>{},prepareNeuralStream=()=>{},replyIsPlaying=()=>false;
+    const stopStockPreview=()=>{},prepareNeuralStream=()=>{},replyIsPlaying=()=>false,retireReplyCopy=()=>{};
     const stopSpeaking=()=>events.push({type:'stop-speaking'});
     const releaseCapture=()=>events.push({type:'release'});
     const startCapture=()=>{wireCapture={id:'capture-'+(events.filter(e=>e.type==='mic-start').length+1)};transcribing=true;events.push({type:'mic-start',capture:wireCapture.id});el('finish').disabled=false;status('Listening locally…');};

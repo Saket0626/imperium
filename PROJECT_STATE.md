@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Explicit copy of completed ordinary Studio replies
+
+- Copy reply control for exact latest fully displayed/played normal reply and
+  compose-only text. Reuses existing exact RepeatSource proof without granting
+  work or transferring text over the revalidation wire. Explicit clipboard
+  click only, honest permission fallback, no Company/crew/receipt/repeat/
+  partial or stale source. 17 host Copy/Repeat tests, 28 new deterministic
+  UI cases, 15 mic and 3 Repeat regression gates. Two actual Chrome attempts
+  failed fixture readiness/keyboard event fields and closed cleanly; final
+  8 gates in3.69s passed desktop native keyboard, 320px mobile focus/layout,
+  exact Unicode/multiline copy API stub, denial, stale journal, Stop/Repeat,
+  private and priority/end. Strict graceful 17→0/root exit0. Two scripted
+  clipboard successes; not physical OS clipboard or native model/provider.
+  [Details](docs/studio-copy-reply.md). $0.
+
 ## Rejected plain-role Company reflection comparison
 
 - Matched native 4B baseline and a shorter positive listener instruction

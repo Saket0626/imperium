@@ -284,6 +284,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 #thread .entry.owner { background: #2b2924; color: #fff; align-self: flex-end; border-color: #2b2924; border-radius: 12px 4px 12px 12px; }
 .availability { margin: 12px 22px 0; padding: 10px 12px; background: #f1eee5; border-left: 3px solid #827b6d; font-size: 13px; }
 .conversation-foot { padding: 16px 22px 18px; border-top: 1px solid var(--line); }
+.reply-copy-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: -7px 0 6px; min-height: 38px; }
+.reply-copy-bar button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 5px; min-height: 40px; font-size: 12px; font-weight: 500; }
+.reply-copy-bar svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.reply-copy-bar span { color: #756c60; font-size: 12px; line-height: 1.35; }
+@media (pointer: coarse) { .reply-copy-bar button { min-height: 44px; } }
 .composer { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 8px; }
 .composer textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 144px; line-height: 1.5; overflow-y: auto; }
 .composer .primary { min-height: 48px; padding: 12px 19px; flex: 0 0 auto; }
