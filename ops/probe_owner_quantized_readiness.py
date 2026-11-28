@@ -1,4 +1,4 @@
-"""Readiness-only probe of the installed optional offline quantized Studio.
+"""Readiness-only probe of an installed cold offline Studio shortcut.
 
 No owner utterance, microphone, browser, provider credentials, work request,
 shortcut change, or saved voice preference edit. Existing owner/warm
@@ -31,7 +31,8 @@ def require(condition, code):
         raise RuntimeError(code)
 
 
-def parse_shortcut(arguments, target, shell):
+def parse_shortcut(arguments, target, shell, mode="quantized"):
+    require(mode in {"standard", "quantized"}, "unexpected-speech-mode")
     require(Path(target).resolve() == Path(shell).resolve(), "unexpected-shortcut-target")
 
     def arg(pattern):
@@ -50,7 +51,7 @@ def parse_shortcut(arguments, target, shell):
     require(Path(config).is_file(), "shortcut-config-unavailable")
     require(
         re.search(r"(?:^|\s)-Offline(?=\s|$)", arguments, re.I)
-        and re.search(r"(?:^|\s)-QuantizeSpeech(?=\s|$)", arguments, re.I),
+        and bool(re.search(r"(?:^|\s)-QuantizeSpeech(?=\s|$)", arguments, re.I)) == (mode == "quantized"),
         "shortcut-not-explicit-offline-trial",
     )
     require(
@@ -60,7 +61,8 @@ def parse_shortcut(arguments, target, shell):
     return shell, wrapper, account, config, device
 
 
-def shortcut_recipe():
+def shortcut_recipe(mode="quantized"):
+    require(mode in {"standard", "quantized"}, "unexpected-speech-mode")
     shell = shutil.which("pwsh")
     require(bool(shell), "powershell-unavailable")
     script = r"""
@@ -73,6 +75,10 @@ try {
   [pscustomobject]@{arguments=$s.Arguments;target=$s.TargetPath} | ConvertTo-Json -Compress
 } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($w) }
 """
+    if mode == "standard":
+        script = script.replace(
+            "VANCE Studio - Quantized voice trial (Offline).lnk", "VANCE Studio - Offline.lnk"
+        )
     result = subprocess.run(
         [shell, "-NoProfile", "-NonInteractive", "-Command", script],
         cwd=ROOT,
@@ -84,7 +90,7 @@ try {
     )
     require(result.returncode == 0, "shortcut-read-failed")
     record = json.loads(result.stdout)
-    return parse_shortcut(record["arguments"], record["target"], shell)
+    return parse_shortcut(record["arguments"], record["target"], shell, mode)
 
 
 def root_done(job):
@@ -120,6 +126,7 @@ def ready_projection(ready):
         "expressive_stream": ready.get("local_speech_stream") == "vance-local-pcm-v1",
         "work_media": ready.get("work_speech_media_protocol") == "vance-work-speech-media-v1",
         "capture_protocol": ready.get("capture_protocol") == "vance-capture-v2",
+        "copy_protocol": ready.get("copy_protocol") == "vance-reply-copy-v1",
         "initial_recognition": recognition_state(recog.get("state")),
     }
 
@@ -155,7 +162,7 @@ def supervisor_projection(raw):
     }
 
 
-def run(output):
+def run(output, mode="quantized"):
     summary = {
         "complete": False,
         "spend": 0,
@@ -163,6 +170,7 @@ def run(output):
         "actions_requested": 0,
         "browser_started": False,
         "mic_used": False,
+        "requested_speech_mode": mode,
     }
 
     def save(**updates):
@@ -177,8 +185,12 @@ def run(output):
     try:
         require(not lock_held(studio.STUDIO / "studio.lock"), "existing-studio-active")
         require(not warm_host_active(studio.STUDIO / "warm-model"), "existing-warm-host-active")
-        shell, wrapper, account, config, device = shortcut_recipe()
-        save(existing_runtime_guard_clear=True, actual_installed_trial_shortcut_recipe=True)
+        shell, wrapper, account, config, device = shortcut_recipe(mode)
+        save(
+            existing_runtime_guard_clear=True,
+            actual_installed_offline_shortcut_recipe=True,
+            actual_installed_trial_shortcut_recipe=(mode == "quantized"),
+        )
         # Recheck immediately before launch; the supervisor claims its own
         # exact guard and will itself refuse any concurrent owner/warm work.
         require(not lock_held(studio.STUDIO / "studio.lock"), "existing-studio-active")
@@ -197,7 +209,7 @@ def run(output):
             "-Device",
             device,
             "-Offline",
-            "-QuantizeSpeech",
+            *(["-QuantizeSpeech"] if mode == "quantized" else []),
             "-Minutes",
             "5",
             "-ReportFile",
@@ -249,6 +261,7 @@ def run(output):
                         "company_status_protocol": "vance-company-status-v1",
                         "transcript_shadow_protocol": "vance-transcript-shadow-v1",
                         "pronunciation_protocol": "vance-local-pronunciations-v1",
+                        "copy_protocol": "vance-reply-copy-v1",
                     }
                 )
             )
@@ -278,6 +291,7 @@ def run(output):
                 and summary["expressive_stream"]
                 and summary["work_media"]
                 and summary["capture_protocol"]
+                and summary["copy_protocol"]
                 and summary["exact_four_stock_voices"],
                 "owner-local-capability-unverified",
             )
@@ -372,7 +386,8 @@ def run(output):
             and summary.get("supervisor_children_reaped")
             and summary.get("supervisor_ready")
             and summary.get("supervisor_mode") == "owner-offline"
-            and summary.get("speech_mode") == "pocket-int8-trial"
+            and summary.get("speech_mode")
+            == ("pocket-int8-trial" if mode == "quantized" else "pocket-default")
             and summary.get("model_mode") == "cold-owned"
             and summary.get("supervisor_outcome") == "stopped"
             and summary.get("provider_workers_started") == 0
@@ -391,10 +406,11 @@ def run(output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path, help="New private directory under .vance")
+    parser.add_argument("--speech-mode", choices=("standard", "quantized"), default="quantized")
     args = parser.parse_args()
     output = studio.private_file(args.out)
     output.mkdir()
-    return run(output)
+    return run(output, args.speech_mode)
 
 
 if __name__ == "__main__":

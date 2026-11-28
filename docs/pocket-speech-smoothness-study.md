@@ -285,6 +285,33 @@ readiness timings and the redacted supervisor/owned-process cleanup.
 .\.venv\Scripts\python.exe ops/probe_owner_quantized_readiness.py --out .vance/owner-quantized-headless-NEW
 ```
 
+### Actual installed default offline readiness after Copy and microphone fixes
+
+The same bounded readiness helper now also accepts `--speech-mode standard`.
+It privately resolves the installed **VANCE Studio - Offline** (not the
+quantized trial, not warm quick start), validates the exact wrapper and
+offline/cold flags, and runs its recipe headless without taking an owner
+utterance, opening the browser, touching saved voice settings or loading
+connected credentials. The new Copy protocol is negotiated, not exercised.
+
+Actual default cold launch: supervisor 40.172 s, private URL 40.703 s,
+authentication 32 ms, recognition ready in 477.515 ms. Four exact stock voices,
+local review/reminders, expressive PCM/work media and capture/Copy protocol
+were ready. Default Pocket synthetic readiness probe produced 29,760 frames
+at 24 kHz in 391 ms. No provider workers, external execution, channel,
+owner turn, physical microphone or browser. Cooperative Stop, exact owned
+job active 0, wrapper exit 0, all three supervised ports/processes closed and
+private URL/stop files removed. Private report `.vance/owner-standard-headless-20261128-latest/readiness-redacted.json`.
+
+```powershell
+.\.venv\Scripts\python.exe ops/probe_owner_quantized_readiness.py --speech-mode standard --out .vance/owner-standard-headless-NEW
+```
+
+Three focused shortcut/redaction/runtime guard tests passed. This runs the
+existing installed standard recipe without changing shortcuts or defaults.
+Different host conditions and dates mean the earlier quantized readiness run
+is not a matched speed comparison. Neither run establishes acoustic comfort.
+
 The generalized source passed three synthetic tests for exact shortcut
 parsing, redaction and active-runtime refusal. It was not rerun against
 the actual owner after generalization. The actual readiness evidence

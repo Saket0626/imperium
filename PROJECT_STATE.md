@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Actual installed standard owner offline readiness, current runtime
+
+- Existing `VANCE Studio - Offline` exact shortcut recipe verified headless,
+  cold standard Pocket (no quantization or warm model). Current runtime
+  supervisor40.172s/private URL40.703s/auth32ms; recognition ready477.515ms,
+  four exact expressive stock voices/PCM/work media/local reminders/review/
+  capture/Copy negotiation. Native default synthetic readiness speech probe
+  29,760frames@24k/391ms. No provider worker/external execution/channel,
+  owner turns, actual mic or browser. Strict cooperative wrapper exit0,
+  owned child job0, three ports/roles closed and one-use URL/stop removed.
+  Generalized existing readiness probe standard/quantized option +3 focused
+  tests; no saved voice or shortcut modifications, no spend, no human-heard
+  quality or matched quantization timing claim.
+
 ## Exact integrated Outlook Calendar, Copy and Company work boundary package
 
 - Archive exact remote `02457e868afc377cce77aaec579a744adfd29ee9`, build

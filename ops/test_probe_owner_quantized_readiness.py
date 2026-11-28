@@ -24,6 +24,10 @@ class OwnerReadinessProbeTests(unittest.TestCase):
             )
             result = probe.parse_shortcut(arguments, shell, shell)
             self.assertEqual(result, (shell, str(wrapper), "synthetic-owner", str(config), "cpu"))
+            standard = arguments.replace(" -QuantizeSpeech", "")
+            self.assertEqual(probe.parse_shortcut(standard, shell, shell, "standard"), result)
+            with self.assertRaises(RuntimeError):
+                probe.parse_shortcut(arguments, shell, shell, "standard")
             for invalid in (
                 arguments.replace("-Offline", ""),
                 arguments.replace("-QuantizeSpeech", ""),
@@ -64,10 +68,12 @@ class OwnerReadinessProbeTests(unittest.TestCase):
             "local_speech_stream": "vance-local-pcm-v1",
             "work_speech_media_protocol": "vance-work-speech-media-v1",
             "capture_protocol": "vance-capture-v2",
+            "copy_protocol": "vance-reply-copy-v1",
         }
         safe = probe.ready_projection(raw)
         self.assertNotIn(secret, json.dumps(safe))
         self.assertTrue(safe["exact_four_stock_voices"] and safe["owner_offline"])
+        self.assertTrue(safe["copy_protocol"])
         self.assertFalse(safe["external_execution"] or safe["channel_available"])
         self.assertIsNone(probe.ready_projection({})["external_execution"])
         self.assertIsNone(probe.ready_projection({})["channel_available"])
