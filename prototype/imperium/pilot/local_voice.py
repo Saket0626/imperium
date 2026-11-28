@@ -60,6 +60,7 @@ from .revisions import DROP_CONTROLS, control_name, control_text
 from .store import Store
 from .voice_conversation import respond
 from .voice_repeat import RepeatSource, requested as repeat_requested
+from .reply_wait import PROTOCOL as REPLY_WAIT_PROTOCOL, TEXT as REPLY_WAIT_TEXT, ReplyWait, permits_optional_voice, valid_wav as valid_wait_wav
 from .company_controls import acknowledged_request, local_crew_mute_pending, settle_local_crew_mute
 from .company_controls import view as company_view
 from .company_controls import voice_capture_policy
@@ -213,6 +214,10 @@ class LocalVoiceSession:
         self.status_intake: tuple[str, dict[str, str]] | None = None
         self.request_id = None
         self.listening_context: int | None = None
+        self.reply_wait_protocol = False
+        self.reply_wait_enabled = False
+        self._reply_wait = ReplyWait()
+        self._reply_wait_origin = None
         self.local_review_enabled = False
         self.local_reminders_enabled = False
         self.owner_offline = getattr(self.pilot, "owner_offline", False) is True
@@ -344,6 +349,8 @@ class LocalVoiceSession:
 
     def interrupt(self, *, preserve_repeat=False):
         with self.lock:
+            self._reply_wait.clear()
+            self._reply_wait_origin = None
             # Only a next-turn teardown of an already complete source can
             # preserve the RAM pointer. A Stop, active replay, failed/pending
             # response, or actual new turn always retires it.
@@ -554,6 +561,66 @@ class LocalVoiceSession:
                 "SELECT generation FROM company_state WHERE account_id=?", (self.account_id,)
             ).fetchone()
             return row[0] if row else 0
+
+    def bind_reply_wait_origin(self, generation, request, scope, spoken):
+        self._reply_wait.clear()
+        self._reply_wait_origin = (generation, request, scope) if self.reply_wait_enabled and spoken else None
+
+    def begin_reply_wait(self):
+        origin = self._reply_wait_origin
+        if (
+            not self.reply_wait_enabled or not self.owner_offline or self.crew_profile or not self.busy
+            or origin is None or origin[:2] != (self.generation, self.request_id)
+        ):
+            return None
+        generation, request, scope = origin
+        return generation if self._reply_wait.start(generation, request, scope, time.monotonic()) else None
+
+    def finish_reply_wait(self, generation):
+        self._reply_wait.finish(generation)
+
+    def reply_wait_voice(self, generation, scope, *, idle):
+        """Optional local status policy proof without blocking the control thread."""
+        from .presence import current_db
+
+        if (
+            not self.reply_wait_protocol or not self.owner_offline or self.crew_profile or self.closed
+            or generation != self.generation or (idle and (self.busy or self.reply is not None))
+            or (not idle and not self.busy)
+        ):
+            return None
+        try:
+            with self.store.read_db(timeout=0, snapshot=False) as db:
+                row = self._active_session(db, preferences=True)
+                state = db.execute(
+                    "SELECT generation,enabled,muted FROM company_state WHERE account_id=?", (self.account_id,)
+                ).fetchone()
+                if (
+                    row is None or (state and (state["enabled"] or state["muted"]))
+                    or (state["generation"] if state else 0) != scope
+                    or (not idle and (not self.event_id or not current_db(db, self.account_id, self.event_id)))
+                ):
+                    return None
+                prefs = json.loads(row[0])
+                if not permits_optional_voice(prefs, self.store.clock()):
+                    return None
+                voice = validate_communication(prefs.get("communication", {}))["voice"]
+                if voice.get("accent") or (voice.get("language_explicit") and (voice.get("language") or "").split("-", 1)[0].casefold() != "en"):
+                    return None
+                return voice if generation == self.generation else None
+        except (sqlite3.Error, ValueError, TypeError, ProviderError):
+            return None
+
+    def offer_reply_wait(self, voice_id):
+        origin = self._reply_wait_origin
+        if not self.reply_wait_enabled or origin is None or origin[:2] != (self.generation, self.request_id):
+            return None
+        generation, request, scope = origin
+        if not self._reply_wait.due(generation, request, scope, time.monotonic()):
+            return None
+        if self.reply_wait_voice(generation, scope, idle=False) is None:
+            return None
+        return self._reply_wait.offer(generation, request, scope, time.monotonic(), permitted=True, voice_id=voice_id)
 
     def company_snapshot(self):
         value = company_view(self.store, self.account_id)
@@ -1207,6 +1274,8 @@ class LocalVoiceSession:
 
     def close(self):
         with self.lock:
+            self._reply_wait.clear()
+            self._reply_wait_origin = None
             # The live fence and private RAM cleanup cannot depend on a writer lock.
             self.closed = True
             self._repeat_candidate = self._repeat_source = None
@@ -1563,6 +1632,55 @@ class BrowserVoiceLab:
         finally:
             self.speech_slot.release()
 
+    def _reply_wait_clip_request(self, connection, request):
+        """Prepare only the fixed idle status phrase for the selected local stock voice."""
+        renderer, session = self.speech_renderer, self.session
+        key = request.headers.get("X-Vance-Speech-Key", "")
+        if (
+            not isinstance(renderer, PocketSpeech)
+            or session is None or not session.reply_wait_protocol
+            or not self.speech_key or not isinstance(key, str) or not key.isascii()
+            or not secrets.compare_digest(key, self.speech_key)
+        ):
+            return connection.respond(HTTPStatus.FORBIDDEN, "Unavailable")
+        voice_id = renderer.stock_voice
+        if voice_id not in renderer.stock_voices or request.path != f"/reply-wait-clip?voice={voice_id}":
+            return connection.respond(HTTPStatus.BAD_REQUEST, "Unknown voice")
+        generation = session.generation
+        try:
+            with session.store.read_db(timeout=0, snapshot=False) as db:
+                scope = session.context_generation(db)
+        except sqlite3.Error:
+            return connection.respond(HTTPStatus.CONFLICT, "Session changed")
+
+        def current():
+            return (
+                self.session is session and self.clock() < self.expires
+                and renderer.stock_voice == voice_id
+                and session.reply_wait_voice(generation, scope, idle=True) is not None
+            )
+
+        if not current() or not self.speech_slot.acquire(blocking=False):
+            return connection.respond(HTTPStatus.CONFLICT, "Speech busy or unavailable")
+        try:
+            try:
+                audio = renderer.render(REPLY_WAIT_TEXT, current=current)
+            except LocalSpeechError:
+                return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, "Speech unavailable")
+            if not valid_wait_wav(audio) or not current():
+                return connection.respond(HTTPStatus.CONFLICT, "Speech unavailable")
+            response = connection.respond(HTTPStatus.OK, "")
+            response.body = audio
+            del response.headers["Content-Type"]
+            del response.headers["Content-Length"]
+            response.headers["Content-Type"] = "audio/wav"
+            response.headers["Content-Length"] = str(len(audio))
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            return response
+        finally:
+            self.speech_slot.release()
+
     def _stream_speech(self, connection):
         """Media-only socket, authorized against the current exact reply.
 
@@ -1853,6 +1971,8 @@ class BrowserVoiceLab:
             return self._speech_request(connection, request)
         if urlsplit(request.path).path == "/stock-preview":
             return self._stock_preview_request(connection, request)
+        if urlsplit(request.path).path == "/reply-wait-clip":
+            return self._reply_wait_clip_request(connection, request)
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/voice.js": ("voice.js", "text/javascript; charset=utf-8"),
@@ -2172,6 +2292,16 @@ class BrowserVoiceLab:
                         "message": "I'm still working on your reply.",
                     }
                 )
+
+            if (
+                session is not None and reply_work is not None
+                and pending_text is None and watch is None and media is None
+                and not listening and finishing_capture is None
+                and isinstance(self.speech_renderer, PocketSpeech)
+            ):
+                offer = session.offer_reply_wait(self.speech_renderer.stock_voice)
+                if offer is not None:
+                    send(offer)
 
         def work_is_current(work, delivery):
             assert session is not None
@@ -2775,6 +2905,7 @@ class BrowserVoiceLab:
                                 )
                                 continue
                             session.request_id = request_id
+                            session.bind_reply_wait_origin(generation, request_id, expected_context, capture is not None)
                             reply_work = (generation, request_id, self.clock())
                             send(
                                 {
@@ -2867,6 +2998,7 @@ class BrowserVoiceLab:
                     "transcript_shadow_protocol",
                     "pronunciation_protocol",
                     "copy_protocol",
+                    "reply_wait_audio_protocol",
                 }
                 or auth.get("playback_protocol", PLAYBACK_PROTOCOL) != PLAYBACK_PROTOCOL
                 or auth.get("work_progress_protocol", WORK_PROGRESS_PROTOCOL) != WORK_PROGRESS_PROTOCOL
@@ -2883,6 +3015,8 @@ class BrowserVoiceLab:
                 or auth.get("pronunciation_protocol", PRONUNCIATION_PROTOCOL) != PRONUNCIATION_PROTOCOL
                 or auth.get("copy_protocol", COPY_PROTOCOL) != COPY_PROTOCOL
                 or ("copy_protocol" in auth and "studio_protocol" not in auth)
+                or auth.get("reply_wait_audio_protocol", REPLY_WAIT_PROTOCOL) != REPLY_WAIT_PROTOCOL
+                or ("reply_wait_audio_protocol" in auth and "studio_protocol" not in auth)
                 or type(auth["token"]) is not str
                 or not secrets.compare_digest(auth["token"], self.token)
                 or self.clock() >= self.expires
@@ -2927,6 +3061,11 @@ class BrowserVoiceLab:
             )
             session.local_review_enabled = bool(studio and self.local_reviews and not session.crew_profile)
             session.browser_pronunciations = "pronunciation_protocol" in auth
+            session.reply_wait_protocol = bool(
+                studio and "reply_wait_audio_protocol" in auth and session.owner_offline
+                and not session.crew_profile and isinstance(self.speech_renderer, PocketSpeech)
+                and self.speech_renderer.stock_voices
+            )
             session.local_reminders_enabled = bool(
                 studio and self.local_reminders and not session.crew_profile
             )
@@ -3050,6 +3189,7 @@ class BrowserVoiceLab:
                     ),
                     "presentation_protocol": PRESENTATION_PROTOCOL,
                     "display_protocol": DISPLAY_PROTOCOL,
+                    **({"reply_wait_audio_protocol": REPLY_WAIT_PROTOCOL} if session.reply_wait_protocol else {}),
                     **(
                         {"copy_protocol": COPY_PROTOCOL} if copy_protocol and not session.crew_profile else {}
                     ),
@@ -4184,6 +4324,12 @@ class BrowserVoiceLab:
                     else:
                         draft_scope = value["scope"]
                         send({"type": "home-drafts", "request": request, "scope": draft_scope, **data})
+                elif kind == "reply-wait-setting" and session.reply_wait_protocol and set(value) == {"type", "enabled"}:
+                    if type(value["enabled"]) is bool and (not value["enabled"] or not session.busy):
+                        session.reply_wait_enabled = value["enabled"]
+                        if not value["enabled"]:
+                            session._reply_wait.clear()
+                            session._reply_wait_origin = None
                 elif kind == "text" and set(value) in (
                     {"type", "text"},
                     {"type", "text", "request"},

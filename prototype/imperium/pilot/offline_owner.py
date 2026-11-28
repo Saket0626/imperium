@@ -512,17 +512,20 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
         raise ProviderError("voice-turn-interrupted")
     started = time.monotonic()
     try:
-        plan, usage = pilot.reasoner.respond(
-            history=history,
-            memories=memories,
-            capabilities=capabilities,
-            now=utc(store.clock()),
-            timezone=account["timezone"],
-            wording_profile=effective_profile(prefs, "voice"),
-            channel="voice",
-            **({"conversation_mode": "company"} if context else {}),
-            **({"cancellation": cancellation} if cancellation is not None else {}),
-        )
+        from .reply_wait import admitted_model_wait
+
+        with admitted_model_wait(session, text, capabilities, context):
+            plan, usage = pilot.reasoner.respond(
+                history=history,
+                memories=memories,
+                capabilities=capabilities,
+                now=utc(store.clock()),
+                timezone=account["timezone"],
+                wording_profile=effective_profile(prefs, "voice"),
+                channel="voice",
+                **({"conversation_mode": "company"} if context else {}),
+                **({"cancellation": cancellation} if cancellation is not None else {}),
+            )
     except ProviderError as error:
         if not current():
             raise ProviderError("voice-turn-interrupted") from None

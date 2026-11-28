@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Experimental optional spoken reply wait is off every session, only exact
+  normal provider-free offline owner recognized/unchanged reviewed speech
+  and actual empty-action ordinary model-call marker ≥2s. Fixed truthful
+  status prepared with selected admitted stock voice while idle; browser
+  RAM only, exact generation/request/scope/selected voice, no live mic/watch,
+  private/crew/Company/mute/quiet or hidden. Stop/primary/turn/end retires
+  audio; no conversational/played ACK, status journal, action or second model.
+
 - Eligible local owner-entered Studio-format leads with no historical action
   link, broker task or proposal audit may be explicitly inspected and exactly
   corrected or removed in normal authenticated Activity. Masked current ID/

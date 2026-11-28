@@ -39,6 +39,14 @@ current typed text to an empty composer (or preserves an unsent draft); it
 never sends the correction automatically. Escape in the composer works as
 the same pending-response stop.
 
+Offline owner Studio's Voice panel optionally offers **Speak brief waiting
+updates**. It starts off every session. Enable while idle with the local
+expressive voice and microphone off to prepare one fixed status clip. It can
+play once during an eligible recognized spoken ordinary model reply that is
+really taking time; it does not speak over the live microphone, announce
+external work or reduce generation time. Stop or the real reply cuts it off.
+This remains an experiment, not human-heard voice quality evidence.
+
 The normal pinned local Studio can now repair a narrow explicit single-subject
 correction in ordinary speech without changing your recorded transcript. An
 actual synthetic speech test corrected Italy to Spain, then handled an

@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Optional spoken waiting acknowledgment (experimental, off by default)
+
+- Voice panel explicit session-only enable prepares one fixed truthful local
+  status clip while idle with selected English stock voice. Only exact
+  recognized/unchanged-reviewed normal provider-free offline ordinary
+  empty-action model call actually running ≥2s; no typed/edited/Company/
+  crew/work/quiet/live mic/watch/hidden/mute status audio. Exact current
+  request/generation/scope/voice; no second model, work authority, conversation
+  message or played/display ACK. Stop/primary arrival retires the status;
+  visual progress unchanged. No simultaneous listening/echo claim.
+- Six focused plus11 legacy offline source tests, V8 current exact helper.
+  Actual authenticated muted Chrome all12 gates with eight real held/quick
+  fixture model invocations, two synthetic tone plays, one idle fixed
+  renderer call. Offer→nonzero analyser16.4ms, Stop→pause invocation0.4ms,
+  not acoustic/heard or inference speed. Initial preference fixture startup
+  failure and nonboolean CDP capture predicate preserved; corrected fixture
+  completed without weakening runtime. Strict owned12→0/root exit0.
+  `.vance/studio-spoken-wait-20261128-3/report.json`,
+  [Record](docs/studio-spoken-wait-study.md). Native voice/local mic and live
+  phone still unverified for this experiment.
+
 ## Actual stock voice blind listening comparison (owner-ready local artifact)
 
 - Standalone offline A–D listener includes all 24 exact previously generated

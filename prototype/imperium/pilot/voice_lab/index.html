@@ -247,6 +247,10 @@
               <p class="note">Unsupported language or accent settings may use your system voice instead. Saved pronunciation guides work with compatible expressive and system voices.</p>
             </div>
             <label class="toggle"><input type="checkbox" id="speak-work" disabled><span>Speak work updates</span></label>
+            <div id="wait-speech-option" hidden>
+              <label class="toggle"><input type="checkbox" id="speak-wait"><span>Speak brief waiting updates <small>Optional · microphone off</small></span></label>
+              <p class="note" id="wait-speech-status" role="status">Off. Prepare a short local clip before your next voice turn.</p>
+            </div>
             <label class="number-label"><span>Speaking speed (×)</span><input id="studio-voice-speed" type="number" min="0.5" max="2" value="1" step="0.05" aria-describedby="studio-voice-speed-status"></label>
             <div class="controls"><button id="studio-speed-apply" type="button" disabled>Apply speed</button><button id="studio-speed-normal" type="button" disabled>Normal speed</button></div>
             <p id="studio-voice-speed-status" class="note" role="status">Saved speed not yet verified.</p>

@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+[Optional spoken waiting update](studio-spoken-wait-study.md) has 12 actual
+muted Chrome fixture gates; off-default, actual ≥2s model-call marker, fixed
+idle local status media, no live mic/watch, no status transcript/effect.
+Measured analyser and pause invocation only, not native/human audio or
+perceived latency. The owner may opt in locally; simultaneous listening
+and carrier/native listening quality still need acceptance.
+
 [Owner lead correction and removal](studio-lead-queue.md) through exact
 normal local Activity reviews now has actual authenticated disposable Chromium
 evidence and 58 source cases. Only never-linked eligible Studio-format owner
