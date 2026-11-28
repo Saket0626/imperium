@@ -357,6 +357,11 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
         return "Media controls are available again. This session remains offline.", None
     if muted:
         return "I'm paused for human communication. Say Resume company when you're ready.", None
+    from .studio_reminder_entry import respond_exact
+
+    exact_reminder = respond_exact(session, account, text, event_id, current, timings=timings)
+    if exact_reminder is not None:
+        return exact_reminder
     if re.fullmatch(r"company recall (?:on|facts|off)", normalized) and context:
         return f"Recall in {context} is set to {recall}.", None
     if normalized == "company status":

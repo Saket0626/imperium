@@ -6,6 +6,7 @@
   <title>VANCE — Your assistant</title>
   <link rel="stylesheet" href="/studio.css">
   <script src="/lead-followup-panel.js" defer></script>
+  <script src="/reminder-entry-panel.js" defer></script>
   <script src="/studio.js" defer></script>
   <script src="/speech-stream.js" defer></script>
   <script src="/company-game-panel.js" defer></script>
@@ -219,9 +220,10 @@
             </section>
           </section>
           <section id="studio-reminders-panel" class="side-panel reminders-panel" aria-labelledby="studio-reminders-heading" hidden>
-            <div class="side-heading"><div><p class="eyebrow">LOCAL WORK</p><h2 id="studio-reminders-heading">Reminders <span id="studio-reminder-count" class="reminder-count" hidden></span></h2></div><button id="studio-reminder-manage" class="text-button" type="button" aria-expanded="false" aria-controls="studio-reminder-history">Manage</button></div>
+            <div class="side-heading"><div><p class="eyebrow">LOCAL WORK</p><h2 id="studio-reminders-heading">Reminders <span id="studio-reminder-count" class="reminder-count" hidden></span></h2></div><div class="reminder-heading-controls"><button id="studio-reminder-new" class="text-button" type="button" aria-expanded="false" aria-controls="studio-reminder-entry-panel" disabled>New reminder</button><button id="studio-reminder-manage" class="text-button" type="button" aria-expanded="false" aria-controls="studio-reminder-history">Manage</button></div></div>
             <p class="note">Due notices appear here while Studio is connected and your contact settings allow. No text, call, or spoken alert is scheduled.</p>
             <p id="studio-reminder-note" class="note" role="status">Checking saved reminders…</p>
+            <section id="studio-reminder-entry-panel" class="reminder-entry-panel" aria-label="New local reminder" hidden></section>
             <ul id="studio-reminder-due" class="task-list reminder-list" aria-live="polite"></ul>
             <section id="studio-reminder-history" class="reminder-history" aria-label="Saved reminders" hidden>
               <div class="side-heading"><h3>Saved reminders</h3><button id="studio-reminder-refresh" type="button" class="text-button">Refresh</button></div>

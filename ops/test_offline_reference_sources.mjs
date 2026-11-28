@@ -37,6 +37,19 @@ for(const bad of [
 ]){const invalid=editable();bad(invalid);assert.equal(validOfflineReference(invalid),null);showOfflineReference(invalid);assert.equal(panel.hidden,true);assert.equal(list.children.length,0);}
 for(const status of ['stale','not-covered']){const missing=editable();missing.timing.fact_sources[0].status=status;missing.timing.fact_sources[0].facts=[];showOfflineReference(missing);assert.equal(panel.hidden,false);assert.equal(list.children.length,0);assert(el('offline-reference-note').textContent.includes('No facts supplied'));}
 const literal=editable();literal.timing.fact_sources[0].facts[0].value='<img src=x onerror=bad>';showOfflineReference(literal);assert.equal(list.children[0].children[0].textContent,'Australia · national capital: <img src=x onerror=bad>');
+const science=editable(),scienceReceipt=science.timing.fact_sources[0];
+scienceReceipt.version='vance-offline-science-reference-v1';scienceReceipt.intent='science-topic';
+const scienceFact={subject:'Earth',predicate:'mechanism',value:'Short wavelengths scatter more strongly.',source_id:'nasa-sky',publisher:'NASA Space Place',url:'https://spaceplace.nasa.gov/blue-sky/en/',reviewed_on:'2026-11-28'};
+scienceReceipt.facts=[scienceFact,{...scienceFact,predicate:'observed color',value:'Blue light arrives from many directions.'}];
+assert(validOfflineReference(science));showOfflineReference(science);assert.equal(panel.hidden,false);assert.equal(list.children.length,2);
+for(const invalid of [
+  x=>x.version='vance-offline-geography-reference-v1',x=>x.intent='capital-and-detail',
+  x=>x.version='vance-offline-science-reference-v2',x=>x.facts.pop(),x=>x.facts.push(scienceFact),
+  x=>x.facts[0]=fact,x=>x.facts[0].url='https://science.nasa.gov/exoplanets/stars/',
+  x=>x.facts[0].publisher='NASA Science',x=>x.status='stale',
+]){const copy=JSON.parse(JSON.stringify(science));invalid(copy.timing.fact_sources[0]);assert.equal(validOfflineReference(copy),null);showOfflineReference(copy);assert.equal(panel.hidden,true);}
+const crossVersion=editable();crossVersion.timing.fact_sources[0].facts=[scienceFact];assert.equal(validOfflineReference(crossVersion),null);
+for(const status of ['stale','not-covered']){const missing=JSON.parse(JSON.stringify(science));missing.timing.fact_sources[0].status=status;missing.timing.fact_sources[0].facts=[];showOfflineReference(missing);assert.equal(panel.hidden,false);assert.equal(list.children.length,0);assert(el('offline-reference-note').textContent.includes('No facts supplied'));}
 for(const [set,restore] of [
   [()=>connected=false,()=>connected=true],[()=>closed=true,()=>closed=false],
   [()=>studioOwnerOffline=false,()=>studioOwnerOffline=true],[()=>studioCompanyActive=true,()=>studioCompanyActive=false],

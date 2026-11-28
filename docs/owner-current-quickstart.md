@@ -38,6 +38,14 @@ answer/draft. Shift+Enter adds lines on desktop; Return adds lines on mobile
 and the Send button submits. Stop speaking stops local playback, not external
 work. The human-channel priority mute is separate.
 
+Use **Activity → Reminders → New reminder** when you want to choose the
+exact date, local time and text without a model interpreting them. Check
+the time first; if the clocks change and a time occurs twice, choose the
+first or second occurrence explicitly. **Request exact review** submits
+your visible chat request; it does not schedule anything. Approve the
+exact reminder in Studio to create the local visual notice. Quiet hours
+still apply, and no call or text is scheduled by this form.
+
 While a reply is pending, the small wait band by the composer shows the
 actual local request state. **Stop reply** stops the current response, not
 already queued or issuing external work. **Correct message** returns your
@@ -69,6 +77,13 @@ unverified memory. The reply gives the saved source publisher/review date;
 expand **Saved reference** for exact public source details. Missing or stale
 coverage is reported honestly. Other ordinary conversations still use the
 local model; this is not a general offline encyclopedia or a live lookup.
+
+In the same ordinary offline session, **List saved science references**
+shows seven explicit educational topics. **Saved science reference on sky
+color**, for example, returns two reviewed NASA facts and their local source
+details. Ordinary science questions still use the assistant model. Open
+the source details to inspect the review date and original links. The pack
+does not provide operational or mission guidance.
 
 Wording (Butler, Robotic, Friend), stock voice, local speaking locale, speed
 and pronunciation are independent controls. Preview and reset are explicit.

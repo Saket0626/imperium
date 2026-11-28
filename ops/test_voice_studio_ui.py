@@ -42,6 +42,7 @@ FILES = {
     "/studio.js": (UI / "studio.js", "text/javascript"),
     "/company-game-panel.js": (UI / "company_game_panel.js", "text/javascript; charset=utf-8"),
     "/lead-followup-panel.js": (UI / "lead-followup-panel.js", "text/javascript; charset=utf-8"),
+    "/reminder-entry-panel.js": (UI / "reminder-entry-panel.js", "text/javascript; charset=utf-8"),
     "/studio.css": (UI / "studio.css", "text/css"),
     "/assets/assistant-workspace.jpg": (UI / "assets/assistant-workspace.jpg", "image/jpeg"),
     "/assets/sound-study.jpg": (UI / "assets/sound-study.jpg", "image/jpeg"),

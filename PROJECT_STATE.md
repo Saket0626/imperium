@@ -1,5 +1,37 @@
 # VANCE project state
 
+## Exact local reminder entry and review
+
+- Actual Studio New reminder date/time/literal-text form, server read-only
+  IANA wall-time preview with exact UTC/offset, explicit first/second DST
+  fold, nonexistent and out-of-window refusal. Request exact review submits
+  visible authenticated owner turn and existing exact approval, no schedule
+  until verified local execution. Unsent composer preserved; form retired
+  on stale generation/context. Integrated73 Python tests30.346s, nine V8
+  form/wire cases; actual owned Chromium final six stages4.704s including
+  fold, no model, original quiet hold/rejoin/due/ack, private late frame,
+  and second approved offline local reminder. Two fixture local schedules,
+  zero external/provider/model/spend; mobile no overflow. Initial fixture
+  startup/migration, session lifetime, clock alignment and quiet-state
+  expectation failures preserved; no authority/expiry weakening.
+  [Record](docs/local-reminder-entry.md),
+  `.vance/studio-reminder-entry-browser-20261128-quiet-policy/report.json`.
+
+## Versioned offline science library
+
+- Seven explicit saved educational topics, 14 source-backed paraphrased facts
+  from six reviewed NASA/USGS pages, exact version/date/URL attribution and
+  separate source-per-version validation; no ordinary question interception.
+  Local host11/11 tests1.273s, V8 contract, actual owned Chromium14 receipt
+  rows43–90ms, zero work/provider side effects. Source panel tested on covered,
+  unknown, stale, scope, Company, hidden, Stop, priority mute and End; exact
+  two model-route controls and strict Chrome19→0. Expanded desktop inspected.
+  [Record](docs/offline-science-reference.md),
+  `.vance/studio-science-reference-20261128/report.json`. Not native model
+  quality improvement, live retrieval or mission/data authority.
+  Existing geography browser contract rerun against the same runtime
+  successfully (`.vance/studio-geography-reference-current-20261128/report.json`).
+
 ## Rejected concise spoken prompt and current responsive onboarding gate
 
 - Matched pinned native Qwen3-4B Vulkan6/4096, seven standalone ordinary

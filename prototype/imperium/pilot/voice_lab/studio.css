@@ -604,6 +604,17 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .lead-intake-field input { width:100%; min-width:0; min-height:44px; padding:8px; border:1px solid var(--line); background:#fff; color:var(--ink); font:inherit; }
 .lead-intake-field textarea { width:100%; min-width:0; min-height:112px; padding:8px; border:1px solid var(--line); background:#fff; color:var(--ink); font:inherit; resize:vertical; }
 .lead-followup-literal { white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--line); padding:10px; margin:10px 0; background:#fff; color:var(--ink); font-size:13px; line-height:1.5; }
+.reminder-heading-controls { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; min-width:0; }
+.reminder-heading-controls button { min-height:44px; font-size:12px; }
+.reminder-entry-panel { border:1px solid #cbbdab; background:#faf7f0; padding:12px; margin:8px 0 14px; min-width:0; }
+.reminder-entry-panel h3,.reminder-entry-panel h4 { margin:0 0 7px; font-size:14px; }
+.reminder-entry-field { display:grid; gap:5px; margin:12px 0; color:var(--ink); font-size:12px; }
+.reminder-entry-field input,.reminder-entry-field textarea { width:100%; min-width:0; min-height:44px; padding:8px; border:1px solid var(--line); background:#fff; color:var(--ink); font:inherit; }
+.reminder-entry-field textarea { min-height:80px; resize:vertical; }
+.reminder-entry-choices { display:grid; gap:6px; }
+.reminder-entry-choices button,.reminder-entry-result button { min-height:44px; white-space:normal; overflow-wrap:anywhere; }
+.reminder-entry-result { margin-top:10px; min-width:0; }
+.reminder-entry-text { white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--line); padding:8px; background:#fff; color:var(--ink); }
 .lead-intake-form .controls { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; }
 .lead-intake-form .controls button { min-height:44px; font-size:12px; }
 

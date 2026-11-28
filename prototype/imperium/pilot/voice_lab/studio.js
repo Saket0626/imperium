@@ -19,6 +19,7 @@
   let transientBinding=null,transientTimer=null,transientRetire=null;
   let activityTasks = [], detailSelection = null;
   let remindersEnabled=false, reminderRequest=null, reminderScope=-1, reminderAvailable=false;
+  let reminderEntryPanel=null,reminderEntryBinding=null;
   let dueReminders=[], savedReminders=[], manageReminders=false, reminderOffset=0, reminderListPending=null, reminderMutation=null;
   let memoryEnabled=false, memoryRequest=null, memoryOpen=false, memoryPending=null, memoryOffset=0, memoryMore=false, memoryContextReady=false;
   let memoryEditEnabled=false, memoryWrite=null, memoryWritable=false, memoryEditor=null, memoryMutation=null;
@@ -249,6 +250,7 @@
   });
   window.addEventListener('pagehide',stopChecks);
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearReminderEntry();syncReminderEntry();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -1165,6 +1167,7 @@
       (value.snoozed_until===null||(value.state==='due'&&value.snooze_revision>0&&Number.isFinite(value.snoozed_until)&&value.snoozed_until<value.notify_until));
   }
   function clearReminders(){
+    clearReminderEntry();
     reminderAvailable=false;dueReminders=[];savedReminders=[];manageReminders=false;reminderOffset=0;
     reminderListPending=null;reminderMutation=null;
     $('studio-reminders-panel').hidden=true;
@@ -1174,6 +1177,21 @@
     text('studio-reminder-status','');text('studio-reminder-history-note','');
   }
   function reminderControlsLive(){return remindersEnabled&&reminderAvailable&&ready&&!muted&&!ended&&typeof reminderRequest==='function';}
+  function reminderEntryLive(){
+    if(!reminderEntryPanel||!localReview||!reminderControlsLive()||typeof reminderEntryBinding!=='function'||document.hidden||$('studio-room').hidden)return null;
+    const zone=$('studio-zone').textContent,b=reminderEntryBinding();
+    return b&&typeof zone==='string'&&/^[A-Za-z0-9_+/-]{1,128}$/.test(zone)&&zone!=='Unavailable'&&b.scope===reminderScope&&b.scope===latestScope&&Number.isSafeInteger(b.generation)&&b.generation>=0?{...b,zone}:null;
+  }
+  function clearReminderEntry(){reminderEntryPanel?.retire();$('studio-reminder-new').setAttribute('aria-expanded','false');}
+  function syncReminderEntry(){
+    const b=reminderEntryLive();if(!b&&reminderEntryPanel?.active())clearReminderEntry();else reminderEntryPanel?.sync();
+    const button=$('studio-reminder-new');button.disabled=!b;button.setAttribute('aria-expanded',String(!!reminderEntryPanel?.active()));
+  }
+  button('studio-reminder-new',()=>{
+    const b=reminderEntryLive();if(!b)return;
+    if(reminderEntryPanel.active())clearReminderEntry();else reminderEntryPanel.open(b.zone,b);
+    syncReminderEntry();
+  });
   function reminderItem(row){
     const item=node('li'),line=node('div','task-line'),title=node('span','task-name','Local reminder');
     const snoozed=row.snoozed_until!==null;
@@ -1219,6 +1237,7 @@
     $('studio-reminder-refresh').disabled=!reminderControlsLive()||!!reminderListPending;
     $('studio-reminder-prev').disabled=!reminderControlsLive()||!!reminderListPending||reminderOffset===0;
     $('studio-reminder-next').disabled=!reminderControlsLive()||!!reminderListPending||savedReminders.length<25||reminderOffset>=10000;
+    syncReminderEntry();
   }
   function requestReminderList(offset){
     if(!manageReminders||!reminderControlsLive()||reminderListPending||!Number.isSafeInteger(offset)||offset<0||offset>10000)return;
@@ -2360,6 +2379,7 @@
     renderConnectionControls();
     syncStarters();
     syncWorkspaceNavigation();syncLeadQueueControls();syncBriefingControls();
+    syncReminderEntry();
   }
   function end(){
     ready=false;ended=true;muted=false;retireStarters();clearReadTargets();localReview=false;remindersEnabled=false;memoryEnabled=false;stopChecks();clearReview();clearReminders();clearSummary('Private session ended.');
@@ -2387,6 +2407,12 @@
     setReview(callback){reviewRequest=callback;renderReview();},
     setDetail(callback){detailRequest=callback;renderTasks();},
     setReminders(callback){reminderRequest=callback;renderReminders();},
+    setReminderEntry(checkTime,binding,submit){
+      reminderEntryPanel?.retire();reminderEntryBinding=binding;
+      reminderEntryPanel=window.VanceReminderEntryPanel?.create({document,root:$('studio-reminder-entry-panel'),checkTime,submit,nonce:connectionNonce,notice:value=>text('studio-reminder-status',value),onState:expanded=>$('studio-reminder-new').setAttribute('aria-expanded',String(expanded)),current:s=>{const b=reminderEntryLive();return !!b&&b.scope===s.scope&&b.generation===s.generation&&b.zone===s.zone;}})||null;
+      syncReminderEntry();
+    },
+    clearReminderEntry,
     setMemory(callback){memoryRequest=callback;renderMemoryControls();},
     setMemoryMutation(callback){memoryWrite=callback;renderMemoryControls();},
     setConnectionRequest(callback){connectionRequest=callback;renderConnectionControls();},
@@ -2449,6 +2475,7 @@
       else if(value.type==='studio-reminders'){readReminderProjection(value);}
       else if(value.type==='studio-reminder-list'){readReminderList(value);}
       else if(value.type==='studio-reminder-result'){reminderResult(value);}
+      else if(value.type==='studio-reminder-time-check'){reminderEntryPanel?.receive(value);}
       else if(value.type==='studio-memory-list'){readMemory(value);}
       else if(value.type==='studio-memory-result'){memoryResult(value);}
       else if(value.type==='studio-read-connection-review'){readConnectionReview(value);}

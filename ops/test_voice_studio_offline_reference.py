@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from imperium.pilot.offline_reference_projection import answer, ROUTE
+from imperium.pilot.offline_science_reference import TOPICS
 from imperium.pilot.store import Store
 from imperium.pilot.studio_owner import build_owner_pilot
 from test_pilot_reply_evidence import Model
@@ -46,7 +47,17 @@ OBSERVE = r"""(()=>{
 })()"""
 
 
-def run(chrome, output, *, expect_source_details=False):
+def run(chrome, output, *, expect_source_details=False, science=False):
+    queries = (
+        tuple("Saved science reference on " + topic.aliases[0] for topic in TOPICS)
+        + ("Saved science reference on photosynthesis",)
+        if science
+        else QUERIES
+    )
+    primary = "Saved science reference on sky color" if science else REPAIR
+    control_query = "Why is the sky blue?" if science else "What is the capital of Canada and Australia?"
+    private_query = "Saved science reference on gravity" if science else "What is the capital of Kenya?"
+    private_marker = "shorter visible wavelengths" if science else "Walter Burley Griffin"
     output.mkdir(parents=True, exist_ok=False)
     report = {"completed": False, "physical_audio": False, "native_model": False, "rows": []}
     with TemporaryDirectory(prefix="vance-reference-browser-") as folder:
@@ -135,11 +146,16 @@ def run(chrome, output, *, expect_source_details=False):
 
                 with room(pilot) as lab:
                     connect(lab)
-                    for query in QUERIES:
+                    for query in queries:
                         check_reference(query, NOW)
                     assert model.calls == 0
+                    if science:
+                        index = send("List saved science references")
+                        assert index["sources"] == [] and index["model_ms"] == 0 and model.calls == 0
+                        assert "floating ice" in index["text"]
+                        assert js("el('offline-reference-sources').hidden")
                     # Covered current receipt then scope change must retire it.
-                    check_reference(REPAIR, NOW)
+                    check_reference(primary, NOW)
                     screenshot("offline-reference-covered")
                     if expect_source_details:
                         click("#offline-reference-sources summary")
@@ -152,27 +168,27 @@ def run(chrome, output, *, expect_source_details=False):
                         assert js(
                             "el('offline-reference-sources').hidden&&el('offline-reference-list').children.length===0"
                         )
-                        check_reference(REPAIR, NOW)
+                        check_reference(primary, NOW)
                     click("#stop")
                     until(lambda: js("el('status').textContent.includes('Paused')"))
                     if expect_source_details:
                         assert js("el('offline-reference-sources').hidden")
                     assert model.calls == 0
-                    check_reference(REPAIR, NOW)
-                    control = send("What is the capital of Canada and Australia?")
+                    check_reference(primary, NOW)
+                    control = send(control_query)
                     assert control["sources"] is None and model.calls == 1
                     if expect_source_details:
                         assert js("el('offline-reference-sources').hidden")
-                    check_reference(REPAIR, NOW)
+                    check_reference(primary, NOW)
                     send("Company on personal")
                     if expect_source_details:
                         assert js("el('offline-reference-sources').hidden")
-                    assert js("!el('thread').textContent.includes('Walter Burley Griffin')")
-                    private = send("What is the capital of Kenya?")
+                    assert js(f"!el('thread').textContent.includes({json.dumps(private_marker)})")
+                    private = send(private_query)
                     assert private["sources"] is None and model.calls == 2
                     assert model.contexts[-1]["conversation_mode"] == "company"
                     send("Company off")
-                    check_reference(REPAIR, NOW)
+                    check_reference(primary, NOW)
                     click("#leave")
                     until(lambda: js("el('studio-header-state').textContent==='Session ended'"))
                     if expect_source_details:
@@ -181,7 +197,7 @@ def run(chrome, output, *, expect_source_details=False):
                 now[0] = datetime.fromisoformat(STALE.replace("Z", "+00:00")).timestamp()
                 with room(pilot) as lab:
                     connect(lab)
-                    check_reference(REPAIR, STALE)
+                    check_reference(primary, STALE)
                     screenshot("offline-reference-stale")
                     assert model.calls == 2
                     if expect_source_details:
@@ -199,6 +215,7 @@ def run(chrome, output, *, expect_source_details=False):
                 )
             report["completed"] = True
             report["source_details_verified"] = expect_source_details
+            report["science_pack"] = science
             report["model_control_calls"] = model.calls
         finally:
             pilot.close()
@@ -217,8 +234,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--source-details", action="store_true")
+    parser.add_argument("--science", action="store_true")
     parser.add_argument(
         "--chrome", type=Path, default=Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
     )
     args = parser.parse_args()
-    run(args.chrome, args.out, expect_source_details=args.source_details)
+    run(args.chrome, args.out, expect_source_details=args.source_details, science=args.science)

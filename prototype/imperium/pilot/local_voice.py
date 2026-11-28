@@ -2008,6 +2008,7 @@ class BrowserVoiceLab:
             "/studio.css": ("studio.css", "text/css; charset=utf-8"),
             "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
             "/lead-followup-panel.js": ("lead-followup-panel.js", "text/javascript; charset=utf-8"),
+            "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
             "/speech-worklet.js": ("speech-worklet.js", "text/javascript; charset=utf-8"),
@@ -4258,6 +4259,47 @@ class BrowserVoiceLab:
                             "reminders": studio_reminders.read(session, scope, offset=offset),
                         }
                     )
+                elif kind == "studio-reminder-time-check" and studio and session.local_reminders_enabled:
+                    from . import studio_reminder_entry
+
+                    request_id, scope, generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    if (
+                        set(value) != {"type", "request", "scope", "generation", "date", "clock", "choice"}
+                        or type(request_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                    ):
+                        continue
+                    with work_lock, session.lock:
+                        idle = (
+                            pending_text is None
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        )
+                        view = (
+                            studio_reminder_entry.check(
+                                session, scope, generation, value["date"], value["clock"], value["choice"]
+                            )
+                            if idle
+                            else None
+                        )
+                        send(
+                            {
+                                "type": kind,
+                                "request": request_id,
+                                "scope": scope,
+                                "generation": generation,
+                                "view": view,
+                            }
+                        )
                 elif kind == "studio-reminder-snooze" and studio and session.local_reminders_enabled:
                     from . import studio_reminder_snooze
 

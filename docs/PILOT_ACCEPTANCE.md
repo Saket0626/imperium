@@ -2,6 +2,20 @@
 
 ## Active acceptance gates
 
+[Exact owner-local reminder form](local-reminder-entry.md) adds real
+provider-free productivity with DST disambiguation, read-only preview, real
+owner turn and existing review/executor. Actual Chrome six stages verified
+two exact fixture schedules only after approval, quiet hold, private late
+response and offline rejoin. No external or carrier notification, model
+call, human notice receipt or broader provider acceptance.
+
+[Explicit offline science references](offline-science-reference.md) add
+limited versioned offline knowledge (seven topics) on request only. Actual
+Studio browser verified 14 exact source receipts and stale/missing/retirement
+behavior, no task/provider/model usage on references and unchanged ordinary
+model and Company control routes. Broader offline and human analog acceptance
+remains open; this is neither a model quality improvement nor live research.
+
 [Concise spoken-answer native comparison](concise-spoken-answer-study.md)
 met its paired speed gate (~21% and1.74s), but failed the predeclared
 scientific completeness gate in both arms; no promotion. Actual local voice

@@ -1,5 +1,22 @@
 # VANCE working agreement
 
+- New reminder form is exact normal owner-local Studio only. Preview is
+  read-only under bound scope/generation, current saved IANA timezone and
+  session clock; refuse DST gaps, require explicit first/second fold, exact
+  offset and literal text. Review submission is a genuine visible owner chat
+  turn through the existing review broker; never auto-approve or schedule.
+  Preserve unsent composer text, current privacy and stale frame retirement.
+  Revalidate arrival, timezone and expiry before exact proposal; local visual
+  notice only, existing quiet-hours policy; no carrier/model/provider effect.
+
+- Explicit saved science reference lookup is normal offline owner only;
+  immutable reviewed educational records with separate exact version/source
+  allowlist and date, bounded facts, no live information, provider, model or
+  task authority. Ordinary science queries and mixed work stay on their
+  original conversation/authorization routes; Company is separate. Missing
+  or stale references assert no facts. Retire source details on context,
+  generation, privacy, hidden, mute, Stop or end transitions.
+
 - Exact normal owner Activity follow-up **local draft** only for eligible
   qualified never-linked canonical allowlisted owner lead in active current
   workflow. Owner literal subject/body, exact recipient and one-use review/

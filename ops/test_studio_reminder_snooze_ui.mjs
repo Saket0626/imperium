@@ -42,7 +42,7 @@ export function run(studioSource, voiceSource) {
   const studio=new Function('dom','calls',`
     const {$,node,text,button}=dom;
     const formatDate=value=>String(value);
-    let remindersEnabled=true,reminderRequest=value=>{calls.push({...value});return true;},reminderScope=-1,reminderAvailable=false;
+    let remindersEnabled=true,reminderRequest=value=>{calls.push({...value});return true;},reminderScope=-1,reminderAvailable=false;let reminderEntryPanel=null,reminderEntryBinding=null;
     let ready=true,muted=false,ended=false,latestScope=0,dueReminders=[],savedReminders=[];
     let manageReminders=false,reminderOffset=0,reminderListPending=null,reminderMutation=null;
     ${studioCode}

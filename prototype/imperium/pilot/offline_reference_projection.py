@@ -9,6 +9,7 @@ import re
 
 from .offline_geography import retrieve
 from .offline_geography_pack import REVIEWED_ON, SOURCES
+from .offline_science_reference import answer as science_answer
 from .profiles import effective_profile
 from .quick_replies import QuickReply
 
@@ -61,7 +62,7 @@ def _publishers(facts):
 def answer(text, preferences, *, channel, now):
     selection = retrieve(text, now=now)
     if selection is None:
-        return None
+        return science_answer(text, preferences, channel=channel, now=now)
     profile = effective_profile(preferences, channel)
     receipt = {"kind": ROUTE, **selection.evidence()}
     # The host-visible review timestamp is pack review, not live retrieval.

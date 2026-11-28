@@ -332,6 +332,15 @@ def respond(
         return offline_respond(
             local_session, account, text, event_id, current, cancellation=cancellation, timings=timings
         )
+    if local_review:
+        from .studio_reminder_entry import respond_exact
+
+        # Closed form-language request checks the exact normal Company/session
+        # boundary itself before ordinary work/model interpretation. Literal
+        # reminder contents cannot become another command.
+        exact_reminder = respond_exact(local_session, account, text, event_id, current, timings=timings)
+        if exact_reminder is not None:
+            return exact_reminder
     if (
         local_review
         and local_session is not None
