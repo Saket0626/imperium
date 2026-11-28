@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Actual shared Studio within-utterance correction — failed reasoning gate
+
+- Actual disposable authenticated shared Studio with native pinned Qwen3-4B
+  CPU6/context8192, real Vosk and Pocket sidecar, synthetic mic captured
+  exact 18/18 word `Italy actually Spain` repair, reviewed unedited. Actual
+  raw model answered about Italy/Rome, ignoring Spain; this is a genuine
+  current reasoning defect. Dependent spoken barge/correction not run
+  (predeclared quality gate), no false heard/complete claim. Native startup
+  canary63.375s, actual ASR finish→final57.3ms, unedited send→reply17.490s
+  (model17.391s), Pocket preflight109ms first PCM/375ms total, not actual
+  spoken answer. Both native children reaped, ports absent twice, strict
+  Chrome43→0, no owner data/provider/task/spend. Report SHA256
+  `af78e79bf7f4888f57b3123ea5e9a51832b5a332bc28de03773d2c79b0bb28d7`.
+  [Record](docs/shared-spoken-correction.md), `443ef67`. Current corrective
+  experiment preserves raw utterance and adds only narrow definite repair
+  grounding annotation; no ordinary answer hardcoding or authority.
+
 ## Exact packaged OneDrive and daily briefing stop; duplicate-intake research
 
 - Archive exact remote `875896701a5131111067ba30ac568cc5d61956fc`, offline
