@@ -49,6 +49,13 @@ The separate actual installed normal Vulkan recipe reproduced the correction
 and interruption with first rendered signal around 10–12 seconds (still
 well above the conversational target, not human intelligibility evidence).
 
+In normal offline Studio, certain exact simple geography reference questions
+use a small versioned public fact pack (six covered regions), not a model's
+unverified memory. The reply gives the saved source publisher/review date;
+expand **Saved reference** for exact public source details. Missing or stale
+coverage is reported honestly. Other ordinary conversations still use the
+local model; this is not a general offline encyclopedia or a live lookup.
+
 Wording (Butler, Robotic, Friend), stock voice, local speaking locale, speed
 and pronunciation are independent controls. Preview and reset are explicit.
 An unavailable regional playback voice gives text rather than silently using

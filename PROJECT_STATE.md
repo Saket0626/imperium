@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Sourced direct offline facts: default normal owner Studio
+
+- Distinct deterministic exact local reference projection using the six-region
+  versioned official fact pack (generic relation grammar, not canned ordinary
+  answers). Current exact normal owner offline lookup/correction only, zero
+  model or execution, source publishers and pack review date; missing/stale
+  explicit inability, no fabricated facts. Company/crew/connected/compound/
+  work/reminder/other ordinary paths unchanged. Exact closed public receipt
+  and current-reply source details, text-safe verified URL allowlist, no
+  automatic network; turn/Stop/mute/private/hidden/end clear.
+- 29 focused source regressions and deterministic exact source panel V8.
+  Actual candidate combined Chrome pass, then actual normal offline default
+  browser (generic location grammar improved) all13 direct reads model_ms0,
+  45.6–67.7ms to rendered text/median57.8ms, six regions, exact fields and
+  URLs/review date, missing/stale no facts, privacy and current scope, two
+  explicitly injected ordinary/Company control calls only, zero provider/
+  task/schedule/effect/spend. Strict Chrome17→0. Initial fixture startup
+  wait failure before any turn preserved. Final
+  `.vance/offline-reference-default-browser-20261128/report.json`.
+  No acoustic/human/perceived latency claim. Historical rejected native
+  experiments remain negative; fixture-only suppression reproduces old
+  model lane, no production bypass. [Record](docs/offline-public-reference-projection.md).
+
 ## Exact local owner-entered lead intake in Activity
 
 - Normal authenticated owner-local Activity Lead workflows can now prepare

@@ -134,10 +134,14 @@ class OfflineRepairCandidateTests(unittest.TestCase):
             session = LocalVoiceSession(pilot, "owner")
             session.local_review_enabled = session.local_reminders_enabled = True
             try:
-                with patch(
-                    "imperium.pilot.reasoning._stream_local",
-                    return_value=Response({"reply": REPLY, "action": None}),
-                ) as stream:
+                with (
+                    # Historical experimental model lane, not production.
+                    patch("imperium.pilot.offline_reference_projection.answer", return_value=None),
+                    patch(
+                        "imperium.pilot.reasoning._stream_local",
+                        return_value=Response({"reply": REPLY, "action": None}),
+                    ) as stream,
+                ):
                     result = session.generate(SOURCE, *session.begin(SOURCE))
                 request = stream.call_args.args[1]
                 wire = json.dumps(request)

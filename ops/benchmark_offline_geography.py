@@ -379,6 +379,9 @@ def case_host(case, model, row):
 
             began = time.monotonic()
             with (
+                # Historical model-grounding research only. The subsequently
+                # admitted exact data read otherwise correctly bypasses Qwen.
+                patch("imperium.pilot.offline_reference_projection.answer", return_value=None),
                 patch.object(reasoning, "_stream_local", side_effect=transport),
                 patch.object(model, "respond", side_effect=capture),
             ):

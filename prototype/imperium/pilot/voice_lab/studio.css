@@ -296,6 +296,14 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .reply-copy-bar button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 5px; min-height: 40px; font-size: 12px; font-weight: 500; }
 .reply-copy-bar svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .reply-copy-bar span { color: #756c60; font-size: 12px; line-height: 1.35; }
+.offline-reference-sources { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: #f9f7f2; min-width: 0; }
+.offline-reference-sources summary { font-size: 12px; font-weight: 600; color: #5b5144; cursor: pointer; overflow-wrap: anywhere; }
+.offline-reference-sources .note { margin: 9px 0 7px; }
+.offline-reference-list { max-height: 165px; overflow: auto; overscroll-behavior: contain; }
+.offline-reference-list article { padding: 8px 0; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.offline-reference-list article p { margin: 0 0 3px; }
+.offline-reference-list a { color: #755237; font-weight: 600; overflow-wrap: anywhere; }
+.offline-reference-list small { display: block; color: #756c60; overflow-wrap: anywhere; }
 @media (pointer: coarse) { .reply-copy-bar button { min-height: 44px; } }
 .composer { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 8px; }
 .composer textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 144px; line-height: 1.5; overflow-y: auto; }

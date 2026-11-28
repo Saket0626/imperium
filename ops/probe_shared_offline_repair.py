@@ -602,6 +602,9 @@ def run(chrome, output):
                     local_reviews=True,
                 )
                 with (
+                    # Historical rejected model-rewrite experiment explicitly
+                    # bypasses the later direct reference read in this fixture.
+                    patch("imperium.pilot.offline_reference_projection.answer", return_value=None),
                     patch(
                         "requests.Session.send", side_effect=AssertionError("unexpected external provider")
                     ) as outbound,

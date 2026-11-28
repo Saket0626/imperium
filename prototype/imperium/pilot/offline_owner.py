@@ -488,6 +488,17 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
     if quick is not None:
         record_timing(timings, quick)
         return quick.text, None
+    if not context and not reminder_intent:
+        from .offline_reference_projection import answer as reference_answer
+
+        reference = reference_answer(text, prefs, channel="voice", now=utc(store.clock()))
+        if reference is not None:
+            if not current() or not runtime_current(pilot):
+                raise ProviderError("voice-turn-interrupted")
+            record_timing(timings, reference)
+            if timings is not None:
+                timings.update(planning_path="offline-public-reference", tool_state="saved-local-reference")
+            return reference.text, None
     if pilot.reasoner is None or not available(pilot.reasoner):
         return WAIT_REPLY, None
     if not store.reserve_reasoning(owner, event_id, pilot.daily_model_calls):
