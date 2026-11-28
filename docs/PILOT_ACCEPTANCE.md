@@ -81,6 +81,11 @@ live Google People consent or actual contact data was used. The [repeat control]
 has source/loopback and [actual Chromium text-mode proof](studio-repeat-browser-fixture.md)
 for an exact fully completed ordinary owner reply, no added model or work,
 normal/offline and Stop/rejoin refusal. Not a heard microphone or carrier repeat.
+The later [actual native Pocket repeat](studio-pocket-repeat-media.md) proves
+same selected voice, native/wire/worklet PCM drain and Stop fencing with
+unchanged work and journal. Long playback showed substantial underrun; no
+naturalness or acoustic latency claim. The [prompt-only quality experiment](model-prompt-quality-experiment.md)
+also failed to solve drafting and companionship misses; production unchanged.
 [Local capability disclosure](local-capability-disclosure.md) prevents direct
 disconnected current-fact requests from being falsely answered, while the
 model can still compose literal drafts. This does not establish connected data.

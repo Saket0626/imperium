@@ -44,3 +44,11 @@ $env:PYTHONPATH='prototype;prototype/tests;ops'
 .\.venv\Scripts\ruff.exe check prototype/imperium/pilot/google_contacts_discovery.py prototype/tests/test_pilot_google_contacts_discovery.py
 .\.venv\Scripts\mypy.exe prototype/imperium/pilot/google_contacts_discovery.py
 ```
+
+Combined source 55/55 passed (25.289s), including existing Sheets setup and
+launcher regressions. Exact committed `013ae46e73f8520f370d8edccebd0e08d2277a02`
+offline wheel matched 231 runtime paths, all 29 selected packaged discovery,
+picker, exact setup, OAuth and copied launcher cases passed (15.915s). The
+Studio guide now points to `-PickContact` and explains `-ContactBinding` as
+the alternative; updated deterministic production V8 guide/privacy contract
+passed. This is not an actual new provider-consent or live-search result.

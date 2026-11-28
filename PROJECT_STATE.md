@@ -1,5 +1,33 @@
 # VANCE project state
 
+## Native repeat audio correctness and rejected prompt-only revision
+
+- Actual selected Alba Pocket + muted Chrome repeat fixture passed exact
+  original full played receipt, exact repeated wording/voice, matching
+  native/wire/worklet sample counts and no extra model, journal or work.
+  Explicit Stop after rendered signal disconnected renderer, stale native
+  stream ended after 5,760 samples without complete ACK; source retired.
+  Strict browser graceful closure 23→0 and exact owned Pocket port closed.
+  Initial run failed only test optional table snapshot (original media proof
+  succeeded); preserved and corrected test absence fingerprint. No physical
+  listener. Actual single long-phrase trial revealed serious smoothness gap:
+  original/repeat PCM duration 7.320/7.560s, first rendered signal
+  651.8/3198.4ms, completed drain 13.316/23.694s, underrun 5.699/13.317s.
+  Stop-to-cancel return 3.7ms, not acoustic stop. Correctness accepted;
+  performance quality not. Next measured producer/transport/quantization
+  and bounded buffering comparison. [Native audio repeat](docs/studio-pocket-repeat-media.md).
+- Scoped research-only composition v4/presence v7 prompt revision tested
+  against exact 9-case quality suite with unchanged source/artifacts/template
+  and native closure. Baseline remained 7/9; candidate strict v2 3/9; separate
+  immutable audit of exact supplied terminal `- Alex` signature formatting
+  restores only two valid factual draft cases (5/9), still below prior 6/9.
+  Both neutral drafts withheld for invented assistant signature/confirmation/
+  attendance; both failed specific missing-home acknowledgment. Candidate
+  false assent remained and ending added unwanted invitation. No prompt or
+  model promoted; no external effects/spend. Structural grounded topic-only
+  generative body and compact Company tool-safe context are next hypothesis,
+  not another longer wording-only prompt. [Prompt experiment and audit](docs/model-prompt-quality-experiment.md).
+
 ## Private owner-local Contacts picker
 
 - The exact previously admitted resource read remains unchanged. Optional
@@ -14,7 +42,10 @@
   exclusively. 55 focused Contacts/Sheets setup/provider/launcher cases passed,
   including full 11-GET disposable admission; Ruff/Mypy passed. Studio guide
   now explains both modes, deterministic production V8 passed; actual new
-  guide/browser or real Google consent/search remains separate. No spend.
+  guide/browser or real Google consent/search remains separate. Exact
+  committed `013ae46e73f8520f370d8edccebd0e08d2277a02` wheel built offline,
+  231 runtime paths byte-identical, 29 selected packaged picker/setup/OAuth
+  and launcher cases passed (15.915s). No spend.
   [Picker contract and reproducible setup](docs/google-contacts-setup-picker.md).
 
 ## Additional native model quality admission failed (no promotion)
