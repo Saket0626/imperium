@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Exact packaged GitLab and readiness directory
+
+- Exact remote archive `4091d15640d00d95dc1adac24f5c7bc9900549a7`, offline
+  wheel2,304,246 bytes SHA256
+  `913404d50e4f01474cb935841b8dfb0a7bf6e24665fed04516f063993f831136`.
+  291 runtime byte-identical paths/direct wheel import, 210 exact package
+  tests180.879s incl registry, latest protected launcher, original claim
+  corpus, transient host and narrow correction/rejected offline boundaries.
+  All22 archived Studio V8 suites, Copy28/Repeat3/locale8/mic15 pass.
+  Readiness V8 harness initially supplied wrong argument order in adapter;
+  corrected runner, same archived production and test source passed.
+  `.vance/package-gitlab-readiness-20261128`. No real provider/spend.
+
 ## Offline public reference model-grounding experiment — rejected
 
 - Six neutral-region versioned authoritative capital/local fact records,
