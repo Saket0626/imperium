@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Exact Classroom package and independent send-honesty correction
+
+- Exact archive `389615ecd6578f05212244a8fd56c78dda14202b`; offline wheel
+  2,240,879 bytes, SHA256
+  `7b99b440af31fd78380fcefdc8faa12c5546b0e64fb86d69bf110d5ba8be624a`.
+  All 278 runtime members matched archived bytes and direct wheel import.
+  180 packaged tests131.467s incl original claim corpus and setup/key gates;
+  17 archived production Studio V8 suites pass. Archive evidence
+  `.vance/package-classroom-transient-20261128`. No real provider/spend.
+- Independent `76e2748e8080274477676c0501ccb0136a5ac918` fences a model's
+  unreviewed affirmative send offer after compound ordinary-question/send
+  directive while preserving legitimate advice, negation and draft wording.
+  Actual shared-session replay of both failed raw model outputs produces
+  honest no-work text with exact original owner journal preserved, no
+  proposal/action/task/provider; 3 focused tests passed, existing40 reply
+  evidence cases passed. This is a presentation guard, not a capability.
+
 ## Google Classroom transient-only review (fixture implementation)
 
 - Separate scoped protected student grant, positive exact ACTIVE enrollment,
