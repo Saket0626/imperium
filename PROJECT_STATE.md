@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Actual offline speech correction candidate — strict factual gate rejected
+
+- Exact sanitized installed Offline shortcut Vulkan6/4096 and provider-free
+  ordinary null-action schema. Default-off candidate derived only definite
+  latest corrected subject; actual shared synthetic Canada→Australia and
+  interrupted France followup, all21 automated product/isolation/no-effect
+  gates pass, ASR19/19 and5/5, Canberra and Paris, exact raw owner journal
+  and prior history. Four actual model plans action:null, work compound
+  unsupported promise withheld by existing host, Company unchanged raw
+  correction and private marker isolated; no task/schedule/action/provider.
+- Strict manual factual requirement failed: inaccurate Canberra city
+  detail about two "districts"; official ACT district map contradicts this.
+  Paris Eiffel Tower detail correct. Reject promotion, offline selector
+  research-only default off. Actual first rendered12.713/11.675s,
+  onset→confirm716.5ms then renderer0.4ms, final212/212 exact playback.
+  Source hashes all18 unchanged, owned native children/three ports/worker/
+  Chrome45→0 closed. No human heard result/owner credentials/spend.
+  [Study](docs/offline-speech-correction-study.md), private report
+  `.vance/shared-offline-repair-20261128/report.json`. Next distinct research:
+  bounded versioned offline authoritative facts with provenance, no answer
+  templates or authority.
+
 ## Trello exact temporary board/card metadata
 
 - Twenty-first implemented family (fixture only), current official non-

@@ -4485,10 +4485,16 @@ class BrowserVoiceLab:
                         self.idle.set()
 
 
-def _studio_reasoner(reasoning, key, readiness, *, owner_local_review, owner_offline, crew_timezone):
+def _studio_reasoner(
+    reasoning, key, readiness, *, owner_local_review, owner_offline, crew_timezone, _research_offline_repair=False
+):
     from .literal_composition import admitted_studio_recipe
 
     admitted_owner = owner_local_review and admitted_studio_recipe(reasoning, key=key)
+    if type(_research_offline_repair) is not bool or (
+        _research_offline_repair and not (admitted_owner and owner_offline and not crew_timezone)
+    ):
+        raise ValueError("offline-repair-research-requires-admitted-offline-owner")
     return ChatReasoner(
         reasoning["endpoint"],
         reasoning["model"],
@@ -4501,6 +4507,7 @@ def _studio_reasoner(reasoning, key, readiness, *, owner_local_review, owner_off
         _compact_local_clock=True,
         _literal_topic_body=admitted_owner,
         _same_turn_repair_rewrite=bool(admitted_owner and not owner_offline and not crew_timezone),
+        _same_turn_repair_offline=_research_offline_repair,
     )
 
 

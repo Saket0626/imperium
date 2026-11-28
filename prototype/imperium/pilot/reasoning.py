@@ -366,6 +366,7 @@ class ChatReasoner:
         _literal_topic_body=False,
         _same_turn_repair=False,
         _same_turn_repair_rewrite=False,
+        _same_turn_repair_offline=False,
     ):
         if type(endpoint) is not str or not endpoint.isascii() or any(ord(char) <= 32 for char in endpoint):
             raise ValueError("reasoning-endpoint-requires-https-or-loopback")
@@ -415,8 +416,9 @@ class ChatReasoner:
             or type(_literal_topic_body) is not bool
             or type(_same_turn_repair) is not bool
             or type(_same_turn_repair_rewrite) is not bool
-            or (_same_turn_repair and _same_turn_repair_rewrite)
-            or (_same_turn_repair or _same_turn_repair_rewrite)
+            or type(_same_turn_repair_offline) is not bool
+            or sum((_same_turn_repair, _same_turn_repair_rewrite, _same_turn_repair_offline)) > 1
+            or (_same_turn_repair or _same_turn_repair_rewrite or _same_turn_repair_offline)
             and (
                 parts.scheme != "http"
                 or parts.hostname != "127.0.0.1"
@@ -469,6 +471,7 @@ class ChatReasoner:
         self._literal_topic_body = _literal_topic_body
         self._same_turn_repair = _same_turn_repair
         self._same_turn_repair_rewrite = _same_turn_repair_rewrite
+        self._same_turn_repair_offline = _same_turn_repair_offline
         if readiness is not None and not callable(readiness):
             raise ValueError("invalid-reasoning-readiness")
         self.readiness = readiness
@@ -707,7 +710,7 @@ class ChatReasoner:
                 )
             if latest is not None:
                 if (
-                    (self._same_turn_repair or self._same_turn_repair_rewrite)
+                    (self._same_turn_repair or self._same_turn_repair_rewrite or self._same_turn_repair_offline)
                     and channel == "voice"
                     and conversation_mode == "assistant"
                     and not composition
@@ -719,13 +722,17 @@ class ChatReasoner:
                     # four-contract owner catalog, not empty/private/crew
                     # or narrowed action scopes. The rejected hint remains
                     # disconnected except explicit research reproduction.
-                    and (not self._same_turn_repair_rewrite or set(catalog) == _LOCAL_ONLY_NAMES)
+                    and (
+                        self._same_turn_repair
+                        or (self._same_turn_repair_rewrite and set(catalog) == _LOCAL_ONLY_NAMES)
+                        or (self._same_turn_repair_offline and not catalog and not capabilities)
+                    )
                 ):
                     from .same_turn_repair import DERIVED_VERSION, analyze
 
                     repair = analyze(latest["content"])
                     if repair is not None:
-                        if self._same_turn_repair_rewrite:
+                        if self._same_turn_repair_rewrite or self._same_turn_repair_offline:
                             # Create a separate interpretation for this model request;
                             # neither retained history nor the caller's source changes.
                             latest = {"role": "user", "content": repair.derived}
