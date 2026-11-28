@@ -38,6 +38,13 @@ answer/draft. Shift+Enter adds lines on desktop; Return adds lines on mobile
 and the Send button submits. Stop speaking stops local playback, not external
 work. The human-channel priority mute is separate.
 
+Under **Privacy → Company & memory → Recent conversation activity**, choose
+**Inspect recent activity** for a limited view of recorded delivery or current
+Studio display/playback/interruption status. It shows channel and UTC time,
+not a transcript. It does not prove anyone read or heard the reply, and does
+not include unknown routes or earlier local joins. Offline shows only the
+active offline session. Close or change context to clear the panel.
+
 Use **Activity → Reminders → New reminder** when you want to choose the
 exact date, local time and text without a model interpreting them. Check
 the time first; if the clocks change and a time occurs twice, choose the

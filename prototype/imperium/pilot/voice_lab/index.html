@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/studio.css">
   <script src="/lead-followup-panel.js" defer></script>
   <script src="/reminder-entry-panel.js" defer></script>
+  <script src="/conversation-activity-panel.js" defer></script>
   <script src="/studio.js" defer></script>
   <script src="/speech-stream.js" defer></script>
   <script src="/company-game-panel.js" defer></script>
@@ -287,6 +288,18 @@
             <div class="controls"><button id="apply-recall" type="button" disabled>Apply recall</button><button id="checkin-preview" type="button" disabled>Preview check-in</button><button id="checkin-off" type="button" disabled>Pause all check-ins</button></div>
             <p class="note">Check-ins are optional. Set a daily or weekly time by authenticated text or local account controls. Turning recall off stops retrieval; saved copies remain until removed separately.</p>
             <section id="studio-word-game-panel" class="studio-word-game" hidden></section>
+            <section id="studio-conversation-activity" hidden aria-labelledby="studio-conversation-activity-title">
+              <h3 id="studio-conversation-activity-title">Recent conversation activity</h3>
+              <p class="note">Inspect recent channel activity, not a transcript. No message contents or work details are shown.</p>
+              <button id="studio-conversation-activity-open" type="button" aria-expanded="false" disabled>Inspect recent activity</button>
+              <div id="studio-conversation-activity-body" hidden>
+                <p id="studio-conversation-activity-coverage" class="note"></p>
+                <p id="studio-conversation-activity-status" class="note" role="status"></p>
+                <ul id="studio-conversation-activity-rows" class="conversation-activity-rows"></ul>
+                <p class="note">Delivery and playback acknowledgments do not prove that a person read or heard the response. This is a limited local view, not a complete history.</p>
+                <div class="controls"><button id="studio-conversation-activity-refresh" type="button">Refresh</button><button id="studio-conversation-activity-close" type="button">Close</button></div>
+              </div>
+            </section>
             <section id="studio-memory-panel" hidden aria-labelledby="studio-memory-title">
               <h3 id="studio-memory-title">Saved facts</h3>
               <p class="note">Inspect locally saved facts in this conversation's context, with their last saved time. This does not turn recall on or ask a model.</p>

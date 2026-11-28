@@ -2009,6 +2009,7 @@ class BrowserVoiceLab:
             "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
             "/lead-followup-panel.js": ("lead-followup-panel.js", "text/javascript; charset=utf-8"),
             "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
+            "/conversation-activity-panel.js": ("conversation-activity-panel.js", "text/javascript; charset=utf-8"),
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
             "/speech-worklet.js": ("speech-worklet.js", "text/javascript; charset=utf-8"),
@@ -3210,6 +3211,7 @@ class BrowserVoiceLab:
             external_execution = bool(session.local_review_enabled and self.external_reviews)
             from . import (
                 studio_connections,
+                studio_conversation_activity,
                 studio_briefing_controls,
                 studio_lead_intake,
                 studio_lead_followup,
@@ -3364,6 +3366,7 @@ class BrowserVoiceLab:
                             "local_review": session.local_review_enabled,
                             "local_reminders": session.local_reminders_enabled,
                             "studio_memory": True,
+                            "studio_conversation_activity": not session.crew_profile,
                             "studio_word_game": session.studio_word_game_enabled,
                             "studio_memory_edit": not session.crew_profile,
                             "studio_read_connection_controls": not session.crew_profile
@@ -4015,6 +4018,25 @@ class BrowserVoiceLab:
                                 "page": page,
                             }
                     send(response)
+                elif kind == "studio-conversation-activity" and studio and not session.crew_profile:
+                    request_id, scope, generation = value.get("request"), value.get("scope"), value.get("generation")
+                    if (
+                        set(value) != {"type", "request", "scope", "generation"}
+                        or type(request_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                    ):
+                        continue
+                    with work_lock:
+                        page = (
+                            studio_conversation_activity.read(session, scope, generation)
+                            if pending_text is None and not listening and finishing_capture is None and not local_work_busy
+                            else None
+                        )
+                    send({"type": kind, "request": request_id, "scope": scope, "generation": generation, "page": page})
                 elif kind == "studio-lead-queue" and studio:
                     retire_lead_review()
                     retire_lead_lifecycle()

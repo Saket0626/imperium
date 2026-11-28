@@ -31,6 +31,7 @@ DEFAULT_TESTS = (
     "test_pilot_studio_lead_queue", "test_pilot_studio_lead_lifecycle", "test_pilot_studio_lead_followup", "test_pilot_leads",
     "test_pilot_reply_wait", "test_pilot_offline_owner", "test_pilot_company_word_game", "test_pilot_company_game_session",
     "test_pilot_studio_reminder_entry", "test_pilot_studio_reminders",
+    "test_pilot_studio_conversation_activity",
     "test_vance_owner_studio_provider_keys",
     "test_vance_google_forms_setup_launcher", "test_mcp_curated_read_fixture", "test_stock_voice_listening_builder",
     "test_verify_pilot_archive",

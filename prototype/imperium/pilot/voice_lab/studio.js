@@ -23,6 +23,7 @@
   let dueReminders=[], savedReminders=[], manageReminders=false, reminderOffset=0, reminderListPending=null, reminderMutation=null;
   let memoryEnabled=false, memoryRequest=null, memoryOpen=false, memoryPending=null, memoryOffset=0, memoryMore=false, memoryContextReady=false;
   let memoryEditEnabled=false, memoryWrite=null, memoryWritable=false, memoryEditor=null, memoryMutation=null;
+  let conversationActivityPanel=null;
   let connectionControlsEnabled=false, connectionRequest=null, connectionEntries=[], connectionSelection=null, connectionTimer=null;
   let readTargetRequest=null, readTargetBinding=null, readTargetSelection=null, readTargetTimer=null;
   let leadQueueAvailable=false,leadQueueRequest=null,leadQueueBinding=null,leadQueueSelection=null,leadQueueTimer=null;
@@ -66,6 +67,7 @@
   window.vanceStopSetupChecks=stopChecks;
   function stage(index, focus=true) {
     if(index<0||index>=steps.length)return;
+    conversationActivityPanel?.clear();
     clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();
     stopChecks();
     currentStep=index;
@@ -250,7 +252,7 @@
   });
   window.addEventListener('pagehide',stopChecks);
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearReminderEntry();syncReminderEntry();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();conversationActivityPanel?.clear();}syncReminderEntry();conversationActivityPanel?.sync();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -274,6 +276,7 @@
   }
   function clearSummary(message='Account details unavailable.'){
     memoryContextReady=false;
+    conversationActivityPanel?.clear();
     // A terminal review can contain literal provider data in its collapsed
     // structured result. Retiring presentation must remove that DOM too;
     // this is not an external cancellation or a claim about work state.
@@ -2380,6 +2383,7 @@
     syncStarters();
     syncWorkspaceNavigation();syncLeadQueueControls();syncBriefingControls();
     syncReminderEntry();
+    conversationActivityPanel?.sync();
   }
   function end(){
     ready=false;ended=true;muted=false;retireStarters();clearReadTargets();localReview=false;remindersEnabled=false;memoryEnabled=false;stopChecks();clearReview();clearReminders();clearSummary('Private session ended.');
@@ -2414,6 +2418,8 @@
     },
     clearReminderEntry,
     setMemory(callback){memoryRequest=callback;renderMemoryControls();},
+    setConversationActivity(send,binding){conversationActivityPanel=window.VanceConversationActivity?.create({document,send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce})||null;conversationActivityPanel?.sync();},
+    clearConversationActivity(){conversationActivityPanel?.clear();},
     setMemoryMutation(callback){memoryWrite=callback;renderMemoryControls();},
     setConnectionRequest(callback){connectionRequest=callback;renderConnectionControls();},
     setReadTargets(request,binding){readTargetRequest=request;readTargetBinding=binding;renderConnectionControls();},
@@ -2464,6 +2470,7 @@
           latestTurnGeneration=value.generation;
         }
         retireStarters();
+        conversationActivityPanel?.clear();
         clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();
         clearMemory();
         clearConnectionReview();
@@ -2477,6 +2484,7 @@
       else if(value.type==='studio-reminder-result'){reminderResult(value);}
       else if(value.type==='studio-reminder-time-check'){reminderEntryPanel?.receive(value);}
       else if(value.type==='studio-memory-list'){readMemory(value);}
+      else if(value.type==='studio-conversation-activity'){conversationActivityPanel?.receive(value);}
       else if(value.type==='studio-memory-result'){memoryResult(value);}
       else if(value.type==='studio-read-connection-review'){readConnectionReview(value);}
       else if(value.type==='studio-read-connection-result'){connectionResult(value);}

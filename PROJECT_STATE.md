@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Recent conversation activity metadata
+
+- Explicit current-owner normal Privacy/Company & memory inspection: channel,
+  UTC time and exact settled local presentation/transport outcome only; bounded
+  partial seven-day view, no transcript, provider content, work or IDs. Exact
+  positive Bandwidth/Telegram/iMessage/RCS provenance, current Studio only;
+  offline session isolation and no historical phone/unknown route claim.
+  Seven source fixtures including actual signed/HTTP carrier-shaped callbacks,
+  V8 ten cases, actual Chromium final visual four stages3.940s covering
+  Telegram accepted unknown vs exact owner reply evidence and current Studio,
+  no auto-request/raw content, private stale response, offline rejoin, peer.
+  Zero inspection model/provider/broker calls/$0; desktop/mobile actual
+  panel inspected, strict Chrome11→0. Earlier stale fixture wait predicate
+  corrected without runtime change. Related 11 extracted V8 groups passed
+  after binding existing reminder visibility assertion to both clear/sync
+  pairs and correcting V8 evaluator import extraction. [Record](docs/studio-conversation-activity.md),
+  `.vance/studio-conversation-activity-browser-20261128-visual/report.json`.
+
 ## Actual stock voice cue-pacing comparison
 
 - Seven matched pinned Pocket George/Alba synthetic pairs (14 alternatives),
@@ -23,6 +41,10 @@
   Verified exact wheel import and87 targeted archived fixture tests35.717s
   (reminder, owner, voice, references and archive audit). No source-tree
   runtime imports and no spend. `.vance/archive-reminder-science-20261128/report.json`.
+  The exact archive's general onboarding also passed26 stage views at six
+  sizes, all12 mobile arrivals show art/Continue, zero horizontal overflow,
+  keyboard/safe-area controls; actual strict Chrome11→0. No changed art or
+  listening claim. `.vance/studio-onboarding-reminder-archive-20261128/report.json`.
 
 ## Exact local reminder entry and review
 

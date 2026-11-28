@@ -43,6 +43,7 @@ FILES = {
     "/company-game-panel.js": (UI / "company_game_panel.js", "text/javascript; charset=utf-8"),
     "/lead-followup-panel.js": (UI / "lead-followup-panel.js", "text/javascript; charset=utf-8"),
     "/reminder-entry-panel.js": (UI / "reminder-entry-panel.js", "text/javascript; charset=utf-8"),
+    "/conversation-activity-panel.js": (UI / "conversation-activity-panel.js", "text/javascript; charset=utf-8"),
     "/studio.css": (UI / "studio.css", "text/css"),
     "/assets/assistant-workspace.jpg": (UI / "assets/assistant-workspace.jpg", "image/jpeg"),
     "/assets/sound-study.jpg": (UI / "assets/sound-study.jpg", "image/jpeg"),
@@ -184,6 +185,9 @@ def run(chrome: Path, output: Path):
                 click("setup-next")
                 assert js(
                     "document.body.dataset.stage==='room'&&!document.getElementById('studio-room').hidden"
+                )
+                assert js(
+                    "typeof window.VanceConversationActivity?.create==='function'&&document.getElementById('studio-conversation-activity').hidden&&document.getElementById('studio-conversation-activity-body').hidden"
                 )
                 assert js(
                     "document.getElementById('patience').value==='800'&&calls.some(x=>x[0]==='pace'&&x[1]==='800')"

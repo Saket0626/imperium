@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+[Recent conversation activity](studio-conversation-activity.md) verifies
+metadata-only channel continuity and truthful delivery/presentation status
+through existing fixture transport and authenticated local Studio. Four
+actual Chrome stages, privacy and offline rejoin, zero inspection work/model/
+provider activity. No transcript or complete history, live carrier delivery,
+physical hearing or connected account claim.
+
 [Current stock-voice pacing listener](pocket-cue-listening.md) creates seven
 actual Pocket matched pairs, four reply playback-rate changes and three
 unchanged controls; same PCM, fixed gap and exact browser qualification.

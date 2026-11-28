@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Recent conversation activity is explicit metadata-only, normal authenticated
+  current owner/scope/epoch/generation, idle and unmuted. No raw messages,
+  IDs, work or provider data, persistence, model or external lookup. Bounded
+  seven-day scan and exact positive route/source evidence; confirm provider
+  delivery only on all exact durable parts, not handset-read or physical
+  hearing. Earlier Studio joins, historical phone and unproved routes are
+  omitted; offline only current session. Retire on context, turn, hidden,
+  Stop, review, mute/end, stale nonce or disconnect. No claim complete history.
+
 - New reminder form is exact normal owner-local Studio only. Preview is
   read-only under bound scope/generation, current saved IANA timezone and
   session clock; refuse DST gaps, require explicit first/second fold, exact
