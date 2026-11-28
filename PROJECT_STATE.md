@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Exact integrated Outlook Calendar, Copy and Company work boundary package
+
+- Archive exact remote `02457e868afc377cce77aaec579a744adfd29ee9`, build
+  offline wheel 2,132,396 bytes, SHA256
+  `3cf4a9b40daedb1e743be35fbc601db0cbc1f34b61033d7950f271e9316c1fda`.
+  All 259 runtime files byte-identical, direct wheel import proven; 89 exact
+  packaged tests in81.787s including Calendar provider/grant/setup, DPAPI
+  launcher, exact planner/registry/chooser, capability truth, Company work/
+  memory boundary, Copy and original 156-claim corpus. Ten archived
+  production UI V8 suites plus 15 mic, 28 Copy and 3 Repeat checks passed.
+  No real provider, heard microphone, native inference or spend.
+
 ## Independent Outlook Calendar basic metadata and exact offset window
 
 - Fifteenth implemented family, separate `User.Read` + `Calendars.ReadBasic`
