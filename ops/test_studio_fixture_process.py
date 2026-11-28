@@ -8,6 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 import unittest
+from unittest.mock import Mock, patch
 
 from studio_fixture_process import owned_process
 
@@ -56,3 +57,73 @@ time.sleep(120)
         with TemporaryDirectory(prefix="vance-fixture-invalid-") as folder:
             with self.assertRaises(OSError):
                 owned_process([str(Path(folder) / "not-a-real.exe")])
+
+    def test_graceful_wait_reports_natural_exit_without_forced_job_termination(self):
+        owned = owned_process([sys._base_executable, "-c", "import time; time.sleep(.25)"])
+        report = owned.close(graceful_wait=True)
+        self.assertTrue(report["verified_closed"])
+        self.assertEqual(report["after"]["active"], 0)
+        self.assertEqual(report["root_wait"], 0)
+        self.assertEqual(report["root_exit_code"], 0)
+        self.assertFalse(report["forced_job_termination"])
+
+
+class BrowserCleanupBoundaryTests(unittest.TestCase):
+    def test_preserve_body_error_and_record_cleanup_failure(self):
+        from test_voice_studio_workflow import _owned_browser_profile
+
+        with TemporaryDirectory() as folder:
+            output = Path(folder)
+            fixture = Mock(pid=1234)
+            fixture.close_report = {
+                "root_pid": 1234,
+                "verified_closed": False,
+                "after": {"active": 0},
+                "root_wait": 258,
+            }
+            fixture.close.side_effect = TimeoutError("cleanup failed")
+            with (
+                patch("test_voice_studio_workflow.owned_process", return_value=fixture),
+                patch("test_voice_studio_workflow._request_browser_close", return_value="sent"),
+                self.assertRaisesRegex(ValueError, "original body error") as error,
+            ):
+                with _owned_browser_profile("fixture-chrome.exe", output, "vance-close-fixture-"):
+                    raise ValueError("original body error")
+            self.assertIn("cleanup also failed", error.exception.__notes__[0])
+            marker = json.loads(next(output.glob("browser-ownership-*.json")).read_text())
+            self.assertEqual(marker["body_state"], "failed")
+            self.assertEqual(marker["state"], "cleanup-unverified")
+            self.assertEqual(marker["root_wait"], 258)
+            fixture.close.assert_called_once_with(graceful_wait=True)
+
+    def test_successful_body_unverified_cleanup_fails_fixture(self):
+        from test_voice_studio_workflow import _owned_browser_profile
+
+        with TemporaryDirectory() as folder:
+            output = Path(folder)
+            fixture = Mock(pid=1234)
+            fixture.close_report = {"root_pid": 1234, "verified_closed": False}
+            fixture.close.side_effect = TimeoutError("cleanup failed")
+            with (
+                patch("test_voice_studio_workflow.owned_process", return_value=fixture),
+                patch(
+                    "test_voice_studio_workflow._request_browser_close", return_value="endpoint-unavailable"
+                ),
+                self.assertRaisesRegex(TimeoutError, "cleanup failed"),
+            ):
+                with _owned_browser_profile("fixture-chrome.exe", output, "vance-close-fixture-"):
+                    pass
+            marker = json.loads(next(output.glob("browser-ownership-*.json")).read_text())
+            self.assertEqual(marker["body_state"], "completed")
+            self.assertEqual(marker["state"], "cleanup-unverified")
+            fixture.close.assert_called_once_with(graceful_wait=False)
+
+    def test_graceful_close_refuses_unrelated_endpoint(self):
+        from test_voice_studio_workflow import _request_browser_close
+
+        with TemporaryDirectory() as folder, patch("test_voice_studio_workflow.connect") as connect:
+            profile = Path(folder)
+            self.assertEqual(_request_browser_close(profile), "endpoint-unavailable")
+            (profile / "DevToolsActivePort").write_text("1234\nws://external.invalid/devtools/browser/no\n")
+            self.assertEqual(_request_browser_close(profile), "invalid-endpoint")
+            connect.assert_not_called()

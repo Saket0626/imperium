@@ -22,6 +22,7 @@ from unittest.mock import patch
 from urllib.request import urlopen
 
 from websockets.sync.client import connect
+from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
 from test_voice_studio_ui import until
@@ -31,6 +32,40 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "prototype" / "tests"))
 import test_pilot_local_review as review_fixture  # noqa: E402
 from imperium.pilot.local_voice import BrowserVoiceLab  # noqa: E402
+
+
+def _request_browser_close(profile):
+    """Gracefully close only the exact private fixture's browser CDP target."""
+    try:
+        with (Path(profile) / "DevToolsActivePort").open("rb") as stream:
+            raw = stream.read(1025)
+        if len(raw) > 1024:
+            return "invalid-endpoint"
+        lines = raw.decode("ascii").splitlines()
+        if (
+            len(lines) != 2
+            or not lines[0].isdigit()
+            or not 1 <= int(lines[0]) <= 65535
+            or not re.fullmatch(r"/devtools/browser/[a-fA-F0-9-]{36}", lines[1])
+        ):
+            return "invalid-endpoint"
+        address = f"ws://127.0.0.1:{int(lines[0])}{lines[1]}"
+    except (OSError, ValueError, UnicodeError):
+        return "endpoint-unavailable"
+    sent = False
+    try:
+        with connect(address, proxy=None, open_timeout=2, close_timeout=2, max_size=65536) as client:
+            client.send('{"id":1,"method":"Browser.close"}')
+            sent = True
+            try:
+                result = json.loads(client.recv(timeout=2))
+                if type(result) is dict and result.get("id") == 1 and "result" in result:
+                    return "acknowledged"
+            except (TimeoutError, ConnectionClosed, ValueError):
+                pass
+            return "sent"
+    except Exception:
+        return "sent" if sent else "request-unavailable"
 
 
 @contextmanager
@@ -46,6 +81,7 @@ def _owned_browser_profile(chrome, output, profile_prefix):
             "root_pid": None,
             "verified_closed": False,
             "state": "starting",
+            "body_state": "not-started",
         }
 
         def record():
@@ -64,24 +100,48 @@ def _owned_browser_profile(chrome, output, profile_prefix):
             "about:blank",
         ]
         process = None
+        body_error = None
         try:
             process = owned_process(command)
-            report.update(root_pid=process.pid, state="running")
+            report.update(root_pid=process.pid, state="running", body_state="running")
             record()
             yield profile
+            report["body_state"] = "completed"
+        except BaseException as error:
+            body_error = error
+            if process is not None:
+                report["body_state"] = "failed"
+            raise
         finally:
+            cleanup_error = None
             if process is None:
                 report["state"] = "startup-failed"
             else:
                 try:
-                    report.update(process.close())
+                    report["browser_close"] = _request_browser_close(profile)
+                except BaseException as error:
+                    report["browser_close"] = "interrupted"
+                    cleanup_error = error
+                try:
+                    report.update(
+                        process.close(graceful_wait=report["browser_close"] in {"sent", "acknowledged"})
+                    )
                     report["state"] = "closed"
-                except BaseException:
+                except BaseException as error:
                     report.update(getattr(process, "close_report", {}))
                     report["state"] = "cleanup-unverified"
-                    record()
-                    raise
-            record()
+                    cleanup_error = cleanup_error or error
+            try:
+                record()
+            except BaseException as error:
+                cleanup_error = cleanup_error or error
+            if cleanup_error is not None:
+                if body_error is not None:
+                    body_error.add_note(
+                        f"Owned browser cleanup also failed ({type(cleanup_error).__name__}); marker: {marker.name}"
+                    )
+                else:
+                    raise cleanup_error
 
 
 @contextmanager

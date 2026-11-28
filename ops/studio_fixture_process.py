@@ -112,6 +112,7 @@ class _WindowsOwned:
             ("ResumeThread", [wintypes.HANDLE], wintypes.DWORD),
             ("TerminateProcess", [wintypes.HANDLE, wintypes.UINT], wintypes.BOOL),
             ("TerminateJobObject", [wintypes.HANDLE, wintypes.UINT], wintypes.BOOL),
+            ("GetExitCodeProcess", [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL),
             ("WaitForSingleObject", [wintypes.HANDLE, wintypes.DWORD], wintypes.DWORD),
             ("CloseHandle", [wintypes.HANDLE], wintypes.BOOL),
         ):
@@ -179,33 +180,45 @@ class _WindowsOwned:
         )
         return {"total": int(info.total_processes), "active": int(info.active_processes)}
 
-    def close(self):
+    def _await_closed(self, report, seconds):
+        deadline = time.monotonic() + seconds
+        while True:
+            report["after"] = self.counts()
+            wait = int(self.kernel.WaitForSingleObject(self.root, 100))
+            report["root_wait"] = wait
+            if wait == 0xFFFFFFFF:
+                report["root_wait_error"] = ctypes.get_last_error()
+                raise ctypes.WinError(report["root_wait_error"])
+            exit_code = wintypes.DWORD()
+            self._require(self.kernel.GetExitCodeProcess(self.root, ctypes.byref(exit_code)))
+            report["root_exit_code"] = int(exit_code.value)
+            if report["after"]["active"] == 0 and wait == 0:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
+
+    def close(self, *, graceful_wait=False):
         report = self.close_report = {
             "mechanism": "windows-child-job",
             "root_pid": self.pid,
             "verified_closed": False,
+            "forced_job_termination": False,
         }
         try:
             report["before"] = self.counts()
-            if report["before"]["active"]:
+            # Chrome may have kernel I/O and nested sandbox processes in
+            # flight. Give an explicit Browser.close request time to let
+            # Chromium finish naturally, rather than forcing every process
+            # down mid-write. A bounded job termination remains the fallback.
+            if graceful_wait and self._await_closed(report, 12):
+                report["verified_closed"] = True
+                return report
+            if self.counts()["active"]:
+                report["forced_job_termination"] = True
                 self._require(self.kernel.TerminateJobObject(self.job, 0))
-            # Job accounting can reach zero while the root process handle
-            # is still awaiting kernel termination cleanup. Under host load,
-            # a fixed 3s wait produced an unverified cleanup. Check both
-            # conditions under the same bounded deadline and retain evidence.
-            deadline = time.monotonic() + 25
-            while True:
-                report["after"] = self.counts()
-                wait = int(self.kernel.WaitForSingleObject(self.root, 100))
-                report["root_wait"] = wait
-                if wait == 0xFFFFFFFF:
-                    report["root_wait_error"] = ctypes.get_last_error()
-                    raise ctypes.WinError(report["root_wait_error"])
-                if report["after"]["active"] == 0 and wait == 0:
-                    break
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("owned browser job did not close")
-                time.sleep(0.05)
+            if not self._await_closed(report, 25):
+                raise TimeoutError("owned browser job did not close")
             report["verified_closed"] = True
             return report
         finally:
@@ -228,9 +241,23 @@ class _PosixOwned:
         )
         self.pid = self.process.pid
 
-    def close(self):
-        report = {"mechanism": "posix-process-group", "root_pid": self.pid, "verified_closed": False}
+    def close(self, *, graceful_wait=False):
+        report = self.close_report = {
+            "mechanism": "posix-process-group",
+            "root_pid": self.pid,
+            "verified_closed": False,
+        }
         try:
+            if graceful_wait:
+                deadline = time.monotonic() + 12
+                while time.monotonic() < deadline:
+                    self.process.poll()
+                    try:
+                        os.killpg(self.pid, 0)
+                    except ProcessLookupError:
+                        report["verified_closed"] = True
+                        return report
+                    time.sleep(0.05)
             for signum, timeout in ((signal.SIGTERM, 3), (signal.SIGKILL, 5)):
                 try:
                     os.killpg(self.pid, signum)

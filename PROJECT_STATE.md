@@ -39,6 +39,10 @@
   safety/quality gates; six synthetic driver tests. No native candidate run
   yet due host contention; Q8/Q4 quantization is a confound; no claimed
   speed, quality or promotion. [Small-model research plan](docs/local-small-model-study.md).
+- Combined exact `2fe1e56b1dc315e35921f52ac72c6ebd82c21716` offline wheel
+  matched 225 runtime paths byte-for-byte; 13 selected packaged Audio
+  Decisions and small-model-driver tests passed (0.014s). The latter are
+  synthetic driver tests; this is not a native candidate run.
 
 ## Local reminder snooze, visible conversation and fixture cleanup
 
@@ -76,6 +80,14 @@
   retry closure initially unverified, later absence confirmed; successful
   real Chrome start/closure with final helper still open. Source-only QA
   improvement, no production authority change. [Activity and QA](docs/studio-activity-layout.md).
+  Nov 27/28 further actual evidence: first browser reached and rendered the
+  exact 10-minute snooze; body completed but owned root close timed out.
+  Separate later graceful-CDP close attempt failed first review readiness;
+  Browser.close acknowledged, 11 total/zero active after forced fallback,
+  root exit 0 but wait 258. Both exact profile/PID postchecks confirmed absent,
+  with original markers intact. New bounded graceful request, strict joint
+  closure and primary body-error preservation passed six focused native
+  synthetic/boundary tests. Still no whole snooze/rejoin or complete layout pass.
   Combined isolated wheel from committed `a31dd3084046e7fc0ede261065d482edd853a61a`
   built offline, 224 runtime files byte-identical, all 47 selected wheel
   imports/tests passed (111.848s), archived V8 Studio controls and voice-wire
