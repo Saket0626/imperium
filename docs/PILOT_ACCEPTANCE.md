@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+The [multiline Studio composer](studio-multiline-composer.md) has actual
+authenticated desktop and mobile browser evidence for editable draft,
+native keyboard, safe rejected submission, exact history and text display.
+The matched [Company reflection experiment](company-reflection-research.md)
+failed specific reflective conversation quality and was not promoted; this
+remains a real product quality gap, not a passed companionship gate.
+
 [Dropbox](dropbox-portable-read.md) has exact independent read admission,
 owner-local metadata-only PKCE picker and actual local
 Chromium fixture of file/folder chooser, separate reviewed folder read,

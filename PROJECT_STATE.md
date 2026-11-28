@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Exact integrated Dropbox and multiline package
+
+- Archive exact remote `7eb7cdf93f0f123ef253376d0399b482dcd2164a`, offline
+  wheel 2,081,224 bytes, SHA256
+  `548943e099022d1a57afc3629ef1801dd78dfa8988580112f11904625640e3dd`.
+  All 249 runtime files byte-identical, verified import directly from wheel.
+  74 exact package tests in 63.899s including Dropbox provider/grant/setup/
+  workflow, DPAPI launcher, direct exact-read planner, chooser, capability
+  truth and original 156-claim corpus. Eight archived production V8 suites
+  passed (Discord, Dropbox, first turn, Contacts, Tasks, multiline, Outlook,
+  chooser). Existing first-turn actual Chromium regression passed;
+  no real carrier/provider transactions, model quality or human listening
+  established by these tests. $0.
+
 ## Multiline conversation and draft entry
 
 - Actual authenticated desktop and 390×844 mobile Chromium now support exact
