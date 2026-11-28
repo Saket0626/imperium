@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+[Outlook Mail](outlook-mail-portable-read.md) adds independently admitted
+exact folder metadata and bounded basic message headers. Actual authenticated
+Chromium verifies masked saved-target copy, exact edited review, seven fixture
+Graph GETs, no body/attachments/recipient authority, partial coverage and
+privacy/revocation with a surviving Tasks grant. Separate signed owner-local
+setup passed fixture tests; live Microsoft consent/access remains unverified.
+
 The [saved-target chooser](studio-admitted-targets.md) has actual authenticated
 Chromium evidence: exact Tasks/Contacts/Sheets admitted selectors, masked UI,
 no work before explicit Send, one reviewed Tasks page with five fixture GETs,

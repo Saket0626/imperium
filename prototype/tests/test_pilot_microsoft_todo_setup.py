@@ -54,9 +54,12 @@ class OAuthFixture:
         claims_change=None,
         signing_key=KEY,
         key_change=None,
+        client=None,
+        access_token=graph.TOKEN,
     ):
         self.case = case
-        self.client = setup.PublicClient(CLIENT, tenant)
+        self.client = client or setup.PublicClient(CLIENT, tenant)
+        self.access_token = access_token
         self.mode = mode
         self.token_change = token_change or {}
         self.claims_change = claims_change or {}
@@ -102,16 +105,18 @@ class OAuthFixture:
                         "code",
                     }
                     assert all(len(items) == 1 for items in args.values())
-                    assert args["client_id"] == [CLIENT] and args["grant_type"] == ["authorization_code"]
+                    assert args["client_id"] == [outer.client.client_id] and args["grant_type"] == [
+                        "authorization_code"
+                    ]
                     assert args["redirect_uri"] == outer.auth["redirect_uri"] and args["code"] == [CODE]
-                    assert args["scope"] == [setup.SCOPE_TEXT]
+                    assert args["scope"] == [outer.client.scope_text]
                     assert (
                         setup._b64(sha256(args["code_verifier"][0].encode()).digest())
                         == outer.auth["code_challenge"][0]
                     )
                     now = int(outer.case.now)
                     claims = {
-                        "aud": CLIENT,
+                        "aud": outer.client.client_id,
                         "iss": outer.client.issuer,
                         "tid": outer.client.tenant_id,
                         "oid": graph.SUBJECT,
@@ -121,14 +126,14 @@ class OAuthFixture:
                         "iat": now - 5,
                         "nbf": now - 5,
                         "exp": now + 3600,
-                        "at_hash": setup._b64(sha256(graph.TOKEN.encode()).digest()[:16]),
+                        "at_hash": setup._b64(sha256(outer.access_token.encode()).digest()[:16]),
                     } | outer.claims_change
                     signed = jwt.encode(claims, outer.signing_key, algorithm="RS256", headers={"kid": KID})
                     payload = {
                         "token_type": "Bearer",
-                        "scope": "User.Read Tasks.Read openid profile",
+                        "scope": " ".join((*outer.client.read_scopes, "openid", "profile")),
                         "expires_in": 3600,
-                        "access_token": graph.TOKEN,
+                        "access_token": outer.access_token,
                         "id_token": signed,
                     } | outer.token_change
                     self.send_json(payload)
@@ -145,7 +150,7 @@ class OAuthFixture:
                         assert self.headers.get("Authorization") is None and not args
                         self.send_json(key_document(outer.client, **outer.key_change))
                         return
-                    assert self.headers.get("Authorization") == "Bearer " + graph.TOKEN
+                    assert self.headers.get("Authorization") == "Bearer " + outer.access_token
                     assert outer.pending
                     want_path, value, params, status, headers, hook = outer.pending.pop(0)
                     assert path == want_path and (params is None or args == params)
@@ -183,7 +188,7 @@ class OAuthFixture:
             == self.client.authority + "/oauth2/v2.0/authorize"
         )
         self.auth = parse_qs(parsed.query)
-        assert self.auth["scope"] == [setup.SCOPE_TEXT]
+        assert self.auth["scope"] == [self.client.scope_text]
         assert self.auth["code_challenge_method"] == ["S256"] and self.auth["response_type"] == ["code"]
         assert self.auth["response_mode"] == ["query"] and "offline_access" not in self.auth["scope"][0]
         assert "client_secret" not in self.auth
@@ -192,7 +197,7 @@ class OAuthFixture:
         assert (
             redirect.scheme == "http"
             and redirect.hostname == "localhost"
-            and redirect.path == setup.CALLBACK_PATH
+            and redirect.path == self.client.callback_path
         )
 
         def callback():

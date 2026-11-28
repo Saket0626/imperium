@@ -6,7 +6,7 @@ local owner setup host while its normal worker exclusion lock is held. Never
 supply an access token or ID token through a chat or command-line argument.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import wraps
 from hashlib import sha256
 import base64
@@ -23,9 +23,12 @@ import webbrowser
 
 import jwt
 import requests
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 
 from .contracts import ProviderError
+from .external_read_connection import ExternalReadGrantStore
 from . import microsoft_todo_provider as todo
+from . import outlook_mail_provider as outlook
 from .microsoft_todo_connection import MicrosoftTodoConnectionStore
 
 LOGIN = "https://login.microsoftonline.com"
@@ -47,8 +50,10 @@ _OPAQUE = re.compile(r"[\x21-\x7e]{1,8192}\Z")
 _KID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 
 
-def _fault(code):
-    return ProviderError("microsoft-todo-setup-" + code)
+def _fault(code, profile="todo"):
+    return ProviderError(
+        ("outlook-mail" if profile == "outlook-mail" else "microsoft-todo") + "-setup-" + code
+    )
 
 
 def _b64(value):
@@ -72,8 +77,25 @@ def _digest(value):
 class PublicClient:
     client_id: str
     tenant_id: str
+    profile: str = "todo"
+
+    @property
+    def callback_path(self):
+        return "/vance-outlook-mail" if self.profile == "outlook-mail" else CALLBACK_PATH
+
+    @property
+    def read_scopes(self):
+        return tuple(sorted(outlook.SCOPES)) if self.profile == "outlook-mail" else READ_SCOPES
+
+    @property
+    def scope_text(self):
+        return " ".join(
+            ("openid", "profile", *("https://graph.microsoft.com/" + scope for scope in self.read_scopes))
+        )
 
     def __post_init__(self):
+        if self.profile not in ("todo", "outlook-mail"):
+            raise _fault("client-configuration")
         try:
             object.__setattr__(self, "client_id", todo.principal_id(self.client_id))
             object.__setattr__(self, "tenant_id", todo.principal_id(self.tenant_id))
@@ -96,6 +118,33 @@ class _Code:
     nonce: str
     redirect_uri: str
     started: float
+    profile: str = "todo"
+    client_id: str | None = None
+    tenant_id: str | None = None
+    _lock: threading.Lock = field(default_factory=threading.Lock, compare=False)
+
+    def consume(self, client):
+        with self._lock:
+            parsed = urlsplit(self.redirect_uri)
+            if (
+                (self.profile, self.client_id, self.tenant_id)
+                != (client.profile, client.client_id, client.tenant_id)
+                or not self.code
+                or not self.verifier
+                or parsed.scheme != "http"
+                or parsed.hostname != "localhost"
+                or parsed.path != client.callback_path
+                or not parsed.port
+                or parsed.username
+                or parsed.password
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise _fault("code-binding-invalid", client.profile)
+            result = self.code, self.verifier
+            object.__setattr__(self, "code", "")
+            object.__setattr__(self, "verifier", "")
+            return result
 
 
 @dataclass(frozen=True, repr=False)
@@ -158,7 +207,7 @@ def _capture_code(client, *, launch, check, clock, monotonic):
                 ):
                     raise ValueError()
                 parsed = urlsplit(self.path)
-                if parsed.scheme or parsed.netloc or parsed.fragment or parsed.path != CALLBACK_PATH:
+                if parsed.scheme or parsed.netloc or parsed.fragment or parsed.path != client.callback_path:
                     raise ValueError()
                 params = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True, max_num_fields=6)
                 if any(len(values) != 1 for values in params.values()):
@@ -186,7 +235,7 @@ def _capture_code(client, *, launch, check, clock, monotonic):
                 return
             self._page(
                 200,
-                "Sign-in response received. Return to the VANCE setup terminal to review the selected account and lists.",
+                "Sign-in response received. Return to the VANCE setup terminal to review the selected account and resources.",
             )
 
         def do_POST(self):
@@ -195,7 +244,7 @@ def _capture_code(client, *, launch, check, clock, monotonic):
     with _LoopbackServer(("127.0.0.1", 0), Callback) as listener:
         listener.timeout = 0.2
         host = f"localhost:{listener.server_port}"
-        redirect = "http://" + host + CALLBACK_PATH
+        redirect = "http://" + host + client.callback_path
         url = (
             client.authority
             + "/oauth2/v2.0/authorize?"
@@ -205,7 +254,7 @@ def _capture_code(client, *, launch, check, clock, monotonic):
                     "response_type": "code",
                     "redirect_uri": redirect,
                     "response_mode": "query",
-                    "scope": SCOPE_TEXT,
+                    "scope": client.scope_text,
                     "state": state,
                     "nonce": nonce,
                     "code_challenge": challenge,
@@ -218,20 +267,29 @@ def _capture_code(client, *, launch, check, clock, monotonic):
         try:
             launched = launch(url)
         except Exception:
-            raise _fault("browser-unavailable") from None
+            raise _fault("browser-unavailable", client.profile) from None
         if launched is not True:
-            raise _fault("browser-unavailable")
+            raise _fault("browser-unavailable", client.profile)
         while not received:
             check()
             if _clock_value(monotonic) >= deadline or attempts > 12:
-                raise _fault("sign-in-timeout")
+                raise _fault("sign-in-timeout", client.profile)
             listener.handle_request()
         check()
         if _clock_value(monotonic) >= deadline:
-            raise _fault("sign-in-timeout")
+            raise _fault("sign-in-timeout", client.profile)
         if received[0] is None:
-            raise _fault("sign-in-denied")
-        return _Code(received[0], verifier, nonce, redirect, started)
+            raise _fault("sign-in-denied", client.profile)
+        return _Code(
+            received[0],
+            verifier,
+            nonce,
+            redirect,
+            started,
+            client.profile,
+            client.client_id,
+            client.tenant_id,
+        )
 
 
 def _verified_identity(value, keyset, client, code, access_token, now):
@@ -268,7 +326,7 @@ def _verified_identity(value, keyset, client, code, access_token, now):
         ):
             raise ValueError()
         public_key = jwt.algorithms.RSAAlgorithm.from_jwk(key)
-        if not 2048 <= public_key.key_size <= 8192:
+        if not isinstance(public_key, RSAPublicKey) or not 2048 <= public_key.key_size <= 8192:
             raise ValueError()
         claims = jwt.decode(
             value,
@@ -310,11 +368,13 @@ def _verified_identity(value, keyset, client, code, access_token, now):
             raise ValueError()
         return todo.principal_id(claims["oid"]), float(claims["exp"])
     except (jwt.PyJWTError, ValueError, TypeError, KeyError, AttributeError, ProviderError, OverflowError):
-        raise _fault("identity-token-invalid") from None
+        raise _fault("identity-token-invalid", client.profile) from None
 
 
 def _validated_token(value, client, code, keyset, now, exchange_started):
     try:
+        if code.profile != client.profile:
+            raise ValueError()
         token, token_type, scope, expiry = (
             value[name] for name in ("access_token", "token_type", "scope", "expires_in")
         )
@@ -336,14 +396,14 @@ def _validated_token(value, client, code, keyset, now, exchange_started):
         scopes = [
             item.removeprefix("https://graph.microsoft.com/")
             if item.startswith("https://graph.microsoft.com/")
-            and item.removeprefix("https://graph.microsoft.com/") in READ_SCOPES
+            and item.removeprefix("https://graph.microsoft.com/") in client.read_scopes
             else item
             for item in scope.split()
         ]
         if (
             len(scopes) != len(set(scopes))
-            or set(scopes) - {"openid", "profile", *READ_SCOPES}
-            or set(scopes).intersection(READ_SCOPES) != set(READ_SCOPES)
+            or set(scopes) - {"openid", "profile", *client.read_scopes}
+            or set(scopes).intersection(client.read_scopes) != set(client.read_scopes)
         ):
             raise ValueError()
         # Lifetime starts at exchange initiation, not receipt processing.
@@ -351,7 +411,7 @@ def _validated_token(value, client, code, keyset, now, exchange_started):
         if expires <= now + 1:
             raise ValueError()
     except (ValueError, TypeError, KeyError, AttributeError):
-        raise _fault("token-response-invalid") from None
+        raise _fault("token-response-invalid", client.profile) from None
     subject, id_expiry = _verified_identity(value.get("id_token"), keyset, client, code, token, now)
     return _Credential(subject, client.tenant_id, token, expires, id_expiry)
 
@@ -365,7 +425,7 @@ def _serialized(method):
     return invoke
 
 
-class MicrosoftTodoSetup:
+class _MicrosoftReadSetup:
     """One local explicit setup attempt. Cancel/expiry/failed review cannot replay.
 
     The host is responsible for an authenticated owner session and worker lock.
@@ -373,6 +433,13 @@ class MicrosoftTodoSetup:
     owner, current global task epoch, namespace admission epoch and protected
     connection revision. Only explicit digest confirmation publishes a grant.
     """
+
+    _PROFILE = "todo"
+    _NAMESPACE = todo.NAMESPACE
+    _MANAGER: type[ExternalReadGrantStore] = MicrosoftTodoConnectionStore
+
+    def _fault(self, code):
+        return _fault(code, self._PROFILE)
 
     def __init__(
         self,
@@ -386,8 +453,10 @@ class MicrosoftTodoSetup:
         monotonic=time.monotonic,
         launch_browser=webbrowser.open,
     ):
-        if type(client) is not PublicClient or not isinstance(manager, MicrosoftTodoConnectionStore):
-            raise _fault("client-configuration")
+        if type(client) is not PublicClient or (
+            client.profile != self._PROFILE or not isinstance(manager, self._MANAGER)
+        ):
+            raise self._fault("client-configuration")
         self._store, self._manager, self._account, self._client = store, manager, account_id, client
         self._clock, self._monotonic, self._launch = clock, monotonic, launch_browser
         self._session = requests.Session() if session is None else session
@@ -409,7 +478,7 @@ class MicrosoftTodoSetup:
     def _snapshot(self):
         try:
             account = self._store.account(self._account)
-            epoch = self._store.read_admission_epoch(todo.NAMESPACE, self._account)
+            epoch = self._store.read_admission_epoch(self._NAMESPACE, self._account)
             revision = self._manager.revision(self._account)
             if (
                 not account["enabled"]
@@ -422,19 +491,19 @@ class MicrosoftTodoSetup:
                 raise ValueError()
             return account["epoch"], epoch, revision
         except Exception:
-            raise _fault("owner-unavailable") from None
+            raise self._fault("owner-unavailable") from None
 
     def _check(self):
         if self._state in {"closed", "published"}:
-            raise _fault("closed")
+            raise self._fault("closed")
         if _clock_value(self._monotonic) >= self._deadline:
-            raise _fault("expired")
+            raise self._fault("expired")
         if self._snapshot() != (self._owner_epoch, self._admission, self._revision):
-            raise _fault("owner-or-grant-changed")
+            raise self._fault("owner-or-grant-changed")
         if self._credential is not None and _clock_value(self._clock) + 1 >= min(
             self._credential.expires_at, self._credential.identity_expires_at
         ):
-            raise _fault("expired")
+            raise self._fault("expired")
 
     @_serialized
     def close(self):
@@ -460,7 +529,7 @@ class MicrosoftTodoSetup:
                 self._session.cookies.clear()
             remaining = self._deadline - _clock_value(self._monotonic)
             if remaining <= 0:
-                raise _fault("expired")
+                raise self._fault("expired")
             response = self._session.request(
                 method,
                 url,
@@ -472,22 +541,22 @@ class MicrosoftTodoSetup:
                 stream=True,
             )
             if response.status_code != 200:
-                raise _fault("provider-refused")
+                raise self._fault("provider-refused")
             if response.headers.get("Content-Type", "").split(";", 1)[
                 0
             ].strip().lower() != "application/json" or response.headers.get("Content-Encoding") not in (
                 None,
                 "identity",
             ):
-                raise _fault("response-invalid")
+                raise self._fault("response-invalid")
             chunks, size = [], 0
             for chunk in response.iter_content(16384):
                 self._check()
                 if type(chunk) is not bytes:
-                    raise _fault("response-invalid")
+                    raise self._fault("response-invalid")
                 size += len(chunk)
                 if size > max_bytes:
-                    raise _fault("response-limit")
+                    raise self._fault("response-limit")
                 chunks.append(chunk)
             value = json.loads(
                 b"".join(chunks).decode("utf-8"),
@@ -495,24 +564,24 @@ class MicrosoftTodoSetup:
                 parse_constant=todo._reject_json_constant,
             )
             if type(value) is not dict:
-                raise _fault("response-invalid")
+                raise self._fault("response-invalid")
         except requests.RequestException:
-            raise _fault("network-unavailable") from None
+            raise self._fault("network-unavailable") from None
         except (ValueError, TypeError, AttributeError, UnicodeError, RecursionError, OverflowError):
-            raise _fault("response-invalid") from None
+            raise self._fault("response-invalid") from None
         finally:
             if response is not None:
                 try:
                     response.close()
                 except Exception:
-                    raise _fault("network-unavailable") from None
+                    raise self._fault("network-unavailable") from None
         self._check()
         return value
 
     @_serialized
     def start(self):
         if self._state != "new":
-            raise _fault("not-new")
+            raise self._fault("not-new")
         self._state = "sign-in"
         try:
             code = _capture_code(
@@ -522,6 +591,7 @@ class MicrosoftTodoSetup:
                 clock=self._clock,
                 monotonic=self._monotonic,
             )
+            authorization_code, verifier = code.consume(self._client)
             exchange_started = _clock_value(self._clock)
             tokens = self._json(
                 "POST",
@@ -529,10 +599,10 @@ class MicrosoftTodoSetup:
                 data={
                     "client_id": self._client.client_id,
                     "grant_type": "authorization_code",
-                    "code": code.code,
+                    "code": authorization_code,
                     "redirect_uri": code.redirect_uri,
-                    "code_verifier": code.verifier,
-                    "scope": SCOPE_TEXT,
+                    "code_verifier": verifier,
+                    "scope": self._client.scope_text,
                 },
             )
             keys = self._json("GET", JWKS, max_bytes=MAX_JWKS)
@@ -545,7 +615,7 @@ class MicrosoftTodoSetup:
             return {
                 "tenant_id": self._credential.tenant,
                 "subject": self._credential.subject,
-                "scopes": list(READ_SCOPES),
+                "scopes": list(self._client.read_scopes),
             }
         except BaseException:
             self.close()
@@ -559,7 +629,7 @@ class MicrosoftTodoSetup:
         assert self._credential is not None
         me = self._graph("/me", {"$select": "id"})
         if todo.principal_id(me.get("id")) != self._credential.subject:
-            raise _fault("principal-mismatch")
+            raise self._fault("principal-mismatch")
         if self._credential.tenant != todo.PERSONAL_TENANT:
             org = self._graph("/organization", {"$select": "id"})
             rows = org.get("value")
@@ -570,7 +640,11 @@ class MicrosoftTodoSetup:
                 or "@odata.nextLink" in org
                 or todo.principal_id(rows[0].get("id")) != self._credential.tenant
             ):
-                raise _fault("tenant-mismatch")
+                raise self._fault("tenant-mismatch")
+
+
+class MicrosoftTodoSetup(_MicrosoftReadSetup):
+    """Explicit independent To Do read setup."""
 
     @_serialized
     def discover_owned_lists(self):
@@ -782,6 +856,16 @@ def interactive_setup(
         state = Path(config["state_directory"]).resolve()
     except (OSError, ValueError, KeyError, TypeError):
         raise _fault("configuration-unavailable") from None
+    own = config.get("microsoft_todo", {})
+    peer = config.get("outlook_mail", {})
+    if (
+        client.profile != "todo"
+        or own.get("client_id") is not None
+        and str(own["client_id"]).lower() != client.client_id
+        or peer.get("client_id") is not None
+        and str(peer["client_id"]).lower() == client.client_id
+    ):
+        raise _fault("client-configuration")
     database = state / "pilot.sqlite3"
     _existing_owner(database, account)
     guard = RuntimeLock(state / "runtime/worker.lock")

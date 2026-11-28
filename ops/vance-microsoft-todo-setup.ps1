@@ -40,13 +40,15 @@ try {
     $vanceConfig = Get-Content -LiteralPath $vancePath -Raw | ConvertFrom-Json -AsHashtable
     if ($vanceConfig.version -ne 1 -or $vanceConfig['microsoft_todo'] -isnot [Collections.IDictionary]) { throw 'Microsoft To Do profile required' }
     $vanceProfile = $vanceConfig['microsoft_todo']
+    if ($vanceProfile['client_id'] -and $vanceProfile['client_id'] -ne $ClientId) { throw 'Configured client application must match' }
+    if ($vanceConfig['outlook_mail'] -is [Collections.IDictionary] -and $vanceConfig['outlook_mail']['client_id'] -eq $ClientId) { throw 'Provider client applications must be independent' }
     $vanceOperations = @($vanceProfile['operations'])
     if ($vanceProfile['enabled'] -isnot [bool] -or -not $vanceProfile['enabled'] -or $vanceOperations.Count -lt 1 -or $vanceOperations.Count -gt 2 -or
         @($vanceOperations | Where-Object { $_ -cnotin @('microsoft.todo.lists.list','microsoft.todo.tasks.list') }).Count -or
         @($vanceOperations | Select-Object -Unique).Count -ne $vanceOperations.Count) { throw 'Narrow read profile required' }
     $vanceKeyRef = $vanceProfile['encryption_key_env']
     if ($vanceKeyRef -cnotmatch '^VANCE_MICROSOFT_TODO_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid dedicated key reference' }
-    foreach ($vanceOther in @('google','canvas','google_workspace','github','notion')) {
+    foreach ($vanceOther in @('google','canvas','google_workspace','github','notion','slack','google_sheets','google_contacts','google_tasks','outlook_mail')) {
         if ($vanceConfig[$vanceOther] -is [Collections.IDictionary] -and $vanceConfig[$vanceOther]['encryption_key_env'] -ceq $vanceKeyRef) { throw 'Provider key reference must be independent' }
     }
     $vanceState = [IO.Path]::GetFullPath([string]$vanceConfig['state_directory'],[IO.Path]::GetDirectoryName($vancePath))
@@ -80,7 +82,7 @@ try {
     $vanceFailure = 'existing-protected-microsoft-todo-key-unavailable'
     $vanceKey = Get-VanceProviderSecret $vanceKeyRef $vanceRoot
     if ($vanceKey -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Invalid Fernet key' }
-    foreach ($vanceOther in @('google','canvas','google_workspace','github','notion')) {
+    foreach ($vanceOther in @('google','canvas','google_workspace','github','notion','slack','google_sheets','google_contacts','google_tasks','outlook_mail')) {
         if ($vanceConfig[$vanceOther] -is [Collections.IDictionary]) {
             $vanceOtherRef = $vanceConfig[$vanceOther]['encryption_key_env']
             if ($vanceOtherRef -and [Environment]::GetEnvironmentVariable([string]$vanceOtherRef,'Process') -ceq $vanceKey) { throw 'Provider key must be independent' }

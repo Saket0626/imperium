@@ -20,6 +20,7 @@ REFS = {
     "google_sheets": "VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_contacts": "VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_tasks": "VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "outlook_mail": "VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google": "VANCE_GOOGLE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "canvas": "VANCE_CANVAS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_workspace": "VANCE_WORKSPACE_STUDIO_FIXTURE_ENCRYPTION_KEY",
@@ -41,6 +42,8 @@ EXTRAS = {
     "VANCE_GOOGLE_CONTACTS_CLIENT_SECRET": "synthetic-contacts-client-secret",
     "VANCE_GOOGLE_TASKS_ACCESS_TOKEN": "synthetic-tasks-access-token",
     "VANCE_GOOGLE_TASKS_CLIENT_SECRET": "synthetic-tasks-client-secret",
+    "VANCE_OUTLOOK_MAIL_ACCESS_TOKEN": "synthetic-outlook-token",
+    "VANCE_OUTLOOK_MAIL_CLIENT_SECRET": "synthetic-outlook-client-secret",
     "VANCE_NOTION_ACCESS_TOKEN": "synthetic-notion-access-token",
     "VANCE_TWILIO_AUTH_TOKEN": "synthetic-carrier-token",
     "VANCE_LOCAL_MODEL_KEY": "synthetic-model-key",
@@ -67,7 +70,7 @@ OS_ENV = (
 )
 PROTECT = r"""
 $ErrorActionPreference='Stop'
-foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
+foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
   $value=[Environment]::GetEnvironmentVariable($name,'Process')
   if(-not $value){continue}
   $raw=[Text.Encoding]::UTF8.GetBytes($value)
@@ -180,16 +183,30 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def recorded(self):
         return json.loads(self.result.read_text(encoding="utf-8"))
 
-    def test_existing_dpapi_six_and_other_provider_process_keys_preserved_no_oauth(self):
+    def test_existing_dpapi_seven_and_other_provider_process_keys_preserved_no_oauth(self):
         self.write_config(*REFS)
         self.save_keys(
-            "notion", "microsoft_todo", "slack", "google_sheets", "google_contacts", "google_tasks"
+            "notion",
+            "microsoft_todo",
+            "slack",
+            "google_sheets",
+            "google_contacts",
+            "google_tasks",
+            "outlook_mail",
         )
         others = {
             REFS[name]: KEYS[REFS[name]]
             for name in REFS
             if name
-            not in {"notion", "microsoft_todo", "slack", "google_sheets", "google_contacts", "google_tasks"}
+            not in {
+                "notion",
+                "microsoft_todo",
+                "slack",
+                "google_sheets",
+                "google_contacts",
+                "google_tasks",
+                "outlook_mail",
+            }
         }
         result = self.launch("-WarmModel", "-Device", "vulkan", "-OpenBrowser", process_keys=others)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -273,6 +290,21 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         result = self.launch(process_keys=KEYS)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.recorded()["key_names"], [REFS["google_tasks"]])
+
+    def test_outlook_only_existing_protected_key_and_exact_inheritance(self):
+        self.write_config("outlook_mail")
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("existing-protected-outlook-mail-key-unavailable", result.stderr)
+        self.assertFalse(self.result.exists())
+        self.save_keys("outlook_mail")
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["outlook_mail"]])
+        (self.secrets / (REFS["outlook_mail"].lower() + ".dpapi")).write_bytes(b"fixture-not-dpapi")
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["outlook_mail"]])
 
     def test_offline_does_not_even_import_reader_or_forward_any_provider_secret(self):
         self.write_config(*REFS)

@@ -218,7 +218,38 @@ TASKS = ReadProvider(
     ("google-tasks:%", "google-tasks-read:%"),
     "google_tasks_plan",
 )
-READ_PROVIDERS = (CANVAS, WORKSPACE, GITHUB, NOTION, MICROSOFT_TODO, SLACK, SHEETS, CONTACTS, TASKS)
+OUTLOOK_MAIL = ReadProvider(
+    "outlook-mail-read",
+    "outlook-mail",
+    "outlook_mail",
+    "outlook_mail",
+    "outlook_mail_provider",
+    "OutlookMailConnector",
+    "outlook_mail_connection",
+    "OutlookMailConnectionStore",
+    frozenset({"outlook.folder.get", "outlook.messages.list"}),
+    (("outlook", "Outlook Mail"),),
+    "Connected Outlook Mail account",
+    ("outlook mail account",),
+    "outlook",
+    "microsoft_subject",
+    ("outlook", "outlook-mail", "outlook-mail-read"),
+    ("outlook:%", "outlook-mail:%", "outlook-mail-read:%"),
+    "outlook_mail_plan",
+    ("subject", "tenant_id"),
+)
+READ_PROVIDERS = (
+    CANVAS,
+    WORKSPACE,
+    GITHUB,
+    NOTION,
+    MICROSOFT_TODO,
+    SLACK,
+    SHEETS,
+    CONTACTS,
+    TASKS,
+    OUTLOOK_MAIL,
+)
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}
 BY_OPERATION = {name: spec for spec in READ_PROVIDERS for name in spec.operations}

@@ -105,6 +105,8 @@ class CapabilityTruthTests(unittest.TestCase):
                 "Read Google Contacts resource people/cFixture42",
                 "Read Google Tasks tasks from list ID fixture-tasklist limit 2",
                 "Read 2 tasks from Google Tasks list ID fixture-tasklist",
+                'Read Outlook Mail metadata for folder ID "fixture-folder=="',
+                'Read 2 Outlook Mail messages from folder ID "fixture-folder=="',
             ),
         }
         for expected, texts in cases.items():
@@ -150,6 +152,8 @@ class CapabilityTruthTests(unittest.TestCase):
             "What is GitHub?",
             "What is Google Contacts?",
             "Explain how to read Google Contacts resource people/cFixture42",
+            "What is Outlook Mail?",
+            "Explain how to read Outlook Mail folder metadata.",
             "When am I free to leave?",
             "Am I free to use the software?",
             "Can you tell me if I'm free to use this data tomorrow?",

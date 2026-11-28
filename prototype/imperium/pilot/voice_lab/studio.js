@@ -204,7 +204,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -388,6 +388,47 @@
         section.append(node('p','note',`${d.task_count??'Unknown'} visible tasks · ${d.completed_count??'Unknown'} completed. ${d.complete===false?'Partial: the provider reported another page; it was not retrieved.':'Provider reported no additional page for this filtered read.'}`));
         section.append(node('p','note','Only this selected list’s visible unassigned tasks; hidden, deleted and assigned tasks are excluded. Notes are literal text. Not an atomic snapshot, reminder or task modification.'));
       }else section.append(node('p','note','Metadata only; task contents were not retrieved.'));
+    }else if(result.provider==='outlook-mail'&&['outlook.folder.get','outlook.messages.list'].includes(operation)){
+      const page=operation==='outlook.messages.list',opaque=value=>typeof value==='string'&&/^[A-Za-z0-9_+/-]{1,510}={0,2}$/.test(value)&&/[A-Za-z0-9]/.test(value);
+      const count=value=>Number.isSafeInteger(value)&&value>=0&&value<=2147483647;
+      const string=(value,max,empty=true)=>typeof value==='string'&&[...value].length<=max&&(empty||!!value.trim());
+      const folderValid=(value,id)=>value&&Object.keys(value).sort().join(',')==='child_folder_count,display_name,folder_id,is_hidden,parent_folder_id,total_item_count,unread_item_count'&&value.folder_id===id&&opaque(value.parent_folder_id)&&value.parent_folder_id!==id&&value.is_hidden===false&&string(value.display_name,256,false)&&count(value.total_item_count)&&count(value.unread_item_count)&&count(value.child_folder_count)&&value.unread_item_count<=value.total_item_count;
+      const counts=value=>[value.total_item_count,value.unread_item_count,value.child_folder_count];
+      const summary=value=>`${value.total_item_count} total item${value.total_item_count===1?'':'s'} · ${value.unread_item_count} unread · ${value.child_folder_count} child folder${value.child_folder_count===1?'':'s'}`;
+      const flags=['bodies_retrieved','attachments_retrieved','recipient_lists_retrieved','sender_identity_verified','recipient_authorized','auto_import'];
+      if(!opaque(d.folder_id)||!folderValid(d.folder,d.folder_id)||d.message_metadata_retrieved!==page||flags.some(key=>d[key]!==false))return null;
+      section.append(node('p','eyebrow','OUTLOOK MAIL · SAVED READ'),node('h3','',d.folder.display_name));
+      section.append(node('p','task-meta',`${page?'Before read: ':''}${summary(d.folder)}`));
+      if(page){
+        const after=d.folder_after,coverage=d.coverage,changed=after&&JSON.stringify(counts(d.folder))!==JSON.stringify(counts(after));
+        if(!folderValid(after,d.folder_id)||after.parent_folder_id!==d.folder.parent_folder_id||after.display_name!==d.folder.display_name||typeof d.folder_counts_changed!=='boolean'||d.folder_counts_changed!==changed||!Number.isSafeInteger(d.max_results)||d.max_results<1||d.max_results>10||!Array.isArray(d.messages)||d.messages.length>d.max_results||d.message_count!==d.messages.length||!count(d.unread_count)||typeof d.complete!=='boolean'||d.partial_reason!==(d.complete?null:'additional-page-reported')||coverage?.scope!=='basic-message-metadata-in-exact-selected-folder'||coverage.pages!==1||coverage.order!=='receivedDateTime desc'||coverage.continuation_reported!==!d.complete||coverage.atomic_snapshot!==false||coverage.message_id_type!=='immutable-preference-requested'||coverage.includes_bodies!==false||coverage.includes_attachments!==false||coverage.includes_recipient_lists!==false)return null;
+        const list=node('ul','source-files'),seen=new Set();let unread=0;
+        for(const message of d.messages){
+          if(!message||Object.keys(message).sort().join(',')!=='from,is_draft,is_read,message_id,parent_folder_id,received_at,subject'||!opaque(message.message_id)||seen.has(message.message_id)||message.parent_folder_id!==d.folder_id||typeof message.is_read!=='boolean'||typeof message.is_draft!=='boolean'||!string(message.received_at,64,false))return null;
+          seen.add(message.message_id);if(!message.is_read)unread++;
+          const subject=message.subject,from=message.from;
+          if(subject!==null&&(!subject||Object.keys(subject).sort().join(',')!=='characters,text,truncated'||!string(subject.text,512)||!Number.isSafeInteger(subject.characters)||subject.characters<0||subject.characters>4096||typeof subject.truncated!=='boolean'||subject.truncated!==(subject.characters>512)||[...subject.text].length!==Math.min(subject.characters,512)))return null;
+          if(from!==null&&(!from||Object.keys(from).sort().join(',')!=='address,display_name'||(from.display_name!==null&&!string(from.display_name,256))||(from.address!==null&&!string(from.address,512))))return null;
+          const row=node('li');row.append(node('strong','',subject===null?'(Subject not returned)':subject.text||'(Empty subject)'),node('p','task-meta',`Received ${message.received_at} · ${message.is_read?'Read':'Unread'}${message.is_draft?' · Draft':''}`));
+          if(subject?.truncated===true)row.append(node('p','note','Subject shortened to the read limit.'));
+          if(from===null)row.append(node('p','note','Sender header not returned.'));
+          else{
+            if(from.display_name!==null)row.append(node('p','task-meta','From name'),node('div','source-body',from.display_name||'(Empty name)'));
+            if(from.address!==null){const value=node('div','source-body',from.address||'(Empty address)');value.tabIndex=0;row.append(node('p','task-meta','From address'),value);}
+            if(from.display_name===null&&from.address===null)row.append(node('p','note','No sender header values were returned.'));
+          }
+          list.append(row);
+        }
+        if(unread!==d.unread_count)return null;
+        section.append(node('p','task-meta',`After read: ${summary(after)}${changed?' · Counts changed during read':''}`));
+        if(list.children.length)section.append(list);else section.append(node('p','note','No message metadata was returned in this page.'));
+        section.append(node('p','note',`${d.message_count} message${d.message_count===1?'':'s'} · ${d.unread_count} unread. ${d.complete?'Provider reported no additional page for this exact bounded read.':'Partial: the provider reported another page; it was not retrieved.'}`));
+        section.append(node('p','note','First bounded page only; not an atomic snapshot or full mailbox inventory. Folder counts can include non-message items.'));
+      }else{
+        if(Object.hasOwn(d,'messages')||Object.hasOwn(d,'message_count')||Object.hasOwn(d,'coverage'))return null;
+        section.append(node('p','note','Folder counts can include non-message items. Metadata only; message metadata was not retrieved.'));
+      }
+      section.append(node('p','note','No message bodies, attachments or recipient lists were retrieved. A displayed sender header is not verified sender identity or recipient authorization. No recipient was selected, authorized or imported.'));
     }else if(result.provider==='google-workspace'&&operation==='docs.read'&&typeof d.body_text==='string'){
       section.append(node('p','eyebrow','GOOGLE DOCS · SAVED READ'),node('h3','',typeof d.title==='string'&&d.title?d.title:'Untitled document'));
       body('First-tab main-body text',{present:true,text:d.body_text,truncated:d.text_truncated});
@@ -816,6 +857,17 @@
       command:'.\\ops\\vance-google-tasks-setup.ps1 -Config <local-config> -Account <owner-id> -ExpectedEmail <google-email> -PickTaskLists',
       note:'For known exact IDs, replace -PickTaskLists with -TaskListId <list-id>. This is a separate read-only connection, not local reminders. Read docs/google-tasks-owner-setup.md.',
     },
+    'outlook-mail':{
+      title:'Connect Outlook Mail',
+      intro:'Sign in and choose exact visible folders in the separate private owner-local setup. The picker does not read messages.',
+      steps:[
+        'Register a separate Microsoft Entra desktop/public client for Outlook Mail, with the exact localhost callback http://localhost/vance-outlook-mail. Use delegated User.Read and Mail.ReadBasic only, with the fixed sign-in identity scopes; no Mail.Read, Mail.Send or refresh access.',
+        'Record the separate public client GUID in the private owner configuration. Keep the independent protected Outlook encryption key. Use consumer for a personal Microsoft account or the exact organization tenant GUID for work/school.',
+        'Close Studio, run the local terminal template after replacing its placeholders, review read-only consent and the exact signed account, tenant and chosen folders. Setup selects folder metadata only, not messages, bodies, attachments or recipients.',
+      ],
+      command:'.\\ops\\vance-outlook-mail-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <public-guid> -TenantId consumer -DiscoverFolders',
+      note:'Use -ExactFolderIds <opaque-folder-id> instead of -DiscoverFolders for exact IDs, never folder aliases. Use -TenantId <organization-tenant-guid> for work/school. For genuinely new empty Outlook state only, add -InitializeEncryptionKey; use -ReplaceExisting only for an intentional reviewed replacement. Read docs/outlook-mail-owner-setup.md.',
+    },
   };
   const directoryState=value=>Object.hasOwn(directoryStateLabels,value)?value:'unavailable';
   function legacyDirectory(studio){
@@ -835,6 +887,7 @@
     add('google-sheets-read','work','Google Sheets','Exact spreadsheet metadata and entered-value range','GS',studio.google_sheets,[['sheets','Google Sheets']]);
     add('google-contacts-read','work','Google Contacts','Exact admitted contact record · no recipient binding','GC',studio.google_contacts,[['people','Google Contacts']]);
     add('google-tasks-read','work','Google Tasks','Exact task list metadata and visible task page','GT',studio.google_tasks,[['tasks','Google Tasks']]);
+    add('outlook-mail-read','work','Outlook Mail','Exact folder counts and basic message metadata','OM',studio.outlook_mail,[['outlook','Outlook Mail']]);
     add('canvas','school','Canvas LMS','Courses and assignments','C',studio.canvas,[['canvas','Canvas']]);
     add('github-read','developer','GitHub','Repository, issue and pull request metadata','GH',studio.github,[['github','GitHub']]);
     return {visibility:'normal',entries,groups:defaultDirectoryGroups};
@@ -855,7 +908,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
     }
     return {visibility:'normal',entries,groups};
@@ -984,7 +1037,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
@@ -1030,6 +1083,7 @@
   // This chooser only exposes exact local read admissions. Closed command
   // syntax, masked labels and exact scope/generation/nonce are presentation
   // checks; the server still independently binds/reviews any later Send.
+  const outlookFolderAliases=new Set(['archive','clutter','conflicts','conversationhistory','deleteditems','drafts','inbox','junkemail','localfailures','msgfolderroot','outbox','recoverableitemsdeletions','scheduled','searchfolders','sentitems','serverfailures','syncissues']);
   const readTargetSpecs=Object.freeze({
     'google-tasks-read':{title:'Google Tasks',kind:'List',commands:[
       {label:'Prepare list metadata',pattern:/^Read Google Tasks metadata for list ID ([A-Za-z0-9_-]{1,254}={0,2})$/},
@@ -1040,6 +1094,10 @@
     ]},
     'google-sheets-read':{title:'Google Sheets',kind:'Spreadsheet',commands:[
       {label:'Prepare sheet metadata',pattern:/^Read Google Sheets metadata for spreadsheet ID ([A-Za-z0-9_-]{1,256})$/},
+    ]},
+    'outlook-mail-read':{title:'Outlook Mail',kind:'Folder',validId:value=>/[A-Za-z0-9]/.test(value)&&!outlookFolderAliases.has(value.toLowerCase()),commands:[
+      {label:'Prepare folder metadata',pattern:/^Read Outlook Mail metadata for folder ID "([A-Za-z0-9_+/-]{1,510}={0,2})"$/},
+      {label:'Prepare 5-message page',pattern:/^Read 5 Outlook Mail messages from folder ID "([A-Za-z0-9_+/-]{1,510}={0,2})"$/},
     ]},
   });
   function targetRowAllowed(entry){return connectionControlsEnabled&&entry?.authorization==='connected'&&Object.hasOwn(readTargetSpecs,entry.namespace);}
@@ -1067,7 +1125,7 @@
       for(const item of raw.commands){
         if(!item||Object.keys(item).sort().join(',')!=='label,text'||typeof item.text!=='string'||typeof item.label!=='string'||seenOperations.has(item.label))return null;
         const operation=spec.commands.find(command=>command.label===item.label),match=operation?.pattern.exec(item.text);
-        if(!match||match[0]!==item.text||identifier!==null&&identifier!==match[1])return null;
+        if(!match||match[0]!==item.text||spec.validId&&!spec.validId(match[1])||identifier!==null&&identifier!==match[1])return null;
         identifier=match[1];seenOperations.add(item.label);commands.push({label:item.label,text:item.text});
       }
       if(!identifier||seenIds.has(identifier)||labelMatch[2]!== (identifier.length>6?identifier.slice(-6):'•••'))return null;

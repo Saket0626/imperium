@@ -162,6 +162,9 @@ class Pilot:
         google_tasks_manager=None,
         google_tasks_connector=None,
         google_tasks_capabilities=None,
+        outlook_mail_manager=None,
+        outlook_mail_connector=None,
+        outlook_mail_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -194,6 +197,8 @@ class Pilot:
         self.google_contacts_capabilities = dict(google_contacts_capabilities or {})
         self.google_tasks_manager, self.google_tasks_connector = google_tasks_manager, google_tasks_connector
         self.google_tasks_capabilities = dict(google_tasks_capabilities or {})
+        self.outlook_mail_manager, self.outlook_mail_connector = outlook_mail_manager, outlook_mail_connector
+        self.outlook_mail_capabilities = dict(outlook_mail_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -423,6 +428,7 @@ class Pilot:
             sheets_enabled=bool(self.google_sheets_capabilities),
             contacts_enabled=bool(self.google_contacts_capabilities),
             tasks_enabled=bool(self.google_tasks_capabilities),
+            outlook_mail_enabled=bool(self.outlook_mail_capabilities),
         ).select(route_text, scope)
         apps = {app for spec in enabled for app, _ in spec.apps}
         labels = {label for spec in enabled for _, label in spec.apps}

@@ -8,11 +8,11 @@ ordinary typed literal request and independent action review remain mandatory.
 import sqlite3
 
 from .contracts import ProviderError
-from .read_providers import CONTACTS, SHEETS, TASKS
+from .read_providers import CONTACTS, SHEETS, TASKS, OUTLOOK_MAIL
 from .studio_connections import _current
 
 
-SUPPORTED = frozenset((CONTACTS.namespace, SHEETS.namespace, TASKS.namespace))
+SUPPORTED = frozenset((CONTACTS.namespace, SHEETS.namespace, TASKS.namespace, OUTLOOK_MAIL.namespace))
 MAX_TARGETS = 20
 
 
@@ -80,6 +80,31 @@ def _choices(namespace, grant):
                     ),
                 )
                 for value in grant.spreadsheet_ids
+            ),
+        )
+    if namespace == OUTLOOK_MAIL.namespace:
+        from .outlook_mail_provider import FOLDER_GET, MESSAGES_LIST
+
+        return (
+            OUTLOOK_MAIL,
+            "Folder",
+            tuple(
+                (
+                    value,
+                    (
+                        (
+                            FOLDER_GET,
+                            "Prepare folder metadata",
+                            f'Read Outlook Mail metadata for folder ID "{value}"',
+                        ),
+                        (
+                            MESSAGES_LIST,
+                            "Prepare 5-message page",
+                            f'Read 5 Outlook Mail messages from folder ID "{value}"',
+                        ),
+                    ),
+                )
+                for value in grant.folder_ids
             ),
         )
     raise ValueError("unsupported-local-targets")

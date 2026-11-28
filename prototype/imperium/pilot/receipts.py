@@ -698,6 +698,10 @@ def render_receipt(
         from .google_tasks_provider import render_tasks_receipt
 
         return render_tasks_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability in {"outlook.folder.get", "outlook.messages.list"}:
+        from .outlook_mail_provider import render_outlook_receipt
+
+        return render_outlook_receipt(capability, args, evidence, profile=profile) or fallback
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)

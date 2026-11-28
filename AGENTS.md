@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Outlook Mail is a distinct closed delegated `User.Read` + `Mail.ReadBasic`
+  grant, exact folder and one bounded basic metadata page. Personal/work
+  identity/tenant brackets, visible non-search folder, explicit non-atomic
+  counts and partial coverage. Subject/From literal only, no bodies/preview,
+  attachments, recipient authority, import, write or continuation. Separate
+  Microsoft PKCE/OIDC profile, app client, DPAPI key and metadata-only setup
+  picker; no refresh. Saved-target chooser now includes Outlook exact folder.
+
 - Saved-target chooser is explicit normal authenticated owner projection of
   exact protected read selectors (initial Tasks/Contacts/Sheets). No discovery,
   provider I/O, credentials/source pin, aliases, imported data, model, action

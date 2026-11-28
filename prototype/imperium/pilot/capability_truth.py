@@ -116,7 +116,7 @@ _APP = (
     r"(?:github(?:\s+(?:repo(?:sitory)?|issue|pull request|pr))?|canvas\s+(?:course|courses|assignment|assignments|grades)|"
     r"google drive|drive\s+(?:file|files|metadata|for)|google docs(?:\s+document)?|google sheets(?:\s+(?:metadata|spreadsheet|range))?|google contacts?(?:\s+resource)?|google tasks(?:\s+(?:metadata|list|tasks))?|tasks from (?:my )?google tasks|notion\s+(?:page|pages)|"
     r"microsoft\s+to\s*do(?:\s+(?:task|tasks|list|lists))?|ms\s+to\s*do(?:\s+(?:task|tasks|list|lists))?|"
-    r"slack\s+(?:channel|message|messages))"
+    r"slack\s+(?:channel|message|messages)|outlook\s+mail(?:\s+(?:folder|metadata|message|messages))?)"
 )
 _APP_READ_DIRECT = re.compile(
     rf"^{_READ_VERB}\s+(?:me\s+)?(?:my\s+|the\s+)?(?:(?:last|latest|most recent)\s+)?"
@@ -141,6 +141,7 @@ def _direct_app_id(app):
         ("microsoft to", "microsoft"),
         ("ms to", "microsoft"),
         ("slack", "slack"),
+        ("outlook mail", "outlook"),
     ):
         if app.startswith(prefix):
             return app_id

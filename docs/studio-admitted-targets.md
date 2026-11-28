@@ -116,3 +116,13 @@ node ops/test_studio_read_targets_ui.mjs
 # Actual disposable Chromium fixture; use a new private output path:
 & .vance/activity-env/Scripts/python.exe ops/test_voice_studio_read_targets.py --output .vance/studio-read-targets-20261128-retry
 ```
+
+## Outlook Mail extension
+
+The same explicit chooser now covers independently admitted Outlook folder IDs
+(including exact opaque Graph punctuation) for folder metadata or a 5-message
+basic metadata page. Alias, malformed and unquoted target commands are rejected
+in the browser; host literal plan independently checks exact authorization.
+Actual Outlook Chromium copied the masked folder request, owner edited the
+limit to 2 and explicitly sent/reviewed it; seven fixture Graph GETs followed
+only approval. See [Outlook evidence](outlook-mail-portable-read.md).

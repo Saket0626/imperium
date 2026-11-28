@@ -507,6 +507,8 @@ def default_catalog(
     include_contacts=False,
     tasks_enabled=False,
     include_tasks=False,
+    outlook_mail_enabled=False,
+    include_outlook_mail=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -975,6 +977,77 @@ def default_catalog(
                     ),
                     aliases,
                     implementation="pilot" if tasks_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
+            ),
+        )
+    if outlook_mail_enabled is True or include_outlook_mail is True:
+        from .outlook_mail_provider import CAPABILITIES as OUTLOOK_CAPABILITIES, FOLDER_GET, MESSAGES_LIST
+
+        outlook_app = AppContract("outlook", "outlook-mail", "Outlook Mail", ("outlook mail",))
+        apps = (*apps, outlook_app)
+        common = (
+            "folder_id",
+            "account_id",
+            "microsoft_subject",
+            "microsoft_tenant_id",
+            "tenant_verification",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "source",
+            "untrusted_content",
+            "identity_before",
+            "identity_after",
+            "folder",
+            "folder_before_response",
+            "folder_fields",
+            "message_metadata_retrieved",
+            "bodies_retrieved",
+            "attachments_retrieved",
+            "recipient_lists_retrieved",
+            "sender_identity_verified",
+            "recipient_authorized",
+            "auto_import",
+        )
+        contracts = (
+            (FOLDER_GET, ("metadata for folder", "folder metadata", "folder counts"), common),
+            (
+                MESSAGES_LIST,
+                ("messages from", "message metadata", "mail messages"),
+                (
+                    *common,
+                    "messages",
+                    "message_count",
+                    "unread_count",
+                    "coverage",
+                    "complete",
+                    "partial_reason",
+                    "max_results",
+                    "page_response",
+                    "folder_after",
+                    "folder_after_response",
+                    "folder_counts_changed",
+                    "message_fields",
+                ),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    outlook_app,
+                    OUTLOOK_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact admitted Outlook folder, identity and bounded metadata coverage; no body, attachments, recipient authority, writes or imports.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if outlook_mail_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),

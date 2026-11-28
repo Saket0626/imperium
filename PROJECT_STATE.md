@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Independent Outlook Mail basic metadata and saved-folder chooser
+
+- Eleventh implemented connection family, not an eleventh live account.
+  Microsoft Graph delegated `User.Read` + `Mail.ReadBasic`, exact visible
+  non-search folder counts, bounded newest-message metadata, personal/work
+  identity/tenant bracket. No body/preview/attachment/recipient list, write,
+  contact binding or raw model input; counts drift non-atomic and partial.
+  Separate signed closed OIDC/PKCE profile, metadata-only picker or exact IDs,
+  protected DPAPI and setup CAS; no refresh/real consent. 29 setup/wrapper
+  tests including To Do regression, 12 provider/grant and 5 workflow tests,
+  26 catalog/peer/launcher tests; V8 Outlook/chooser/starter/Tasks gates.
+- Actual Chromium complete: guide and unknown folder zero provider/model,
+  masked saved exact folder copy only, explicit edited Send/review/approval,
+  seven fixture Graph GETs, truthful partial counts-only receipt and inert
+  Activity, no continuation retained, private/offline hide, exact revoke and
+  preserved Tasks peer. Strict acknowledged graceful close 38→0, root exit 0.
+  Six screenshots; no actual provider request/spend. Separate Microsoft app
+  registration, account access and owner consent remain missing.
+  [Read contract](docs/outlook-mail-portable-read.md) · [Setup](docs/outlook-mail-owner-setup.md).
+
 ## Rejected natural-clause Pocket splitting candidate
 
 - Isolated exact post-planner natural clause split, 9/9 V8 source gates

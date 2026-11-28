@@ -33,6 +33,7 @@ _CARDS = {
         "GC",
     ),
     "google-tasks-read": ("work", "Google Tasks", "Exact task list metadata and visible task page", "GT"),
+    "outlook-mail-read": ("work", "Outlook Mail", "Exact folder counts and basic message metadata", "OM"),
 }
 _SETUP_GUIDES = {
     "notion-read": "notion",
@@ -40,6 +41,7 @@ _SETUP_GUIDES = {
     "google-sheets-read": "google-sheets",
     "google-contacts-read": "google-contacts",
     "google-tasks-read": "google-tasks",
+    "outlook-mail-read": "outlook-mail",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 
