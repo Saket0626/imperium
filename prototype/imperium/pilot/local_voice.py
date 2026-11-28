@@ -1265,6 +1265,13 @@ class LocalVoiceSession:
                         0
                     ]
                 )
+                if "voice_id" in fields and "language" in fields:
+                    # The system voice picker supplies its installed locale
+                    # as metadata, not authority to overwrite an independently
+                    # chosen speaking language or regional preference.
+                    validate_communication({"voice": fields})
+                    saved_voice = validate_communication(preferences.get("communication", {}))["voice"]
+                    fields = {"voice_id": fields["voice_id"]} if saved_voice["language_explicit"] else fields | {"language_explicit": False}
                 prefs = update_preferences(
                     preferences,
                     {"communication": {"voice": fields}},

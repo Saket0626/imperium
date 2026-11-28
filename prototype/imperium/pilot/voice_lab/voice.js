@@ -8,6 +8,7 @@ let replyCopyProtocol=false,replyCopyCandidate=null,replyCopyPending=null;
 let stream=null, audio=null, node=null, transcribing=false, voicedMs=0, silenceMs=0, hadSpeech=false;
 let preroll=[], turnStart=0, endSpeech=0, lastVoice=0, samples=[], sample=null, voices=[];
 let preferredVoice=null,confirmedVoice=null;
+let localeSaved=null,localeFingerprint=null;
 let stockVoiceState=null,stockPreview=null,stockSelectionPending=false;
 let neuralKey=null,neuralPending=null,neuralPlayback=null,neuralStream=null,neuralStreaming=false;
 let studioLocalReview=false,studioReminderAvailable=false,studioMemoryAvailable=false,studioMemoryEditAvailable=false,studioReadConnectionControls=false,studioOwnerOffline=false,studioCompanyActive=null,studioActionId=null;
@@ -173,8 +174,8 @@ function workAudioChoice(target){
   if(!workSpeechSupported||!connected||companyMuted||priorityPending!==null||pending||replyIsPlaying()||
      transcribing||finishing||micStarting||performance.now()-watchTalkAt<450||
      !el('speak').checked||!el('speak-work').checked)return null;
-  const voice=voices.find(v=>v.voiceURI===el('voice').value),settings=target?.voice||{};
-  const pocket=workMediaSupported&&!!neuralKey&&el('neural').checked&&(!settings.language||/^en(?:-|$)/i.test(settings.language))&&!settings.accent;
+  const settings=target?.voice||{},plan=voiceLocalePlan(settings,voices,el('voice').value),voice=plan.voice;
+  const pocket=workMediaSupported&&!!neuralKey&&el('neural').checked&&plan.pocket;
   return pocket||voice?{voice,pocket}:null;
 }
 function prepareWorkSpeech(){
@@ -351,6 +352,7 @@ function companyPreference(value){
   homePreference(companyMuted?null:value);
   voiceReviewRequired=value?.active===true&&value.voice_review_required===true;
   if(oldScope!==companyScope||voiceReviewRequired)stopStockPreview();
+  if((oldScope!==companyScope||companyMuted)&&el('studio-locale-sample'))el('studio-locale-sample').value='';
   if(voiceReviewRequired)el('auto').checked=false;
   el('auto').disabled=closed||voiceReviewRequired;
   if(companyMuted)suspendSpeech();
@@ -409,6 +411,90 @@ function submitText(text,review=null){
   submittedRequest={id,auto:true,timing:{kind:'text',sentAt:endSpeech}};pending=true;
   send({type:'text',text,request:id,...(review===null?{}:{review})});
 }
+// Only actual installed local voice descriptors can satisfy preferences.
+// A regional preference is a locale match, never an inferred or simulated accent.
+function voiceLocaleTag(value,region=false){
+  if(typeof value!=='string'||value.length>24||!/^([A-Za-z]{2,3})(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?$/.test(value))return null;
+  const tag=value.toLowerCase(),parts=tag.split('-'),hasRegion=parts.length>1&&/^(?:[a-z]{2}|[0-9]{3})$/.test(parts.at(-1));
+  return region&&!hasRegion?null:{tag,language:parts[0],region:hasRegion};
+}
+function voiceLocalePlan(settings,installed,selected){
+  const explicit=settings?.language_explicit===true||(!Object.hasOwn(settings||{},'language_explicit')&&!!settings?.language);
+  const language=explicit?voiceLocaleTag(settings.language):null;
+  const region=settings?.accent?voiceLocaleTag(settings.accent,true):null;
+  if((explicit&&!language)||(settings?.accent&&!region)||(language&&region&&language.language!==region.language))return {voice:null,pocket:false,reason:'invalid-or-conflicting-locale'};
+  const matches=(Array.isArray(installed)?installed:[]).filter(v=>v&&v.localService===true&&typeof v.voiceURI==='string'&&!!voiceLocaleTag(v.lang));
+  const compatible=matches.filter(v=>{const tag=voiceLocaleTag(v.lang);return (!language||tag.language===language.language)&&(!region||tag.tag===region.tag);});
+  const voice=compatible.find(v=>v.voiceURI===selected)||compatible.find(v=>v.default===true)||compatible[0]||null;
+  return {voice,pocket:!region&&(!language||language.language==='en'),reason:voice?null:'no-compatible-installed-voice'};
+}
+function localeDraft(){
+  const language=el('studio-locale-language').value,region=el('studio-locale-region').value;
+  return {language:language==='default'?null:language,language_explicit:language!=='default',accent:region==='default'?null:region};
+}
+function localeAllowed(){return !!localeSaved&&connected&&!closed&&!companyMuted&&!browserMute&&browserMuteRequest===null&&!voiceReviewRequired&&priorityPending===null&&!pending&&!stream&&!micStarting&&!transcribing&&!finishing&&!awaitingTranscript&&transcriptReview===null&&!replyIsPlaying()&&!workAudioActive()&&crewContactCurrent()&&!el('send').disabled;}
+function localeControls(updateStatus=false){
+  const language=el('studio-locale-language'),region=el('studio-locale-region');
+  if(!language||!region)return;
+  const allowed=localeAllowed(),owned=stockPreview?.kind==='locale',plan=voiceLocalePlan(localeDraft(),voices,el('voice').value);
+  language.disabled=!allowed;region.disabled=!allowed;el('studio-locale-sample').disabled=!allowed;
+  el('studio-locale-apply').disabled=!allowed||plan.reason==='invalid-or-conflicting-locale';
+  el('studio-locale-reset').disabled=!allowed;
+  el('studio-locale-preview').disabled=!owned&&(!allowed||!plan.voice||speechSynthesis.speaking||!!stockPreview);
+  if(updateStatus&&!owned){
+    const line=el('studio-locale-status');
+    const saved=localeSaved?`Saved: ${localeSaved.language_explicit?localeSaved.language:'automatic language'} / ${localeSaved.accent||'automatic region'}. `:'';
+    if(plan.reason==='invalid-or-conflicting-locale')line.textContent=saved+'Language and regional voice must agree, or reset to automatic.';
+    else if(plan.voice)line.textContent=saved+`Matching installed local voice: ${plan.voice.name} (${plan.voice.lang}). Preview does not save or check your calendar.`;
+    else line.textContent=saved+(plan.pocket&&neuralKey?'Expressive English may be available, but there is no matching installed system preview.':'No matching installed local voice. Speech will be text-only if no compatible renderer is available.');
+  }
+}
+function populateLocaleMenus(force=false){
+  const language=el('studio-locale-language'),region=el('studio-locale-region');if(!language||!region)return;
+  const currentLang=force?(localeSaved?.language_explicit?(voiceLocaleTag(localeSaved.language)?.language||'unavailable'):'default'):(language.value||'default');
+  const currentRegion=force?(localeSaved?.accent?(voiceLocaleTag(localeSaved.accent,true)?.tag||'unavailable'):'default'):(region.value||'default');
+  const local=voices.map(v=>({voice:v,tag:voiceLocaleTag(v.lang)})).filter(x=>x.tag);
+  const languages=new Set(local.map(x=>x.tag.language));if(neuralKey)languages.add('en');
+  const regions=new Map(local.filter(x=>x.tag.region).map(x=>[x.tag.tag,x.voice.lang]));
+  function menu(target,entries,selected){
+    target.replaceChildren(new Option('Automatic','default'));
+    for(const [value,label] of entries)target.append(new Option(label,value));
+    if(selected!=='default'&&!entries.some(([value])=>value===selected))target.append(new Option(selected==='unavailable'?'Saved preference unavailable — reset':`${selected} · not installed`,selected));
+    target.value=selected;
+  }
+  menu(language,[...languages].sort().map(x=>[x,x==='en'?'English (en)':x]),currentLang);
+  menu(region,[...regions].sort(([a],[b])=>a.localeCompare(b)).map(([key,label])=>[key,key==='en-gb'?'English · United Kingdom (en-GB)':key==='en-us'?'English · United States (en-US)':label]),currentRegion);
+  localeControls(true);
+}
+function rememberLocale(value){
+  if(!value||!Object.hasOwn(value,'language')||!Object.hasOwn(value,'accent'))return;
+  const next={language:value.language,language_explicit:value.language_explicit===true||(!Object.hasOwn(value,'language_explicit')&&!!value.language),accent:value.accent};
+  const fingerprint=JSON.stringify(next);if(fingerprint===localeFingerprint)return;
+  localeSaved=next;localeFingerprint=fingerprint;populateLocaleMenus(true);
+}
+function applyLocale(reset=false){
+  if(!localeAllowed())return;
+  const value=reset?{language:null,language_explicit:false,accent:null}:localeDraft(),plan=voiceLocalePlan(value,voices,el('voice').value);
+  if(plan.reason==='invalid-or-conflicting-locale'){localeControls(true);return;}
+  stopStockPreview();
+  submitText(`voice locale ${value.language||'default'} ${value.accent||'default'}`);
+}
+function previewLocale(){
+  const line=el('studio-locale-status');
+  if(stockPreview?.kind==='locale'){stopStockPreview();return;}
+  if(!localeAllowed()||speechSynthesis.speaking||stockPreview){line.textContent='Finish current speech or microphone capture before previewing.';return;}
+  const plan=voiceLocalePlan(localeDraft(),voices,el('voice').value);if(!plan.voice){localeControls(true);return;}
+  let phrase=el('studio-locale-sample').value.trim();
+  if(!phrase&&voiceLocaleTag(plan.voice.lang)?.language==='en')phrase="You're free on Thursday at 12 and 2:30. Would you like for me to offer Joe both?";
+  if(!phrase||codepoints(phrase)>200){line.textContent='Enter a short preview phrase in the selected language.';return;}
+  const utterance=new SpeechSynthesisUtterance(phrase);utterance.voice=plan.voice;utterance.lang=plan.voice.lang;
+  const owned={kind:'locale',controller:new AbortController(),utterance,statusId:'studio-locale-status'};stockPreview=owned;
+  el('studio-locale-preview').textContent='Stop preview';line.textContent=`Starting a local ${plan.voice.lang} example. No calendar was checked; saved preferences are unchanged.`;
+  utterance.onstart=()=>{if(stockPreview===owned)line.textContent=`Playing local ${plan.voice.lang} preview. Saved preferences unchanged.`;};
+  utterance.onend=()=>{if(stockPreview===owned){stopStockPreview();line.textContent='Local voice preview finished. Saved preferences unchanged.';}};
+  utterance.onerror=()=>{if(stockPreview===owned){stopStockPreview();line.textContent='Local system preview unavailable. Saved preferences unchanged.';}};
+  try{speechSynthesis.speak(utterance);localeControls();}catch{stopStockPreview();line.textContent='Local system preview unavailable. Saved preferences unchanged.';}
+}
 function loadVoices(){
   if(closed)return;
   const chosen=preferredVoice||el('voice').value;
@@ -419,8 +505,9 @@ function loadVoices(){
   if(!confirmedVoice&&voices.length)confirmedVoice=el('voice').value;
   if(voices.length&&el('speak').disabled){el('speak').disabled=companyMuted;el('speak').checked=speechRequested&&!companyMuted;}
   if(!voices.length){if(!neuralKey){el('speak').checked=false;el('speak').disabled=true;}el('voice').append(new Option('No installed local voices',''));}
+  populateLocaleMenus();
 }
-function voicePreference(value){preferredVoice=value?.voice_id||null;if(preferredVoice&&voices.some(v=>v.voiceURI===preferredVoice))el('voice').value=preferredVoice;confirmedVoice=el('voice').value;updateSavedPatience(value);}
+function voicePreference(value){preferredVoice=value?.voice_id||null;if(preferredVoice&&voices.some(v=>v.voiceURI===preferredVoice))el('voice').value=preferredVoice;confirmedVoice=el('voice').value;updateSavedPatience(value);rememberLocale(value);}
 function stockVoiceSnapshot(value){
   const choices=Array.isArray(value?.voices)?value.voices.filter(item=>item&&typeof item.id==='string'&&/^pocket-[a-z]+$/.test(item.id)&&typeof item.label==='string'&&item.label.length<=32):[];
   stockVoiceState=choices.length?{voices:choices,active:value.active,saved:value.saved}:null;
@@ -443,11 +530,13 @@ function stockControls(){
   el('setup-stock-preview').disabled=!allowed;
   el('stock-voice-apply').disabled=!allowed;
   el('stock-voice-reset').disabled=!allowed||!stockVoiceState?.voices.some(item=>item.id==='pocket-george');
+  localeControls();
 }
 function stockCanUse(){return !!stockVoiceState&&connected&&!closed&&!companyMuted&&!browserMute&&!voiceReviewRequired&&priorityPending===null&&!stockSelectionPending&&!pending&&!stream&&!micStarting&&!replyIsPlaying()&&!workAudioActive()&&!speechSynthesis.speaking&&crewContactCurrent();}
 function stopStockPreview(){
   const owned=stockPreview;stockPreview=null;
-  if(owned){owned.controller.abort();if(owned.player){owned.player.pause();owned.player.removeAttribute('src');owned.player.load();}if(owned.url)URL.revokeObjectURL(owned.url);if(owned.statusId)el(owned.statusId).textContent='Preview stopped. Saved voice unchanged.';}
+  if(owned){owned.controller.abort();if(owned.utterance){owned.utterance.onend=null;owned.utterance.onerror=null;owned.utterance.onstart=null;speechSynthesis.cancel();}if(owned.player){owned.player.pause();owned.player.removeAttribute('src');owned.player.load();}if(owned.url)URL.revokeObjectURL(owned.url);if(owned.statusId)el(owned.statusId).textContent='Preview stopped. Saved voice unchanged.';}
+  if(el('studio-locale-preview'))el('studio-locale-preview').textContent='Preview system voice';
   el('stock-voice-preview').textContent='Preview';el('setup-stock-preview').textContent='Hear VANCE';stockControls();
 }
 window.vanceStopStockPreview=stopStockPreview;
@@ -617,8 +706,9 @@ function stopSpeaking(notify=true,keepCapture=false,{nextTurn=false}={}){
 function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=false,allowDisplay=true,aliasSpans=null,pronunciationConflict=false,replayed=false){
   retireReplyCopy();
   stopStockPreview();
+  rememberLocale(voiceSettings);
   const epoch=++playEpoch,turnSample=sample,clock=sample&&sampleClocks.get(sample);
-  const voice=voices.find(v=>v.voiceURI===el('voice').value);
+  const locale=voiceLocalePlan(voiceSettings,voices,el('voice').value),voice=locale.voice;
   const wantsNeural=!!neuralKey&&el('neural').checked;
   const aliasPlan=pronunciationProtocol?literalAliasPlan(text,aliasSpans):null;
   let invalidAliases=pronunciationProtocol&&(aliasPlan===null||(!applyPronunciations&&aliasPlan.length!==0));
@@ -632,8 +722,7 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
   }
   // An English, pinned expressive voice is independent of wording profile.
   // Specific accents/languages still use the established installed renderer.
-  const useNeural=wantsNeural&&(!voiceSettings.language||/^en(?:-|$)/i.test(voiceSettings.language))&&
-    !voiceSettings.accent&&(aliasPlan!==null||!applyPronunciations||!Object.keys(voiceSettings.pronunciations||{}).length);
+  const useNeural=wantsNeural&&locale.pocket&&(aliasPlan!==null||!applyPronunciations||!Object.keys(voiceSettings.pronunciations||{}).length);
   const canSpeak=!invalidAliases&&!companyMuted&&el('speak').checked&&(useNeural||!!voice);
   if(pronunciationConflict)el('studio-pronunciation-status').textContent='Conflicting pronunciation guides matched. VANCE will use the original spelling. Edit or reset the conflicting guides.';
   if(replyPresentation)send({type:'reply-presentation',generation,request,mode:canSpeak?'speech':'text'});
@@ -641,7 +730,8 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
   const line=entry(replyLabel,text);
   presentedReply={request,line,...(allowDisplay&&!replayed&&replyCopyProtocol?{copyText:text,copyLabel:replyLabel,copyEpoch:epoch,copyScope:companyScope}:{})};
   if(!canSpeak){
-    status(invalidAliases?'Speech unavailable. Reply shown as text; no speech playback recorded.':replayed?'Repeated reply shown as text.':'Reply shown as text; no speech playback recorded.');
+    status(invalidAliases?'Speech unavailable. Reply shown as text; no speech playback recorded.':replayed?'Repeated reply shown as text.':el('speak').checked&&!voice&&!useNeural&&locale.reason?'No compatible local voice. Reply shown as text; no speech playback recorded.':'Reply shown as text; no speech playback recorded.');
+    localeControls();
     if(replyPresentation&&replyDisplay&&allowDisplay){
       const turn=generation,binding=presentedReply,expected=`${replyLabel}: ${text}`;
       // A display receipt is only for the exact complete DOM text after a
@@ -660,7 +750,7 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
   }
   function next(){
     if(epoch!==playEpoch||!connected||!crewContactCurrent())return;
-    const chunk=bounded.shift();if(chunk===undefined){heard=codepoints(text);acknowledge(true);status('Ready.');prepareWorkSpeech();return;}
+    const chunk=bounded.shift();if(chunk===undefined){heard=codepoints(text);acknowledge(true);status('Ready.');prepareWorkSpeech();localeControls();return;}
     if(useNeural){playNeural(chunk);return;}
     playInstalled(chunk);
   }
@@ -973,6 +1063,7 @@ function clearPrivateMedia(notify=false){
   window.VanceStudio?.clearReadTargets?.();
   stopSpeaking(notify);shutdownMic();clearActivity();suspendSpeech();clearTranscriptReview();
   heard=0;reply='';presentedReply=null;el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
+  if(el('studio-locale-sample'))el('studio-locale-sample').value='';
 }
 function requestPriorityMute(review=null){
   if(!crewContactCurrent()||!connected||browserMuteRequest!==null||priorityPending!==null)return;
@@ -1117,6 +1208,7 @@ ws.onmessage=({data})=>{
       :'Vocal analysis is off. No audio is uploaded.';
     el('send').disabled=priorityPending!==null;
     el('stop').disabled=false;
+    localeControls(true);
     recognitionState({state:value.recognition?.state||(value.asr?'ready':'unavailable'),capture_protocol:value.capture_protocol});
     setTimeout(endPrivateSession,value.expires_in*1000);
     if(!crewContact&&value.crew_heartbeat_protocol===crewHeartbeatProtocol){
@@ -1260,6 +1352,7 @@ function retireSession(notify=false,message='Private session ended. Open a new p
   stockVoiceSnapshot(null);
   studioMessage({type:'connection-ended'});studioLocalReview=false;studioReminderAvailable=false;studioMemoryAvailable=false;studioMemoryEditAvailable=false;studioReadConnectionControls=false;studioOwnerOffline=false;transcriptShadowEnabled=false;studioActionId=null;token='';neuralKey=null;neuralStreaming=false;stopNeuralSpeech();window.VancePcmSpeech?.shutdown();reply='';presentedReply=null;heard=0;sample=null;samples=[];availability=null;clearActivity();clearTranscriptReview();metrics();companyPreference(null);
   el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
+  if(el('studio-locale-sample'))el('studio-locale-sample').value='';localeSaved=null;localeFingerprint=null;populateLocaleMenus(true);
   for(const id of ['send','mic','stop','text','voice','speak-work','export','priority','leave'])el(id).disabled=true;
   status(message);
 }
@@ -1316,6 +1409,11 @@ el('speak').onchange=()=>{speechRequested=el('speak').checked;if(!speechRequeste
 el('speak-work').onchange=()=>{if(!el('speak-work').checked)disableWorkSpeech();};
 el('neural').onchange=()=>{if(replyIsPlaying())stopSpeaking();if(workMedia)disableWorkSpeech();el('speak').disabled=closed||companyMuted||(!voices.length&&!(neuralKey&&el('neural').checked));prepareNeuralStream();};
 el('voice').onchange=()=>{const voice=voices.find(v=>v.voiceURI===el('voice').value);if(voice&&connected)send({type:'voice-select',voice_id:voice.voiceURI,language:voice.lang});};
+el('studio-locale-language').onchange=()=>localeControls(true);
+el('studio-locale-region').onchange=()=>localeControls(true);
+el('studio-locale-preview').onclick=previewLocale;
+el('studio-locale-apply').onclick=()=>applyLocale(false);
+el('studio-locale-reset').onclick=()=>applyLocale(true);
 el('stock-voice-preview').onclick=()=>previewStockVoice();
 el('setup-stock-preview').onclick=()=>previewStockVoice(true);
 el('stock-voice-apply').onclick=()=>applyStockVoice(el('stock-voice').value);

@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Playback locale is an independent explicit owner setting, not the browser
+  dropdown's locale metadata. Only exact installed local voices can satisfy
+  requested language/region, no remote or wrong-region fallback. English-only
+  Pocket allowed without a region; otherwise honest text fallback. Explicit
+  preview is local, non-persistent, interruptible and no work authority; clear
+  sample on privacy/mute/end. Do not claim translation or subjective accent.
+
 - Outlook Calendar separate delegated `User.Read` + `Calendars.ReadBasic`
   identity/tenant and exact non-shared calendar grant; bounded one explicit
   offset window ≤31 elapsed days, 3/5 personal or 5/7 work GETs; UTC preserved

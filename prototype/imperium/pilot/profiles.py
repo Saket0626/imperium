@@ -56,6 +56,7 @@ DEFAULT_COMMUNICATION: dict[str, Any] = {
         "stock_voice_id": "pocket-george",
         "accent": None,
         "language": None,
+        "language_explicit": False,
         "speed": 1.0,
         "speed_explicit": False,
         "patience_ms": None,
@@ -129,6 +130,13 @@ def validate_communication(value) -> dict[str, Any]:
         result["voice"]["speed_explicit"] = True
     if type(result["voice"]["speed_explicit"]) is not bool:
         raise ValueError("invalid-voice-setting")
+    # Preserve the effective language of older saved voice preferences.
+    if "language" in voice and "language_explicit" not in voice:
+        result["voice"]["language_explicit"] = bool(voice["language"])
+    if type(result["voice"]["language_explicit"]) is not bool:
+        raise ValueError("invalid-voice-setting")
+    if result["voice"]["language_explicit"] and not result["voice"]["language"]:
+        raise ValueError("invalid-voice-setting")
     for name in ("voice_id", "accent", "language"):
         _text(result["voice"][name], 96, nullable=True)
     from .pocket_voice_catalog import STOCK_VOICES
@@ -183,6 +191,8 @@ def update_preferences(preferences, patch):
                 communication[key].update(value)
                 if key == "voice" and "speed" in value:
                     communication[key]["speed_explicit"] = value.get("speed_explicit", True)
+                if key == "voice" and "language" in value:
+                    communication[key]["language_explicit"] = value.get("language_explicit", bool(value["language"]))
             else:
                 communication[key] = value
         result["communication"] = validate_communication(communication)
@@ -692,6 +702,41 @@ def parse_preference_command(text, preferences, channel="sms"):
     elif command == "style reset":
         result = reset_preferences(result)
         reply = "Wording reset to Friend. Voice settings are preserved."
+    elif command.startswith(("voice locale ", "voice language ", "voice accent ")):
+        current = validate_communication(result.get("communication", {}))["voice"]
+        language = current["language"] if current["language_explicit"] else None
+        accent = current["accent"]
+        kind = "guidance"
+        chunks = command.split()
+        valid = True
+        if chunks[:2] == ["voice", "locale"] and len(chunks) == 4:
+            language = None if chunks[2] == "default" else chunks[2]
+            accent = None if chunks[3] == "default" else chunks[3]
+        elif chunks[:2] == ["voice", "language"] and len(chunks) == 3:
+            language = None if chunks[2] == "default" else chunks[2]
+        elif chunks[:2] == ["voice", "accent"] and len(chunks) == 3:
+            accent = None if chunks[2] == "default" else chunks[2]
+        else:
+            valid = False
+        # Explicit owner settings use a primary language and a matching
+        # exact BCP47-style regional locale. Existing saved values remain
+        # intact until an explicit valid update/reset.
+        match = re.fullmatch(r"([a-z]{2,3})(?:-([a-z]{4}))?-([a-z]{2}|[0-9]{3})", accent or "", re.I)
+        if language is not None:
+            language_match = re.fullmatch(r"([a-z]{2,3})(?:-[a-z]{4})?(?:-(?:[a-z]{2}|[0-9]{3}))?", language, re.I)
+            valid = valid and language_match is not None
+            if language_match is not None:
+                language = language_match[1].lower()
+        if accent is not None:
+            valid = valid and match is not None and (language is None or match[1].lower() == language)
+        if valid:
+            if match:
+                accent = "-".join(part for part in (match[1].lower(), match[2].title() if match[2] else None, match[3].upper()) if part)
+            result = update_preferences(result, {"communication": {"voice": {"language": language, "language_explicit": language is not None, "accent": accent}}})
+            kind = "update"
+            reply = f"Speaking locale saved: {language or 'automatic language'}, {accent or 'automatic region'}. Local playback uses a matching installed voice where available."
+        else:
+            reply = "Choose a language such as en and a matching region such as en-GB, or default for automatic. Your saved locale is unchanged."
     elif match := re.fullmatch(r"style here (butler|robotic|friend|reset)", command):
         communication = validate_communication(result.get("communication", {}))
         if match[1] == "reset":

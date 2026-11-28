@@ -19,6 +19,11 @@ shortcut to compare; your voice preferences are not changed. See the
   remains available if microphone preparation is still underway or unavailable.
   If audio activation or the microphone fails, retry from the workspace; VANCE
   only reports listening once capture is actually active.
+- In Voice → Language & regional voice, preview an installed local voice and
+  apply or reset its playback locale independently of wording and stock voice.
+  A requested region is used only when an installed local voice matches it;
+  unavailable speech falls back to text, not another accent. See
+  [voice locale preferences](docs/studio-voice-locale.md).
 - Use Shift+Enter for additional lines on desktop (Enter sends), or Return
   and the explicit Send control on mobile. Unsent text is preserved when a
   submission is blocked.

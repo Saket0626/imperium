@@ -12,7 +12,8 @@ const elements = new Map();
 function element(id){if(!elements.has(id))elements.set(id,{
   value:'',checked:id==='speak',disabled:false,textContent:'',children:[],
   append(value){this.children.push(value);if(!this.value&&value.value)this.value=value.value;},
-  replaceChildren(){this.children=[];this.value='';},scrollIntoView(){},click(){},
+  replaceChildren(){this.children=[];this.value='';},scrollIntoView(){},click(){},addEventListener(){},
+  dispatchEvent(event){this['on'+event.type]?.(event);},
 });return elements.get(id);}
 let sockets=[],utterances=[],events=[],clock=1000, voiceListener,nonce=0,micRequests=0;
 const remote={name:'Cloud',voiceURI:'remote',localService:false};
@@ -22,7 +23,7 @@ const context={
   document:{getElementById:element,createElement:()=>({scrollIntoView(){},click(){}}),addEventListener(){}},
   location:{hash:'#test-token',pathname:'/',host:'127.0.0.1:8796'},history:{replaceState(){}},
   window:{addEventListener(){}},navigator:{mediaDevices:{getUserMedia(){micRequests++;return new Promise(()=>{});}}},performance:{now:()=>clock},
-  setTimeout(){},Blob,URL,Option:class{constructor(text,value){this.textContent=text;this.value=value;}},
+  setTimeout(){},clearTimeout(){},Blob,URL,Event:class{constructor(type){this.type=type;}},Option:class{constructor(text,value){this.textContent=text;this.value=value;}},
   crypto:{getRandomValues(bytes){bytes.fill(++nonce);return bytes;}},
   SpeechSynthesisUtterance:class{constructor(text){this.text=text;}},
   speechSynthesis:{speaking:false,getVoices:()=>available,
@@ -343,9 +344,9 @@ element('stop').onclick();
 // Exercise actual capture callbacks: analysis patience is bounded and explicit
 // user controls win. A cancelled capture cannot change the next capture's timer.
 let processor;
-context.navigator.mediaDevices={getUserMedia:async()=>({getTracks:()=>[{stop(){}}]})};
-context.AudioContext=class{constructor(){this.audioWorklet={addModule:async()=>{}};this.destination={};}
-  createMediaStreamSource(){return {connect(){}};}createGain(){return {gain:{},connect(){}};}async close(){}};
+context.navigator.mediaDevices={getUserMedia:async()=>({getTracks:()=>[{readyState:'live',addEventListener(){},stop(){}}]})};
+context.AudioContext=class{constructor(){this.state='running';this.audioWorklet={addModule:async()=>{}};this.destination={};}
+  createMediaStreamSource(){return {connect(){}};}createGain(){return {gain:{},connect(){}};}addEventListener(){}async resume(){this.state='running';}async close(){this.state='closed';}};
 context.AudioWorkletNode=class{constructor(){processor=this;const self=this;this.port={postMessage(value){if(value.type==='finish')self.port.onmessage({data:{type:'finished',capture:value.capture}});}};}connect(){return this;}disconnect(){}};
 element('auto').checked=true;element('barge').checked=false;element('patience').value='500';element('sustain').value='150';
 assert.equal(element('mic').disabled,true);

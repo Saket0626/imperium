@@ -23,6 +23,7 @@ export function run(source){
     const clearTranscriptReview=()=>{},clearWorkProgress=()=>{},shutdownMic=()=>{},replyIsPlaying=()=>false,retireReplyCopy=()=>{};
     const stopSpeaking=()=>{throw Error('unexpected speech stop')},requestPriorityMute=()=>{throw Error('unexpected mute')};
     let connected=true,browserMute=false,priorityPending=null,micStarting=false,pending=false;
+    let localeSaved=null,localeFingerprint=null,stockPreview=null;
     let submittedRequest={id:'0'.repeat(24)},wireCapture=null,awaitingTranscript=null,finishing=false,transcribing=false;
     let captureId=null,extraSilence=0,preroll=[],voicedMs=0,silenceMs=0,hadSpeech=false,endSpeech=0,turnStart=0;
     const speechSynthesis={speaking:false},window={};const crypto={getRandomValues:value=>value.fill(1)};

@@ -215,6 +215,14 @@
             <label class="number-label"><span>Speaking speed (×)</span><input id="studio-voice-speed" type="number" min="0.5" max="2" value="1" step="0.05" aria-describedby="studio-voice-speed-status"></label>
             <div class="controls"><button id="studio-speed-apply" type="button" disabled>Apply speed</button><button id="studio-speed-normal" type="button" disabled>Normal speed</button></div>
             <p id="studio-voice-speed-status" class="note" role="status">Saved speed not yet verified.</p>
+            <details id="studio-voice-locale" class="pronunciation-panel"><summary>Language &amp; regional voice</summary>
+              <p class="note">Choose local playback preferences independently of wording style. A regional choice needs a matching installed local system voice; it does not change recognition or translate your replies.</p>
+              <label class="stacked-label">Speaking language <select id="studio-locale-language" disabled><option value="default">Automatic</option></select></label>
+              <label class="stacked-label">Regional voice <select id="studio-locale-region" disabled><option value="default">Automatic</option></select></label>
+              <label class="stacked-label">Optional preview phrase <input id="studio-locale-sample" maxlength="200" autocomplete="off" placeholder="Type a phrase to hear"></label>
+              <div class="controls"><button id="studio-locale-preview" type="button" disabled>Preview system voice</button><button id="studio-locale-apply" type="button" disabled>Apply locale</button><button id="studio-locale-reset" type="button" disabled>Reset</button></div>
+              <p id="studio-locale-status" class="note" role="status">Local voice availability not yet verified. Preview is not a calendar check or a message.</p>
+            </details>
             <details id="studio-pronunciation" class="pronunciation-panel"><summary>Pronunciation</summary>
               <label class="stacked-label">Name or word <input id="studio-pronunciation-name" maxlength="80" autocomplete="off" spellcheck="false" placeholder="José"></label>
               <label class="stacked-label">Say it like <input id="studio-pronunciation-guide" maxlength="160" autocomplete="off" spellcheck="false" placeholder="ho-ZAY"></label>

@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+[Voice locale preferences](studio-voice-locale.md) are independently persisted
+and tested with actual authenticated Chromium and synthetic local installed
+speech API descriptors. A regional preference never silently uses a different
+region, and preview never applies settings or performs work. No observed
+native accent, independently adjustable expressiveness, or multilingual
+recognition/translation acceptance; the physical listening gate remains open.
+
 [Outlook Calendar](outlook-calendar-portable-read.md) has an independent
 `Calendars.ReadBasic` grant, exact non-shared calendar metadata and a bounded
 explicit offset window. Separate owner-local Microsoft public-client setup,

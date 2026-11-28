@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Independent voice playback language and region
+
+- Exact local renderer selection, separate persisted wording/stock/system
+  voice/speed/pronunciation, explicit locale preview/apply/reset, no silent
+  regional substitution. Actual authenticated Chromium synthetic installed
+  voice fixture passes seven stages with only two scripted ordinary model
+  calls and zero provider HTTP. British reference and explicit Spanish
+  preview, exact committed preference, removed regional voice → text only,
+  privacy mute clearing and strict browser closure. No native heard accent,
+  model translation/recognition change, or independently adjustable native
+  expressiveness claim. [Evidence](docs/studio-voice-locale.md).
+
+## Matched cached-model Company research — rejected
+
+- Current Qwen3-4B vs cached Qwen3.5-4B, same verified first-only system
+  frame because the candidate stock template rejects later system rows.
+  Both 0/4 specific reflections; automated holdouts 6/6 vs 5/6; matched
+  native median 5.985s vs 7.797s and nearest-rank p95 38.328s vs 34.187s
+  (n=7 each); cold 35.250s vs 48.562s. Exact frame/authority integrity and
+  native child/port closure passed; both failed reflection quality, candidate
+  median exceeded the 10% gate. No promotion, retry, download, human listening,
+  or provider access. Keep current normal assistant model.
+  [Record](docs/company-model35-matched-research.md), `5ed4c4b`.
+
 ## Audio-native isolated LFM3 lab startup and capture recovery
 
 - Fix false Listening on suspended context/no mic PCM, require bounded actual
