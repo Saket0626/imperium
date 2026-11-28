@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Rejected plain-role Company reflection comparison
+
+- Matched native 4B baseline and a shorter positive listener instruction
+  preserving exact plain owner role and private context: both 0/4 specific
+  reflection targets; ambiguous external work hallucinates named recipients
+  in both. One candidate invented brother memory, which runtime grounding
+  correctly withheld. Honest fiction was single-quoted and a separate audit
+  corrected only the overly strict style grading (original reports unchanged).
+  Native source integrity, sequential process and port closure verified.
+  Five research and two immutable audit tests pass. No prompt promotion,
+  no new empathy claim. [Record](docs/company-plain-reflection-research.md).
+
 ## Closed connection registry cross-layer audit
 
 - Local regression covers all current 13 independent read providers, their
