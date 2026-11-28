@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Seven exact owner-literal Tasks/Contacts/Sheets/Outlook read operations
+  compile directly only after selected current authenticated owner input,
+  exact closed arguments/schema/scope/admission and normal checker. Do not
+  infer from model/memory/source or broaden to new ops. Preserve standing SMS
+  permission and Studio exact review, recheck current/cancellation/dispatch,
+  no model reservation, provider I/O or automatic authority from compilation.
+  Ordinary dialogue, other providers and ambiguity remain existing paths.
+
 - Outlook Mail is a distinct closed delegated `User.Read` + `Mail.ReadBasic`
   grant, exact folder and one bounded basic metadata page. Personal/work
   identity/tenant brackets, visible non-search folder, explicit non-atomic

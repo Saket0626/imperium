@@ -49,6 +49,19 @@ from .work_status import (
 
 
 CONNECTOR_ACTION_SLOTS = 2
+# Only the currently shipped, fully anchored owner-literal read families.
+# A future registry operation must not silently inherit host compilation.
+EXACT_OWNER_READ_OPERATIONS = frozenset(
+    {
+        "tasks.tasklist.get",
+        "tasks.tasks.list",
+        "people.contact.get",
+        "sheets.metadata.get",
+        "sheets.range.read",
+        "outlook.folder.get",
+        "outlook.messages.list",
+    }
+)
 
 LOCAL_CAPABILITIES = {
     "reminder.create": {
@@ -569,6 +582,89 @@ class Pilot:
                 else "Please confirm the exact Google Docs document ID."
             )
         return None
+
+    def exact_owner_read_action(self, selection, account_id, text):
+        """Compile only a selected closed read from the current owner's literal.
+
+        No model, receipt or execution is implied. The ordinary selected
+        action checker and transactional review/dispatch fences still apply.
+        The two authenticated channel callers supply the actual current turn.
+        """
+        operation = selection.operation
+        if selection.status != "selected" or operation is None or operation.name not in EXACT_OWNER_READ_OPERATIONS:
+            return None
+        spec = BY_PROVIDER.get(operation.provider)
+        if spec is None or operation.name not in spec.operations or not selection.matches_operation(
+            operation.name, account_id, selection.connection_revision
+        ):
+            raise ProviderError("external-read-proposal-unverified")
+        plan = spec.plan()
+        if plan is None:
+            raise ProviderError(spec.error_prefix + "-proposal-unverified")
+        args = plan.exact_arguments(text, operation.name)
+        if args is None:
+            return None
+        return {"name": operation.name, "arguments": args}
+
+    def exact_owner_read_binding_current(self, selection, account_id):
+        """Recheck the exact configured read and protected/local grant proof.
+
+        Unlike an inferred model capability, this path cannot use a changed
+        operation, schema, scope, grant revision, admission epoch or owner.
+        Only local grant reads occur here, including during Store.propose.
+        """
+        operation = selection.operation
+        if (
+            self.owner_offline
+            or selection.status != "selected"
+            or operation is None
+            or operation.name not in EXACT_OWNER_READ_OPERATIONS
+            or operation.permission != "read"
+            or operation.implementation != "pilot"
+            or not selection.matches_operation(operation.name, account_id, selection.connection_revision)
+        ):
+            return False
+        spec = BY_PROVIDER.get(operation.provider)
+        if spec is None or operation.name not in spec.operations or operation.app_id not in dict(spec.apps):
+            return False
+        try:
+            namespace, manager, connector, offered, _ = self._external_profile(operation.name)
+            contract = offered.get(operation.name)
+            if (
+                namespace != spec.namespace
+                or manager is None
+                or not callable(connector)
+                or type(contract) is not dict
+                or contract.get("mutation") is not False
+                or contract.get("parameters") != operation.capability()["parameters"]
+                or frozenset(contract.get("scopes", ())) != operation.scopes
+            ):
+                return False
+            grant = manager.load(account_id)
+            return (
+                grant is not None
+                and grant.account_id == account_id
+                and grant.namespace == namespace
+                and grant.revision == selection.connection_revision
+                and operation.scopes <= grant.scopes
+                and self.store.read_connection_current(namespace, account_id, grant.revision, grant.account_epoch)
+            )
+        except (ProviderError, AttributeError, ValueError, TypeError, OSError):
+            return False
+
+    def exact_owner_read_source_current(self, account_id, event_id, text):
+        """Bind a compiled literal to the actual persisted authenticated turn."""
+        if type(event_id) is not str or type(text) is not str or not event_id:
+            return False
+        try:
+            with self.store.read_db() as db:
+                row = db.execute(
+                    "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+                    (account_id, event_id),
+                ).fetchone()
+            return bool(row is not None and type(row[0]) is str and row[0].strip() == text.strip())
+        except (sqlite3.Error, OSError, ValueError, TypeError):
+            return False
 
     @staticmethod
     def external_details_reply(selection):
@@ -1343,7 +1439,7 @@ class Pilot:
             return self._reply(task, contacts.CONFIRMATION_REPLY)
 
     def _external_conversation(self, task, account, text, selection, messages_current):
-        """Use the existing planner/usage/review path with one external read schema."""
+        """Use a selected read schema and the existing exact review path."""
         account_id = account["id"]
         if selection.status != "selected":
             return self._reply(task, self.external_selection_reply(selection))
@@ -1352,33 +1448,47 @@ class Pilot:
         operation = selection.operation.name
         spec = BY_PROVIDER[selection.operation.provider]
         error_code = spec.error_prefix + "-connection-changed"
-        from .model_readiness import available
+        exact = self.exact_owner_read_action(selection, account_id, text)
 
-        if not available(self.reasoner):
-            return self.store.defer_reasoning(task)
-        if not self.store.reserve_reasoning(account_id, task["id"], self.daily_model_calls):
-            raise ProviderError("reasoning-usage-limit")
-        started = time.monotonic()
-        plan, usage = self.reasoner.respond(
-            history=[{"role": "user", "content": text, "created": task["created"]}],
-            memories=[],
-            **selection.model_context(),
-            now=utc(self.store.clock()),
-            timezone=account["timezone"],
-            wording_profile=effective_profile(account["preferences"], "sms"),
-            channel="sms",
-        )
-        self.store.record_usage(
-            task,
-            "reasoning-tokens",
-            units=usage.get("total_tokens"),
-            unit="token",
-            latency_ms=(time.monotonic() - started) * 1000,
-            outcome="completed",
-        )
-        if not self.store.current(task) or not self.external_binding_current(
-            account_id, operation, selection.connection_revision
-        ):
+        def binding_current():
+            if exact is not None:
+                return self.exact_owner_read_source_current(account_id, task["args"].get("event_id"), text) and self.exact_owner_read_binding_current(selection, account_id)
+            return self.external_binding_current(account_id, operation, selection.connection_revision)
+
+        if exact is not None:
+            # Do not reserve model usage or wait for a starting/unavailable
+            # model to restate a fully anchored owner literal.
+            if not self.store.current(task) or not binding_current():
+                raise ProviderError(error_code)
+            if not messages_current():
+                raise ProviderError("text-authority-changed")
+            plan = {"action": exact}
+        else:
+            from .model_readiness import available
+
+            if not available(self.reasoner):
+                return self.store.defer_reasoning(task)
+            if not self.store.reserve_reasoning(account_id, task["id"], self.daily_model_calls):
+                raise ProviderError("reasoning-usage-limit")
+            started = time.monotonic()
+            plan, usage = self.reasoner.respond(
+                history=[{"role": "user", "content": text, "created": task["created"]}],
+                memories=[],
+                **selection.model_context(),
+                now=utc(self.store.clock()),
+                timezone=account["timezone"],
+                wording_profile=effective_profile(account["preferences"], "sms"),
+                channel="sms",
+            )
+            self.store.record_usage(
+                task,
+                "reasoning-tokens",
+                units=usage.get("total_tokens"),
+                unit="token",
+                latency_ms=(time.monotonic() - started) * 1000,
+                outcome="completed",
+            )
+        if not self.store.current(task) or not binding_current():
             raise ProviderError(error_code)
         if not messages_current():
             raise ProviderError("text-authority-changed")
@@ -1403,18 +1513,23 @@ class Pilot:
                     if item.plan_module
                 ),
             }:
+                if exact is not None and (not self.store.current(task) or not binding_current()):
+                    raise ProviderError(error_code) from None
+                if exact is not None and not messages_current():
+                    raise ProviderError("text-authority-changed") from None
                 return self._reply(task, self.external_details_reply(selection))
             raise
+        if exact is not None and (not self.store.current(task) or not binding_current()):
+            raise ProviderError(error_code)
+        if exact is not None and not messages_current():
+            raise ProviderError("text-authority-changed")
         if not self.store.propose(
             task,
             name,
             args,
             self.store.permitted(account_id, name, args),
             **self.external_proposal_kwargs(selection),
-            source_current=lambda: (
-                messages_current()
-                and self.external_binding_current(account_id, operation, selection.connection_revision)
-            ),
+            source_current=lambda: messages_current() and binding_current(),
             require_review=plan.get("host_context_reduced") is True,
         ):
             raise ProviderError(error_code)

@@ -70,7 +70,7 @@ def run(chrome, output):
                 until(lambda: js("document.getElementById('studio-header-state')?.textContent==='Private local session'"), seconds=20)
                 if js("!document.getElementById('studio-onboarding').hidden"):
                     click("#setup-skip")
-                js("document.getElementById('speak').checked=false;document.getElementById('speak').dispatchEvent(new Event('change'));window.targetFrames=[];const original=WebSocket.prototype.send;WebSocket.prototype.send=function(data){try{const value=JSON.parse(data);if(value.type==='studio-read-targets')window.targetFrames.push(value);}catch{}return original.call(this,data);};")
+                    js("document.getElementById('speak').checked=false;document.getElementById('speak').dispatchEvent(new Event('change'));window.targetFrames=[];window.fixtureReplyTimings=[];ws.addEventListener('message',event=>{try{const value=JSON.parse(event.data);if(value.type==='reply'&&value.timing)window.fixtureReplyTimings.push(value.timing);}catch{}});const original=WebSocket.prototype.send;WebSocket.prototype.send=function(data){try{const value=JSON.parse(data);if(value.type==='studio-read-targets')window.targetFrames.push(value);}catch{}return original.call(this,data);};")
 
             def ready_families(expected):
                 until(lambda: js("Array.from(document.querySelectorAll('button[data-target-namespace]')).map(b=>b.dataset.targetNamespace).sort()") == sorted(expected) and js("Array.from(document.querySelectorAll('button[data-target-namespace]')).every(b=>!b.disabled)"), seconds=20)
@@ -138,6 +138,7 @@ def run(chrome, output):
                     assert (test.action_count(), len(f.reasoning.calls), len(f.google_http.calls), len(http.calls)) == baseline
                     mark("all three exact protected targets, masked UI, no provider/model/task before explicit Send, nonempty composer and stale nonce fenced")
                     f.reasoning.response = Response({"reply": "", "action": {"name": tasks.TASKS_LIST, "arguments": {"tasklist_id": tasks_fixture.LIST, "max_results": 10}}})
+                    review_started = time.perf_counter()
                     send()
                     try:
                         until(lambda: js("!!document.querySelector('.action-controls button.primary')&&!document.querySelector('.action-controls button.primary').disabled"), seconds=20)
@@ -150,7 +151,10 @@ def run(chrome, output):
                     proposed = f.store.task(action_id)
                     assert proposed["state"] == "proposed" and proposed["args"]["name"] == tasks.TASKS_LIST
                     assert proposed["args"]["arguments"] == {"tasklist_id": tasks_fixture.LIST, "max_results": 10}
-                    assert not http.calls and len(f.reasoning.calls) == baseline[1] + 1
+                    assert not http.calls and len(f.reasoning.calls) == baseline[1]
+                    review_ready_ms = (time.perf_counter() - review_started) * 1000
+                    timing = js("window.fixtureReplyTimings.at(-1)")
+                    assert timing["planning_path"] == "tasks-exact-owner-read-review" and timing["model_ms"] == 0 and timing["host_planning_ms"] >= 0
                     screenshot("read-targets-exact-tasks-review")
                     click(".action-controls button.primary")
                     until(lambda: f.store.task(action_id)["state"] == "verified", seconds=25)
@@ -158,7 +162,7 @@ def run(chrome, output):
                     assert len(http.calls) == 5 and all(call["method"] == "GET" for call in http.calls)
                     assert http.calls[2]["path"] == tasks_fixture.PAGE_PATH and http.calls[2]["params"]["maxResults"] == ["10"]
                     assert saved["result"]["data"]["complete"] is False and saved["result"]["data"]["task_count"] == 1
-                    mark("ordinary Send created exact unapproved 10-task read, approval executed five actual synthetic GETs, saved verified partial receipt", reviewed_requests=len(http.calls), explicit_send_model_calls=1)
+                    mark("ordinary Send host-compiled exact unapproved 10-task read, approval executed five actual synthetic GETs, saved verified partial receipt", reviewed_requests=len(http.calls), explicit_send_model_calls=0, review_ready_ms=round(review_ready_ms, 3), exact_host_timing={key: timing[key] for key in ("planning_path", "model_ms", "host_planning_ms", "proposal_ms", "reasoning_and_proposal_ms")})
 
                     open_target("google-contacts-read")
                     js("window.staleTarget=document.querySelector('#studio-read-target-list button')")

@@ -15,6 +15,7 @@ from imperium.pilot import (
     studio_state,
 )
 from imperium.pilot.google_contacts_connection import GoogleContactsConnectionStore
+from imperium.pilot.contracts import ProviderError
 from imperium.pilot.config import build_contacts_services, configured_contacts_capabilities
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.reply_guard import present
@@ -156,9 +157,21 @@ class ContactsWorkflowTests(unittest.TestCase):
             self.assertEqual(f.ingest(text), "accepted")
             f.drain()
             self.assertEqual(self.peer.peer.n.g.action_count(), 0)
-        f.plan(EXACT, p.CONTACT_GET, {"resource_name": fixture.OTHER})
+        # The shared proposal checker still refuses an attempted model rewrite.
+        # Exact owner-literal planning now compiles without consulting that
+        # adversarial fixture response, preserving the owner's actual target.
+        selection = f.pilot.external_selection(self.store.account(self.account), EXACT)
+        with self.assertRaisesRegex(ProviderError, "contacts-owner-details-unconfirmed"):
+            f.pilot.check_external_action(
+                selection, self.account, EXACT, {"name": p.CONTACT_GET, "arguments": {"resource_name": fixture.OTHER}}
+            )
+        before = len(f.reasoning.calls)
+        action = f.plan(EXACT, p.CONTACT_GET, {"resource_name": fixture.OTHER})
         f.drain()
-        self.assertEqual(self.peer.peer.n.g.action_count(), 0)
+        self.assertEqual(len(f.reasoning.calls), before)
+        self.assertEqual(action["state"], "proposed")
+        self.assertEqual(action["args"]["arguments"], fixture.ARGS)
+        self.assertEqual(self.peer.peer.n.g.action_count(), 1)
 
     def test_unconfigured_contacts_in_connected_peer_session_is_honest_and_model_free(self):
         f = self.f

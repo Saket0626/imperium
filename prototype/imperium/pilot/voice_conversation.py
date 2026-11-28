@@ -161,6 +161,7 @@ def _external_voice_review(
     """Apply the same bounded provider catalog to an authenticated voice/Studio turn."""
     from .model_readiness import available, WAIT_REPLY
 
+    host_started = time.perf_counter()
     preferences = account["preferences"]
     account_id = account["id"]
     if selection.status != "selected":
@@ -172,49 +173,60 @@ def _external_voice_review(
 
     spec = BY_PROVIDER[selection.operation.provider]
     provider = "Canvas" if spec.provider == "canvas" else dict(spec.apps).get(selection.app_id, spec.label)
+    exact = pilot.exact_owner_read_action(selection, account_id, text)
 
     def bound():
-        return current() and pilot.external_binding_current(
-            account_id, operation, selection.connection_revision
+        if exact is not None and cancellation is not None:
+            cancellation.check()
+        return current() and (
+            pilot.exact_owner_read_source_current(account_id, event_id, text)
+            and pilot.exact_owner_read_binding_current(selection, account_id)
+            if exact is not None
+            else pilot.external_binding_current(account_id, operation, selection.connection_revision)
         )
 
-    if pilot.reasoner is None or not available(pilot.reasoner):
-        return WAIT_REPLY, None
-    if not pilot.store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
-        raise ProviderError("reasoning-usage-limit")
-    if not bound():
-        raise ProviderError("voice-turn-interrupted")
-    started = time.monotonic()
-    try:
-        plan, usage = pilot.reasoner.respond(
-            history=[{"role": "user", "content": text, "created": pilot.store.clock()}],
-            memories=[],
-            **selection.model_context(),
-            now=utc(pilot.store.clock()),
-            timezone=account["timezone"],
-            wording_profile=effective_profile(preferences, "voice"),
-            channel="voice",
-            **({"cancellation": cancellation} if cancellation is not None else {}),
+    if exact is not None:
+        if not bound():
+            raise ProviderError("voice-turn-interrupted")
+        plan = {"action": exact}
+    else:
+        if pilot.reasoner is None or not available(pilot.reasoner):
+            return WAIT_REPLY, None
+        if not pilot.store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
+            raise ProviderError("reasoning-usage-limit")
+        if not bound():
+            raise ProviderError("voice-turn-interrupted")
+        started = time.monotonic()
+        try:
+            plan, usage = pilot.reasoner.respond(
+                history=[{"role": "user", "content": text, "created": pilot.store.clock()}],
+                memories=[],
+                **selection.model_context(),
+                now=utc(pilot.store.clock()),
+                timezone=account["timezone"],
+                wording_profile=effective_profile(preferences, "voice"),
+                channel="voice",
+                **({"cancellation": cancellation} if cancellation is not None else {}),
+            )
+        except ProviderError as error:
+            if error.code not in MODEL_FAILURE_EVENTS or error.uncertain:
+                raise
+            if not current():
+                raise ProviderError("voice-turn-interrupted") from None
+            if timings is not None:
+                timings["model_error"] = error.code
+            return render_event(MODEL_FAILURE_EVENTS[error.code], preferences=preferences, channel="voice"), None
+        finally:
+            if timings is not None:
+                timings["model_ms"] = (time.monotonic() - started) * 1000
+        pilot.store.record_usage(
+            {"account_id": account_id, "id": event_id},
+            "reasoning-tokens",
+            units=usage.get("total_tokens"),
+            unit="token",
+            latency_ms=(time.monotonic() - started) * 1000,
+            outcome="completed",
         )
-    except ProviderError as error:
-        if error.code not in MODEL_FAILURE_EVENTS or error.uncertain:
-            raise
-        if not current():
-            raise ProviderError("voice-turn-interrupted") from None
-        if timings is not None:
-            timings["model_error"] = error.code
-        return render_event(MODEL_FAILURE_EVENTS[error.code], preferences=preferences, channel="voice"), None
-    finally:
-        if timings is not None:
-            timings["model_ms"] = (time.monotonic() - started) * 1000
-    pilot.store.record_usage(
-        {"account_id": account_id, "id": event_id},
-        "reasoning-tokens",
-        units=usage.get("total_tokens"),
-        unit="token",
-        latency_ms=(time.monotonic() - started) * 1000,
-        outcome="completed",
-    )
     if not bound():
         raise ProviderError("voice-turn-interrupted")
     action = plan.get("action")
@@ -231,8 +243,19 @@ def _external_voice_review(
         if error.code == "workspace-owner-details-unconfirmed":
             return "Please confirm the exact file name prefix or document ID before I check it.", None
         if spec.plan_module and error.code == spec.error_prefix + "-owner-details-unconfirmed":
+            if exact is not None and not bound():
+                raise ProviderError("voice-turn-interrupted") from None
             return pilot.external_details_reply(selection), None
         raise
+    if exact is not None:
+        if not bound():
+            raise ProviderError("voice-turn-interrupted")
+        if timings is not None:
+            timings.update(
+                model_ms=0.0,
+                host_planning_ms=(time.perf_counter() - host_started) * 1000,
+                planning_path=spec.error_prefix + "-exact-owner-read-review",
+            )
     began = time.monotonic()
     action_id, transport = _propose_review(
         pilot,
@@ -246,7 +269,8 @@ def _external_voice_review(
     )
     if timings is not None:
         timings["proposal_ms"] = (time.monotonic() - began) * 1000
-        timings["planning_path"] = spec.error_prefix + "-scoped-review"
+        if exact is None:
+            timings["planning_path"] = spec.error_prefix + "-scoped-review"
     if not action_id or transport is None:
         return f"That {provider} review is no longer available.", None
     route = "in this window" if transport == "LOCAL" else f"in your {transport} thread"

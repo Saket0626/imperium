@@ -126,3 +126,82 @@ in the browser; host literal plan independently checks exact authorization.
 Actual Outlook Chromium copied the masked folder request, owner edited the
 limit to 2 and explicitly sent/reviewed it; seven fixture Graph GETs followed
 only approval. See [Outlook evidence](outlook-mail-portable-read.md).
+
+## Exact owner-literal planning, without a redundant model call
+
+The ordinary authenticated SMS and voice/Studio planning path now compiles
+the seven fully anchored owner-literal reads of these four families using
+their established exact parsers: Tasks list metadata/page, Contacts record,
+Sheets spreadsheet metadata/range and Outlook folder metadata/message page.
+The allowlist is explicit; adding another connector or registry operation
+does not automatically opt it in. A chooser click still merely copies text;
+this path begins only on the owner's **actual Send or spoken turn**.
+
+The existing selected catalog operation and `external_input_question`
+must admit the complete literal and the independently protected grant. The
+host compiles the action from that exact parser rather than asking a model
+to repeat the same arguments. It checks the actual persisted authenticated
+user message, current owner/turn, exact configured read-only schema and
+scopes, current grant namespace/revision/admission epoch, and then invokes
+the existing `check_external_action` canonical argument/target verifier.
+The source and grant proof is checked before and after verification and
+again at the ordinary transactional proposal boundary. A cancellation,
+changed text/actor/schema/scope/generation, revocation, expiry or stale
+source cannot create the action. No model readiness, usage reservation,
+network request or provider result is involved in host planning.
+
+SMS still calls the current `Store.permitted` policy with the same exact
+payload and unchanged `require_review` semantics. An existing explicit
+standing permission may queue its previously authorized read; otherwise
+the exact proposal awaits ordinary approval. No permission or approval is
+created by the compiler. Studio still uses the existing voice/local exact
+review (always proposed), with the same payload, digest, dispatch-time
+authorization and verified receipts. All other providers, normal model
+dialogue, malformed/ambiguous/mixed requests, drafts, Company, offline and
+saved status behavior remain on their existing paths. This is a narrow
+planning optimization, not canned conversation or provider execution.
+
+In voice evidence, an exact compiled review has `model_ms=0`, dedicated
+`host_planning_ms` (selected-read preflight/compilation/current checks,
+before proposal), separate `proposal_ms`, unchanged `tool_state=not-dispatched`
+and a family-specific `*-exact-owner-read-review` planning path. Ordinary
+other-family model planning retains its `*-scoped-review` timing path.
+
+Eleven focused exact-owner-read tests plus all four affected provider
+workflow suites passed (30 tests total), including all seven signed SMS
+and actual Studio journal paths with an unavailable model and zero model
+budget, no reservation, no provider calls before review, exact same
+standing permission, actual reviewed and standing-permitted local fixture
+receipts, unauthenticated sender refusal, tampered persisted source,
+changed schema/grant scopes, cancellation and revocation both after the
+checker and at the proposal transaction boundary. Existing wrong-model
+parameter tests still challenge the shared proposal checker directly;
+the new host path ignores those unused wrong model responses and persists
+only the authenticated owner's exact payload. A separate 42-test peer
+workflow regression (Tasks/Outlook and other selected provider model paths)
+passed before the final exact-only persisted-source guard.
+
+The **new actual Chromium retest** passed all six chooser/review/privacy
+stages at `.vance/studio-read-targets-exact-fast-20261128/report.json`
+(SHA-256 `2c9dbf73b1f335cbb6a003a697853fdc8161fc8a0b5e0fafe2e32312373baa80`).
+The ordinary explicit Tasks Send now made **zero model calls** and yielded
+the exact unapproved 10-task review, with zero provider-shaped requests
+before the ordinary approval. Approval still made exactly five synthetic
+GETs, checked the same list and `maxResults=10`, and saved the verified
+partial receipt. Private transition, interruption, offline, revocation,
+peer grants, priority mute and session exit all passed. The owned browser
+job verified active descendants zero and root exit 0.
+
+One synthetic actual browser sample measured Send to visible review ready
+at **626.706 ms**, with host planning 110.206 ms, proposal 31.000 ms, total
+reasoning/proposal 268.212 ms and model 0 ms. These are local fixture timing
+observations, not native-model, live-provider or physical-audio latency
+claims. The earlier actual chooser report with one scripted model call
+is preserved unchanged in its original path above; the current fixture
+expects zero model calls and a host planning timing mark instead.
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests;ops'
+& .vance/activity-env/Scripts/python.exe -m unittest -q test_pilot_exact_owner_reads test_pilot_google_contacts_workflow test_pilot_google_sheets_workflow test_pilot_google_tasks_workflow test_pilot_outlook_mail_workflow
+& .vance/activity-env/Scripts/python.exe ops/test_voice_studio_read_targets.py --output .vance/studio-read-targets-exact-fast-20261128
+```

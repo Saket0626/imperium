@@ -1,5 +1,41 @@
 # VANCE project state
 
+## Subsecond exact owner-literal read review, with model untouched for chat
+
+- Seven explicit closed read operations (Tasks, Contacts, Sheets, Outlook)
+  no longer ask the local model to restate an already exact admitted literal.
+  Same persisted current authenticated owner source, selected schema/scope,
+  protected grant revision/admission, checker, current/cancellation/dispatch
+  fences and actual SMS permission policy or Studio review. No new authority,
+  model reservation, automatic provider I/O or ordinary conversation changes.
+- Source regression 30/30 exact/affected workflows and separate 42 peer/
+  planner tests; existing standing exact SMS grants and no actor/stale/revoke/
+  malformed/compound paths tested. Actual Chromium re-ran chooser end to end:
+  explicit Send through normal composer produced exact unapproved Tasks
+  review in 626.706ms (n=1), model0, host planning110.206ms, proposal31.000ms,
+  total host turn/plan268.212ms. Zero GET before ordinary approval, then five
+  exact fixture GETs, verified partial receipt and full privacy/revoke/peer/
+  priority/interrupt lifecycle. Strict graceful Chrome 20→0, root exit0.
+  Original earlier one-model browser report retained. Not warm speech or
+  actual carrier timing. No live provider calls/spend.
+
+## Actual owner quantized offline startup and owned closure
+
+- Existing installed opt-in quantized trial recipe verified privately.
+  Exact owner wrapper headless offline `-QuantizeSpeech`, cold-owned model
+  readiness 47.687s/URL 48.390s, authenticated WS32ms, recognition preparation
+  to ready701ms (no error), exact 4 stock voices, stream/work-media and local
+  reviews/reminders. Local int8 speech probe 29,760 frames at24k in266ms.
+  No provider key/worker/carrier/external execution or owner turns, mic,
+  browser or actions. This is actual readiness, not a heard conversation.
+- Cooperative Stop, wrapper exit0, strict owned child job 0 active and root
+  exit0/no force, three supervisor roles reaped and ports closed, private
+  URL/Stop files removed. Actual redacted proof
+  `.vance/owner-quantized-headless-20261201-1/readiness-redacted.json` and
+  `owner-report.json`. Earlier warm-owner Nov27 auth78ms/recognition3143ms
+  and startup3.047s differ in cold/warm conditions, not a matched comparison.
+  Default voice unchanged; $0. Human listening remains open.
+
 ## Rejected Pocket two-thread latency tuning
 
 - Official pinned Rust 3.3.0 source supports process-local RAYON_NUM_THREADS,

@@ -15,6 +15,7 @@ from imperium.pilot import (
     studio_memory,
 )
 from imperium.pilot.google_sheets_connection import SheetsConnectionStore
+from imperium.pilot.contracts import ProviderError
 from imperium.pilot.local_voice import LocalVoiceSession
 from imperium.pilot.studio_owner import build_owner_pilot
 from imperium.pilot.store import Store
@@ -186,9 +187,18 @@ class SheetsWorkflowTests(unittest.TestCase):
             f.drain()
             self.assertEqual(self.peer.n.g.action_count(), 0)
             self.assertEqual(f.reasoning.calls, [])
-        f.plan(EXACT, s.RANGE_READ, fixture.ARGS | {"range": "A1"})
+        bad = fixture.ARGS | {"range": "A1"}
+        selection = f.pilot.external_selection(self.store.account(self.account), EXACT)
+        with self.assertRaisesRegex(ProviderError, "sheets-owner-details-unconfirmed"):
+            f.pilot.check_external_action(selection, self.account, EXACT, {"name": s.RANGE_READ, "arguments": bad})
+        action = f.plan(EXACT, s.RANGE_READ, bad)
         f.drain()
-        self.assertEqual(self.peer.n.g.action_count(), 0)
+        self.assertEqual(f.reasoning.calls, [])
+        self.assertEqual(action["state"], "proposed")
+        self.assertEqual(action["args"]["arguments"], fixture.ARGS)
+        self.assertEqual(self.peer.n.g.action_count(), 1)
+        self.assertEqual(f.ingest("CANCEL " + action["id"]), "accepted")
+        f.drain()
         with self.server(
             [fixture.identity(), fixture.provider(fixture.PATH, fixture.meta()), fixture.identity()]
         ) as http:
@@ -247,7 +257,10 @@ class SheetsWorkflowTests(unittest.TestCase):
             self.server(self.range_responses()) as http,
         ):
             reply = session.generate(EXACT, *session.begin(EXACT))
-            self.assertEqual(reply["timing"]["planning_path"], "sheets-scoped-review")
+            self.assertEqual(reply["timing"]["planning_path"], "sheets-exact-owner-read-review")
+            self.assertEqual(reply["timing"]["model_ms"], 0.0)
+            self.assertGreaterEqual(reply["timing"]["host_planning_ms"], 0.0)
+            self.assertEqual(f.reasoning.calls, [])
             action = reply["action_id"]
             review = local_review.prepare(session, action)
             self.assertEqual(review["arguments"], fixture.ARGS)
