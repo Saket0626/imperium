@@ -60,6 +60,10 @@ In Activity, inspect the bounded owner-entered lead journal or a configured
 daily briefing. **Review stop → Stop future briefings** disables an exact
 saved schedule and cancels pending not-yet-issuing work only; anything already
 issuing or accepted is not retracted. **Keep schedule** changes nothing.
+For an existing enabled owner-intake lead workflow, **Add owner lead → Review
+owner lead → Save local lead** explicitly saves the reviewed fields in the
+local lead journal and evaluates the saved workflow rules. It does not send
+anything, create an outreach draft or resolve a recipient.
 
 Google Classroom, Microsoft OneNote, Trello and GitLab are separate restricted, local-only
 connectors demonstrated with fixtures, not live account connections. Their

@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Exact local owner-entered lead intake in Activity
+
+- Normal authenticated owner-local Activity Lead workflows can now prepare
+  a new owner lead for an existing enabled, unexpired exact workflow/revision.
+  Explicit normalized name/email/need review and one-use120s confirmation;
+  same current account epoch, scope/generation/session, config digest and
+  exact write transaction. Core existing normalization/qualification/journal
+  reused, no existing event overwrite or sync, task, draft, model, provider,
+  recipient binding or external send. Clear raw preview on retire/private/
+  mute/end; stale/duplicate/config changed refuse. Existing CLI intake behavior
+  retained; result is generic saved qualification and masked record ID.
+- 51 source/core/legacy/queue cases pass before WS glue and focused postcommit
+  exact readback5 pass; deterministic actual production JS review/wire gates.
+  Actual authenticated Chromium five stages3.900s, cancel no write, one
+  exact durable synthetic row, duplicate refusal, masked refresh, config drift/
+  disabled workflow blocked, private/end clear. Zero external/provider/model/
+  task/spend, mobile390 and strict owned job closure. Evidence
+  `.vance/studio-lead-intake-browser-20261128/report.json`.
+  Owner-entered correction/deletion remains separate lifecycle work; no real
+  lead or contact created or sent.
+
 ## Exact packaged GitLab and readiness directory
 
 - Exact remote archive `4091d15640d00d95dc1adac24f5c7bc9900549a7`, offline

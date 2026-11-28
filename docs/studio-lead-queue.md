@@ -10,10 +10,11 @@ makes the latter inspectable without creating new workflow authority.
 
 From normal authenticated owner-local Studio, navigate to Activity and choose
 **Lead workflows → Inspect**. Nothing is automatically fetched on readiness.
-Refresh explicitly checks the bounded saved local journal again. This view
-is intentionally read-only and does not configure a workflow, intake a new
-lead, resolve a recipient, qualify anew, sync, draft, review, approve,
-execute, retry, send or consult a provider.
+Refresh explicitly checks the bounded saved local journal again. The journal
+projection is read-only and does not configure a workflow, resolve a recipient,
+requalify old leads, sync, draft, approve an outgoing action, execute, retry,
+send or consult a provider. A separate **Add owner lead** control now supports
+explicit new local intake for an enabled owner-input workflow, described below.
 
 The closed projection includes up to eight first workflow configurations
 (sorted exact local workflow IDs), and twenty newest owner-entered lead
@@ -58,9 +59,65 @@ The browser mirrors those idle/normal/private guards, validates every
 closed field, tracks a fresh nonce, consumes at most one response, ignores
 late/wrong nonce/scope/generation and expired responses, clears visible
 results on refresh/turn/scope/stop/mute/visibility loss/end, and keeps the
-general Activity/connection/draft/reminder flows unchanged. Buttons only
-open, refresh or close the read-only inspector; no receipt or projected
+general Activity/connection/draft/reminder flows unchanged. Inspector buttons
+only open, refresh or close the read-only projection. No receipt or projected
 lead carries a clickable action.
+
+## Add a new owner-entered lead
+
+Open Activity → Lead workflows → Inspect. An enabled, unexpired configured
+workflow permitting owner intake exposes **Add owner lead**. Enter at least
+one of name, email and one-line need/note; no contact is inferred or resolved.
+The first click, **Review fields**, only checks the exact fields and current
+workflow revision. The review shows the submitted literal values (email
+normalized using the same lead-core rule) and explains that these facts will
+be **stored locally, not sent**. **Save local lead** is the only mutation.
+Cancel leaves the journal unchanged. After success, Refresh queue displays a
+masked lead identifier and saved qualification, not the contact values.
+
+The authenticated host creates one server-held short-lived preview (up to
+120 seconds) bound to the local session, exact normal scope, idle turn
+generation, owner account epoch, current workflow ID, revision and exact
+configuration fingerprint, normalized fields and random local event ID.
+Only the exact digest and preview request may be confirmed. The confirmation
+consumes the slot even if rejected, and rechecks those bindings inside the
+same SQLite write transaction as the existing validated lead record and
+activity entry. A duplicate event never updates an earlier record. The new
+record uses owner provenance and saved workflow qualification rules. The
+legacy CLI retains its prior intake/repeat/sync contract; this new Studio
+route neither synchronizes old work nor creates actions, grants or recipients.
+After commit, a fresh read checks the exact row and audit marker before
+reporting a generic saved/qualification result. If delivery or verification
+of the result is unconfirmed, inspect the queue before another attempt; the
+system does not automatically retry. Configuration drift, expiry, scope/turn
+change, Stop, private context, mute, end and visibility loss retire the
+review. The scope is normal authenticated owner-local Studio only, not private
+Company, offline, crew, carrier or other accounts.
+
+Contact fields appear only in the explicit local entry/review and existing
+owner lead record. No raw contact appears in conversational history, durable
+Activity details, model input, task arguments, browser storage or routine
+logs. Qualification is a local rules result, not a provider verification or
+external send. This slice does not configure workflows or provide new
+editing/deletion controls for saved owner records; that lifecycle remains a
+separate product gap.
+
+The actual disposable browser run passed first try:
+`.vance/studio-lead-intake-browser-20261128/report.json` (3.90s). It recorded
+exactly one explicitly confirmed synthetic lead, zero model/provider calls,
+zero external actions or spend, no changed task/grant counts, and rejected
+duplicate confirmation. Explicit review/cancel and stale frame, normalized
+literal exact save and masked queue refresh, config drift/disabled workflow,
+private turn and end were exercised. Desktop and 390px screenshots were
+visually inspected; no horizontal overflow. The owned Windows Chrome job
+closed from 16 active processes to zero (root exit code 0). Five focused
+source tests passed, including exact row/Activity readback and no sync; the
+51-test lead/management/queue source regression passed during integration,
+and deterministic V8 intake and existing queue DOM/wire checks passed.
+
+    $env:PYTHONPATH='prototype;prototype/tests;ops'
+    .\.venv\Scripts\python.exe -m unittest test_pilot_studio_lead_intake test_pilot_leads test_pilot_management test_pilot_studio_lead_queue -q
+    .\.venv\Scripts\python.exe ops/test_voice_studio_lead_intake.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output .vance/<new-lead-intake-browser-run>
 
 ## Verification
 

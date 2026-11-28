@@ -178,7 +178,7 @@ def run(chrome, output):
                     )
                     assert "…" + lead["id"][-6:] in content() and "…" + action["id"][-6:] in content()
                     assert js(
-                        "!document.querySelector('#studio-lead-queue-content button,#studio-lead-queue-content a,#studio-lead-queue-content img,#studio-lead-queue-content script')"
+                        "!document.querySelector('#studio-lead-queue-content button:not(.lead-intake-open),#studio-lead-queue-content a,#studio-lead-queue-content img,#studio-lead-queue-content script')&&Array.from(document.querySelectorAll('#studio-lead-queue-content .lead-intake-open')).every(x=>x.textContent==='Add owner lead'&&x.closest('li').textContent.includes('Owner intake enabled'))"
                     )
                     assert js("window.leadRequests.length===1&&window.leadResponses.length===1")
                     screenshot("lead-queue-desktop")

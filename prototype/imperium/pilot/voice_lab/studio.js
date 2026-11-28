@@ -25,6 +25,7 @@
   let connectionControlsEnabled=false, connectionRequest=null, connectionEntries=[], connectionSelection=null, connectionTimer=null;
   let readTargetRequest=null, readTargetBinding=null, readTargetSelection=null, readTargetTimer=null;
   let leadQueueAvailable=false,leadQueueRequest=null,leadQueueBinding=null,leadQueueSelection=null,leadQueueTimer=null;
+  let leadIntakeRequest=null,leadIntakeBinding=null,leadIntakeSelection=null,leadIntakeTimer=null;
   let briefingAvailable=false,briefingRequest=null,briefingBinding=null,briefingSelection=null,briefingTimer=null;
   let directoryVisibility='unavailable', directoryEntries=[], directoryGroups=[], directorySignature='', directoryFilter='all', guideSelection=null;
   let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
@@ -1938,6 +1939,7 @@
     return !!binding&&leadQueueSelection===selection&&binding.scope===selection.scope&&binding.generation===selection.generation;
   }
   function clearLeadQueue(){
+    clearLeadIntake();
     clearTimeout(leadQueueTimer);leadQueueTimer=null;leadQueueSelection=null;
     $('studio-lead-queue-panel').hidden=true;$('studio-lead-queue-open').setAttribute('aria-expanded','false');
     text('studio-lead-queue-status','');$('studio-lead-queue-content').replaceChildren();
@@ -1949,6 +1951,7 @@
     $('studio-lead-queue-open').disabled=!binding;
     $('studio-lead-queue-refresh').disabled=!binding;
     if(leadQueueSelection&&(!visible||!leadQueueBound(leadQueueSelection)))clearLeadQueue();
+    if(leadIntakeSelection&&!leadIntakeLive(leadIntakeSelection))clearLeadIntake();
   }
   function leadQueueProjection(page,selection){
     const keys=(value,expected)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===expected;
@@ -1978,6 +1981,9 @@
     if(c.more_workflows||c.more_leads||c.omitted_workflows||c.omitted_leads)content.append(node('p','note','Partial view: additional or unavailable journal rows are not shown. No total count is implied.'));
     const workflows=node('ul','lead-workflow-list');for(const item of page.workflows){
       const row=node('li');row.append(node('strong','',item.workflow_id),node('p','task-meta',`${leadQueueStates[item.state]} · configuration revision ${item.revision}`),node('p','task-meta',item.owner_intake_enabled?'Owner intake enabled':'Owner intake unavailable'));
+      if(item.owner_intake_enabled&&typeof leadIntakeRequest==='function'&&typeof leadIntakeBinding==='function'&&leadIntakeBinding()){
+        const add=node('button','text-button lead-intake-open','Add owner lead');add.type='button';add.onclick=()=>openLeadIntake(row,item);row.append(add);
+      }
       workflows.append(row);
     }
     if(workflows.children.length)content.append(node('h4','','Workflow configuration'),workflows);
@@ -1996,7 +2002,7 @@
     if(leads.children.length)content.append(node('h4','','Owner-entered lead journal'),leads);
     else content.append(node('p','note','No owner-entered leads were shown in this page.'));
     content.append(node('p','note','Saved qualification and stage are not re-evaluated here. Journal state is not a new delivery or provider verification. Estimates are not revenue.'));
-    content.append(node('p','note','Use the existing owner-local lead management commands for exact records and changes. This view is read-only.'));
+    content.append(node('p','note','The journal is read-only. Add owner lead saves only newly reviewed local fields; use the owner-local management commands for other exact records and changes.'));
   }
   function openLeadQueue(refresh=false){
     const binding=leadQueueLive();if(!binding)return;
@@ -2019,6 +2025,71 @@
   button('studio-lead-queue-open',()=>openLeadQueue());
   button('studio-lead-queue-refresh',()=>openLeadQueue(true));
   button('studio-lead-queue-close',()=>{clearLeadQueue();$('studio-lead-queue-open').focus({preventScroll:true});});
+  // An owner-entered lead is separate from conversation, recipient selection,
+  // provider receipts and outgoing tasks. Exact fields are temporary until Save.
+  const leadIntakeNames={name:'Name',email:'Email',need:'Need / note'};
+  function leadIntakeLive(selection){
+    if(!selection||selection!==leadIntakeSelection||!leadQueueBound(selection.queue)||typeof leadIntakeBinding!=='function')return false;
+    const b=leadIntakeBinding();return !!b&&b.scope===selection.scope&&b.generation===selection.generation;
+  }
+  function clearLeadIntake(notify=true){
+    const prior=leadIntakeSelection;leadIntakeSelection=null;clearTimeout(leadIntakeTimer);leadIntakeTimer=null;
+    if(prior){prior.panel.replaceChildren();prior.panel.remove();prior.fields=null;if(notify&&typeof leadIntakeRequest==='function')leadIntakeRequest({operation:'retire'});}
+  }
+  function openLeadIntake(row,workflow){
+    if(leadIntakeSelection?.phase==='saving')return;
+    clearLeadIntake();const b=typeof leadIntakeBinding==='function'?leadIntakeBinding():null,queue=leadQueueSelection;
+    if(!b||!leadQueueBound(queue)||!workflow.owner_intake_enabled||workflow.state!=='enabled')return;
+    const panel=node('section','lead-intake-form');panel.setAttribute('aria-label','Owner lead intake');row.append(panel);
+    const selection={queue,panel,scope:b.scope,generation:b.generation,workflow_id:workflow.workflow_id,revision:workflow.revision,phase:'entry',fields:null,request:null};leadIntakeSelection=selection;
+    panel.append(node('h4','','New owner-entered lead'),node('p','note','Enter only facts you want saved in this workflow. At least one field is required. Nothing will be sent.'));
+    const inputs={};for(const [key,label] of Object.entries(leadIntakeNames)){
+      const field=node('label','lead-intake-field'),control=node('input');field.append(node('span','',label));control.type=key==='email'?'email':'text';control.maxLength=key==='need'?2000:254;control.autocomplete='off';control.spellcheck=false;field.append(control);panel.append(field);inputs[key]=control;
+    }
+    const feedback=node('p','note');feedback.setAttribute('role','status');panel.append(feedback);
+    const actions=node('div','controls'),preview=node('button','primary','Review fields'),cancel=node('button','text-button','Cancel');preview.type=cancel.type='button';actions.append(preview,cancel);panel.append(actions);
+    cancel.onclick=()=>clearLeadIntake();preview.onclick=()=>{
+      if(!leadIntakeLive(selection)||selection.phase!=='entry')return;
+      const fields=Object.fromEntries(Object.entries(inputs).filter(([,input])=>input.value.length).map(([key,input])=>[key,input.value]));
+      if(!Object.keys(fields).length){feedback.textContent='Enter at least one field.';return;}
+      selection.fields=fields;selection.phase='previewing';selection.request=connectionNonce();
+      for(const input of Object.values(inputs))input.value='';panel.replaceChildren(node('p','note','Preparing the exact local review…'),cancel);
+      if(leadIntakeRequest({operation:'preview',request:selection.request,scope:selection.scope,generation:selection.generation,workflow_id:selection.workflow_id,revision:selection.revision,fields})!==true){clearLeadIntake();return;}
+      leadIntakeTimer=setTimeout(()=>{if(leadIntakeLive(selection)&&selection.phase==='previewing'){clearLeadIntake();text('studio-lead-queue-status','The review could not be confirmed. No lead was saved.');}},8000);
+    };
+    inputs.name.focus();
+  }
+  function leadIntakeProof(value,selection){
+    if(!value||Object.keys(value).sort().join(',')!=='digest,expires_at,fields,generation,revision,scope,version,workflow_id'||value.version!=='studio-lead-intake-v1'||value.scope!==selection.scope||value.generation!==selection.generation||value.workflow_id!==selection.workflow_id||value.revision!==selection.revision||!Number.isFinite(value.expires_at)||typeof value.digest!=='string'||!/^[a-f0-9]{64}$/.test(value.digest)||value.digest.length!==64||!value.fields||Array.isArray(value.fields)||Object.keys(value.fields).sort().join(',')!==Object.keys(selection.fields).sort().join(','))return null;
+    for(const [key,raw] of Object.entries(selection.fields)){if(!Object.hasOwn(leadIntakeNames,key)||value.fields[key]!== (key==='email'?raw.toLowerCase():raw))return null;}
+    return value;
+  }
+  function readLeadIntake(value){
+    const selection=leadIntakeSelection;
+    if(!leadIntakeLive(selection)||value.scope!==selection.scope||value.generation!==selection.generation)return;
+    if(value.type==='studio-lead-intake-retired'){if(value.request===selection.previewRequest||value.request===selection.request){clearLeadIntake(false);text('studio-lead-queue-status','The local review expired or changed. No new lead was confirmed.');}return;}
+    if(value.request!==selection.request)return;
+    if(value.type==='studio-lead-intake-preview'&&selection.phase==='previewing'){
+      clearTimeout(leadIntakeTimer);leadIntakeTimer=null;const proof=leadIntakeProof(value.preview,selection);
+      if(!proof){clearLeadIntake();text('studio-lead-queue-status','Fields or workflow could not be confirmed. No lead was saved.');return;}
+      selection.phase='review';selection.previewRequest=selection.request;selection.fields=null;selection.digest=proof.digest;
+      const panel=selection.panel;panel.replaceChildren(node('h4','','Review owner lead'),node('p','task-meta',`${proof.workflow_id} · revision ${proof.revision}`));
+      const list=node('dl','action-payload');for(const [key,label] of Object.entries(leadIntakeNames)){if(Object.hasOwn(proof.fields,key)){const item=node('div');item.append(node('dt','',label),node('dd','',proof.fields[key]));list.append(item);}}panel.append(list,node('p','note','These exact fields will be stored locally, not sent. Qualification follows the saved workflow rules.'));
+      const actions=node('div','controls'),save=node('button','primary','Save local lead'),cancel=node('button','text-button','Cancel');save.type=cancel.type='button';actions.append(save,cancel);panel.append(actions);cancel.onclick=()=>clearLeadIntake();
+      save.onclick=()=>{
+        if(!leadIntakeLive(selection)||selection.phase!=='review')return;
+        selection.phase='saving';selection.request=connectionNonce();panel.replaceChildren(node('p','note','Saving the reviewed local lead…'));
+        if(leadIntakeRequest({operation:'confirm',request:selection.request,preview_request:selection.previewRequest,digest:selection.digest,scope:selection.scope,generation:selection.generation})!==true){clearLeadIntake();text('studio-lead-queue-status','Save was not submitted.');return;}
+        clearTimeout(leadIntakeTimer);leadIntakeTimer=setTimeout(()=>{if(leadIntakeLive(selection)&&selection.phase==='saving'){clearLeadIntake();text('studio-lead-queue-status','Save could not be confirmed. Inspect the journal before another attempt.');}},8000);
+      };
+      leadIntakeTimer=setTimeout(()=>{if(leadIntakeLive(selection)&&selection.phase==='review'){clearLeadIntake();text('studio-lead-queue-status','Review expired. No lead was saved.');}},120000);save.focus();
+    }else if(value.type==='studio-lead-intake-result'&&selection.phase==='saving'){
+      const result=value.result,keys=result&&Object.keys(result).sort().join(',');clearLeadIntake(false);
+      if(keys==='lead_label,qualification,status'&&result.status==='saved'&&typeof result.lead_label==='string'&&/^…[a-f0-9]{6}$/.test(result.lead_label)&&result.lead_label.length===7&&Object.hasOwn(leadQueueQualifications,result.qualification))text('studio-lead-queue-status',`Local lead ${result.lead_label} saved · ${leadQueueQualifications[result.qualification]}. No message sent. Refresh queue to inspect.`);
+      else if(keys==='status'&&result.status==='changed')text('studio-lead-queue-status','The review changed or expired. No lead was saved.');
+      else text('studio-lead-queue-status','Save could not be confirmed. Inspect the journal before another attempt.');
+    }
+  }
   // Explicit saved daily briefing stop. This is not a new scheduler or
   // provider operation: the host rechecks a single-use exact preview and
   // invokes the existing local schedule cancellation.
@@ -2196,6 +2267,7 @@
     clearReadTargets,
     clearLeadQueue,
     setLeadQueue(request,binding){leadQueueRequest=request;leadQueueBinding=binding;syncLeadQueueControls();},
+    setLeadIntake(request,binding){leadIntakeRequest=request;leadIntakeBinding=binding;},
     clearBriefingControls,
     setTransientRetire(callback){transientRetire=callback;},
     clearTransientRead,
@@ -2251,6 +2323,7 @@
       else if(value.type==='studio-read-connection-result'){connectionResult(value);}
       else if(value.type==='studio-read-targets'){readTargetResponse(value);}
       else if(value.type==='studio-lead-queue'){readLeadQueue(value);}
+      else if(['studio-lead-intake-preview','studio-lead-intake-result','studio-lead-intake-retired'].includes(value.type)){readLeadIntake(value);}
       else if(['studio-briefing-list','studio-briefing-preview','studio-briefing-result'].includes(value.type)){readBriefing(value);}
       else if(value.type==='studio-memory-reset'){if(Number.isSafeInteger(value.scope)){if(value.scope<latestScope)return;advanceScope(value.scope);memoryContextReady=false;scheduleRefresh();}clearMemory();}
       else if(value.type==='reply'||value.type==='work-result'||value.type==='work-progress'){

@@ -26,7 +26,7 @@ function fixture(source){
   const node=section(source,'  const node =','  function stopMicCheck()');
   const block=section(source,'  // The lead journal is a separate','  // Explicit saved daily briefing stop.');
   const view=new Function('document','ids',`const $=id=>ids[id],text=(id,v)=>$(id).textContent=v,button=(id,fn)=>$(id).onclick=fn; ${node}
-    let leadQueueAvailable=true,ready=true,ended=false,muted=false,latestScope=4,leadQueueSelection=null,leadQueueTimer=null;
+    let leadQueueAvailable=true,ready=true,ended=false,muted=false,latestScope=4,leadQueueSelection=null,leadQueueTimer=null,leadIntakeSelection=null,leadIntakeTimer=null,leadIntakeRequest=null,leadIntakeBinding=null;
     let scope=4,generation=7,idle=true,nonce=0,timer=null;const requests=[];
     const connectionNonce=()=>String(++nonce).padStart(24,'0'),leadQueueRequest=value=>{requests.push(value);return true;},leadQueueBinding=()=>idle?{scope,generation}:null;
     const setTimeout=fn=>{timer=fn;return 1;},clearTimeout=()=>{timer=null;};

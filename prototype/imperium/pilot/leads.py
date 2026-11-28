@@ -348,6 +348,129 @@ def briefing_source(db, store, account_id, retrieved_at, *, include_google=True)
     }
 
 
+def _normalize_fields(fields):
+    if type(fields) is not dict or set(fields) - _FIELDS:
+        raise ProviderError("invalid-lead-fields")
+    values = {key: _text(value, 2000 if key == "need" else 254) for key, value in fields.items()}
+    if "email" in values:
+        values["email"] = _email(values["email"])
+    if "estimated_value" in values:
+        _amount(values["estimated_value"])
+    if "currency" in values and not re.fullmatch(r"[A-Z]{3}", values["currency"]):
+        raise ProviderError("invalid-lead-estimate")
+    return values
+
+
+def _qualify(fields, evidence, config):
+    missing = [name for name in config["required_fields"] if not fields.get(name)]
+    reasons = []
+    if evidence["provider"] == "google" and evidence["data"].get("coverage") != "complete":
+        missing.append("complete-source-coverage")
+    if config["service_categories"]:
+        if not fields.get("service"):
+            missing.append("service")
+        elif fields["service"] not in config["service_categories"]:
+            reasons.append("service-outside-configured-categories")
+    minimum = config.get("minimum_estimate")
+    if minimum:
+        if not fields.get("estimated_value") or not fields.get("currency"):
+            missing.append("estimate-and-currency")
+        elif fields["currency"] != minimum["currency"]:
+            missing.append("comparable-currency; no-exchange-rate-assumed")
+        elif _amount(fields["estimated_value"]) < _amount(minimum["amount"]):
+            reasons.append("estimate-below-configured-minimum")
+    return {
+        "status": "disqualified" if reasons else ("needs_information" if missing else "qualified"),
+        "missing": sorted(set(missing)),
+        "reasons": reasons,
+        "automatic_rule_evaluation": True,
+    }
+
+
+def _record_intake(
+    db, account_id, workflow_id, source, event_id, values, proof, qualification, now, *, allow_repeat
+):
+    digest = identity(source, event_id, values)
+    lead_id = identity("lead", account_id, workflow_id, source, event_id)
+    old = db.execute("SELECT digest FROM lead_records WHERE id=?", (lead_id,)).fetchone()
+    if old:
+        if not allow_repeat or old[0] != digest:
+            raise ProviderError("lead-source-event-conflict")
+        db.execute(
+            "UPDATE lead_records SET latest_evidence=?,qualification=?,stage=CASE WHEN stage IN "
+            "('qualified','disqualified','needs_information') THEN ? ELSE stage END,updated=? WHERE id=?",
+            (encode(proof), encode(qualification), qualification["status"], now, lead_id),
+        )
+    else:
+        db.execute(
+            "INSERT INTO lead_records VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                lead_id,
+                account_id,
+                workflow_id,
+                source,
+                event_id,
+                digest,
+                encode(values),
+                encode(proof),
+                encode(proof),
+                encode(qualification),
+                qualification["status"],
+                now,
+                now,
+            ),
+        )
+        db.execute(
+            "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'lead-intake',?,?)",
+            (
+                account_id,
+                encode({"lead_id": lead_id, "source": source, "event_id": event_id}),
+                now,
+            ),
+        )
+    return lead_id
+
+
+def _record_reviewed_owner_intake(db, store, account_id, config, event_id, fields):
+    """New owner-local reviewed intake inside the caller's fenced transaction.
+
+    The Studio boundary verified active owner/session/config and consumes the
+    exact preview. No existing source event is overwritten and no sync occurs.
+    """
+    if (
+        not db.in_transaction
+        or type(event_id) is not str
+        or not re.fullmatch(r"studio-[a-f0-9]{32}", event_id)
+    ):
+        raise ProviderError("invalid-lead-source-event")
+    values = _normalize_fields(fields)
+    now = store.clock()
+    if (
+        not values
+        or not config["enabled"]
+        or "owner" not in config["allowed_sources"]
+        or now >= config.get("expires_at", float("inf"))
+    ):
+        raise ProviderError("lead-workflow-disabled")
+    from .store import utc
+
+    proof = Evidence("owner", "lead.intake", event_id, utc(now), {"source": "local-owner-input"}).as_dict()
+    qualification = _qualify(values, proof, config)
+    _record_intake(
+        db,
+        account_id,
+        config["workflow_id"],
+        "owner",
+        event_id,
+        values,
+        proof,
+        qualification,
+        now,
+        allow_repeat=False,
+    )
+    return qualification["status"]
+
+
 class LeadWorkflow:
     def __init__(self, store, account_id, config, connector_factory):
         self.store, self.account_id, self.connector_factory = store, account_id, connector_factory
@@ -440,29 +563,7 @@ class LeadWorkflow:
     def _qualification(self, fields, evidence, *, config=None):
         if config is None:
             _, config = self._current_config()
-        missing = [name for name in config["required_fields"] if not fields.get(name)]
-        reasons = []
-        if evidence["provider"] == "google" and evidence["data"].get("coverage") != "complete":
-            missing.append("complete-source-coverage")
-        if config["service_categories"]:
-            if not fields.get("service"):
-                missing.append("service")
-            elif fields["service"] not in config["service_categories"]:
-                reasons.append("service-outside-configured-categories")
-        minimum = config.get("minimum_estimate")
-        if minimum:
-            if not fields.get("estimated_value") or not fields.get("currency"):
-                missing.append("estimate-and-currency")
-            elif fields["currency"] != minimum["currency"]:
-                missing.append("comparable-currency; no-exchange-rate-assumed")
-            elif _amount(fields["estimated_value"]) < _amount(minimum["amount"]):
-                reasons.append("estimate-below-configured-minimum")
-        return {
-            "status": "disqualified" if reasons else ("needs_information" if missing else "qualified"),
-            "missing": sorted(set(missing)),
-            "reasons": reasons,
-            "automatic_rule_evaluation": True,
-        }
+        return _qualify(fields, evidence, config)
 
     def intake(self, source, event_id, fields, evidence):
         self._require_active()
@@ -474,15 +575,7 @@ class LeadWorkflow:
             or not 1 <= len(event_id) <= 128
         ):
             raise ProviderError("lead-source-not-authorized")
-        if type(fields) is not dict or set(fields) - _FIELDS:
-            raise ProviderError("invalid-lead-fields")
-        values = {key: _text(value, 2000 if key == "need" else 254) for key, value in fields.items()}
-        if "email" in values:
-            values["email"] = _email(values["email"])
-        if "estimated_value" in values:
-            _amount(values["estimated_value"])
-        if "currency" in values and not re.fullmatch(r"[A-Z]{3}", values["currency"]):
-            raise ProviderError("invalid-lead-estimate")
+        values = _normalize_fields(fields)
         if not isinstance(evidence, Evidence) or not evidence.verified or evidence.external_id != event_id:
             raise ProviderError("lead-source-unverified")
         expected = ("google", "gmail.read") if source == "gmail" else ("owner", "lead.intake")
@@ -496,48 +589,23 @@ class LeadWorkflow:
             raise ProviderError("lead-read-permission-missing")
         proof, now = evidence.as_dict(), self.store.clock()
         qualification = self._qualification(values, proof, config=config)
-        digest = identity(source, event_id, values)
         lead_id = identity("lead", self.account_id, self.workflow_id, source, event_id)
         with self.store.db() as db:
             db.execute("BEGIN IMMEDIATE")
             if not self._active(revision=revision, epoch=epoch):
                 raise ProviderError("lead-workflow-changed")
-            old = db.execute("SELECT digest FROM lead_records WHERE id=?", (lead_id,)).fetchone()
-            if old:
-                if old[0] != digest:
-                    raise ProviderError("lead-source-event-conflict")
-                db.execute(
-                    "UPDATE lead_records SET latest_evidence=?,qualification=?,stage=CASE WHEN stage IN "
-                    "('qualified','disqualified','needs_information') THEN ? ELSE stage END,updated=? WHERE id=?",
-                    (encode(proof), encode(qualification), qualification["status"], now, lead_id),
-                )
-            else:
-                db.execute(
-                    "INSERT INTO lead_records VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (
-                        lead_id,
-                        self.account_id,
-                        self.workflow_id,
-                        source,
-                        event_id,
-                        digest,
-                        encode(values),
-                        encode(proof),
-                        encode(proof),
-                        encode(qualification),
-                        qualification["status"],
-                        now,
-                        now,
-                    ),
-                )
-                db.execute(
-                    "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'lead-intake',?,?)",
-                    (
-                        self.account_id,
-                        encode({"lead_id": lead_id, "source": source, "event_id": event_id}),
-                        now,
-                    ),
-                )
+            _record_intake(
+                db,
+                self.account_id,
+                self.workflow_id,
+                source,
+                event_id,
+                values,
+                proof,
+                qualification,
+                now,
+                allow_repeat=True,
+            )
         return self.sync(lead_id)
 
     @contextmanager

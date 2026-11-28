@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Owner lead intake is exact local review and one-use confirmed journal write
+  only, for an enabled current saved owner-intake workflow. Reuse existing
+  lead normalization/qualification in same transaction with exact current
+  owner/session/epoch/revision/config and no prior event; no sync, outgoing
+  task/draft/contact binding, provider or model. Mask result; privacy/turn/
+  mute/end retire raw preview. Existing CLI behavior separate.
+
 - GitLab.com exact independently admitted case-sensitive full path and
   stable Project GID, positive Reporter+ current membership, active human,
   separate scoped finite `read_api` app/user token-info proof before/after.
