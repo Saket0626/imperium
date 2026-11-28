@@ -245,3 +245,47 @@ argument forwarding, unchanged offline credential behavior, and one
 additional PlanOnly entry without modifying the actual Start Menu. They
 do not start the assistant, model or speech sidecar. The actual paired
 listening trial is still pending.
+
+### Actual installed owner offline readiness (2026-12-01)
+
+The installed optional quantized shortcut's existing owner recipe was
+resolved privately, and its exact PowerShell wrapper invoked in
+credential-free offline mode without opening a browser. Both the
+Studio and warm-host guards were clear. Cold-owned launch reached
+readiness in 47.687 s (private URL available at 48.390 s); actual
+authenticated loopback session admission took 32 ms. Recognition
+progressed from preparing to ready in 701 ms, with no failure reason.
+All four public expressive stock voices, the PCM streaming transport,
+local reminders/review and the work-media capability were present.
+The native quantized readiness probe yielded 29,760 samples at 24 kHz
+in 266 ms. The supervisor reported `owner-offline` and
+`pocket-int8-trial`; carrier and external execution were unavailable,
+and no provider workers started.
+
+No owner turn, action, microphone or browser was used. Cooperative
+Stop returned exit zero, all three supervised endpoint roles closed
+and were reaped, and the exact enclosing owned job reported zero
+active descendants and a signaled root without forced termination.
+The one-use URL and stop files disappeared. Private evidence:
+`.vance/owner-quantized-headless-20261201-1/readiness-redacted.json`
+and `owner-report.json` in the same ignored folder. The earlier
+[actual owner readiness check](studio-recognition-startup.md) used a
+warm model lease with the default speech renderer (3.047 s launch,
+78 ms authentication, 3143 ms recognition). Cold versus warm
+startup is not a matched speech-engine latency comparison. Neither
+run established a human-heard conversation.
+
+The generalized readiness-only reproduction uses the existing
+**optional** installed shortcut, refuses any active Studio or warm
+host, and never emits its account, config, one-use URL or ready
+payload. It captures only narrow capability booleans/counts, native
+readiness timings and the redacted supervisor/owned-process cleanup.
+
+```powershell
+.\.venv\Scripts\python.exe ops/probe_owner_quantized_readiness.py --out .vance/owner-quantized-headless-NEW
+```
+
+The generalized source passed three synthetic tests for exact shortcut
+parsing, redaction and active-runtime refusal. It was not rerun against
+the actual owner after generalization. The actual readiness evidence
+above came from the original equivalent private probe.
