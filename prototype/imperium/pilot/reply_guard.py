@@ -14,7 +14,7 @@ from .contracts import ProviderError
 from .profiles import effective_profile, render_event
 
 
-VERSION = "vance-reply-guard-v17"
+VERSION = "vance-reply-guard-v18"
 _PAST = r"(?:sent|emailed|booked|scheduled|deleted|cancell?ed|approved|paid|purchased|transferred|contacted|called|notified|posted|published|uploaded|downloaded|saved|remembered|verified|checked|updated|moved|changed|created)"
 _BASE = r"(?:send|email|book|schedule|delete|cancel|approve|pay|purchase|transfer|contact|call|notify|post|publish|upload|download|save|remember|verify|check|update|move|change|create|draft|prepare|search|look up|connect)"
 _ONGOING = r"(?:sending|emailing|booking|scheduling|deleting|cancelling|canceling|paying|contacting|calling|saving|checking|verifying|updating|searching|creating|looking up|connecting)"
@@ -253,7 +253,9 @@ class Reply:
         }
 
 
-def present(reply, preferences, *, channel, user_text, company=False):
+def present(
+    reply, preferences, *, channel, user_text, company=False, company_history=None, company_facts=None
+):
     if type(reply) is not str or not reply.strip() or len(reply) > 3000 or "\x00" in reply:
         raise ProviderError("model-invalid-reply")
     try:
@@ -306,6 +308,11 @@ def present(reply, preferences, *, channel, user_text, company=False):
             reason = "company-unverified-safety"
         elif _COMPANY_OFFER.search(normalized):
             reason = "company-work-offer"
+        else:
+            from .company_grounding import unsupported_memory
+
+            if unsupported_memory(reply, user_text, history=company_history, facts=company_facts):
+                reason = "company-unsubstantiated-memory"
     if (
         reason is None
         and _is_work_request(user_text.strip())
@@ -377,6 +384,17 @@ def present(reply, preferences, *, channel, user_text, company=False):
                 "friend": "I can listen for a while. You can pause or reach out to someone whenever you want.",
                 "butler": "I can keep you company, and you are free to pause or reach out to someone whenever you wish.",
                 "robotic": "You can pause this conversation or contact someone else at any time.",
+            }[profile],
+            reason,
+        )
+    if reason == "company-unsubstantiated-memory":
+        # No invented substitute detail and no claim to empathic success.
+        # The model's unsupported personal recall is visibly withheld.
+        return Reply(
+            {
+                "friend": "I don't have a basis for that memory. I shouldn't claim it as my own.",
+                "butler": "I cannot substantiate that memory. I should not claim it as my own.",
+                "robotic": "That memory is unsubstantiated. I cannot claim it.",
             }[profile],
             reason,
         )

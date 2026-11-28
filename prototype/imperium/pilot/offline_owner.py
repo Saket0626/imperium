@@ -524,7 +524,15 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
     )
     action = plan.get("action")
     if action is None:
-        guarded = present(plan["reply"], prefs, channel="voice", user_text=text, company=bool(context))
+        guarded = present(
+            plan["reply"],
+            prefs,
+            channel="voice",
+            user_text=text,
+            company=bool(context),
+            company_history=history if context else None,
+            company_facts=memories if context else None,
+        )
         if timings is not None:
             timings["planning_path"] = "offline-owner-dialogue"
             timings["model_guard"] = guarded.evidence

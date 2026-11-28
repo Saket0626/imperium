@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Grounded memory claims in private Company
+
+- Narrow deterministic defense against recognizable unsupported personal/shared
+  recall, motivated by the actual native invented Sunday dinner. Exact
+  attributed prior owner statements or explicit saved facts are required;
+  current disclosure, assistant content, unrelated context and recall-off can
+  never confer this evidence. Unaffected ordinary conversation remains model
+  driven. Four focused tests plus 144 related regression tests, exact native
+  bad-output fixture across profiles and channels. [Contract and limitations](docs/company-grounded-memory.md).
+  No claim of native empathy or broader semantic correctness. $0.
+
 ## Exact Discord and Dropbox owner reads without inference
 
 - Four additional explicitly allowlisted metadata/page operations now compile

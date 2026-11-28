@@ -1433,17 +1433,12 @@ def respond(
     if not store.reserve_reasoning(account_id, event_id, pilot.daily_model_calls):
         raise ProviderError("reasoning-usage-limit")
     history = store.history(account_id, event_id=event_id, for_reasoning=True)
-    with store.db() as db:
-        facts = [
-            dict(r)
-            for r in db.execute(
-                "SELECT name,content,source,updated FROM company_facts "
-                "WHERE account_id=? AND context=? ORDER BY updated DESC LIMIT 50",
-                (account_id, context),
-            )
-        ]
-    if controls["recall"] == "off":
-        facts = []
+    from .offline_owner import memory_rows
+
+    with store.read_db() as db:
+        # The same explicit owner-provenance projection used in offline
+        # Company; no unbound saved row can authorize a personal recall.
+        facts = [] if controls["recall"] == "off" else memory_rows(db, account_id, context=context)
     kwargs = dict(
         history=history,
         memories=[{"name": "offline-knowledge", "content": KNOWLEDGE}, *facts],
@@ -1529,7 +1524,13 @@ def respond(
             None,
         )
     guarded = present(
-        plan.get("reply"), account["preferences"], channel=channel, user_text=text, company=True
+        plan.get("reply"),
+        account["preferences"],
+        channel=channel,
+        user_text=text,
+        company=True,
+        company_history=history,
+        company_facts=facts,
     )
     if timings is not None:
         timings["model_guard"] = guarded.evidence
