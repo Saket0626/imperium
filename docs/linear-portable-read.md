@@ -111,3 +111,12 @@ $env:PYTHONPATH='prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m unittest test_pilot_linear_workflow ops.test_read_provider_registry_contract ops.test_vance_owner_studio_provider_keys -q
 .\.venv\Scripts\python.exe ops/test_voice_studio_linear.py --output .vance/studio-linear-20261128-final
 ```
+
+Exact archived remote `1a241d7` runtime also passes the seven independent
+Linear renderer V8 groups (literal text, precise timestamps/dates, forged
+coverage/rows, setup guide, private/offline), and the expanded nine-family
+chooser tests verify exact UUID, limit, cross-project rejection and actual
+transport namespace. These additional assertions exercise production JS
+with a deterministic DOM/transport, not live provider data. The exact
+offline wheel passed 125 Python tests in 88.681 seconds, including the
+existing 156-claim corpus; all 263 runtime files were byte-identical.

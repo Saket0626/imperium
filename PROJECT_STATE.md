@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Exact packaged Linear, workspace navigation and voice locale
+
+- Offline archive of remote `1a241d73385da2e5db315459d3e82eea74538a71`;
+  wheel 2,159,718 bytes SHA256
+  `343af5e4d4a81e28537f5243243b2c6ee3aff2311c4cbc74e6a44f9ad17e9e13`.
+  All 263 runtime paths independently byte-identical, direct wheel import.
+  125 exact package tests in88.681s including Linear provider/grant/setup/
+  workflow/DPAPI, registry, exact owner read, voice locale/Repeat, capability
+  truth and original 156-claim corpus. Eleven archived Studio production
+  V8 suites, 15 mic, 28 Copy, 3 Repeat and 8 locale groups pass. Additional
+  Linear adversarial renderer and nine-family chooser checks run against
+  the exact same archived source. No live provider/mic/model/carrier/spend.
+  Evidence `.vance/package-linear-nav-locale-20261128/tests.txt` and wheel.
+
 ## Integrated independent Linear and workspace navigation
 
 - Sixteenth implemented family, separate Linear user actor `read`, exact
