@@ -45,6 +45,13 @@ try {
     $vanceRepoPrefix = $vanceRepo.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
     if ($vanceClient.StartsWith($vanceRepoPrefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Keep desktop client outside checkout' }
     Assert-NotReparse (Get-Item -LiteralPath $vanceClient -Force)
+    foreach ($vancePeer in @('google','google_workspace','google_contacts')) {
+        $vancePeerProfile = $vanceConfig[$vancePeer]
+        if ($vancePeerProfile -is [Collections.IDictionary] -and $vancePeerProfile['client_secrets_file']) {
+            $vancePeerClient = [IO.Path]::GetFullPath([string]$vancePeerProfile['client_secrets_file'],[IO.Path]::GetDirectoryName($vanceConfigPath))
+            if ($vancePeerClient.Equals($vanceClient,[StringComparison]::OrdinalIgnoreCase)) { throw 'Separate desktop client required' }
+        }
+    }
     $vanceState = [IO.Path]::GetFullPath([string]$vanceConfig['state_directory'],[IO.Path]::GetDirectoryName($vanceConfigPath))
     if (-not (Test-Path -LiteralPath (Join-Path $vanceState 'pilot.sqlite3') -PathType Leaf)) { throw 'Existing owner store required' }
     Assert-NotReparse (Get-Item -LiteralPath $vanceState -Force)

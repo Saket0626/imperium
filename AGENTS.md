@@ -1,5 +1,17 @@
 # VANCE working agreement
 
+- Contacts is an independent exact Google People read grant, contact resource
+  plus pinned CONTACT source, exact reviewed dispatch only. Raw names and
+  addresses stay inert authenticated Activity, never model history, aliases,
+  recipient verification, selection, consent or write. Shared desktop PKCE
+  permits only closed Sheets and Contacts profiles and one-use bound proof.
+  Distinct protected keys/client files, separate live consent, no refresh.
+- Repeat is an explicit normal owner Studio presentation control, exact last
+  fully acknowledged ordinary turn only, same session/scope/epoch/latest
+  message; no model, new durable turn, work or replayed receipt. Partial,
+  hidden, work, private and reconnect sources excluded; Stop/mute and
+  generation/range fences prevent stale media and false heard history.
+
 - Audio Decisions rubric is synthetic fixture-only, explicit one-use opt-in,
   bounded answers and aggregate comparison without durable raw scores/audio,
   clinical/authority inference or live entitlement claim. Small-model

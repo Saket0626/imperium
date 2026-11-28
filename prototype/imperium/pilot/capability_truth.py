@@ -113,7 +113,7 @@ _CAL_CHANGE = re.compile(
 )
 _APP = (
     r"(?:github(?:\s+(?:repo(?:sitory)?|issue|pull request|pr))?|canvas\s+(?:course|courses|assignment|assignments|grades)|"
-    r"google drive|drive\s+(?:file|files|metadata|for)|google docs(?:\s+document)?|google sheets(?:\s+(?:metadata|spreadsheet|range))?|notion\s+(?:page|pages)|"
+    r"google drive|drive\s+(?:file|files|metadata|for)|google docs(?:\s+document)?|google sheets(?:\s+(?:metadata|spreadsheet|range))?|google contacts?(?:\s+resource)?|notion\s+(?:page|pages)|"
     r"microsoft\s+to\s*do(?:\s+(?:task|tasks|list|lists))?|ms\s+to\s*do(?:\s+(?:task|tasks|list|lists))?|"
     r"slack\s+(?:channel|message|messages))"
 )

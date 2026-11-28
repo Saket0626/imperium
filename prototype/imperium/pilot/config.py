@@ -9,7 +9,17 @@ from . import privacy
 from .contracts import ProviderError
 from .engine import Pilot
 from .reasoning import ChatReasoner, UnconfiguredReasoner
-from .read_providers import CANVAS, GITHUB, WORKSPACE, NOTION, MICROSOFT_TODO, SLACK, SHEETS, READ_PROVIDERS
+from .read_providers import (
+    CANVAS,
+    GITHUB,
+    WORKSPACE,
+    NOTION,
+    MICROSOFT_TODO,
+    SLACK,
+    SHEETS,
+    CONTACTS,
+    READ_PROVIDERS,
+)
 from .store import Store
 from ..text_channel import TwilioTextAdapter
 
@@ -330,6 +340,10 @@ def configured_sheets_capabilities(config):
     return configured_read_capabilities(config, SHEETS)
 
 
+def configured_contacts_capabilities(config):
+    return configured_read_capabilities(config, CONTACTS)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -395,6 +409,10 @@ def build_slack_services(config, store):
 
 def build_sheets_services(config, store):
     return build_read_services(config, store, SHEETS)
+
+
+def build_contacts_services(config, store):
+    return build_read_services(config, store, CONTACTS)
 
 
 def build(config, *, with_reasoning=True, rbm_role=None):

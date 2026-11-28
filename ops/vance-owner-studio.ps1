@@ -62,8 +62,9 @@ try {
     $vanceTodoConfigured = -not $Offline -and $vanceConfig['microsoft_todo'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_todo']['enabled'] -eq $true
     $vanceSlackConfigured = -not $Offline -and $vanceConfig['slack'] -is [Collections.IDictionary] -and $vanceConfig['slack']['enabled'] -eq $true
     $vanceSheetsConfigured = -not $Offline -and $vanceConfig['google_sheets'] -is [Collections.IDictionary] -and $vanceConfig['google_sheets']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured) {
+    $vanceContactsConfigured = -not $Offline -and $vanceConfig['google_contacts'] -is [Collections.IDictionary] -and $vanceConfig['google_contacts']['enabled'] -eq $true
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -103,6 +104,13 @@ try {
         $vanceFailure = 'existing-protected-google-sheets-key-unavailable'
         $vanceProviderKeys[$vanceSheetsEnv] = Get-VanceProviderSecret $vanceSheetsEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceSheetsEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Google Sheets key required' }
+    }
+    if ($vanceContactsConfigured) {
+        $vanceContactsEnv = $vanceConfig['google_contacts']['encryption_key_env']
+        if ($vanceContactsEnv -cnotmatch '^VANCE_GOOGLE_CONTACTS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Google Contacts key reference' }
+        $vanceFailure = 'existing-protected-google-contacts-key-unavailable'
+        $vanceProviderKeys[$vanceContactsEnv] = Get-VanceProviderSecret $vanceContactsEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceContactsEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Google Contacts key required' }
     }
     if ($vanceGitHubConfigured) {
         $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']

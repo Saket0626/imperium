@@ -1,5 +1,37 @@
 # VANCE project state
 
+## Independently reviewed Google Contacts and cross-context UI privacy
+
+- Ninth implemented connection family: separate protected Google Contacts
+  read-only grant, exact admitted `people/c...` resource + pinned CONTACT
+  source, explicit literal review, identity before/after one fixed contact GET.
+  No discovery, auto-import, alias/recipient selection, write or token refresh.
+  Raw names, email/phone fields and labels are inert authenticated Activity,
+  routine response is counts only; no raw model/history or implicit authority.
+  Distinct local DPAPI/key/client, actual desktop PKCE closed Sheets/Contacts
+  profile and one-use exchange proof, two metadata checks/owner reviews/CAS.
+  No real consent/People access. Unconfigured Contacts alongside connected
+  peers has explicit model-free denial, offline local path unchanged;
+  reply-guard v12 refuses recognizable unverified Contacts source claims.
+- 81 combined Contacts/Sheets/peer/catalog/owner launch/source tests passed;
+  later 12 targeted config/offline/launcher tests and 11 final guard/path
+  tests passed, including no change to saved mail contacts. The first actual
+  browser showed real exact reviewed fixture and escaped Activity with three
+  loopback GETs, then failed Company privacy: terminal review retained raw
+  structured result in DOM. This was a real shared presentation defect,
+  independent of provider backend. Deterministic old/candidate onMessage
+  evidence reproduced the old leak and verifies immediate scope advance
+  clears current review, Activity, directory controls and stale frames,
+  without cancelling external work or losing valid same-scope review.
+- Corrected real one-browser fixture passed full Contacts guide, unadmitted
+  no calls, exact review and verified counts, literal inert Activity, private
+  DOM hidden, offline zero model/provider, exact revoke+saved result removal,
+  seven peer grants/directory unchanged. Three fixture GETs; zero actual
+  provider/carrier/expense. Strict native browser teardown passed, graceful
+  close acknowledged, 44 total→0 active, root wait/exit 0. Initial failing
+  report preserved. Exact packaged combined acceptance still pending.
+  [Contacts connector, setup and proof](docs/google-contacts-portable-read.md).
+
 ## Explicit repeat of completed conversational speech or text
 
 - In normal owner Studio (online or explicit offline) “say that again” or
@@ -15,7 +47,12 @@
   fake buffered/streamed media, unchanged SQL/model count, private/epoch and
   duplicate/stale media rejection. Production JS blocks passed deterministic
   V8 label/Unicode and exact input teardown contract; Ruff/Mypy passed. No
-  real browser/mic recognition, human hearing or external effect claimed.
+  physical microphone recognition, human hearing or external effect claimed.
+  Actual later one-owned Chromium fixture passed normal and offline modes,
+  one original acknowledged text and two distinct exact repeat displays each,
+  no new journal/model/work/media/provider changes, Stop/reconnect denial,
+  heard=0 preserved. Six screenshots; strict graceful job closure verified.
+  [Real repeat browser proof](docs/studio-repeat-browser-fixture.md).
   [Repeat control and gates](docs/local-voice-repeat.md).
 
 ## Faster independent reply-claim fixture setup

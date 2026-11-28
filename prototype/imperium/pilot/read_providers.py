@@ -180,7 +180,26 @@ SHEETS = ReadProvider(
     ("sheets:%", "google-sheets:%", "google-sheets-read:%"),
     "google_sheets_plan",
 )
-READ_PROVIDERS = (CANVAS, WORKSPACE, GITHUB, NOTION, MICROSOFT_TODO, SLACK, SHEETS)
+CONTACTS = ReadProvider(
+    "google-contacts-read",
+    "google-contacts",
+    "google_contacts",
+    "google_contacts",
+    "google_contacts_provider",
+    "GoogleContactsConnector",
+    "google_contacts_connection",
+    "GoogleContactsConnectionStore",
+    frozenset({"people.contact.get"}),
+    (("people", "Google Contacts"),),
+    "Connected Google Contacts account",
+    ("google contacts account",),
+    "contacts",
+    "google_subject",
+    ("people", "google-contacts", "google-contacts-read"),
+    ("people:%", "google-contacts:%", "google-contacts-read:%"),
+    "google_contacts_plan",
+)
+READ_PROVIDERS = (CANVAS, WORKSPACE, GITHUB, NOTION, MICROSOFT_TODO, SLACK, SHEETS, CONTACTS)
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}
 BY_OPERATION = {name: spec for spec in READ_PROVIDERS for name in spec.operations}

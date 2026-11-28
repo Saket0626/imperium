@@ -77,6 +77,7 @@ class CapabilityTruthTests(unittest.TestCase):
                 "Search Drive for notes",
                 'Read Microsoft To Do tasks from list "Work"',
                 "Read Slack channel updates",
+                "Read Google Contacts resource people/cFixture42",
             ),
         }
         for expected, texts in cases.items():
@@ -120,6 +121,8 @@ class CapabilityTruthTests(unittest.TestCase):
             "Check canvas size for the painting.",
             "Check drive speed on my PC.",
             "What is GitHub?",
+            "What is Google Contacts?",
+            "Explain how to read Google Contacts resource people/cFixture42",
             "When am I free to leave?",
             "Am I free to use the software?",
             "Can you tell me if I'm free to use this data tomorrow?",

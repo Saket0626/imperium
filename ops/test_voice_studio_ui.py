@@ -228,7 +228,10 @@ def run(chrome: Path, output: Path):
                     "state": "proposed",
                     "expires_at": time.time() + 600,
                 }
-                js(f"VanceStudio.onMessage({json.dumps({'type': 'local-review', 'review': review})})")
+                js("VanceStudio.onMessage({type:'turn',generation:1})")
+                js(
+                    f"VanceStudio.onMessage({json.dumps({'type': 'local-review', 'generation': 1, 'review': review})})"
+                )
                 assert js(
                     "document.getElementById('studio-action-region').textContent.includes('END SENTINEL')&&document.getElementById('studio-action-region').textContent.includes('fixture@example.invalid')&&document.getElementById('studio-action-region').textContent.includes('<exact text>')"
                 )

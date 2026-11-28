@@ -1,5 +1,29 @@
 # VANCE
 
+## Start using the local assistant
+
+On a configured Windows owner machine, open **VANCE Studio - Quick start
+Offline** from the Start Menu to speak or type without loading connected
+provider credentials. **VANCE Studio - Quick start** uses the separately
+configured owner authorization for reviewed work. Both are optional entries;
+the existing launch paths remain unchanged. See [installation and launch](docs/studio-model-preference.md).
+
+- Choose the microphone and expressive stock voice in Audio setup. Text input
+  remains available if microphone preparation is still underway or unavailable.
+- Try an ordinary question, correct a detail, ask for a local reminder, or say
+  “repeat that” after a fully completed conversational reply. The model drives
+  ordinary dialogue; repeats and exact reviewed work retain separate authority.
+- Activity shows the actual saved work evidence. A local review or connection
+  card is not a provider-completion or delivery receipt. Use Company only when
+  you want a separate private conversation; human-channel priority mute and
+  offline mode remain available.
+
+The [current evidence](PROJECT_STATE.md) distinguishes working local features
+from outstanding live verification. The dedicated carrier outbound path is
+still blocked, and native iMessage/RCS, a heard owner call, live Hume evaluation,
+and separate participant tests have not passed. No paid service is required
+for the local path.
+
 [Optional check-ins and recall](docs/company-preferences.md) now let an owner
 choose a daily/weekly invitation and control context retrieval. Check-ins default
 off, respect contact rules, and skip stale slots after outages.

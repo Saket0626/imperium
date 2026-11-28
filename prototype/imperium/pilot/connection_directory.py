@@ -26,11 +26,18 @@ _CARDS = {
         "Exact spreadsheet metadata and entered-value range",
         "GS",
     ),
+    "google-contacts-read": (
+        "work",
+        "Google Contacts",
+        "Exact admitted contact record · no recipient binding",
+        "GC",
+    ),
 }
 _SETUP_GUIDES = {
     "notion-read": "notion",
     "microsoft-todo-read": "microsoft-todo",
     "google-sheets-read": "google-sheets",
+    "google-contacts-read": "google-contacts",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 

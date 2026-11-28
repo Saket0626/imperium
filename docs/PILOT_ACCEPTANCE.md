@@ -71,6 +71,15 @@ actual reviewed browser and peer/offline isolation; no evaluated formulas,
 write or actual Google consent/live result. [Quick start](studio-model-preference.md)
 provides opt-in exact warm/cold selection with unchanged existing defaults,
 not unattended deployment or a live provider worker.
+The [Google Contacts integration](google-contacts-portable-read.md) adds an
+independent literal contact-record read and local admission; no automatic
+recipient binding or contact import. Actual browser fixture completed exact
+review/read, Company/offline hiding, revoke/result removal and peer preservation
+after fixing terminal structured-result DOM retention on scope change. No
+live Google People consent or actual contact data was used. The [repeat control](local-voice-repeat.md)
+has source/loopback and [actual Chromium text-mode proof](studio-repeat-browser-fixture.md)
+for an exact fully completed ordinary owner reply, no added model or work,
+normal/offline and Stop/rejoin refusal. Not a heard microphone or carrier repeat.
 [Local capability disclosure](local-capability-disclosure.md) prevents direct
 disconnected current-fact requests from being falsely answered, while the
 model can still compose literal drafts. This does not establish connected data.

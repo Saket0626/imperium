@@ -170,3 +170,12 @@ class SheetsLauncherTests(unittest.TestCase):
         result = self.launch("-InitializeEncryptionKey")
         self.assertIn("key-initialization-refused", result.stderr)
         self.assertEqual(key_path.read_bytes(), before)
+
+    def test_contacts_peer_client_reuse_refused_before_key_initialization(self):
+        config = json.loads(self.config.read_text(encoding="utf-8"))
+        config["google_contacts"] = {"client_secrets_file": str(self.client)}
+        self.config.write_text(json.dumps(config), encoding="utf-8")
+        result = self.launch("-InitializeEncryptionKey")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid-sheets-setup-configuration", result.stderr)
+        self.assertFalse((self.secrets / (KEY_REF.lower() + ".dpapi")).exists())

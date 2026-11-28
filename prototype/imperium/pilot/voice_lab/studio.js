@@ -25,6 +25,7 @@
   let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
   let speakerContext = null, speakerEpoch = 0;
   let lastProfile = null, latestScope = -1, lastSpeed = null;
+  let latestTurnGeneration=-1, reviewGenerationFloor=-1;
 
   const text = (id,value) => { $(id).textContent=value; };
   const button = (id, handler) => { $(id).addEventListener('click',handler); };
@@ -200,7 +201,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -211,6 +212,11 @@
   }
   function clearSummary(message='Account details unavailable.'){
     memoryContextReady=false;
+    // A terminal review can contain literal provider data in its collapsed
+    // structured result. Retiring presentation must remove that DOM too;
+    // this is not an external cancellation or a claim about work state.
+    reviewGenerationFloor=Math.max(reviewGenerationFloor,latestTurnGeneration);
+    clearReview();
     clearMemory();
     clearConnectionControls();
     $('studio-offline-company-note').hidden=true;
@@ -224,12 +230,20 @@
     lastSpeed=null;text('studio-voice-speed-status','Saved speed not yet verified.');
     $('studio-pronunciation-name').value='';$('studio-pronunciation-guide').value='';
   }
+  function advanceScope(scope){
+    if(!Number.isSafeInteger(scope)||scope<0||scope<=latestScope)return false;
+    latestScope=scope;
+    reviewGenerationFloor=Math.max(reviewGenerationFloor,latestTurnGeneration);
+    clearReminders();
+    clearSummary('Conversation context changed.');
+    return true;
+  }
   function renderSummary(studio){
     if(!studio||typeof studio!=='object'||ended||muted){clearSummary();return;}
     const scope=studio.scope??studio.context_generation;
     if(Number.isSafeInteger(scope)&&scope<latestScope)return;
-    if(scope!==latestScope){detailSelection=null;clearMemory();clearConnectionControls();}
-    if(Number.isSafeInteger(scope))latestScope=Math.max(latestScope,scope);
+    if(!Number.isSafeInteger(scope)||scope<0){clearSummary();return;}
+    advanceScope(scope);
     memoryContextReady=Number.isSafeInteger(scope);renderMemoryControls();
     if(reminderScope>=0&&scope>reminderScope)clearReminders();
     const account=studio.account_kind==='owner'?'Owner':studio.account_kind==='local'?'Local profile':'Session';
@@ -342,6 +356,17 @@
       }
       if(list.children.length)section.append(list);else section.append(node('p','note','No entered values were returned.'));
       section.append(node('p','note',`${d.entered_cells??'Unknown'} of ${d.requested_cells??'Unknown'} requested cells returned entered values. ${d.truncated_cells??'Unknown'} shortened. Formulas, links and instructions are literal text; calculated values were not retrieved. Not an atomic snapshot.`));
+    }else if(result.provider==='google-contacts'&&operation==='people.contact.get'&&d.contact&&Array.isArray(d.contact.names)&&Array.isArray(d.contact.emails)&&Array.isArray(d.contact.phones)&&d.contact_verified===false&&d.recipient_bound===false&&d.recipient_authorized===false&&d.auto_import===false){
+      section.append(node('p','eyebrow','GOOGLE CONTACTS · SAVED READ'),node('h3','', 'Exact admitted contact record'));
+      const list=node('ul','source-files');
+      for(const name of d.contact.names.slice(0,1))if(typeof name==='string'){const row=node('li');row.append(node('strong','','Saved name'),node('div','source-body',name));list.append(row);}
+      for(const [label,fields] of [['Email',d.contact.emails],['Phone',d.contact.phones]])for(const field of fields.slice(0,20)){
+        if(!field||typeof field.value!=='string')continue;
+        const row=node('li');row.append(node('strong','',`${label}${typeof field.label==='string'?` · ${field.label}`:''}`));
+        const value=node('div','source-body',field.value);value.tabIndex=0;row.append(value);list.append(row);
+      }
+      if(list.children.length)section.append(list);else section.append(node('p','note','No supported contact fields were returned.'));
+      section.append(node('p','note','Saved contact data is literal, may be stale, and does not verify who owns an address or phone number. No recipient was selected, authorized or imported.'));
     }else if(result.provider==='google-workspace'&&operation==='docs.read'&&typeof d.body_text==='string'){
       section.append(node('p','eyebrow','GOOGLE DOCS · SAVED READ'),node('h3','',typeof d.title==='string'&&d.title?d.title:'Untitled document'));
       body('First-tab main-body text',{present:true,text:d.body_text,truncated:d.text_truncated});
@@ -514,6 +539,10 @@
   function readReview(value){
     const review=value.review;
     if(!ready||ended||muted||!localReview)return;
+    // The authenticated voice controller already binds prepare frames to
+    // the current turn; retain the same generation fence at this renderer
+    // after scope retirement. Results also need the still-current action.
+    if(!Number.isSafeInteger(value.generation)||value.generation!==latestTurnGeneration||value.generation<=reviewGenerationFloor)return;
     if(!review||typeof review.action_id!=='string'||typeof review.digest!=='string'||review.state!=='proposed'){
       clearReview();const region=$('studio-action-region');region.hidden=false;
       region.append(node('p','note','Exact in-app review is unavailable. Do not assume the action ran. Refresh recent work to check its recorded state.'));return;
@@ -690,6 +719,16 @@
       command:'.\\ops\\vance-google-sheets-setup.ps1 -Config <local-config> -Account <owner-id> -SpreadsheetId <file-id> -ExpectedEmail <google-email>',
       note:'Use a distinct existing encryption key, or create one only for genuinely new empty Sheets state. An expired grant requires new explicit consent; the online token is not refreshed. Read docs/google-sheets-portable-read.md. Setup does not imply a verified cell read.',
     },
+    'google-contacts':{
+      title:'Connect Google Contacts',
+      steps:[
+        'Enable Google People API and register a distinct Desktop OAuth client in the intended Google Cloud project. Keep the client JSON outside Git; do not enable billing.',
+        'Enable the separate google_contacts profile with its own protected key, exact Google email and explicitly known contact resource/source ID pairs. Do not enter credentials into Studio.',
+        'Close Studio and run the local Contacts setup launcher. Review read-only consent and the exact records before saving. This cannot search contacts by name or authorize sending.',
+      ],
+      command:'.\\ops\\vance-google-contacts-setup.ps1 -Config <local-config> -Account <owner-id> -ExpectedEmail <google-email> -ContactBinding <resource=source-id>',
+      note:'A separate existing protected key or a new empty Contacts state is required. Consent and exact record admission are separate from Gmail, Calendar or Sheets. No recipient is selected automatically. Read docs/google-contacts-portable-read.md.',
+    },
   };
   const directoryState=value=>Object.hasOwn(directoryStateLabels,value)?value:'unavailable';
   function legacyDirectory(studio){
@@ -707,6 +746,7 @@
     add('microsoft-todo-read','work','Microsoft To Do','Admitted lists and task metadata','T',studio.microsoft_todo,[['microsoft','Microsoft To Do']]);
     add('slack-read','work','Slack','Exact public channel reads - HTTPS setup host required','S',studio.slack,[['slack','Slack']]);
     add('google-sheets-read','work','Google Sheets','Exact spreadsheet metadata and entered-value range','GS',studio.google_sheets,[['sheets','Google Sheets']]);
+    add('google-contacts-read','work','Google Contacts','Exact admitted contact record · no recipient binding','GC',studio.google_contacts,[['people','Google Contacts']]);
     add('canvas','school','Canvas LMS','Courses and assignments','C',studio.canvas,[['canvas','Canvas']]);
     add('github-read','developer','GitHub','Repository, issue and pull request metadata','GH',studio.github,[['github','GitHub']]);
     return {visibility:'normal',entries,groups:defaultDirectoryGroups};
@@ -727,7 +767,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
     }
     return {visibility:'normal',entries,groups};
@@ -843,7 +883,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
@@ -1030,7 +1070,7 @@
       if(value.type==='connection-ended'){end();return;}
       if(ended)return;
       if(value.type==='ready'){
-        ready=true;muted=value.company?.muted===true;latestScope=-1;
+        ready=true;muted=value.company?.muted===true;latestScope=-1;latestTurnGeneration=-1;reviewGenerationFloor=-1;
         localReview=value.local_review===true||value.studio?.local_review===true;
         remindersEnabled=value.local_reminders===true;reminderScope=-1;clearReminders();
         memoryEnabled=value.studio_memory===true;memoryEditEnabled=value.studio_memory_edit===true;text('studio-memory-feedback','');clearMemory();
@@ -1040,11 +1080,17 @@
       }else if(value.type==='studio-state'){
         if(ready&&!muted)renderSummary(value.studio);
       }else if(value.type==='context-changed'||value.type==='priority-stop'){
+        if(value.type==='context-changed'&&Number.isSafeInteger(value.company?.scope)&&value.company.scope<latestScope)return;
         muted=value.type==='priority-stop'||value.company?.muted===true;
-        if(Number.isSafeInteger(value.company?.scope))latestScope=Math.max(latestScope,value.company.scope);
+        advanceScope(value.company?.scope);
+        reviewGenerationFloor=Math.max(reviewGenerationFloor,latestTurnGeneration);
         clearReview();clearReminders();clearSummary(muted?'Session muted.':'Conversation context changed.');
         if(muted)stopChecks();else scheduleRefresh();
       }else if(value.type==='turn'){
+        if(Number.isSafeInteger(value.generation)){
+          if(value.generation<latestTurnGeneration)return;
+          latestTurnGeneration=value.generation;
+        }
         clearMemory();
         clearConnectionReview();
         if(currentReview?.state==='proposed')clearReview();
@@ -1058,9 +1104,11 @@
       else if(value.type==='studio-memory-result'){memoryResult(value);}
       else if(value.type==='studio-read-connection-review'){readConnectionReview(value);}
       else if(value.type==='studio-read-connection-result'){connectionResult(value);}
-      else if(value.type==='studio-memory-reset'){if(Number.isSafeInteger(value.scope)){memoryContextReady=false;latestScope=Math.max(latestScope,value.scope);scheduleRefresh();}clearMemory();}
+      else if(value.type==='studio-memory-reset'){if(Number.isSafeInteger(value.scope)){if(value.scope<latestScope)return;advanceScope(value.scope);memoryContextReady=false;scheduleRefresh();}clearMemory();}
       else if(value.type==='reply'||value.type==='work-result'||value.type==='work-progress'){
-        if(value.company?.muted===true){muted=true;clearReview();clearReminders();clearSummary('Session muted.');stopChecks();}
+        if(Number.isSafeInteger(value.company?.scope)&&value.company.scope<latestScope)return;
+        advanceScope(value.company?.scope);
+        if(value.company?.muted===true){muted=true;reviewGenerationFloor=Math.max(reviewGenerationFloor,latestTurnGeneration);clearReview();clearReminders();clearSummary('Session muted.');stopChecks();}
         else if(value.company?.muted===false&&muted){muted=false;}
         scheduleRefresh();
       }

@@ -18,6 +18,7 @@ REFS = {
     "microsoft_todo": "VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "slack": "VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_sheets": "VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "google_contacts": "VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google": "VANCE_GOOGLE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "canvas": "VANCE_CANVAS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_workspace": "VANCE_WORKSPACE_STUDIO_FIXTURE_ENCRYPTION_KEY",
@@ -35,6 +36,8 @@ EXTRAS = {
     "VANCE_SLACK_CLIENT_SECRET": "synthetic-slack-client-secret",
     "VANCE_GOOGLE_SHEETS_ACCESS_TOKEN": "synthetic-sheets-access-token",
     "VANCE_GOOGLE_SHEETS_CLIENT_SECRET": "synthetic-sheets-client-secret",
+    "VANCE_GOOGLE_CONTACTS_ACCESS_TOKEN": "synthetic-contacts-access-token",
+    "VANCE_GOOGLE_CONTACTS_CLIENT_SECRET": "synthetic-contacts-client-secret",
     "VANCE_NOTION_ACCESS_TOKEN": "synthetic-notion-access-token",
     "VANCE_TWILIO_AUTH_TOKEN": "synthetic-carrier-token",
     "VANCE_LOCAL_MODEL_KEY": "synthetic-model-key",
@@ -61,7 +64,7 @@ OS_ENV = (
 )
 PROTECT = r"""
 $ErrorActionPreference='Stop'
-foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
+foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
   $value=[Environment]::GetEnvironmentVariable($name,'Process')
   if(-not $value){continue}
   $raw=[Text.Encoding]::UTF8.GetBytes($value)
@@ -174,13 +177,13 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def recorded(self):
         return json.loads(self.result.read_text(encoding="utf-8"))
 
-    def test_existing_dpapi_four_and_other_provider_process_keys_preserved_no_oauth(self):
+    def test_existing_dpapi_five_and_other_provider_process_keys_preserved_no_oauth(self):
         self.write_config(*REFS)
-        self.save_keys("notion", "microsoft_todo", "slack", "google_sheets")
+        self.save_keys("notion", "microsoft_todo", "slack", "google_sheets", "google_contacts")
         others = {
             REFS[name]: KEYS[REFS[name]]
             for name in REFS
-            if name not in {"notion", "microsoft_todo", "slack", "google_sheets"}
+            if name not in {"notion", "microsoft_todo", "slack", "google_sheets", "google_contacts"}
         }
         result = self.launch("-WarmModel", "-Device", "vulkan", "-OpenBrowser", process_keys=others)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -234,6 +237,21 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         result = self.launch(process_keys=KEYS)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.recorded()["key_names"], [REFS["notion"]])
+
+    def test_contacts_only_existing_protected_key_and_exact_inheritance(self):
+        self.write_config("google_contacts")
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("existing-protected-google-contacts-key-unavailable", result.stderr)
+        self.assertFalse(self.result.exists())
+        self.save_keys("google_contacts")
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["google_contacts"]])
+        (self.secrets / (REFS["google_contacts"].lower() + ".dpapi")).write_bytes(b"fixture-not-dpapi")
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["google_contacts"]])
 
     def test_offline_does_not_even_import_reader_or_forward_any_provider_secret(self):
         self.write_config(*REFS)

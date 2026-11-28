@@ -156,6 +156,9 @@ class Pilot:
         google_sheets_manager=None,
         google_sheets_connector=None,
         google_sheets_capabilities=None,
+        google_contacts_manager=None,
+        google_contacts_connector=None,
+        google_contacts_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -181,6 +184,11 @@ class Pilot:
             google_sheets_connector,
         )
         self.google_sheets_capabilities = dict(google_sheets_capabilities or {})
+        self.google_contacts_manager, self.google_contacts_connector = (
+            google_contacts_manager,
+            google_contacts_connector,
+        )
+        self.google_contacts_capabilities = dict(google_contacts_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -349,6 +357,17 @@ class Pilot:
     def external_selection(self, account, text):
         """Bound external schemas only on explicitly matched provider turns."""
         capabilities = self.external_capabilities
+        if (
+            not self.owner_offline
+            and account.get("sms_provider") != "local"
+            and (self.capabilities or capabilities)
+            and not self.google_contacts_capabilities
+        ):
+            from .google_contacts_plan import explicit_request
+            from .integration_catalog import Selection
+
+            if explicit_request(text):
+                return Selection("unavailable", "contacts-not-configured", "people")
         if not capabilities or account.get("sms_provider") == "local":
             return None
         from .integration_catalog import AccountAccess, SelectionContext, default_catalog
@@ -392,6 +411,7 @@ class Pilot:
             microsoft_todo_enabled=bool(self.microsoft_todo_capabilities),
             slack_enabled=bool(self.slack_capabilities),
             sheets_enabled=bool(self.google_sheets_capabilities),
+            contacts_enabled=bool(self.google_contacts_capabilities),
         ).select(route_text, scope)
         apps = {app for spec in enabled for app, _ in spec.apps}
         labels = {label for spec in enabled for _, label in spec.apps}

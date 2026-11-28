@@ -690,6 +690,10 @@ def render_receipt(
         from .microsoft_todo_provider import render_microsoft_todo_receipt
 
         return render_microsoft_todo_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability == "people.contact.get":
+        from .google_contacts_provider import render_contacts_receipt
+
+        return render_contacts_receipt(capability, args, evidence, profile=profile) or fallback
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)

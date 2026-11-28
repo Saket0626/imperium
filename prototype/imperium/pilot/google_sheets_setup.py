@@ -412,9 +412,9 @@ def main(argv=None):
         client = Path(profile["client_secrets_file"])
         if not client.is_absolute():
             raise ProviderError("sheets-oauth-client-invalid")
-        for peer in ("google", "google_workspace"):
+        for peer in ("google", "google_workspace", "google_contacts"):
             other = config.get(peer, {}).get("client_secrets_file")
-            if other and Path(other).resolve() == client.resolve():
+            if other and (args.config.resolve().parent / Path(other)).resolve() == client.resolve():
                 raise ProviderError("sheets-setup-client-not-independent")
         path = Path(config["state_directory"]) / "pilot.sqlite3"
         if not path.is_file():

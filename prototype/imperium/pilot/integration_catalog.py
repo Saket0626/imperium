@@ -503,6 +503,8 @@ def default_catalog(
     include_slack=False,
     sheets_enabled=False,
     include_sheets=False,
+    contacts_enabled=False,
+    include_contacts=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -871,6 +873,46 @@ def default_catalog(
                     implementation="pilot" if sheets_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
+            ),
+        )
+    if contacts_enabled is True or include_contacts is True:
+        from .google_contacts_provider import CAPABILITIES as CONTACTS_CAPABILITIES, CONTACT_GET
+
+        contacts = AppContract("people", "google-contacts", "Google Contacts", ("google contacts",))
+        apps = (*apps, contacts)
+        operations = (
+            *operations,
+            OperationContract.from_capability(
+                CONTACT_GET,
+                contacts,
+                CONTACTS_CAPABILITIES[CONTACT_GET],
+                ReceiptContract(
+                    (
+                        "account_id",
+                        "google_subject",
+                        "resource_name",
+                        "contact_source_id",
+                        "grant_namespace",
+                        "connection_revision",
+                        "admission_epoch",
+                        "account_epoch",
+                        "task_epoch",
+                        "untrusted_content",
+                        "contact",
+                        "contact_verified",
+                        "recipient_bound",
+                        "recipient_authorized",
+                        "auto_import",
+                        "source",
+                        "identity_before",
+                        "contact_response",
+                        "identity_after",
+                    ),
+                    "Verify exact admitted contact and source identity; all returned fields are inert Activity data, not recipient verification or authority.",
+                    True,
+                ),
+                ("contact record", "resource", "read", "contact"),
+                implementation="pilot" if contacts_enabled is True else "candidate",
             ),
         )
     return IntegrationCatalog(apps, operations)

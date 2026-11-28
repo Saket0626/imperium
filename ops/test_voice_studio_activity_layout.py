@@ -133,7 +133,10 @@ def run(chrome, output):
                     # Use the normal Studio renderer and real callback seam.
                     js("""window.VanceStudio.setDetail(value=>{window.lastDetail=value;return true});
                     for(const [cls,content] of [['entry owner','Read the entered values in my project estimate.'],['entry','Please review the exact spreadsheet and range.'],['entry','The entered values are ready in Activity.']]){const e=document.createElement('div');e.className=cls;e.textContent=content;document.getElementById('thread').append(e);}""")
-                    js(f"VanceStudio.onMessage({json.dumps({'type': 'local-review', 'review': review})})")
+                    js("VanceStudio.onMessage({type:'turn',generation:1})")
+                    js(
+                        f"VanceStudio.onMessage({json.dumps({'type': 'local-review', 'generation': 1, 'review': review})})"
+                    )
                     js(
                         f"VanceStudio.onMessage({json.dumps({'type': 'local-review-result', 'action_id': ACTION, 'status': 'Verified', 'activity': activity})})"
                     )
@@ -220,7 +223,10 @@ def run(chrome, output):
                     "state": "proposed",
                     "expires_at": time.time() + 600,
                 }
-                js(f"VanceStudio.onMessage({json.dumps({'type': 'local-review', 'review': pending})})")
+                js("VanceStudio.onMessage({type:'turn',generation:2})")
+                js(
+                    f"VanceStudio.onMessage({json.dumps({'type': 'local-review', 'generation': 2, 'review': pending})})"
+                )
                 assert js(
                     "getComputedStyle(document.querySelector('.conversation')).position==='static'&&getComputedStyle(document.getElementById('studio-action-region')).overflowY==='visible'&&document.getElementById('studio-action-region').textContent.includes('END SENTINEL')"
                 )
@@ -233,7 +239,10 @@ def run(chrome, output):
                 report["pending_review_normal_flow"] = True
                 # Restore synthetic terminal review, then exercise excluded draft
                 # and alternate transcript sections without any context changes.
-                js(f"VanceStudio.onMessage({json.dumps({'type': 'local-review', 'review': review})})")
+                js("VanceStudio.onMessage({type:'turn',generation:3})")
+                js(
+                    f"VanceStudio.onMessage({json.dumps({'type': 'local-review', 'generation': 3, 'review': review})})"
+                )
                 js(
                     f"VanceStudio.onMessage({json.dumps({'type': 'local-review-result', 'action_id': ACTION, 'status': 'Verified', 'activity': activity})})"
                 )
