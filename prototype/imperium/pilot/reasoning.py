@@ -367,6 +367,7 @@ class ChatReasoner:
         _same_turn_repair=False,
         _same_turn_repair_rewrite=False,
         _same_turn_repair_offline=False,
+        _offline_geography=False,
     ):
         if type(endpoint) is not str or not endpoint.isascii() or any(ord(char) <= 32 for char in endpoint):
             raise ValueError("reasoning-endpoint-requires-https-or-loopback")
@@ -417,8 +418,9 @@ class ChatReasoner:
             or type(_same_turn_repair) is not bool
             or type(_same_turn_repair_rewrite) is not bool
             or type(_same_turn_repair_offline) is not bool
-            or sum((_same_turn_repair, _same_turn_repair_rewrite, _same_turn_repair_offline)) > 1
-            or (_same_turn_repair or _same_turn_repair_rewrite or _same_turn_repair_offline)
+            or type(_offline_geography) is not bool
+            or sum((_same_turn_repair, _same_turn_repair_rewrite, _same_turn_repair_offline, _offline_geography)) > 1
+            or (_same_turn_repair or _same_turn_repair_rewrite or _same_turn_repair_offline or _offline_geography)
             and (
                 parts.scheme != "http"
                 or parts.hostname != "127.0.0.1"
@@ -472,6 +474,7 @@ class ChatReasoner:
         self._same_turn_repair = _same_turn_repair
         self._same_turn_repair_rewrite = _same_turn_repair_rewrite
         self._same_turn_repair_offline = _same_turn_repair_offline
+        self._offline_geography = _offline_geography
         if readiness is not None and not callable(readiness):
             raise ValueError("invalid-reasoning-readiness")
         self.readiness = readiness
@@ -570,6 +573,7 @@ class ChatReasoner:
             topic_body = None
             topic_request = None
             repair_version = None
+            offline_reference = None
             if composition:
                 # A self-contained wording request needs no provider catalog,
                 # prior unrelated facts, or action schema. Explicit references
@@ -710,6 +714,23 @@ class ChatReasoner:
                 )
             if latest is not None:
                 if (
+                    self._offline_geography
+                    and channel == "voice"
+                    and conversation_mode == "assistant"
+                    and not composition
+                    and not reply_only
+                    and scope is None
+                    and calendar_reference is None
+                    and not catalog
+                    and not capabilities
+                ):
+                    from .offline_geography import VERSION, retrieve
+
+                    selection = retrieve(latest["content"], now=now)
+                    if selection is not None:
+                        messages.append({"role": "system", "content": selection.message()})
+                        offline_reference = (VERSION, selection.status, len(selection.facts))
+                if (
                     (self._same_turn_repair or self._same_turn_repair_rewrite or self._same_turn_repair_offline)
                     and channel == "voice"
                     and conversation_mode == "assistant"
@@ -786,6 +807,8 @@ class ChatReasoner:
         budget = _Deadline(timeout, retryable=cancellation is None, metrics=metrics)
         if metrics is not None and repair_version is not None:
             metrics["same_turn_repair_version"] = repair_version
+        if metrics is not None and offline_reference is not None:
+            metrics["offline_geography_version"], metrics["offline_geography_status"], metrics["offline_geography_fact_count"] = offline_reference
         try:
             # Owned local requests share the same bounded SSE transport on both
             # channels. Explicit injected sessions retain their test/provider contract.

@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Offline public reference model-grounding experiment — rejected
+
+- Six neutral-region versioned authoritative capital/local fact records,
+  UN and public government source metadata, exact reviewed date, bounded
+  retrieval and age, no copied passages or answer templates. Private default
+  off candidate supplied one selected inert reference to exact normal
+  offline ordinary null-action request; original owner/history/schema intact.
+- Actual pinned Vulkan6/4096 26 interleaved AB/BA model calls across13
+  matched cases, exact reference-only request parity and source hashes.
+  Candidate covered0/6 provenance gates (no source attribution), misses0/2
+  ignored staleness/unavailable, controls4/5 (same unsupported raw work
+  promise safely withheld in both arms). Australia supported Griffin detail
+  improved, Japan still abandoned referent, Kenya unsourced extra, strict
+  manual audit fails. No promotion, no further prompt sweep. Source tests19.
+  Native child reaped/port absent twice, no task/action/provider/spend.
+  `.vance/offline-geography-matched-20261128/report.json` and
+  [Study](docs/offline-geography-reference-study.md).
+- Next distinct scoped deterministic verified reference projection for exact
+  simple offline lookups: structured local data, not canned ordinary chat;
+  generic sourced wording and freshness, no model-invented detail. Other
+  conversation remains generative. No default change from rejected study.
+
 ## GitLab exact temporary member project and ordinary issues
 
 - Twenty-second implemented family (fixture only), independently disclosed
