@@ -364,6 +364,8 @@ class ChatReasoner:
         _startup_probe=False,
         _compact_local_clock=False,
         _literal_topic_body=False,
+        _same_turn_repair=False,
+        _same_turn_repair_rewrite=False,
     ):
         if type(endpoint) is not str or not endpoint.isascii() or any(ord(char) <= 32 for char in endpoint):
             raise ValueError("reasoning-endpoint-requires-https-or-loopback")
@@ -411,6 +413,22 @@ class ChatReasoner:
             or (local_thinking is not None and parts.scheme != "http")
             or type(_compact_local_clock) is not bool
             or type(_literal_topic_body) is not bool
+            or type(_same_turn_repair) is not bool
+            or type(_same_turn_repair_rewrite) is not bool
+            or (_same_turn_repair and _same_turn_repair_rewrite)
+            or (_same_turn_repair or _same_turn_repair_rewrite)
+            and (
+                parts.scheme != "http"
+                or parts.hostname != "127.0.0.1"
+                or parts.port is None
+                or parts.path != "/v1/chat/completions"
+                or session is not None
+                or not api_key
+                or model != "vance-local"
+                or local_thinking is True
+                or system_message_mode != "separate"
+                or _startup_probe
+            )
             or _literal_topic_body
             and (
                 parts.scheme != "http"
@@ -449,6 +467,8 @@ class ChatReasoner:
         # Managed startup, provider tool scopes and other callers keep the full prompt.
         self._compact_local_clock = _compact_local_clock
         self._literal_topic_body = _literal_topic_body
+        self._same_turn_repair = _same_turn_repair
+        self._same_turn_repair_rewrite = _same_turn_repair_rewrite
         if readiness is not None and not callable(readiness):
             raise ValueError("invalid-reasoning-readiness")
         self.readiness = readiness
@@ -546,6 +566,7 @@ class ChatReasoner:
             )
             topic_body = None
             topic_request = None
+            repair_version = None
             if composition:
                 # A self-contained wording request needs no provider catalog,
                 # prior unrelated facts, or action schema. Explicit references
@@ -685,6 +706,32 @@ class ChatReasoner:
                     }
                 )
             if latest is not None:
+                if (
+                    (self._same_turn_repair or self._same_turn_repair_rewrite)
+                    and channel == "voice"
+                    and conversation_mode == "assistant"
+                    and not composition
+                    and not reply_only
+                    and scope is None
+                    and calendar_reference is None
+                    and _local_catalog_exact(catalog)
+                    # The promoted derived path matches the measured normal
+                    # four-contract owner catalog, not empty/private/crew
+                    # or narrowed action scopes. The rejected hint remains
+                    # disconnected except explicit research reproduction.
+                    and (not self._same_turn_repair_rewrite or set(catalog) == _LOCAL_ONLY_NAMES)
+                ):
+                    from .same_turn_repair import DERIVED_VERSION, analyze
+
+                    repair = analyze(latest["content"])
+                    if repair is not None:
+                        if self._same_turn_repair_rewrite:
+                            # Create a separate interpretation for this model request;
+                            # neither retained history nor the caller's source changes.
+                            latest = {"role": "user", "content": repair.derived}
+                            repair_version = DERIVED_VERSION
+                        else:
+                            messages.append({"role": "system", "content": repair.instruction()})
                 if "gmail.send" in capabilities:
                     from .policy import new_mail_request
 
@@ -730,6 +777,8 @@ class ChatReasoner:
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
         budget = _Deadline(timeout, retryable=cancellation is None, metrics=metrics)
+        if metrics is not None and repair_version is not None:
+            metrics["same_turn_repair_version"] = repair_version
         try:
             # Owned local requests share the same bounded SSE transport on both
             # channels. Explicit injected sessions retain their test/provider contract.

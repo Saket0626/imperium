@@ -3,7 +3,8 @@
 from copy import deepcopy
 import unittest
 
-from probe_shared_spoken_correction import acceptance
+from probe_shared_spoken_correction import acceptance, derived_acceptance
+from imperium.pilot.same_turn_repair import analyze
 
 
 def fixture():
@@ -100,6 +101,21 @@ class GraderTests(unittest.TestCase):
             report = deepcopy(fixture())
             mutate(report)
             self.assertFalse(acceptance(report)[gate])
+
+    def test_derived_actual_request_does_not_rewrite_prior_journal_or_second_request(self):
+        report = fixture()
+        source = (
+            "what is the capital of italy actually spain tell me the capital and one thing about the city"
+        )
+        followup = "actually germany instead same question"
+        report["initial_asr"]["recognized"] = report["journal"]["turns"][0]["user"] = source
+        report["followup_asr"]["recognized"] = report["journal"]["turns"][1]["user"] = followup
+        report["first_reply"] = "Madrid is the capital of Spain. The Prado is a museum there."
+        report["second_reply"] = "Berlin is the capital of Germany."
+        report["actual_model_owner_messages"] = [[analyze(source).derived], [source, followup]]
+        self.assertTrue(all(derived_acceptance(report).values()))
+        report["actual_model_owner_messages"][1][0] = analyze(source).derived
+        self.assertFalse(derived_acceptance(report)["prior_source_not_rewritten"])
 
 
 if __name__ == "__main__":

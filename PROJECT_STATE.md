@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Narrow normal Studio self-correction enabled after actual product gate
+
+- Same pinned Qwen3 matched 20-call v1 hint failed original repair (2/5→3/5),
+  rejected. Separate v2 derives only the last definite abandoned referent in
+  a model-facing ordinary question, source unchanged: repairs2/5→5/5,
+  original Madrid correct, byte-equivalent controls; strict raw study still
+  rejected because of an unchanged unsupported send promise. Independent
+  host guard commits `76e2748` and two actual raw-response replays withheld
+  both claims, no external action. Preserve both negative studies.
+- Actual authenticated shared native Qwen/Vosk/Pocket/Chromium candidate
+  passed all13 predeclared product gates: exact initial18/18 and followup5/5,
+  actual model Madrid + city details then Berlin + details, genuine playback
+  barge, exact original persisted utterance and next-wire raw prior history,
+  interrupted heard0 complete prefix, final219/219 characters and exact PCM
+  drain; zero late ACK, fallback, tasks, schedules or external work. Onset→
+  confirmation763.1ms, confirm→disconnect0.6ms; submit→first rendered signal
+  15.021/17.581s. Both native children and relay ports closed, strict Chromium
+ 45→0; no physical listener. Evidence `.vance/shared-spoken-rewrite-20261128/report.json`.
+- Normal owner local Studio now enables derived-only path for exact admitted
+  pinned authenticated local model and full four local owner contracts;
+  current source/journal/schema/authority unchanged. No v1 default, no
+  offline/private/Company/crew/other provider/capability scopes/SMS. Direct
+  actual default constructor wire fixture, exact controls and excluded model
+  recipes pass;93 related source tests. [Study](docs/same-turn-repair-study.md).
+  Response and confirmed barge latency remain substantially above targets.
+
 ## Exact Classroom package and independent send-honesty correction
 
 - Exact archive `389615ecd6578f05212244a8fd56c78dda14202b`; offline wheel

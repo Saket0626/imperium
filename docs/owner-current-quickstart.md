@@ -32,11 +32,13 @@ answer/draft. Shift+Enter adds lines on desktop; Return adds lines on mobile
 and the Send button submits. Stop speaking stops local playback, not external
 work. The human-channel priority mute is separate.
 
-The most recent shared speech correction trial recognized the full corrected
-utterance but the local model answered the earlier subject. Until the repair
-is validated, inspect the recognized transcript and restate the corrected
-question by itself if VANCE misunderstood it. Exact action-review gates are
-separate from this ordinary-conversation limitation.
+The normal pinned local Studio can now repair a narrow explicit single-subject
+correction in ordinary speech without changing your recorded transcript. An
+actual synthetic speech test corrected Italy to Spain, then handled an
+interruption and follow-up about Germany. Other models, connected work,
+private/Company and offline lanes are not covered by this improvement. Inspect
+the transcript and restate the corrected question alone if misunderstood.
+First rendered speech in that trial still took roughly 15–18 seconds.
 
 Wording (Butler, Robotic, Friend), stock voice, local speaking locale, speed
 and pronunciation are independent controls. Preview and reset are explicit.

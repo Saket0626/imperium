@@ -2,6 +2,17 @@
 
 ## Active acceptance gates
 
+[Same-turn correction](same-turn-repair-study.md): the original actual
+shared Studio failure was repaired in a separate measured normal owner-local
+candidate. Both strict raw native model studies remain formally rejected for
+their recorded misses/work-honesty failure; independent actual host claim
+guard then corrected the presentation. Actual shared synthetic speech
+corrected to Madrid, interrupted and answered Berlin, exact history and
+playback evidence intact. Narrow default pinned Studio integration verified;
+not broad multilingual/connected/private/caller repair acceptance. Actual
+15–18s first rendered signal and 763ms interruption confirmation are still
+far above targets; physical user listening/phone remain unverified.
+
 [Google Classroom](google-classroom-portable-read.md) introduces exact local
 reviewed transient-only student metadata, with no durable returned content,
 model/speech/carrier rendering or reopen-from-history. Actual live setup is

@@ -4485,6 +4485,25 @@ class BrowserVoiceLab:
                         self.idle.set()
 
 
+def _studio_reasoner(reasoning, key, readiness, *, owner_local_review, owner_offline, crew_timezone):
+    from .literal_composition import admitted_studio_recipe
+
+    admitted_owner = owner_local_review and admitted_studio_recipe(reasoning, key=key)
+    return ChatReasoner(
+        reasoning["endpoint"],
+        reasoning["model"],
+        api_key=key,
+        timeout=reasoning.get("timeout_seconds", 60),
+        max_tokens=reasoning.get("max_tokens", 384),
+        system_message_mode=reasoning.get("system_message_mode", "separate"),
+        local_thinking=reasoning.get("local_thinking"),
+        readiness=readiness,
+        _compact_local_clock=True,
+        _literal_topic_body=admitted_owner,
+        _same_turn_repair_rewrite=bool(admitted_owner and not owner_offline and not crew_timezone),
+    )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True)
@@ -4569,19 +4588,13 @@ def main(argv=None):
             readiness = model_readiness_guard({"state_directory": args.model_readiness_state}, key)
             if readiness is None:
                 parser.error("Managed model readiness requires the supervisor instance")
-        from .literal_composition import admitted_studio_recipe
-
-        reasoner = ChatReasoner(
-            reasoning["endpoint"],
-            reasoning["model"],
-            api_key=key,
-            timeout=reasoning.get("timeout_seconds", 60),
-            max_tokens=reasoning.get("max_tokens", 384),
-            system_message_mode=reasoning.get("system_message_mode", "separate"),
-            local_thinking=reasoning.get("local_thinking"),
-            readiness=readiness,
-            _compact_local_clock=True,
-            _literal_topic_body=args.owner_local_review and admitted_studio_recipe(reasoning, key=key),
+        reasoner = _studio_reasoner(
+            reasoning,
+            key,
+            readiness,
+            owner_local_review=args.owner_local_review,
+            owner_offline=args.owner_offline,
+            crew_timezone=args.crew_timezone,
         )
     store = Store(Path(config["state_directory"]) / "pilot.sqlite3")
     if args.crew_timezone:

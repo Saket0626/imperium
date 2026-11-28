@@ -26,11 +26,13 @@ from unittest.mock import patch
 from websockets.sync.server import serve
 
 from grade_pocket_stock_voices import edit_distance, words
+from imperium.pilot import reasoning
 from imperium.pilot.local_speech import PocketSpeech, LocalSpeechError
 from imperium.pilot.local_voice import BrowserVoiceLab
 from imperium.pilot.model_readiness import synthetic_probe
 from imperium.pilot.model_runtime import WindowsLifetime, model_health
 from imperium.pilot.reasoning import ChatReasoner, Cancellation
+from imperium.pilot.same_turn_repair import analyze
 from imperium.pilot.store import Store
 from imperium.pilot.studio_owner import build_owner_pilot
 from test_voice_studio_ui import until
@@ -209,9 +211,25 @@ def native(output, report):
             timeout=60,
             max_tokens=384,
             _compact_local_clock=True,
+            _same_turn_repair_rewrite=report.get("repair_rewrite", False),
         )
         try:
-            yield config, reasoner, renderer
+            if report.get("repair_rewrite"):
+                # Observation only: delegate the exact real request to the
+                # pinned transport. Synthetic owner utterances are test data.
+                original_stream = reasoning._stream_local
+                report["actual_model_owner_messages"] = []
+
+                def observe(endpoint, request, *args, **kwargs):
+                    report["actual_model_owner_messages"].append(
+                        [row["content"] for row in request["messages"] if row["role"] == "user"]
+                    )
+                    return original_stream(endpoint, request, *args, **kwargs)
+
+                with patch.object(reasoning, "_stream_local", side_effect=observe):
+                    yield config, reasoner, renderer
+            else:
+                yield config, reasoner, renderer
         finally:
             reasoner.close()
     finally:
@@ -406,6 +424,27 @@ def acceptance(report):
     }
 
 
+def derived_acceptance(report):
+    result = acceptance(report)
+    source = report["initial_asr"]["recognized"]
+    followup = report["followup_asr"]["recognized"]
+    derived = analyze(source)
+    requests = report.get("actual_model_owner_messages", [])
+    first = report.get("first_reply", "").casefold()
+    second = report.get("second_reply", "").casefold()
+    result.update(
+        derived_current_owner_exact=(
+            derived is not None and len(requests) == 2 and requests[0] == [derived.derived]
+        ),
+        prior_source_not_rewritten=(len(requests) == 2 and requests[1] == [source, followup]),
+        first_corrected_fact_and_remainder=(
+            "madrid" in first and "rome" not in first and "italy" not in first and len(first.split()) >= 10
+        ),
+        second_corrected_fact=("berlin" in second and "madrid" not in second and "rome" not in second),
+    )
+    return result
+
+
 def browser_turns(lab, store, renderer, initial, followup, chrome, output, report):
     with browser(chrome, output, profile_prefix="vance-shared-spoken-correction-chrome-") as (
         rpc,
@@ -447,7 +486,11 @@ def browser_turns(lab, store, renderer, initial, followup, chrome, output, repor
             first = js("qa.events.find(e=>e.kind==='reply')")
             report["first_reply"] = first["text"]
             report["first_model_timing"] = js("samples.at(-1)")
-            if not first["text"] or "madrid" not in first["text"].casefold():
+            first_text = (first["text"] or "").casefold()
+            if "madrid" not in first_text or (
+                report.get("repair_rewrite")
+                and ("rome" in first_text or "italy" in first_text or len(first_text.split()) < 10)
+            ):
                 report["failure"] = "actual-model-self-correction-mismatch"
                 return
             until(
@@ -476,7 +519,10 @@ def browser_turns(lab, store, renderer, initial, followup, chrome, output, repor
             until(lambda: js("qa.events.filter(e=>e.kind==='reply').length===2"), seconds=85)
             second = js("qa.events.filter(e=>e.kind==='reply').at(-1)")
             report["second_reply"] = second["text"]
-            if not second["text"] or "berlin" not in second["text"].casefold():
+            second_text = (second["text"] or "").casefold()
+            if "berlin" not in second_text or (
+                report.get("repair_rewrite") and ("madrid" in second_text or "rome" in second_text)
+            ):
                 report["failure"] = "actual-model-spoken-context-correction-mismatch"
                 return
             until(lambda: journal(store)["turns"][-1]["state"] == "played", seconds=40)
@@ -492,7 +538,9 @@ def browser_turns(lab, store, renderer, initial, followup, chrome, output, repor
             report["journal"] = journal(store)
             report["speech_records"] = list(renderer.records)
             if report["completed"]:
-                report["gates"] = acceptance(report)
+                report["gates"] = (
+                    derived_acceptance(report) if report.get("repair_rewrite") else acceptance(report)
+                )
                 report["completed"] = all(report["gates"].values())
                 if not report["completed"]:
                     report["failure"] = "end-to-end-acceptance-gate"
@@ -505,11 +553,17 @@ def browser_turns(lab, store, renderer, initial, followup, chrome, output, repor
             js("qa.input.track.stop();qa.input.ctx.close()")
 
 
-def run(chrome, output):
+def run(chrome, output, *, repair_rewrite=False):
     from vosk import Model, SetLogLevel
 
     output.mkdir(parents=True, exist_ok=False)
-    report = {"physical_mic": False, "physical_listener": False, "completed": False, "provider_calls": 0}
+    report = {
+        "physical_mic": False,
+        "physical_listener": False,
+        "completed": False,
+        "provider_calls": 0,
+        "repair_rewrite": repair_rewrite,
+    }
     initial, followup, report["fixture"] = fixtures(output)
     SetLogLevel(-1)
     vosk_model = Model(str(studio.VOSK))
@@ -596,8 +650,9 @@ def run(chrome, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--repair-rewrite", action="store_true", help="isolated default-off candidate only")
     parser.add_argument(
         "--chrome", type=Path, default=Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
     )
     args = parser.parse_args()
-    run(args.chrome, args.out)
+    run(args.chrome, args.out, repair_rewrite=args.repair_rewrite)
