@@ -114,6 +114,8 @@ class ExactOwnerReadsTests(unittest.TestCase):
                 "onenote.notebook.get",
                 "onenote.section.get",
                 "onenote.pages.list",
+                "trello.board.get",
+                "trello.card.get",
             },
             EXACT_OWNER_READ_OPERATIONS,
         )

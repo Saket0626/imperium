@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+[Trello](trello-portable-read.md) provides fixture-verified independently
+admitted exact non-enterprise board and regular card metadata through the
+transient-only host, real disposable HTTP and browser, no provider result in
+durable Activity or model. Live setup remains hard-disabled: independent
+non-Power-Up consent, documented token URL discrepancy, registration,
+privacy and exact regular-card projection unresolved.
+
 [Microsoft OneNote](microsoft-onenote-portable-read.md) extends the transient
 local exact review to owned unshared notebook, exact admitted section and
 bounded page-title metadata. Checked synthetic Graph responses through the

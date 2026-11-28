@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Trello independently admitted exact non-enterprise workspace board or regular
+  board/card/list pair, exact current read-only member identity, finite ≤1h
+  grant. Fixed four/six GETs, bearer header only; no collection enumeration,
+  content, comments, members, mirror/link/card source, attachments or writes.
+  Require explicit null card role/source; never infer completion from due flag.
+  Transient-only host, generic audit and separate literal panel; setup synthetic
+  only, actual OAuth token endpoint discrepancy and app/policy unverified.
+
 - Pending Studio reply status is separate presentation, not a spoken or
   durable message/receipt. Exact request/scope/generation gate, no simulated
   progress or authority; Stop reply stops conversational reply, not external

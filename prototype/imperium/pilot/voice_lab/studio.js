@@ -258,7 +258,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','trello.board.get':'Read Trello board metadata','trello.card.get':'Read Trello card metadata','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -918,7 +918,9 @@
   const onenoteOperation=operation=>['onenote.notebook.get','onenote.section.get','onenote.pages.list'].includes(operation);
   const classroomTransient=Object.freeze({provider:'google-classroom',namespace:'google-classroom-read',title:'Google Classroom'});
   const onenoteTransient=Object.freeze({provider:'microsoft-onenote',namespace:'microsoft-onenote-read',title:'Microsoft OneNote'});
-  const transientProfile=operation=>classroomOperation(operation)?classroomTransient:onenoteOperation(operation)?onenoteTransient:null;
+  const trelloOperation=operation=>['trello.board.get','trello.card.get'].includes(operation);
+  const trelloTransient=Object.freeze({provider:'trello',namespace:'trello-read',title:'Trello'});
+  const transientProfile=operation=>classroomOperation(operation)?classroomTransient:onenoteOperation(operation)?onenoteTransient:trelloOperation(operation)?trelloTransient:null;
   const transientOperation=operation=>transientProfile(operation)!==null;
   const transientKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===keys;
   const transientUtcStamp=value=>typeof value==='string'&&value.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|\+00:00)$/.test(value)&&Number.isFinite(Date.parse(value));
@@ -933,17 +935,17 @@
     for(const row of rows){if(!transientKeys(row,'due_date_utc,due_time_utc,state,title,updated_at,work_type')||!classroomLabel(row.title,3000)||row.state!=='PUBLISHED'||!['ASSIGNMENT','SHORT_ANSWER_QUESTION','MULTIPLE_CHOICE_QUESTION'].includes(row.work_type)||!transientUtcStamp(row.updated_at)||!(row.due_date_utc===null||typeof row.due_date_utc==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(row.due_date_utc)&&Number.isFinite(Date.parse(row.due_date_utc))&&new Date(row.due_date_utc).toISOString().slice(0,10)===row.due_date_utc)||!(row.due_time_utc===null||row.due_date_utc!==null&&typeof row.due_time_utc==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{9})?Z$/.test(row.due_time_utc)))return null;}
     return value;
   }
-  const onenoteStamp=value=>typeof value==='string'&&value.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&Number.isFinite(Date.parse(value));
-  function onenoteLabel(value){return transientKeys(value,'characters,text,truncated')&&typeof value.text==='string'&&Number.isSafeInteger(value.characters)&&value.characters>=0&&value.characters<=4096&&Array.from(value.text).length===Math.min(value.characters,512)&&value.truncated===(value.characters>512);}
+  const transientOffsetStamp=value=>typeof value==='string'&&value.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&Number.isFinite(Date.parse(value));
+  function transientLabel(value){return transientKeys(value,'characters,text,truncated')&&typeof value.text==='string'&&Number.isSafeInteger(value.characters)&&value.characters>=0&&value.characters<=4096&&Array.from(value.text).length===Math.min(value.characters,512)&&value.truncated===(value.characters>512);}
   function onenoteProjection(value,operation){
     const pages=operation==='onenote.pages.list',section=operation!=='onenote.notebook.get';
     const keys=pages?'complete,coverage,max_results,metadata_retention,notebook,page_count,page_metadata,pages_retrieved,partial_reason,section':section?'metadata_retention,notebook,pages_retrieved,section':'metadata_retention,notebook,pages_retrieved';
-    if(!onenoteOperation(operation)||!transientKeys(value,keys)||value.metadata_retention!=='transient-only'||value.pages_retrieved!==pages||!transientKeys(value.notebook,'is_shared,modified_at,name,user_role')||!onenoteLabel(value.notebook.name)||value.notebook.user_role!=='owner'||value.notebook.is_shared!==false||!onenoteStamp(value.notebook.modified_at))return null;
-    if(section&&(!transientKeys(value.section,'modified_at,name')||!onenoteLabel(value.section.name)||!onenoteStamp(value.section.modified_at)))return null;
+    if(!onenoteOperation(operation)||!transientKeys(value,keys)||value.metadata_retention!=='transient-only'||value.pages_retrieved!==pages||!transientKeys(value.notebook,'is_shared,modified_at,name,user_role')||!transientLabel(value.notebook.name)||value.notebook.user_role!=='owner'||value.notebook.is_shared!==false||!transientOffsetStamp(value.notebook.modified_at))return null;
+    if(section&&(!transientKeys(value.section,'modified_at,name')||!transientLabel(value.section.name)||!transientOffsetStamp(value.section.modified_at)))return null;
     if(!pages)return value;
     const rows=value.page_metadata,c=value.coverage;
     if(!Array.isArray(rows)||!Number.isSafeInteger(value.max_results)||value.max_results<1||value.max_results>25||rows.length>value.max_results||value.page_count!==rows.length||value.complete!==false||!transientKeys(c,'atomic_snapshot,continuation_reported,includes_content,includes_links,includes_previews,order,pages,scope,total_verified')||c.scope!=='one-bounded-first-page-within-exact-section'||c.pages!==1||c.order!=='provider-returned'||typeof c.continuation_reported!=='boolean'||[c.atomic_snapshot,c.includes_content,c.includes_links,c.includes_previews,c.total_verified].some(x=>x!==false)||value.partial_reason!==(c.continuation_reported?'additional-page-reported':'bounded-first-page-only'))return null;
-    if(rows.some(row=>!transientKeys(row,'modified_at,title')||!onenoteLabel(row.title)||!onenoteStamp(row.modified_at)))return null;
+    if(rows.some(row=>!transientKeys(row,'modified_at,title')||!transientLabel(row.title)||!transientOffsetStamp(row.modified_at)))return null;
     return value;
   }
   function renderOneNoteTransient(content,data){
@@ -955,6 +957,22 @@
       const list=node('ul');for(const row of data.page_metadata){const item=node('li');item.append(node('strong','',row.title.text||'(Untitled page)'),node('p','task-meta','Modified '+row.modified_at));if(row.title.truncated)item.append(node('p','note','Page title shortened for display.'));list.append(item);}if(list.children.length)content.append(list);
     }else content.append(node('p','note','Metadata only. Page titles were not retrieved.'));
     content.append(node('p','note','No page content, previews, links or resources. Not an atomic snapshot.'));
+  }
+  function trelloProjection(value,operation){
+    const card=operation==='trello.card.get';
+    if(!trelloOperation(operation)||!transientKeys(value,card?'board,card,card_retrieved,metadata_retention':'board,card_retrieved,metadata_retention')||value.metadata_retention!=='transient-only'||value.card_retrieved!==card||!transientKeys(value.board,'closed,enterprise_owned,name')||typeof value.board.closed!=='boolean'||value.board.enterprise_owned!==false||!transientLabel(value.board.name))return null;
+    if(card&&(!transientKeys(value.card,'card_type,closed,due_at,due_complete,last_activity_at,name')||value.card.card_type!=='regular'||typeof value.card.closed!=='boolean'||typeof value.card.due_complete!=='boolean'||!transientLabel(value.card.name)||!(value.card.due_at===null||transientOffsetStamp(value.card.due_at))||!transientOffsetStamp(value.card.last_activity_at)))return null;
+    return value;
+  }
+  function renderTrelloTransient(content,data){
+    content.append(node('h4','',data.board.name.text||'(Untitled board)'),node('p','task-meta',`${data.board.closed?'Closed':'Open'} board · Non-enterprise workspace`));
+    if(data.board.name.truncated)content.append(node('p','note','Board name shortened for display.'));
+    if(data.card_retrieved){
+      const card=data.card;content.append(node('h4','',card.name.text||'(Untitled card)'),node('p','task-meta',`${card.closed?'Closed':'Open'} card · Last activity ${card.last_activity_at}`),node('p','task-meta',card.due_at?'Due '+card.due_at:'No due date reported'),node('p','note',`Due completion flag: ${card.due_complete?'set':'not set'}. This is not a verified task completion or work status.`));
+      if(card.name.truncated)content.append(node('p','note','Card name shortened for display.'));
+      content.append(node('p','note','Card metadata only. No description, comments, links, attachments, mirror source or contents.'));
+    }else content.append(node('p','note','Board metadata only. Cards and members were not retrieved.'));
+    content.append(node('p','note','This is not an atomic snapshot or a new provider write.'));
   }
   function clearTransientRead(notify=true){
     const prior=transientBinding;transientBinding=null;clearTimeout(transientTimer);transientTimer=null;
@@ -972,9 +990,10 @@
     if(frame.type==='studio-transient-retired'){if(transientKeys(frame,'action_id,digest,generation,scope,type'))clearTransientRead(false);return;}
     if(!transientKeys(frame,'action_id,digest,generation,operation,projection,scope,ttl_ms,type')||frame.type!=='studio-transient-read')return;
     if(b.seen||frame.operation!==b.operation||!Number.isSafeInteger(frame.ttl_ms)||frame.ttl_ms<1||frame.ttl_ms>60000||currentReview?.action_id!==b.action_id||currentReview.digest!==b.digest||currentReview.state!=='verified'||currentReview.verified!==true||!transientAudit(currentReview.result,b.operation))return;
-    const profile=transientProfile(b.operation),data=classroomOperation(b.operation)?classroomProjection(frame.projection,b.operation):onenoteProjection(frame.projection,b.operation);if(!data){clearTransientRead();return;}
+    const profile=transientProfile(b.operation),data=classroomOperation(b.operation)?classroomProjection(frame.projection,b.operation):onenoteOperation(b.operation)?onenoteProjection(frame.projection,b.operation):trelloProjection(frame.projection,b.operation);if(!data){clearTransientRead();return;}
     b.seen=true;clearTimeout(transientTimer);const content=$('studio-transient-content');content.replaceChildren();$('studio-transient-title').textContent=profile.title;
     if(onenoteOperation(b.operation))renderOneNoteTransient(content,data);
+    else if(trelloOperation(b.operation))renderTrelloTransient(content,data);
     else renderClassroomTransient(content,data);
     $('studio-transient-read').hidden=false;transientTimer=setTimeout(()=>{if(transientBinding===b)clearTransientRead();},frame.ttl_ms);
   }
@@ -1316,6 +1335,7 @@
       command:'.\\ops\\vance-google-slides-setup.ps1 -Config <local-config> -Account <owner-id> -ExpectedEmail <Google-email> -PresentationId <presentation-id> -PickPages',
       note:'Use -MetadataOnly for presentation metadata or -PageId for exact IDs you already know. No Drive discovery, editing, image reading, notes, tables or refresh. Read docs/google-slides-portable-read.md.',
     },
+    'trello':{title:'Trello · restricted read',intro:'Trello support is temporarily displayed metadata; live access is not enabled here.',steps:['Verify the applicable Trello non-Power-Up delegated API access, current provider terms and intended use before any live read.','Independent read-only authorization and an exact admitted non-enterprise workspace, board and optional regular card/list pins are required. No descriptions, comments, members, attachments, links or mirror source.','Every read requires an exact owner-local Studio review. Returned metadata is temporary and cannot be recovered from Activity.'],command:null,note:'There is no runnable live setup command. Provider access, consent, policy and retention review remain separate prerequisites.'},
     'microsoft-onenote':{title:'Microsoft OneNote · restricted read',intro:'OneNote support is a temporary metadata view; live access is not enabled here.',steps:['Verify Microsoft OneNote API terms, the account and the intended use before any live access.','Separate delegated User.Read and Notes.Read and an exact owned, unshared notebook are required. Sections must be explicitly admitted within that notebook.','Each read needs an exact local owner Studio review. Only notebook/section names and bounded page titles or modification times are shown temporarily; no bodies, previews, links, resources or writes.'],command:null,note:'There is no runnable live setup command. Provider access, consent, policy and retention review remain separate prerequisites.'},
     'google-classroom':{title:'Google Classroom · restricted read',intro:'Classroom support is a fixture-verified, temporary metadata view; live access is not enabled here.',steps:['Verify the applicable Google Workspace/Classroom API policies and school authorization before using any live data.','A separate student-only delegated identity and exact admitted active course are required. No roster, grades, submissions, descriptions, or materials are used.','Each read must be explicitly reviewed in the normal private local owner Studio. Results are temporary and cannot be recovered from history.'],command:null,note:'There is no runnable live setup command. Consent, policy review and registered app access remain separate prerequisites.'},
     'onedrive':{
@@ -1387,6 +1407,7 @@
     add('outlook-calendar-read','work','Outlook Calendar','Exact calendar metadata and bounded event window','OC',studio.outlook_calendar,[['outlook-calendar','Outlook Calendar']]);
     add('linear-read','work','Linear','Exact project and bounded issue metadata','L',studio.linear,[['linear','Linear']]);
     add('asana-read','work','Asana','Exact project and bounded task metadata','A',studio.asana,[['asana','Asana']]);
+    add('trello-read','work','Trello','Exact board/card metadata; temporary display','TR',studio.trello,[['trello','Trello']]);
     add('microsoft-onenote-read','work','Microsoft OneNote','Owned notebook and section metadata; temporary page titles','ON',studio.microsoft_onenote,[['onenote','Microsoft OneNote']]);
     add('google-classroom-read','school','Google Classroom','Exact student course and temporary coursework metadata','CL',studio.google_classroom,[['classroom','Google Classroom']]);
     add('onedrive-read','work','OneDrive','Exact owned file/folder metadata and bounded folder page','OD',studio.onedrive,[['onedrive','OneDrive']]);
@@ -1411,7 +1432,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':raw.namespace==='microsoft-onenote-read'&&raw.setup_guide==='microsoft-onenote'?'microsoft-onenote':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':raw.namespace==='microsoft-onenote-read'&&raw.setup_guide==='microsoft-onenote'?'microsoft-onenote':raw.namespace==='trello-read'&&raw.setup_guide==='trello'?'trello':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
     }
     return {visibility:'normal',entries,groups};
@@ -1545,7 +1566,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides,studio.outlook_calendar,studio.linear,studio.asana,studio.onedrive,studio.google_classroom,studio.microsoft_onenote].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides,studio.outlook_calendar,studio.linear,studio.asana,studio.onedrive,studio.google_classroom,studio.microsoft_onenote,studio.trello].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
@@ -1634,10 +1655,14 @@
       {label:'Prepare course metadata',pattern:/^Read Google Classroom metadata for course ID ([1-9][0-9]{0,63})$/},
       {label:'Prepare coursework metadata',pattern:/^Read Google Classroom coursework from course ID ([1-9][0-9]{0,63}) limit 10$/},
     ]},
-    'microsoft-onenote-read':{title:'Microsoft OneNote',kind:'Saved target',maxTargets:40,pair:true,validId:value=>!['me','root','notebooks','sections','pages','content','preview','resources','recent','default','sectiongroups'].includes(value.toLowerCase()),commands:[
+    'trello-read':{title:'Trello',kind:'Saved target',maxTargets:40,pair:true,pairMax:48,validId:value=>typeof value==='string'&&/^[0-9a-f]{24}$/.test(value)&&value.length===24,commands:[
+      {label:'Prepare board metadata',pattern:/^Read Trello board metadata for board ID "([0-9a-f]{24})"$/},
+      {label:'Prepare card metadata',pattern:/^Read Trello card metadata for board ID "([0-9a-f]{24})" card ID "([0-9a-f]{24})"$/,childPair:true},
+    ]},
+    'microsoft-onenote-read':{title:'Microsoft OneNote',kind:'Saved target',maxTargets:40,pair:true,pairMax:900,validId:value=>!['me','root','notebooks','sections','pages','content','preview','resources','recent','default','sectiongroups'].includes(value.toLowerCase()),commands:[
       {label:'Prepare notebook metadata',pattern:/^Read OneNote notebook metadata for notebook ID "([A-Za-z0-9_!-]{1,512})"$/},
-      {label:'Prepare section metadata',pattern:/^Read OneNote section metadata for notebook ID "([A-Za-z0-9_!-]{1,512})" section ID "([A-Za-z0-9_!-]{1,512})"$/,sectionPair:true},
-      {label:'Prepare 10-page metadata',pattern:/^Read OneNote pages from notebook ID "([A-Za-z0-9_!-]{1,512})" section ID "([A-Za-z0-9_!-]{1,512})" limit 10$/,sectionPair:true},
+      {label:'Prepare section metadata',pattern:/^Read OneNote section metadata for notebook ID "([A-Za-z0-9_!-]{1,512})" section ID "([A-Za-z0-9_!-]{1,512})"$/,childPair:true},
+      {label:'Prepare 10-page metadata',pattern:/^Read OneNote pages from notebook ID "([A-Za-z0-9_!-]{1,512})" section ID "([A-Za-z0-9_!-]{1,512})" limit 10$/,childPair:true},
     ]},
     'onedrive-read':{title:'OneDrive',kind:'Item',validId:value=>!['root','me','drive','items','children','special','content','sharedwithme','recent'].includes(value.toLowerCase()),commands:[
       {label:'Prepare item metadata',pattern:/^Read OneDrive metadata for item ID "([A-Za-z0-9_!-]{1,512})"$/},
@@ -1660,7 +1685,7 @@
   function readTargetProjection(page,selection){
     const spec=readTargetSpecs[selection.namespace];
     if(!spec||!page||Object.keys(page).sort().join(',')!=='generation,namespace,scope,targets'||page.namespace!==selection.namespace||page.scope!==selection.scope||page.generation!==selection.generation||!Array.isArray(page.targets)||page.targets.length<1||page.targets.length>(spec.maxTargets||20))return null;
-    if(spec.pair)return oneNoteTargetProjection(page,spec);
+    if(spec.pair)return pairedTargetProjection(page,spec);
     const rows=[],seenIds=new Set(),seenNumbers=new Set();
     for(const raw of page.targets){
       if(!raw||Object.keys(raw).sort().join(',')!=='commands,label'||typeof raw.label!=='string'||!Array.isArray(raw.commands)||raw.commands.length<1||raw.commands.length>spec.commands.length)return null;
@@ -1679,24 +1704,24 @@
     }
     return rows;
   }
-  // OneNote's independent notebook and exact notebook/section admissions
-  // cannot be treated as one-ID rows or as unrelated secondary pages.
-  function oneNoteTargetProjection(page,spec){
-    const rows=[],seenTargets=new Set(),seenNumbers=new Set(),counts={notebook:0,section:0};
+  // Exact parent and independently admitted parent/child targets cannot be
+  // treated as one-ID rows or unrelated secondary pages.
+  function pairedTargetProjection(page,spec){
+    const rows=[],seenTargets=new Set(),seenNumbers=new Set(),counts={parent:0,child:0};
     for(const raw of page.targets){
       if(!raw||Object.keys(raw).sort().join(',')!=='commands,label'||typeof raw.label!=='string'||!Array.isArray(raw.commands)||raw.commands.length<1||raw.commands.length>2)return null;
       const label=/^Saved target ([1-9]|[1-3][0-9]|40) · …(.{1,6})$/.exec(raw.label);
       if(!label||label[0]!==raw.label||seenNumbers.has(label[1]))return null;
-      const commands=[],seen=new Set();let notebook=null,section=null,kind=null;
+      const commands=[],seen=new Set();let parent=null,child=null,kind=null;
       for(const item of raw.commands){
         if(!item||Object.keys(item).sort().join(',')!=='label,text'||typeof item.label!=='string'||typeof item.text!=='string'||seen.has(item.label))return null;
-        const op=spec.commands.find(command=>command.label===item.label),match=op?.pattern.exec(item.text),isSection=op?.sectionPair===true;
-        if(!match||match[0]!==item.text||!spec.validId(match[1])||(isSection&&(!match[2]||!spec.validId(match[2])||match[1].length+match[2].length>900)))return null;
-        const nextKind=isSection?'section':'notebook',nextSection=isSection?match[2]:null;
-        if(kind!==null&&(kind!==nextKind||notebook!==match[1]||section!==nextSection))return null;
-        kind=nextKind;notebook=match[1];section=nextSection;seen.add(item.label);commands.push({label:item.label,text:item.text});
+        const op=spec.commands.find(command=>command.label===item.label),match=op?.pattern.exec(item.text),isChild=op?.childPair===true;
+        if(!match||match[0]!==item.text||!spec.validId(match[1])||(isChild&&(!match[2]||!spec.validId(match[2])||match[1].length+match[2].length>spec.pairMax)))return null;
+        const nextKind=isChild?'child':'parent',nextChild=isChild?match[2]:null;
+        if(kind!==null&&(kind!==nextKind||parent!==match[1]||child!==nextChild))return null;
+        kind=nextKind;parent=match[1];child=nextChild;seen.add(item.label);commands.push({label:item.label,text:item.text});
       }
-      const identifier=section||notebook,key=kind+':'+identifier;
+      const identifier=child||parent,key=kind+':'+identifier;
       if(!identifier||seenTargets.has(key)||++counts[kind]>20||label[2]!== (identifier.length>6?identifier.slice(-6):'•••'))return null;
       seenNumbers.add(label[1]);seenTargets.add(key);rows.push({label:raw.label,commands});
     }

@@ -79,6 +79,8 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "onenote.notebook.get",
         "onenote.section.get",
         "onenote.pages.list",
+        "trello.board.get",
+        "trello.card.get",
     }
 )
 
@@ -224,6 +226,9 @@ class Pilot:
         microsoft_onenote_manager=None,
         microsoft_onenote_connector=None,
         microsoft_onenote_capabilities=None,
+        trello_manager=None,
+        trello_connector=None,
+        trello_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -288,6 +293,8 @@ class Pilot:
             microsoft_onenote_connector,
         )
         self.microsoft_onenote_capabilities = dict(microsoft_onenote_capabilities or {})
+        self.trello_manager, self.trello_connector = trello_manager, trello_connector
+        self.trello_capabilities = dict(trello_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None

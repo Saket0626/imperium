@@ -541,6 +541,8 @@ def default_catalog(
     include_classroom=False,
     onenote_enabled=False,
     include_onenote=False,
+    trello_enabled=False,
+    include_trello=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1671,6 +1673,34 @@ def default_catalog(
                     ),
                     aliases,
                     implementation="pilot" if onenote_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
+            ),
+        )
+    if trello_enabled is True or include_trello is True:
+        from .trello_provider import CAPABILITIES as TRELLO_CAPABILITIES, BOARD_GET, CARD_GET
+
+        app = AppContract("trello", "trello", "Trello", ("trello",))
+        apps = (*apps, app)
+        common = (
+            "board_id", "workspace_id", "board", "board_before_response", "board_after_response",
+            "card_retrieved", "account_id", "trello_subject", "grant_namespace", "connection_revision",
+            "admission_epoch", "account_epoch", "task_epoch", "source", "untrusted_content",
+            "metadata_retention", "identity_before", "identity_after", "content_retrieved",
+            "comments_retrieved", "links_retrieved", "attachments_retrieved", "members_retrieved",
+            "recipient_authorized", "auto_import",
+        )
+        contracts = (
+            (BOARD_GET, ("board metadata",), common),
+            (CARD_GET, ("card metadata",), (*common, "card", "card_id", "list_id", "card_before_response", "card_after_response")),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name, app, TRELLO_CAPABILITIES[name],
+                    ReceiptContract(fields, "Verify exact admitted non-enterprise workspace board and regular card/list metadata in memory; local transient display only, generic audit, no content or writes.", True),
+                    aliases, implementation="pilot" if trello_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),

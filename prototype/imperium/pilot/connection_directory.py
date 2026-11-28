@@ -53,6 +53,7 @@ _CARDS = {
     "onedrive-read": ("work", "OneDrive", "Exact owned file/folder metadata and bounded folder page", "OD"),
     "google-classroom-read": ("school", "Google Classroom", "Exact student course and transient coursework metadata", "CL"),
     "microsoft-onenote-read": ("work", "Microsoft OneNote", "Exact notebook, section and temporary page metadata", "ON"),
+    "trello-read": ("work", "Trello", "Exact board and card temporary metadata", "TR"),
 }
 _SETUP_GUIDES = {
     "notion-read": "notion",
@@ -70,6 +71,7 @@ _SETUP_GUIDES = {
     "onedrive-read": "onedrive",
     "google-classroom-read": "google-classroom",
     "microsoft-onenote-read": "microsoft-onenote",
+    "trello-read": "trello",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 

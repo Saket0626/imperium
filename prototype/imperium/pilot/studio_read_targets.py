@@ -22,6 +22,7 @@ from .read_providers import (
     ONEDRIVE,
     CLASSROOM,
     ONENOTE,
+    TRELLO,
 )
 from .studio_connections import _current
 
@@ -41,6 +42,7 @@ SUPPORTED = frozenset(
         ONEDRIVE.namespace,
         CLASSROOM.namespace,
         ONENOTE.namespace,
+        TRELLO.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -389,6 +391,30 @@ def _choices(namespace, grant):
                 ),
             ),
         )
+    if namespace == TRELLO.namespace:
+        from .trello_provider import BOARD_GET, CARD_GET
+
+        return (
+            TRELLO,
+            "Saved target",
+            (
+                *(
+                    (
+                        value,
+                        ((BOARD_GET, "Prepare board metadata", f'Read Trello board metadata for board ID "{value}"'),),
+                    )
+                    for value in grant.boards
+                ),
+                *(
+                    (
+                        binding.card_id,
+                        ((CARD_GET, "Prepare card metadata", f'Read Trello card metadata for board ID "{binding.board_id}" '
+                          f'card ID "{binding.card_id}"'),),
+                    )
+                    for binding in grant.cards
+                ),
+            ),
+        )
     raise ValueError("unsupported-local-targets")
 
 
@@ -426,7 +452,7 @@ def project(session, namespace, scope, generation):
             ):
                 return None
             spec, label, choices = _choices(namespace, grant)
-            limit = 2 * MAX_TARGETS if spec == ONENOTE else MAX_TARGETS
+            limit = 2 * MAX_TARGETS if spec in (ONENOTE, TRELLO) else MAX_TARGETS
             if not 1 <= len(choices) <= limit:
                 return None
             plan = spec.plan()

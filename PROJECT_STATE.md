@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Trello exact temporary board/card metadata
+
+- Twenty-first implemented family (fixture only), current official non-
+  Power-Up confidential OAuth `read:member:trello/read:board:trello`, finite
+  ≤1h grant, exact current member and non-enterprise workspace/board, separate
+  exact regular card/list pin, four or six fixed GETs. Explicit null card role/
+  mirror source required; no arbitrary query token, content/comments/links/
+  members/attachments/writes/collection enumeration. Real projection schema,
+  app/admin/JDA, privacy and conflicting documented token endpoint unverified.
+  Fixture-only independent PKCE (reserved `.invalid`/loopback), three exact
+  reviews, synthetic Store only and hard-disabled live entry. 24 isolated
+  cases, no real authorization; 42 combined source32.006s, three host4.851s,
+  protected independent normal launcher key regressions passed.
+- Shared transient-only review and separate closed literal display, generic
+  audit only. Twenty board/twenty card masked chooser, no auto-dispatch;
+  28 exact owner reads/14 chooser families. Actual authenticated Chromium six
+  stages16 synthetic GETs after explicit card/board/card reviews, model0/
+  spend0/no provider literal in SQL, desktop/mobile, no false completion from
+  due flag, private end/rejoin, revoke removes prior view and peer intact,
+  strict owned browser closure. `.vance/trello-transient-browser-20261128/report.json`.
+  [Provider record](docs/trello-portable-read.md). Not live connectivity.
+
 ## Clear, calm pending reply controls in the shared workspace
 
 - While waiting for the actual host reply, a compact static band below

@@ -76,11 +76,13 @@ try {
     if ($vanceClassroomConfigured -and $vanceConfig['google_classroom']['metadata_retention'] -cne 'transient-only') { throw 'Classroom transient-only runtime required' }
     $vanceOneNoteConfigured = -not $Offline -and $vanceConfig['microsoft_onenote'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_onenote']['enabled'] -eq $true
     if ($vanceOneNoteConfigured -and $vanceConfig['microsoft_onenote']['metadata_retention'] -cne 'transient-only') { throw 'OneNote transient-only runtime required' }
+    $vanceTrelloConfigured = -not $Offline -and $vanceConfig['trello'] -is [Collections.IDictionary] -and $vanceConfig['trello']['enabled'] -eq $true
+    if ($vanceTrelloConfigured -and $vanceConfig['trello']['metadata_retention'] -cne 'transient-only') { throw 'Trello transient-only runtime required' }
     $vanceOneDriveConfigured = -not $Offline -and $vanceConfig['onedrive'] -is [Collections.IDictionary] -and $vanceConfig['onedrive']['enabled'] -eq $true
     $vanceAsanaConfigured = -not $Offline -and $vanceConfig['asana'] -is [Collections.IDictionary] -and $vanceConfig['asana']['enabled'] -eq $true
     $vanceLinearConfigured = -not $Offline -and $vanceConfig['linear'] -is [Collections.IDictionary] -and $vanceConfig['linear']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured) {
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -204,6 +206,13 @@ try {
         $vanceFailure = 'existing-protected-onenote-key-unavailable'
         $vanceProviderKeys[$vanceOneNoteEnv] = Get-VanceProviderSecret $vanceOneNoteEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceOneNoteEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing OneNote read key required' }
+    }
+    if ($vanceTrelloConfigured) {
+        $vanceTrelloEnv = $vanceConfig['trello']['encryption_key_env']
+        if ($vanceTrelloEnv -cnotmatch '^VANCE_TRELLO_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Trello key reference' }
+        $vanceFailure = 'existing-protected-trello-key-unavailable'
+        $vanceProviderKeys[$vanceTrelloEnv] = Get-VanceProviderSecret $vanceTrelloEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceTrelloEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Trello read key required' }
     }
     if ($vanceGitHubConfigured) {
         $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']

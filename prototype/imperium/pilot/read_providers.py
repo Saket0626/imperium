@@ -431,6 +431,27 @@ ONENOTE = ReadProvider(
     catalog_flag="onenote",
     metadata_retention="transient-only",
 )
+TRELLO = ReadProvider(
+    "trello-read",
+    "trello",
+    "trello",
+    "trello",
+    "trello_provider",
+    "TrelloConnector",
+    "trello_connection",
+    "TrelloConnectionStore",
+    frozenset({"trello.board.get", "trello.card.get"}),
+    (("trello", "Trello"),),
+    "Connected Trello account",
+    ("trello account",),
+    "trello",
+    "trello_subject",
+    ("trello", "trello-read"),
+    ("trello:%", "trello-read:%"),
+    "trello_plan",
+    ("subject", "workspace_id"),
+    metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -451,6 +472,7 @@ READ_PROVIDERS = (
     ONEDRIVE,
     CLASSROOM,
     ONENOTE,
+    TRELLO,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}
