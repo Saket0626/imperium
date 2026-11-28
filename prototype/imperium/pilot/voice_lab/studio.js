@@ -721,13 +721,14 @@
     },
     'google-contacts':{
       title:'Connect Google Contacts',
+      intro:'Choose exact contact records in a private local setup. This does not select or authorize a message recipient.',
       steps:[
         'Enable Google People API and register a distinct Desktop OAuth client in the intended Google Cloud project. Keep the client JSON outside Git; do not enable billing.',
-        'Enable the separate google_contacts profile with its own protected key, exact Google email and explicitly known contact resource/source ID pairs. Do not enter credentials into Studio.',
-        'Close Studio and run the local Contacts setup launcher. Review read-only consent and the exact records before saving. This cannot search contacts by name or authorize sending.',
+        'Enable the separate google_contacts profile with its own protected key and exact intended Google email. Do not enter credentials into Studio.',
+        'Close Studio and run the private terminal picker. After separate consent and query review, enter a literal name and select from at most 10 masked candidates. Review exact records again before saving. No name search runs in Studio or authorizes sending.',
       ],
-      command:'.\\ops\\vance-google-contacts-setup.ps1 -Config <local-config> -Account <owner-id> -ExpectedEmail <google-email> -ContactBinding <resource=source-id>',
-      note:'A separate existing protected key or a new empty Contacts state is required. Consent and exact record admission are separate from Gmail, Calendar or Sheets. No recipient is selected automatically. Read docs/google-contacts-portable-read.md.',
+      command:'.\\ops\\vance-google-contacts-setup.ps1 -Config <local-config> -Account <owner-id> -ExpectedEmail <google-email> -PickContact',
+      note:'If you already know the exact resource/source IDs, replace -PickContact with -ContactBinding <resource=source-id>. A separate protected key is required. No contact is imported or recipient selected automatically. Read docs/google-contacts-setup-picker.md.',
     },
   };
   const directoryState=value=>Object.hasOwn(directoryStateLabels,value)?value:'unavailable';

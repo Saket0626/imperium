@@ -147,7 +147,7 @@ def run(chrome, output):
                 click('[data-setup-guide="google-contacts"]')
                 until(
                     lambda: js(
-                        "document.getElementById('studio-connection-guide-body').textContent.includes('vance-google-contacts-setup.ps1')&&document.getElementById('studio-connection-guide-body').textContent.includes('ContactBinding <resource=source-id>')&&document.getElementById('studio-connection-guide-body').textContent.includes('cannot search contacts by name or authorize sending')"
+                        "document.getElementById('studio-connection-guide-body').textContent.includes('vance-google-contacts-setup.ps1')&&document.getElementById('studio-connection-guide-body').textContent.includes('-PickContact')&&document.getElementById('studio-connection-guide-body').textContent.includes('-ContactBinding <resource=source-id>')&&document.getElementById('studio-connection-guide-body').textContent.includes('No name search runs in Studio or authorizes sending')"
                     )
                 )
                 screenshot("contacts-setup-guide")

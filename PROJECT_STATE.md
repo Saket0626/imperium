@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Private owner-local Contacts picker
+
+- The exact previously admitted resource read remains unchanged. Optional
+  `-PickContact` now solves missing opaque IDs during separate owner-local
+  Contacts setup: one explicit reviewed literal name query after exact
+  account consent, bounded fixed Google People search/warmup and ≤10
+  masked candidates, CONTACT-only source and identity verified before/after.
+  Owner explicitly selects pins; existing second exact metadata review/recheck
+  and CAS publish only those resource/source IDs. No raw query/results saved,
+  name on command line, model lookup, automatic import, recipient authority,
+  external send or background refresh. Known IDs still use `-ContactBinding`
+  exclusively. 55 focused Contacts/Sheets setup/provider/launcher cases passed,
+  including full 11-GET disposable admission; Ruff/Mypy passed. Studio guide
+  now explains both modes, deterministic production V8 passed; actual new
+  guide/browser or real Google consent/search remains separate. No spend.
+  [Picker contract and reproducible setup](docs/google-contacts-setup-picker.md).
+
 ## Additional native model quality admission failed (no promotion)
 
 - Actual pinned 4B/Q4 and 1.7B/Q8 each completed nine strict quality

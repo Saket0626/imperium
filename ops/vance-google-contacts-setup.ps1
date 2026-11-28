@@ -1,9 +1,10 @@
 #Requires -Version 7.2
 <# Explicit owner-local separate Contacts OAuth. No network or secret output in this launcher. #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Exact')]
 param(
     [Parameter(Mandatory)] [ValidatePattern('^[A-Za-z0-9_-]{1,128}$')] [string]$Account,
-    [Parameter(Mandatory)] [ValidateNotNullOrEmpty()] [string[]]$ContactBinding,
+    [Parameter(Mandatory,ParameterSetName='Exact')] [ValidateNotNullOrEmpty()] [string[]]$ContactBinding,
+    [Parameter(Mandatory,ParameterSetName='Picker')] [switch]$PickContact,
     [Parameter(Mandatory)] [ValidateNotNullOrEmpty()] [string]$ExpectedEmail,
     [string]$Config = (Join-Path $PSScriptRoot '..\pilot.local.json'),
     [switch]$ReplaceExisting,
@@ -31,12 +32,17 @@ try {
         @($vanceProfile['operations']).Count -ne 1 -or $vanceProfile['operations'][0] -cne 'people.contact.get') { throw 'Narrow Contacts profile required' }
     $vanceKeyRef = $vanceProfile['encryption_key_env']
     if ($vanceKeyRef -cnotmatch '^VANCE_GOOGLE_CONTACTS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Separate Contacts key reference required' }
-    if ($ContactBinding.Count -lt 1 -or $ContactBinding.Count -gt 20 -or @($ContactBinding | Where-Object { $_ -cnotmatch '^people/c[A-Za-z0-9_-]{1,255}=[A-Za-z0-9_-]{1,256}$' }).Count -or $ExpectedEmail.Length -gt 254 -or $ExpectedEmail -notmatch '^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$') { throw 'Exact contact resource/source bindings and intended email required' }
-    $vanceResources = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $vanceSources = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($vanceBinding in $ContactBinding) {
-        $vanceParts = $vanceBinding.Split('=',2)
-        if (-not $vanceResources.Add($vanceParts[0]) -or -not $vanceSources.Add($vanceParts[1])) { throw 'Duplicate contact admission' }
+    if ($ExpectedEmail.Length -gt 254 -or $ExpectedEmail -notmatch '^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$') { throw 'Intended email required' }
+    if ($PSCmdlet.ParameterSetName -eq 'Picker') {
+        if (-not $PickContact) { throw 'Explicit picker mode required' }
+    } else {
+        if ($ContactBinding.Count -lt 1 -or $ContactBinding.Count -gt 20 -or @($ContactBinding | Where-Object { $_ -cnotmatch '^people/c[A-Za-z0-9_-]{1,255}=[A-Za-z0-9_-]{1,256}$' }).Count) { throw 'Exact contact resource/source bindings required' }
+        $vanceResources = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $vanceSources = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($vanceBinding in $ContactBinding) {
+            $vanceParts = $vanceBinding.Split('=',2)
+            if (-not $vanceResources.Add($vanceParts[0]) -or -not $vanceSources.Add($vanceParts[1])) { throw 'Duplicate contact admission' }
+        }
     }
     $vanceClient = [string]$vanceProfile['client_secrets_file']
     if (-not [IO.Path]::IsPathFullyQualified($vanceClient)) { throw 'Explicit absolute local desktop client required' }
@@ -93,7 +99,8 @@ try {
     $vanceChild.Environment['PYTHONNOUSERSITE'] = '1'
     $vanceChild.Environment[$vanceKeyRef] = $vanceKey
     $vanceArgs = @('-m','imperium.pilot.google_contacts_setup','--config',$vanceConfigPath,'--account',$Account,'--expected-email',$ExpectedEmail)
-    foreach ($vanceBinding in $ContactBinding) { $vanceArgs += @('--contact-binding',$vanceBinding) }
+    if ($PSCmdlet.ParameterSetName -eq 'Picker') { $vanceArgs += '--pick-contact' }
+    else { foreach ($vanceBinding in $ContactBinding) { $vanceArgs += @('--contact-binding',$vanceBinding) } }
     if ($ReplaceExisting) { $vanceArgs += '--replace-existing' }
     foreach ($vanceArg in $vanceArgs) { $vanceChild.ArgumentList.Add($vanceArg) }
     $vanceProcess = [Diagnostics.Process]::Start($vanceChild)

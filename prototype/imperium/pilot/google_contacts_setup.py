@@ -1,7 +1,7 @@
 """Explicit owner-local Google Contacts PKCE admission; not an assistant tool."""
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 from pathlib import Path
 import re
@@ -11,6 +11,7 @@ import time
 from .contracts import ProviderError
 from .google import _EMAIL
 from .google_contacts_connection import GoogleContactsConnectionStore
+from .google_contacts_discovery import literal_name_query, pick_owner_contacts, _verified_setup_principal
 from .google_contacts_provider import (
     NAMESPACE,
     SCOPES,
@@ -41,6 +42,7 @@ class InitialReview:
     scopes: tuple[str, ...]
     operation: str
     replaces_existing: bool
+    name_query: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -148,8 +150,12 @@ def setup_owner_contacts(
     acquire_candidate,
     confirm_admission,
     replace_existing=False,
+    name_query=None,
+    confirm_search=None,
+    select_candidates=None,
     session=None,
     monotonic=time.monotonic,
+    sleep=time.sleep,
 ):
     """Protected publication only after two explicit local reviews and repeated GET proof.
 
@@ -172,7 +178,23 @@ def setup_owner_contacts(
         )
     ):
         raise ProviderError("contacts-setup-arguments-invalid")
-    bindings = tuple(ContactBinding(name, pin) for name, pin in sorted(admitted_contacts(contacts).items()))
+    picking = name_query is not None
+    bindings: tuple[ContactBinding, ...]
+    if picking:
+        if (
+            type(contacts) is not tuple
+            or contacts
+            or not all(callable(callback) for callback in (confirm_search, select_candidates, sleep))
+        ):
+            raise ProviderError("contacts-setup-arguments-invalid")
+        name_query = literal_name_query(name_query)
+        bindings = ()
+    else:
+        if confirm_search is not None or select_candidates is not None:
+            raise ProviderError("contacts-setup-arguments-invalid")
+        bindings = tuple(
+            ContactBinding(name, pin) for name, pin in sorted(admitted_contacts(contacts).items())
+        )
     state = Path(store.path).resolve().parent
     if Path(
         store.path
@@ -221,7 +243,7 @@ def setup_owner_contacts(
                 return False
 
         initial = InitialReview(
-            account_id, expected_email, bindings, tuple(sorted(SCOPES)), CONTACT_GET, replacing
+            account_id, expected_email, bindings, tuple(sorted(SCOPES)), CONTACT_GET, replacing, name_query
         )
         if confirm_initial(initial) is not True:
             raise ProviderError("contacts-setup-cancelled")
@@ -242,6 +264,36 @@ def setup_owner_contacts(
             or not current()
         ):
             raise ProviderError("contacts-setup-token-unavailable")
+        pinned_subject = previous.subject if previous else None
+        if picking:
+            pinned_subject, _ = _verified_setup_principal(
+                candidate,
+                expected_email,
+                prior_subject=pinned_subject,
+                current=current,
+                session=session,
+                clock=store.clock,
+                monotonic=monotonic,
+            )
+            selected = pick_owner_contacts(
+                candidate,
+                account_id,
+                expected_email,
+                pinned_subject,
+                name_query,
+                confirm_search=confirm_search,
+                select_candidates=select_candidates,
+                current=current,
+                session=session,
+                clock=store.clock,
+                monotonic=monotonic,
+                sleep=sleep,
+            )
+            if not selected:
+                raise ProviderError("contacts-setup-no-selection")
+            bindings = tuple(
+                ContactBinding(name, pin) for name, pin in sorted(admitted_contacts(selected).items())
+            )
         subject, email = _verify(
             candidate,
             account_id,
@@ -250,7 +302,7 @@ def setup_owner_contacts(
             bindings,
             expected_email,
             current,
-            subject=previous.subject if previous else None,
+            subject=pinned_subject,
             session=session,
             clock=store.clock,
             monotonic=monotonic,
@@ -309,7 +361,7 @@ def setup_owner_contacts(
             or not store.read_connection_current(NAMESPACE, account_id, bound.revision, bound.account_epoch)
         ):
             raise ProviderError("contacts-setup-publication-unverified")
-        return {
+        result = {
             "connected": True,
             "revision": bound.revision,
             "contact_count": len(bindings),
@@ -318,6 +370,9 @@ def setup_owner_contacts(
             "provider_contact_fields_read_verified": False,
             "recipient_authorized": False,
         }
+        if picking:
+            result["setup_picker_used"] = True
+        return result
     finally:
         lock.close()
 
@@ -326,9 +381,14 @@ def _confirm_initial(review):
     print("VANCE | Google Contacts connection")
     print("Local owner:", review.account_id)
     print("Intended Google email:", review.expected_email)
-    print("Exact selected contact resource and source IDs:")
-    for row in review.contacts:
-        print("  ", row.resource_name, "=", row.source_id)
+    if review.name_query is not None:
+        print(
+            "Setup-only contact picker will review the exact name before searching. No runtime authorization yet."
+        )
+    else:
+        print("Exact selected contact resource and source IDs:")
+        for row in review.contacts:
+            print("  ", row.resource_name, "=", row.source_id)
     print("Separate requested scopes:", *review.scopes, sep="\n  ")
     print(
         "Google's Contacts read scope covers contact records; VANCE restricts each read to this exact allowlist."
@@ -351,8 +411,47 @@ def _confirm_admission(review):
         print("  ", row.resource_name, "=", row.source_id)
     print("Authorization expires:", utc(review.expires_at))
     print(
-        "Only contact metadata was checked; no names, email or phone fields were retrieved. No recipient authorized."
+        "Exact selected contact metadata was rechecked. This grants only the exact read, no recipient authorization."
     )
+
+
+def _confirm_search(review):
+    print("VANCE | Private one-time Contacts setup lookup")
+    print("Verified intended Google email:", review.expected_email)
+    print("Exact literal name phrase:", review.query)
+    print(
+        f"One empty-query cache warmup (up to {review.warmup_limit} metadata-only result) then wait {review.warmup_seconds:g}s and one exact query (up to {review.result_limit} results)."
+    )
+    print("Contact-only fields:", review.fields)
+    print(
+        "Candidates show literal names and masked field hints only. Results may be incomplete; no recipient will be authorized."
+    )
+    return (
+        input("Type SEARCH READ ONLY to run this exact lookup, or anything else to cancel: ").strip()
+        == "SEARCH READ ONLY"
+    )
+
+
+def _select_candidates(review):
+    print(
+        f"Google returned {review.returned_count} match(es); {review.excluded_non_name_count} not matching the literal display-name phrase were excluded."
+    )
+    if review.possibly_capped:
+        print("The result limit was reached. Other contacts may exist.")
+    if not review.candidates:
+        print("No selectable exact-name candidates in this bounded result. Nothing will be saved.")
+        return ()
+    print("Review literal names, masked field hints and exact pins. None of these is a verified recipient.")
+    for index, row in enumerate(review.candidates, 1):
+        print(f"{index}. {row.display_name}  [{row.binding.resource_name} = {row.binding.source_id}]")
+        print(f"   {row.email_fields} email field(s):", ", ".join(row.email_hints) or "no masked hint")
+        print(f"   {row.phone_fields} phone field(s):", ", ".join(row.phone_hints) or "no masked hint")
+    answer = input("Type exact row number(s), separated by commas, or Enter to cancel: ").strip()
+    if not answer:
+        return ()
+    if len(answer) > 80 or not re.fullmatch(r"[1-9][0-9]?(?:, *[1-9][0-9]?)*", answer, re.ASCII):
+        raise ProviderError("contacts-discovery-selection-invalid")
+    return tuple(int(value) for value in answer.split(","))
     return (
         input("Type CONNECT to save this exact local grant, or anything else to cancel: ").strip()
         == "CONNECT"
@@ -375,7 +474,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Explicit owner-local Google Contacts PKCE read admission.")
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--account", required=True)
-    parser.add_argument("--contact-binding", type=_contact_arg, action="append", required=True)
+    choice = parser.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--contact-binding", type=_contact_arg, action="append")
+    choice.add_argument(
+        "--pick-contact",
+        action="store_true",
+        help="Enter one private literal name phrase interactively after opening this setup terminal.",
+    )
     parser.add_argument("--expected-email", required=True)
     parser.add_argument("--replace-existing", action="store_true")
     args = parser.parse_args(argv)
@@ -410,6 +515,16 @@ def main(argv=None):
         manager, _, offered = build_contacts_services(config, store)
         if manager is None or set(offered) != {CONTACT_GET}:
             raise ProviderError("contacts-setup-profile-unavailable")
+        picker = {}
+        if args.pick_contact:
+            query = literal_name_query(
+                input("Enter one literal contact name phrase (not an address or phone number): ")
+            )
+            picker = {
+                "name_query": query,
+                "confirm_search": _confirm_search,
+                "select_candidates": _select_candidates,
+            }
 
         def acquire(review):
             desktop = load_client(client, profile="contacts")
@@ -420,12 +535,13 @@ def main(argv=None):
             store,
             manager,
             args.account,
-            tuple(args.contact_binding),
+            tuple(args.contact_binding or ()),
             args.expected_email,
             confirm_initial=_confirm_initial,
             acquire_candidate=acquire,
             confirm_admission=_confirm_admission,
             replace_existing=args.replace_existing,
+            **picker,
         )
     except (EOFError, KeyboardInterrupt):
         print(
@@ -450,6 +566,8 @@ def main(argv=None):
         print("Contacts setup configuration unavailable or invalid.", file=sys.stderr)
         return 1
     print(f"Saved local Google Contacts read authorization for {result['contact_count']} exact contact(s).")
+    if result.get("setup_picker_used") is True:
+        print("Picker candidates were transient; only the selected resource/source pins are saved.")
     print(
         "Identity and contact metadata verified; actual contact fields and handset delivery remain separate tests. No recipient authorized."
     )

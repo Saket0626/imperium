@@ -6,6 +6,10 @@
   recipient verification, selection, consent or write. Shared desktop PKCE
   permits only closed Sheets and Contacts profiles and one-use bound proof.
   Distinct protected keys/client files, separate live consent, no refresh.
+  Optional Contacts setup picker is owner-local only: separate reviewed
+  literal query, bounded CONTACT-only transient masked candidates, explicit
+  selected pins and metadata recheck before CAS. No name-search runtime
+  action, raw query/result persistence, contact import or send authority.
 - Repeat is an explicit normal owner Studio presentation control, exact last
   fully acknowledged ordinary turn only, same session/scope/epoch/latest
   message; no model, new durable turn, work or replayed receipt. Partial,

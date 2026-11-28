@@ -25,8 +25,9 @@ STUB = f"""import os, re, sys
 assert re.fullmatch(r"[A-Za-z0-9_-]{{43}}=", os.environ[{KEY_REF!r}])
 assert "VANCE_UNRELATED_FIXTURE_SECRET" not in os.environ
 assert "VANCE_FIXTURE_SECRET_ROOT" not in os.environ
-assert sys.argv[1] == "--config" and sys.argv[3:] == ["--account", "owner", "--expected-email", {EMAIL!r}, "--contact-binding", {FILE!r}, "--replace-existing"]
-print("FIXTURE_CHILD_OK")
+assert sys.argv[1] == "--config" and sys.argv[3:7] == ["--account", "owner", "--expected-email", {EMAIL!r}]
+assert sys.argv[7:] in (["--contact-binding", {FILE!r}, "--replace-existing"], ["--pick-contact", "--replace-existing"])
+print("FIXTURE_PICKER_OK" if "--pick-contact" in sys.argv else "FIXTURE_CHILD_OK")
 """
 
 
@@ -111,7 +112,7 @@ class ContactsLauncherTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, "Synthetic DPAPI failed")
 
-    def launch(self, *extra):
+    def launch(self, *extra, picker=False):
         result = subprocess.run(
             [
                 "pwsh",
@@ -123,8 +124,7 @@ class ContactsLauncherTests(unittest.TestCase):
                 str(self.config),
                 "-Account",
                 "owner",
-                "-ContactBinding",
-                FILE,
+                *(["-PickContact"] if picker else ["-ContactBinding", FILE]),
                 "-ExpectedEmail",
                 EMAIL,
                 "-ReplaceExisting",
@@ -146,6 +146,17 @@ class ContactsLauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("FIXTURE_CHILD_OK", result.stdout)
         self.assertNotIn(KEY.encode(), (self.secrets / (KEY_REF.lower() + ".dpapi")).read_bytes())
+
+    def test_picker_forwards_only_explicit_flag_not_private_query(self):
+        self.save_key()
+        result = self.launch(picker=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("FIXTURE_PICKER_OK", result.stdout)
+        self.assertNotIn(FILE, result.stdout + result.stderr)
+        # Parameter sets make the two modes mutually exclusive before launch.
+        result = self.launch("-ContactBinding", FILE, picker=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("FIXTURE_PICKER_OK", result.stdout)
 
     def test_missing_key_broad_scope_or_checkout_client_refuses(self):
         result = self.launch()
