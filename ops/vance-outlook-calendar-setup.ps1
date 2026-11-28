@@ -43,7 +43,7 @@ try {
     if ($vanceConfig.version -ne 1 -or $vanceConfig['outlook_calendar'] -isnot [Collections.IDictionary]) { throw 'Outlook Calendar profile required' }
     $vanceProfile = $vanceConfig['outlook_calendar']
     if (-not $vanceProfile['client_id'] -or $vanceProfile['client_id'] -ne $ClientId) { throw 'Configured client application must match' }
-    foreach ($vancePeer in @('microsoft_todo','outlook_mail')) {
+    foreach ($vancePeer in @('microsoft_todo','outlook_mail','onedrive')) {
         $vancePeerProfile = $vanceConfig[$vancePeer]
         if ($vancePeerProfile -is [Collections.IDictionary]) {
             $vancePeerClient = $vancePeerProfile['client_id']

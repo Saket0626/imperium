@@ -726,6 +726,10 @@ def render_receipt(
         from .asana_provider import render_asana_receipt
 
         return render_asana_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability in {"onedrive.item.get", "onedrive.folder.list"}:
+        from .onedrive_provider import render_onedrive_receipt
+
+        return render_onedrive_receipt(capability, args, evidence, profile=profile) or fallback
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)

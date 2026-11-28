@@ -39,6 +39,11 @@ the wrong region. The current English expressive renderer and system voices
 do not establish multilingual recognition, independent expressiveness control,
 or human-like empathy.
 
+In Activity, inspect the bounded owner-entered lead journal or a configured
+daily briefing. **Review stop → Stop future briefings** disables an exact
+saved schedule and cancels pending not-yet-issuing work only; anything already
+issuing or accepted is not retracted. **Keep schedule** changes nothing.
+
 ## What is verified, and what is not
 
 | Area | Current evidence | Remaining live requirement |

@@ -2,6 +2,19 @@
 
 ## Active acceptance gates
 
+[Daily briefing stop](studio-briefing-controls.md) independently verifies
+explicit exact local review and confirmed cancellation of future pending
+work, never retraction or resuming without a fresh reviewed schedule. Actual
+authenticated browser fixtures passed. The [native timing attribution](native-voice-timing-attribution.md)
+separates packet availability from planned playout; native output quality and
+actual listening remain unverified.
+
+[OneDrive](onedrive-portable-read.md) has protected independently admitted
+existing owned drive/item metadata, shared exact review and actual browser
+fixture with exact large integer sizes and peer-preserving revoke. Separate
+Microsoft app registration/consent and actual consumer owner-ID representation
+are still unverified; no drive provisioning, content or write support.
+
 [Actual native audio-native conversation study](native-voice-conversation-study.md)
 demonstrates the cached local LFM3 model's paired synthetic pause and spoken
 correction behavior, but also exposes premature cutoffs in Quick and
@@ -69,7 +82,7 @@ The matched [Company reflection experiment](company-reflection-research.md)
 failed specific reflective conversation quality and was not promoted; this
 remains a real product quality gap, not a passed companionship gate.
 
-The [exact owner-literal read lane](exact-owner-read-planning.md) covers nineteen
+The [exact owner-literal read lane](exact-owner-read-planning.md) covers twenty-one
 explicit connected read operations without model inference, including actual
 local browser Discord and Dropbox reviews at ~0.52s each before approval.
 

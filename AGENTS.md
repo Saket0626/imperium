@@ -1,5 +1,20 @@
 # VANCE working agreement
 
+- Studio daily briefing stop is an explicit exact single-use preview and
+  separate confirmation for existing verified saved schedule, with material
+  fingerprint/epoch/scope/generation checks. Keep is no-op; existing cancel
+  transaction stops future/non-issuing pending work only; issuing/accepted
+  work and original receipts remain. No resume bypass/new provider action.
+
+- OneDrive only exact pre-existing owned personal/business drive and admitted
+  file/folder IDs/kinds, separately delegated `User.Read/Files.Read`, owner
+  user and tenant bracket, 5/7 or7/9 fixed Graph GETs. Never `/me/drive` or
+  auto-provision, libraries/shares/root, remote items, path/link/content,
+  traversal, child import or writes. Canonical decimal string size preserves
+  Int64 beyond JS safe integer. Private separate Desktop PKCE/OIDC setup
+  requires existing exact drive/item IDs; consumer owner-ID compatibility
+  remains an unverified live gate, never infer alias equivalence.
+
 - Asana delegated exact `users:read/projects:read/tasks:read` grant pins
   exact user/workspace/app client and finite token; two introspection POSTs
   bracket fixed metadata GETs, no write/description/assignee/link/cursor.
@@ -76,7 +91,7 @@
   missing. No fake setup command. Separate DPAPI key; setup token never passed
   to Studio. Saved target chooser supports exact granted Discord channel.
 
-- Nineteen exact owner-literal Tasks/Contacts/Sheets/Outlook/Discord/Dropbox/Slides/Outlook Calendar/Linear/Asana read operations
+- Twenty-one exact owner-literal Tasks/Contacts/Sheets/Outlook/Discord/Dropbox/Slides/Outlook Calendar/Linear/Asana/OneDrive read operations
   compile directly only after selected current authenticated owner input,
   exact closed arguments/schema/scope/admission and normal checker. Do not
   infer from model/memory/source or broaden to new ops. Preserve standing SMS

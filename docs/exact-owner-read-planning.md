@@ -38,6 +38,11 @@ Actual Chromium Send→review 610.735 ms, model0/provider0 before review; two
 synthetic OAuth introspection POSTs and five fixed GETs after approval. See
 [Asana](asana-portable-read.md). No ordinary yoga request is selected as work.
 
+Two independent OneDrive exact item/folder metadata reads bring the total
+to 21. Actual Chromium review 610.181 ms, zero model/GET until approval;
+nine synthetic work-tenant Graph GETs after approval, exact owned drive and
+bounded folder metadata only. [OneDrive](onedrive-portable-read.md).
+
 ## Local evidence
 
 ```powershell

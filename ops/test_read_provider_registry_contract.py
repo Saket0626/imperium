@@ -42,6 +42,7 @@ CATALOG_FLAGS = {
     "outlook-calendar-read": "outlook_calendar",
     "linear-read": "linear",
     "asana-read": "asana",
+    "onedrive-read": "onedrive",
 }
 
 

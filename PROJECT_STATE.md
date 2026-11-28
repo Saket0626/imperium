@@ -1,5 +1,54 @@
 # VANCE project state
 
+## OneDrive, exact daily briefing stop and upper-bound queue rehearsal
+
+- Eighteenth implemented family OneDrive exact pre-existing owned drive/item
+  and separate `User.Read/Files.Read`, personal 5/7 or work7/9 fixed Graph
+  GETs, no provisioning/remote/shared/library/download/content/recursion/
+  auto-admit or write. Exact Int64 decimal-string size prevents JS rounding.
+  Separate Desktop OAuth/OIDC and protected key, expected real drive and
+  exact private item IDs; actual consumer owner-ID equivalence unverified.
+  59 Python setup/provider/peer+7 copied DPAPI tests, four shared workflow,
+  16 normal launcher and 85 combined source tests101.766s; Ruff/mypy. Initial
+  folder-mask alias selection failure found and corrected; exact parser
+  remains closed. Actual Chromium seven stages, 610.181ms exact review model0/
+  GET0, nine work-tenant fixture GETs after review, literal exact
+  `9007199254740993` bytes, bounded partial page, privacy/offline/revoke
+  preserving Asana, strict11→0. [Record](docs/onedrive-portable-read.md).
+  21 exact owner-literal operations, eleven masked chooser families.
+- **Daily briefing → Inspect → Review stop → Stop future briefings** now
+  supported in normal owner-local Studio. Exact server-held single-use120s
+  preview with scope/generation/account epoch and material schedule fingerprint,
+  Keep is no-op; fresh distinct explicit confirmation uses existing durable
+  cancel transaction, pending non-issuing work only, preserves issuing/
+  accepted and original setup receipt, one audit; no model or provider.
+  Stale/tick/revoked/private/late/duplicate refused. 23 source/lead tests,
+  3 V8 gate groups; actual Chromium desktop/390px mobile five stages in3s,
+  one confirmed stop, no auto read, no PII/overflow, exact scope fences,
+  strict11→0. [Record](docs/studio-briefing-controls.md). No actual owner
+  schedule stopped. Reenable requires a new reviewed schedule, not resume.
+- Upper-bound existing 40 synthetic owners ×7 turns, 8 ingress threads;
+  280 accepted/deduplicated and each wrong route/sender/signature/conflicting
+  payload refused, exact ordered isolated context reopened before drain,
+  280 scripted reasoning and synthetic submissions,0 delivered/actions/HTTP.
+  Intake median/p95/max3.109/76.35/1678.704ms n280, serial worker
+  33.972/51.614ms n560, 19.682s drain. Worst intake tail is real, not
+  production scale. Report SHA `c7c8b2c83c651d63f99b0a0f2fc1ab5dc26de12563c28c0985a06e232d802937`.
+
+## Native first-word timing attribution
+
+- Isolated native voice lab bounded RAM-only half-open cumulative PCM sample
+  intervals, arrival/schedule/drain/cancel/late discard; End clears, no text/
+  audio persistence. Controlled actual Chrome known onset sample14400:
+  ahead arrival66.8ms/planned662.6ms vs delayed768.1/893.2ms, exact drain,
+  strict22→0. Two actual pinned local LFM3 simple repeats: raw text exact
+  both, Vosk0/6 vs2/6 errors; first-word packet availability752.9/1341.8ms,
+  planned onset859.433/1538.333ms, ~87% of difference already at producer/
+  relay arrival boundary. No production buffer/model/default change, actual
+  acoustic timing or human quality claim. Strict44→0/native reaped, both
+  ports absent twice; 6 V8+4 attribute+2 asset+11 recovery tests.
+  [Record](docs/native-voice-timing-attribution.md), `d45897c`.
+
 ## Exact packaged Asana, lead journal and expressive output recovery
 
 - Offline archive of remote `76ef8dc4f5f2847a941970aae17e8d00a7276564`;

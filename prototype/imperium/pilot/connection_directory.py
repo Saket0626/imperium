@@ -50,6 +50,7 @@ _CARDS = {
     ),
     "linear-read": ("work", "Linear", "Exact project and bounded issue metadata", "L"),
     "asana-read": ("work", "Asana", "Exact project and bounded task metadata", "A"),
+    "onedrive-read": ("work", "OneDrive", "Exact owned file/folder metadata and bounded folder page", "OD"),
 }
 _SETUP_GUIDES = {
     "notion-read": "notion",
@@ -64,6 +65,7 @@ _SETUP_GUIDES = {
     "outlook-calendar-read": "outlook-calendar",
     "linear-read": "linear",
     "asana-read": "asana",
+    "onedrive-read": "onedrive",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 

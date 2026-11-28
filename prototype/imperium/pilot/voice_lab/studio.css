@@ -575,3 +575,10 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .lead-workflow-list strong { color:var(--ink); font-size:13px; }
 .lead-workflow-list .task-meta { margin:4px 0 0; }
 .lead-workflow-list .lead-queue-stale { color:#8c4c19; }
+
+
+#studio-briefing-open { min-height:44px; font-size:12px; padding:8px 12px; }
+.briefing-stop-review { border:1px solid #cfb6a2; background:#faf4eb; margin-top:12px; padding:12px; min-width:0; }
+.briefing-stop-review h4 { margin:0 0 8px; font-size:13px; }
+.briefing-stop-review .controls button { min-height:44px; }
+.briefing-schedule-row button { min-height:44px; margin-top:8px; font-size:12px; }

@@ -180,6 +180,21 @@
             <p class="eyebrow">ACTIVITY</p><h2 id="studio-work-heading">Recent work</h2>
             <p id="studio-task-note" class="note">Task history has not been supplied by the session.</p>
             <ul id="studio-tasks" class="task-list" aria-live="polite"></ul>
+            <section id="studio-briefing-control" class="lead-queue-control" hidden aria-labelledby="studio-briefing-heading">
+              <div class="side-heading"><div><p class="eyebrow">SCHEDULES</p><h3 id="studio-briefing-heading">Daily briefing</h3></div><button id="studio-briefing-open" type="button" aria-expanded="false" aria-controls="studio-briefing-panel" disabled>Inspect</button></div>
+              <p class="note">Inspect saved daily briefing schedules and explicitly stop future runs. No new briefing is sent here.</p>
+              <div id="studio-briefing-panel" hidden>
+                <div class="lead-queue-toolbar"><button id="studio-briefing-refresh" type="button" class="text-button">Refresh schedule</button><button id="studio-briefing-close" type="button" class="text-button">Close</button></div>
+                <p id="studio-briefing-status" class="note" role="status"></p>
+                <div id="studio-briefing-list"></div>
+                <section id="studio-briefing-review" class="briefing-stop-review" hidden aria-labelledby="studio-briefing-review-title">
+                  <h4 id="studio-briefing-review-title">Stop future briefings?</h4>
+                  <p id="studio-briefing-review-exact" class="note"></p>
+                  <p class="note">This stops the saved schedule and cancels only pending, not-yet-issuing local work. It does not retract anything already sent or issuing. A new reviewed schedule is required to start again.</p>
+                  <div class="controls"><button id="studio-briefing-confirm" type="button" class="outline-danger" disabled>Stop future briefings</button><button id="studio-briefing-cancel" type="button">Keep schedule</button></div>
+                </section>
+              </div>
+            </section>
             <section id="studio-lead-queue-control" class="lead-queue-control" hidden aria-labelledby="studio-lead-queue-heading">
               <div class="side-heading"><div><p class="eyebrow">WORKFLOWS</p><h3 id="studio-lead-queue-heading">Lead workflows</h3></div><button id="studio-lead-queue-open" type="button" aria-expanded="false" aria-controls="studio-lead-queue-panel" disabled>Inspect</button></div>
               <p class="note">Owner-entered intake and linked action journal. No imported messages or contact details.</p>

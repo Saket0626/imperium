@@ -19,6 +19,7 @@ from .read_providers import (
     OUTLOOK_CALENDAR,
     LINEAR,
     ASANA,
+    ONEDRIVE,
 )
 from .studio_connections import _current
 
@@ -35,6 +36,7 @@ SUPPORTED = frozenset(
         OUTLOOK_CALENDAR.namespace,
         LINEAR.namespace,
         ASANA.namespace,
+        ONEDRIVE.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -283,6 +285,37 @@ def _choices(namespace, grant):
                     ),
                 )
                 for value in grant.project_ids
+            ),
+        )
+    if namespace == ONEDRIVE.namespace:
+        from .onedrive_provider import ITEM_GET, FOLDER_LIST
+
+        return (
+            ONEDRIVE,
+            "Item",
+            tuple(
+                (
+                    binding.item_id,
+                    (
+                        (
+                            ITEM_GET,
+                            "Prepare item metadata",
+                            f'Read OneDrive metadata for item ID "{binding.item_id}"',
+                        ),
+                        *(
+                            (
+                                (
+                                    FOLDER_LIST,
+                                    "Prepare 10-item page",
+                                    f'Read OneDrive children from folder ID "{binding.item_id}" limit 10',
+                                ),
+                            )
+                            if binding.kind == "folder"
+                            else ()
+                        ),
+                    ),
+                )
+                for binding in grant.items
             ),
         )
     raise ValueError("unsupported-local-targets")

@@ -2883,6 +2883,7 @@ class BrowserVoiceLab:
             external_execution = bool(session.local_review_enabled and self.external_reviews)
             from . import (
                 studio_connections,
+                studio_briefing_controls,
                 studio_lead_queue,
                 studio_memory,
                 studio_read_targets,
@@ -2893,6 +2894,7 @@ class BrowserVoiceLab:
             last_reminder_projection = None
             memory_scope = None
             connection_review = None
+            briefing_review = None
 
             def poll_reminders(force=False):
                 nonlocal next_reminder_poll, last_reminder_projection
@@ -3220,6 +3222,102 @@ class BrowserVoiceLab:
                     # A manual refresh may also settle missed/expired local
                     # reminders; there is no external worker or contact.
                     poll_reminders(force=True)
+                elif kind == "studio-briefing-cancel" and studio and set(value) == {"type"}:
+                    briefing_review = None
+                elif (
+                    kind in {"studio-briefing-list", "studio-briefing-preview", "studio-briefing-confirm"}
+                    and studio
+                ):
+                    request_id, scope, generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    expected = {"type", "request", "scope", "generation"}
+                    if kind != "studio-briefing-list":
+                        expected.add("schedule_id")
+                    if kind == "studio-briefing-confirm":
+                        expected |= {"digest", "preview_request"}
+                    if (
+                        set(value) != expected
+                        or type(request_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                        or (
+                            kind != "studio-briefing-list"
+                            and (
+                                type(value["schedule_id"]) is not str
+                                or not re.fullmatch(r"[a-f0-9]{32}", value["schedule_id"])
+                            )
+                        )
+                        or (
+                            kind == "studio-briefing-confirm"
+                            and (
+                                type(value["digest"]) is not str
+                                or not re.fullmatch(r"[a-f0-9]{64}", value["digest"])
+                                or type(value["preview_request"]) is not str
+                                or not re.fullmatch(r"[a-f0-9]{24}", value["preview_request"])
+                            )
+                        )
+                    ):
+                        continue
+                    with work_lock:
+                        idle = pending_text is None and not listening and finishing_capture is None
+                        base = {"request": request_id, "scope": scope, "generation": generation}
+                        if kind == "studio-briefing-list":
+                            briefing_review = None
+                            page = (
+                                studio_briefing_controls.project(session, scope, generation) if idle else None
+                            )
+                            response = {"type": kind, **base, "page": page}
+                        elif kind == "studio-briefing-preview":
+                            proof = (
+                                studio_briefing_controls.prepare(
+                                    session, scope, generation, value["schedule_id"]
+                                )
+                                if idle
+                                else None
+                            )
+                            briefing_review = (
+                                {"request": request_id, "proof": proof} if proof is not None else None
+                            )
+                            response = {
+                                "type": kind,
+                                **base,
+                                "schedule_id": value["schedule_id"],
+                                "proof": proof,
+                            }
+                        else:
+                            exact, briefing_review = briefing_review, None
+                            status = (
+                                studio_briefing_controls.confirm(
+                                    session,
+                                    scope,
+                                    generation,
+                                    value["schedule_id"],
+                                    value["digest"],
+                                    exact["proof"],
+                                )
+                                if idle
+                                and exact is not None
+                                and exact["request"] == value["preview_request"]
+                                and request_id != value["preview_request"]
+                                else "unavailable"
+                            )
+                            page = (
+                                studio_briefing_controls.project(session, scope, generation) if idle else None
+                            )
+                            response = {
+                                "type": "studio-briefing-result",
+                                **base,
+                                "schedule_id": value["schedule_id"],
+                                "status": status,
+                                "page": page,
+                            }
+                    send(response)
                 elif kind == "studio-lead-queue" and studio:
                     request_id, scope, generation = (
                         value.get("request"),

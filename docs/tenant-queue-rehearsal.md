@@ -54,3 +54,23 @@ concurrent work scheduling, privacy lifecycle, rate limits, worker fencing,
 multi-host failure recovery and economics. The pilot is a single-machine
 SQLite deployment. Forty or fewer synthetic accounts are the explicit driver
 bound; it makes no extrapolation toward hundreds of thousands of users.
+
+### Existing fixture upper-bound follow-up
+
+The unchanged driver ran its existing maximum dimensions, 40 fictional
+owners × 7 turns and eight intake threads. All 280 signed accepted events,
+280 duplicates and 280 of each invalid route/sender/signature/conflicting
+payload were graded correctly. Exact owner-specific ordered conversation
+history and synthetic reply destinations remained correct after journal
+reopen; 280 model fixture turns/submitted, zero delivered/real provider
+requests/action tasks. Intake n280 median/p95/max 3.109/76.350/1678.704 ms,
+1.755 s wall; serial worker n560 33.972/51.614/78.278 ms, 19.682 s drain.
+The worst-case admission wait is material; these are finite local SQLite
+fixture timings, not a carrier service-level or production capacity claim.
+Actual report `.vance/tenant-queue-bound-rehearsal-20261128/report.json`,
+SHA256 `c7c8b2c83c651d63f99b0a0f2fc1ab5dc26de12563c28c0985a06e232d802937`.
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_tenant_queue.py --owners 40 --turns 7 --workers 8 --output .vance/tenant-queue-bound-rehearsal-20261128
+```

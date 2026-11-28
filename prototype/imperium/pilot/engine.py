@@ -72,6 +72,8 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "linear.issues.list",
         "asana.project.get",
         "asana.tasks.list",
+        "onedrive.item.get",
+        "onedrive.folder.list",
     }
 )
 
@@ -208,6 +210,9 @@ class Pilot:
         asana_manager=None,
         asana_connector=None,
         asana_capabilities=None,
+        onedrive_manager=None,
+        onedrive_connector=None,
+        onedrive_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -260,6 +265,8 @@ class Pilot:
         self.linear_capabilities = dict(linear_capabilities or {})
         self.asana_manager, self.asana_connector = asana_manager, asana_connector
         self.asana_capabilities = dict(asana_capabilities or {})
+        self.onedrive_manager, self.onedrive_connector = onedrive_manager, onedrive_connector
+        self.onedrive_capabilities = dict(onedrive_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None

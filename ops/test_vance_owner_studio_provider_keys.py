@@ -27,6 +27,7 @@ REFS = {
     "outlook_calendar": "VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "linear": "VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "asana": "VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "onedrive": "VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google": "VANCE_GOOGLE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "canvas": "VANCE_CANVAS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_workspace": "VANCE_WORKSPACE_STUDIO_FIXTURE_ENCRYPTION_KEY",
@@ -60,6 +61,8 @@ EXTRAS = {
     "VANCE_LINEAR_CLIENT_SECRET": "synthetic-linear-client-secret",
     "VANCE_ASANA_ACCESS_TOKEN": "synthetic-asana-token",
     "VANCE_ASANA_CLIENT_SECRET": "synthetic-asana-client-secret",
+    "VANCE_ONEDRIVE_ACCESS_TOKEN": "synthetic-onedrive-token",
+    "VANCE_ONEDRIVE_CLIENT_SECRET": "synthetic-onedrive-client-secret",
     "VANCE_NOTION_ACCESS_TOKEN": "synthetic-notion-access-token",
     "VANCE_TWILIO_AUTH_TOKEN": "synthetic-carrier-token",
     "VANCE_LOCAL_MODEL_KEY": "synthetic-model-key",
@@ -86,7 +89,7 @@ OS_ENV = (
 )
 PROTECT = r"""
 $ErrorActionPreference='Stop'
-foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
+foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
   $value=[Environment]::GetEnvironmentVariable($name,'Process')
   if(-not $value){continue}
   $raw=[Text.Encoding]::UTF8.GetBytes($value)
@@ -199,7 +202,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def recorded(self):
         return json.loads(self.result.read_text(encoding="utf-8"))
 
-    def test_existing_dpapi_thirteen_and_other_provider_process_keys_preserved_no_oauth(self):
+    def test_existing_dpapi_fourteen_and_other_provider_process_keys_preserved_no_oauth(self):
         self.write_config(*REFS)
         self.save_keys(
             "notion",
@@ -215,6 +218,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
             "outlook_calendar",
             "linear",
             "asana",
+            "onedrive",
         )
         others = {
             REFS[name]: KEYS[REFS[name]]
@@ -234,6 +238,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
                 "outlook_calendar",
                 "linear",
                 "asana",
+                "onedrive",
             }
         }
         result = self.launch("-WarmModel", "-Device", "vulkan", "-OpenBrowser", process_keys=others)
@@ -433,6 +438,21 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         result = self.launch(process_keys=KEYS)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.recorded()["key_names"], [REFS["asana"]])
+
+    def test_onedrive_only_protected_key_not_setup_client_or_token(self):
+        self.write_config("onedrive")
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("existing-protected-onedrive-key-unavailable", result.stderr)
+        self.assertFalse(self.result.exists())
+        self.save_keys("onedrive")
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["onedrive"]])
+        (self.secrets / (REFS["onedrive"].lower() + ".dpapi")).write_bytes(b"fixture-not-dpapi")
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["onedrive"]])
 
     def test_missing_invalid_key_reference_and_protected_path_refuse_before_launch(self):
         result = self.launch()

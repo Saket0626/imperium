@@ -32,6 +32,7 @@ from .external_read_connection import ExternalReadGrantStore
 from . import microsoft_todo_provider as todo
 from . import outlook_mail_provider as outlook
 from . import outlook_calendar_provider as calendar
+from . import onedrive_provider as onedrive
 from .microsoft_todo_connection import MicrosoftTodoConnectionStore
 
 LOGIN = "https://login.microsoftonline.com"
@@ -68,6 +69,12 @@ _PROFILES = MappingProxyType(
             "outlook_calendar",
             "/vance-outlook-calendar",
             tuple(sorted(calendar.SCOPES)),
+        ),
+        "onedrive": (
+            "onedrive",
+            "onedrive",
+            "/vance-onedrive",
+            tuple(sorted(onedrive.SCOPES)),
         ),
     }
 )

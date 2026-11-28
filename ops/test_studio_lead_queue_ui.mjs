@@ -24,7 +24,7 @@ function fixture(source){
   ids['studio-lead-queue-panel'].hidden=true;
   const document={hidden:false,createElement:tag=>new Element(tag)};
   const node=section(source,'  const node =','  function stopMicCheck()');
-  const block=section(source,'  // The lead journal is a separate','  function syncControls()');
+  const block=section(source,'  // The lead journal is a separate','  // Explicit saved daily briefing stop.');
   const view=new Function('document','ids',`const $=id=>ids[id],text=(id,v)=>$(id).textContent=v,button=(id,fn)=>$(id).onclick=fn; ${node}
     let leadQueueAvailable=true,ready=true,ended=false,muted=false,latestScope=4,leadQueueSelection=null,leadQueueTimer=null;
     let scope=4,generation=7,idle=true,nonce=0,timer=null;const requests=[];
@@ -78,7 +78,7 @@ export function run(source,voice){
   check(wire.request(good)&&JSON.stringify(wire.wire[0])===JSON.stringify({type:'studio-lead-queue',request:id,scope,generation}),'incorrect wire shape');
   for(const bad of [{...good,scope:5},{...good,generation:8},{...good,request:'bad'}])check(!wire.request(bad),'wrong wire admitted');
   for(const state of [{available:false},{offline:true},{private:true},{pending:true},{muted:true},{transcript:'review'},{closed:true}]){const f=wireFixture(voice);f.api.state(state);check(f.binding()===null&&!f.request(good)&&!f.wire.length,'blocked wire admitted');}
-  check(source.includes("if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();}")&&voice.includes("clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();")&&source.includes("else if(value.type==='studio-lead-queue'){readLeadQueue(value);}"),'lifecycle fence missing');
+  check(source.includes("if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();}")&&voice.includes("clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();")&&source.includes("else if(value.type==='studio-lead-queue'){readLeadQueue(value);}"),'lifecycle fence missing');
   return {explicit_read_only:true,strict_projection:true,masked_ids:true,nonce_scope_generation:true,duplicate_expiry_refresh:true,privacy_turn_mute_end:true,actual_wire:true,evidence:'production JS deterministic DOM/wire; not browser'};
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1])console.log(JSON.stringify(run(readFileSync(new URL('../prototype/imperium/pilot/voice_lab/studio.js',import.meta.url),'utf8'),readFileSync(new URL('../prototype/imperium/pilot/voice_lab/voice.js',import.meta.url),'utf8'))));

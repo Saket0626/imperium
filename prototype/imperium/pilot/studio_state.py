@@ -288,6 +288,7 @@ def snapshot(session, *, external_execution=False):
             },
             "tasks": tasks,
             "lead_queue_available": visibility == "normal",
+            "briefing_controls_available": visibility == "normal",
             "external_execution": bool(
                 external_execution
                 and not offline

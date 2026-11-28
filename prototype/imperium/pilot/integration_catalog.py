@@ -535,6 +535,8 @@ def default_catalog(
     include_linear=False,
     asana_enabled=False,
     include_asana=False,
+    onedrive_enabled=False,
+    include_onedrive=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1455,6 +1457,76 @@ def default_catalog(
                     ),
                     aliases,
                     implementation="pilot" if asana_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
+            ),
+        )
+    if onedrive_enabled is True or include_onedrive is True:
+        from .onedrive_provider import CAPABILITIES as ONEDRIVE_CAPABILITIES, ITEM_GET, FOLDER_LIST
+
+        app = AppContract("onedrive", "onedrive", "OneDrive", ("one drive", "microsoft onedrive"))
+        apps = (*apps, app)
+        common = (
+            "item_id",
+            "drive_id",
+            "account_id",
+            "microsoft_subject",
+            "microsoft_tenant_id",
+            "tenant_verification",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "source",
+            "untrusted_content",
+            "identity_before",
+            "identity_after",
+            "drive",
+            "drive_before_response",
+            "drive_after_response",
+            "item",
+            "item_before_response",
+            "children_retrieved",
+            "contents_retrieved",
+            "remote_items_retrieved",
+            "download_links_retrieved",
+            "recipient_authorized",
+            "auto_import",
+        )
+        contracts = (
+            (ITEM_GET, ("metadata for item", "item metadata", "file metadata"), common),
+            (
+                FOLDER_LIST,
+                ("children from", "items from", "folder contents", "folder page"),
+                (
+                    *common,
+                    "items",
+                    "item_count",
+                    "coverage",
+                    "complete",
+                    "partial_reason",
+                    "max_results",
+                    "item_after",
+                    "page_response",
+                    "item_after_response",
+                ),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    app,
+                    ONEDRIVE_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact previously existing owned drive, user/tenant and admitted item or one bounded immediate folder metadata page; no contents, remote items, links, provisioning or writes.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if onedrive_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),
