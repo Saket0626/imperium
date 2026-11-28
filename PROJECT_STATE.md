@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Exact integrated runtime package verification
+
+- Archive exact pushed `0ade0df23d2327e66beb26be4589fe832419d846`;
+  offline `pip wheel --no-index --no-deps --no-build-isolation` using existing
+  build environment produced the 2,008,985-byte wheel, SHA256
+  `df9e1ea5ebca3e123a92c76aa4a11ec552368f462e5ab6e07a7ab2ea169ef249`.
+  All 236 `imperium/` runtime paths byte-identical and imports from wheel.
+  78 selected actual package unit tests in 116.329s passed, including Tasks
+  provider/grants/setup/workflow/wrapper, Contacts/Sheets independent setup,
+  local topic body, explicit endings, exact repeat, and the original 156-case
+  claim corpus. Archived production V8 Google Tasks UI and word-safe speech
+  boundary contract both passed. Evidence `.vance/owner-tasks-topic-exact-0ade0df/verification.json`.
+  Launcher-only `ab4869b` did not alter the wheel runtime. Fixture/package
+  evidence, not live provider or human listening. $0.
+
 ## Optional quantized voice trial (offline)
 
 - Actual matched muted Chrome/Pocket experiment (one short and one long
