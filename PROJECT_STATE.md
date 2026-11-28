@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Audio-native isolated LFM3 lab startup and capture recovery
+
+- Fix false Listening on suspended context/no mic PCM, require bounded actual
+  running audio before exact relay auth and first input, explicit cancel/retry,
+  owned socket/context/track lifecycle and stale playback/callback fences.
+  Separate isolated audio-native lab still has no tools/accounts. 11 source
+  V8 and 2 assets passed; actual muted Chrome isolated relay + fake localhost
+  realtime model 9 gates in9.06s, six closed sessions/four synthetic input
+  frames/one manual response+cancel/zero stale audio schedules. Strict graceful
+  Chrome22→0/root exit0, relay/peer threads closed. No native LFM3 inference,
+  physical microphone/human listening or spend. [Record](docs/native-voice-lab.md).
+
 ## Actual installed standard owner offline readiness, current runtime
 
 - Existing `VANCE Studio - Offline` exact shortcut recipe verified headless,

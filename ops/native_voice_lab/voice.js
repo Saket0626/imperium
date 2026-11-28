@@ -38,26 +38,34 @@ let checkSequence = 0;
 let flushing = false;
 let micFrames = 0;
 let micWatch;
+let readyWatch;
+let starting = false;
+let micOpening = false;
 const historyFrames = [];
 const playing = new Set();
 
 function controls() {
-  byId("start").disabled = Boolean(socket);
+  const active = starting || Boolean(socket || context);
+  byId("start").disabled = active;
   byId("finish").disabled = !utterance || flushing;
   byId("interrupt").disabled = !((busy && !discard) || playing.size);
-  byId("end").disabled = !socket;
-  byId("mic-device").disabled = Boolean(socket);
+  byId("end").disabled = !active;
+  byId("mic-device").disabled = active;
 }
 
 function stopPlayback() {
-  for (const source of playing) source.stop();
+  for (const source of playing) {
+    source.onended = null;
+    try { source.stop(); } catch {}
+    try { source.disconnect(); } catch {}
+  }
   playing.clear();
   nextPlay = 0;
 }
 
 function interrupt() {
   stopPlayback();
-  if (busy && !discard) {
+  if (busy && !discard && socket?.readyState === WebSocket.OPEN) {
     discard = true;
     socket.send("interrupt");
   }
@@ -66,19 +74,21 @@ function interrupt() {
 
 function release() {
   epoch += 1;
+  starting = micOpening = false;
+  const oldMic = microphone, oldCapture = capture, oldContext = context, oldSocket = socket;
+  microphone = capture = context = socket = deferred = null;
   stopPlayback();
-  microphone?.getTracks().forEach((track) => track.stop());
+  oldMic?.getTracks().forEach((track) => { try { track.stop(); } catch {} });
   clearTimeout(micWatch);
+  clearTimeout(readyWatch);
   micFrames = 0;
   byId("live-meter").value = 0;
-  byId("enable-audio").hidden = true;
-  capture?.disconnect();
-  if (context) context.close().catch(() => {});
-  if (socket) {
-    socket.onclose = null;
-    socket.close();
+  try { oldCapture?.disconnect(); } catch {}
+  if (oldContext) { try { oldContext.close().catch(() => {}); } catch {} }
+  if (oldSocket) {
+    oldSocket.onopen = oldSocket.onmessage = oldSocket.onerror = oldSocket.onclose = null;
+    try { oldSocket.close(); } catch {}
   }
-  microphone = capture = context = socket = deferred = null;
   busy = discard = utterance = false;
   smartTurn = flushing = false;
   voiced = quiet = frames = lastCheckAt = 0;
@@ -124,11 +134,16 @@ function sendInput(pcm) {
 
 function onPcm(pcm) {
   if (!socket || socket.readyState !== WebSocket.OPEN || deferred?.finished) return;
+  if (!(pcm instanceof ArrayBuffer) || !pcm.byteLength || pcm.byteLength % 2 || pcm.byteLength > 3200) return;
   const samples = new Int16Array(pcm);
   let power = 0;
   for (const sample of samples) power += sample * sample;
   const threshold = playing.size ? 1050 : 450;
   const speech = Math.sqrt(power / samples.length) >= threshold;
+  if (micFrames === 0) {
+    clearTimeout(micWatch);
+    status("Listening…");
+  }
   micFrames += 1;
   byId("live-meter").value = Math.min(1, Math.sqrt(power / samples.length) / 3500);
 
@@ -180,10 +195,13 @@ function play(pcm) {
     return;
   }
   const source = context.createBufferSource();
+  const current = epoch, ownedContext = context;
   source.buffer = buffer;
   source.connect(context.destination);
   source.onended = () => {
+    if (current !== epoch || ownedContext !== context || !playing.has(source)) return;
     playing.delete(source);
+    try { source.disconnect(); } catch {}
     if (socket && !busy && !utterance && !playing.size) status("Listening…");
     controls();
   };
@@ -207,35 +225,85 @@ function responseEnded() {
   controls();
 }
 
-async function openMic(current) {
+function currentContext(current, ownedContext) {
+  return current === epoch && context === ownedContext;
+}
+
+function currentSocket(current, ownedContext, ownedSocket) {
+  return currentContext(current, ownedContext) && socket === ownedSocket;
+}
+
+function microphoneError(error) {
+  if (error?.message === "mic-api-unavailable") return "This browser cannot access a microphone here. Start in a local browser with microphone access.";
+  if (error?.message === "mic-audio-not-running") return "Browser audio stopped. Start a new conversation to continue.";
+  if (error?.message === "mic-track-unavailable" || ["NotFoundError", "DevicesNotFoundError", "OverconstrainedError"].includes(error?.name)) {
+    return "No selected microphone was found. Choose another input and start again.";
+  }
+  if (["NotAllowedError", "PermissionDeniedError", "SecurityError"].includes(error?.name)) return "Microphone access was denied or blocked. Allow it in browser settings and start again.";
+  if (["NotReadableError", "TrackStartError", "AbortError"].includes(error?.name)) return "The microphone could not start. Check the input or whether another app is using it, then start again.";
+  return "Microphone unavailable. Check the device and start again.";
+}
+
+async function activate(ownedContext) {
+  if (ownedContext.state === "running") return true;
+  if (ownedContext.state === "closed") return false;
+  let deadline;
+  try {
+    return await Promise.race([
+      Promise.resolve(ownedContext.resume()).then(() => ownedContext.state === "running", () => false),
+      new Promise(resolve => { deadline = setTimeout(() => resolve(false), 2500); }),
+    ]);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
+async function openMic(current, ownedContext, ownedSocket) {
+  if (!currentSocket(current, ownedContext, ownedSocket) || micOpening || microphone) return;
+  micOpening = true;
+  status("Waiting for microphone access…");
   const device = byId("mic-device").value;
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("mic-api-unavailable");
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       channelCount: 1, echoCancellation: true, noiseSuppression: true,
       ...(device ? {deviceId: {exact: device}} : {}),
     },
   });
-  if (epoch !== current) {
+  if (!currentSocket(current, ownedContext, ownedSocket)) {
     stream.getTracks().forEach((track) => track.stop());
     return;
   }
   microphone = stream;
-  for (const track of stream.getAudioTracks()) {
+  const tracks = stream.getAudioTracks();
+  if (!tracks.length || tracks.some(track => track.readyState === "ended")) throw new Error("mic-track-unavailable");
+  for (const track of tracks) {
     track.addEventListener("ended", () => {
-      if (epoch !== current) return;
+      if (!currentSocket(current, ownedContext, ownedSocket) || microphone !== stream) return;
       release();
       status("Microphone disconnected. Start again.");
-    });
+    }, {once: true});
   }
-  await context.audioWorklet.addModule("/capture.js");
-  if (epoch !== current) return;
-  const input = context.createMediaStreamSource(stream);
-  capture = new AudioWorkletNode(context, "vance-capture");
-  const silence = context.createGain();
+  status("Starting microphone capture…");
+  micWatch = setTimeout(() => {
+    if (currentSocket(current, ownedContext, ownedSocket) && micOpening) {
+      release();
+      status("Microphone capture did not start. Check the selected input and start again.");
+    }
+  }, 5000);
+  await ownedContext.audioWorklet.addModule("/capture.js");
+  if (!currentSocket(current, ownedContext, ownedSocket)) return;
+  clearTimeout(micWatch);
+  if (ownedContext.state !== "running") throw new Error("mic-audio-not-running");
+  const input = ownedContext.createMediaStreamSource(stream);
+  capture = new AudioWorkletNode(ownedContext, "vance-capture");
+  const silence = ownedContext.createGain();
   silence.gain.value = 0;
-  input.connect(capture).connect(silence).connect(context.destination);
+  input.connect(capture).connect(silence).connect(ownedContext.destination);
   capture.port.onmessage = ({data}) => {
-    if (epoch !== current) return;
+    if (!currentSocket(current, ownedContext, ownedSocket) || microphone !== stream) return;
     if (flushing) {
       if (data.pcm) sendInput(data.pcm);
       else if (data.type === "finished") finish();
@@ -243,43 +311,80 @@ async function openMic(current) {
       onPcm(data.pcm);
     }
   };
-  status("Listening…");
+  micOpening = false;
+  starting = false;
+  status("Checking microphone audio…");
+  controls();
   micWatch = setTimeout(() => {
-    if (epoch === current && micFrames === 0) {
-      status("No microphone audio received. Check the microphone or enable audio.");
-      byId("enable-audio").hidden = false;
+    if (currentSocket(current, ownedContext, ownedSocket) && micFrames === 0) {
+      release();
+      status("No microphone audio received. Check the selected input and start again.");
     }
   }, 3000);
 }
 
-function start() {
+async function start() {
+  if (starting || socket || context) return;
   if (!token) {
     status("Open the private link printed by the voice lab.");
     return;
   }
   const current = ++epoch;
-  context = new AudioContext();
-  context.resume().catch(() => {
-    if (epoch === current) byId("enable-audio").hidden = false;
-  });
-  socket = new WebSocket(`ws://${location.host}/session`);
-  socket.binaryType = "arraybuffer";
-  socket.onopen = () => socket.send(token);
-  socket.onmessage = ({data}) => {
-    if (epoch !== current) return;
+  starting = true;
+  status("Starting local audio…");
+  controls();
+  let ownedContext, ownedSocket;
+  try {
+    ownedContext = context = new AudioContext();
+    const running = await activate(ownedContext);
+    if (!currentContext(current, ownedContext)) return;
+    if (!running || ownedContext.state !== "running") {
+      release();
+      status("Browser audio could not start. Check sound settings and start again.");
+      return;
+    }
+    ownedContext.addEventListener("statechange", () => {
+      if (currentContext(current, ownedContext) && ownedContext.state !== "running") {
+        release();
+        status("Browser audio stopped. Start a new conversation to continue.");
+      }
+    });
+    ownedSocket = socket = new WebSocket(`ws://${location.host}/session`);
+  } catch {
+    if (current === epoch) {
+      release();
+      status("Local audio or voice connection unavailable. Start again.");
+    }
+    return;
+  }
+  ownedSocket.binaryType = "arraybuffer";
+  let ready = false;
+  ownedSocket.onopen = () => {
+    if (currentSocket(current, ownedContext, ownedSocket)) ownedSocket.send(token);
+  };
+  ownedSocket.onmessage = ({data}) => {
+    if (!currentSocket(current, ownedContext, ownedSocket)) return;
     if (typeof data !== "string") {
-      play(data);
+      if (ready && microphone && micFrames) play(data);
       return;
     }
     const event = JSON.parse(data);
     if (event.type === "ready") {
+      if (ready) return;
+      ready = true;
+      clearTimeout(readyWatch);
       rate = event.rate;
       smartTurn = event.smart_turn === true;
-      openMic(current).catch(() => {
-        if (epoch !== current) return;
+      openMic(current, ownedContext, ownedSocket).catch(error => {
+        if (!currentSocket(current, ownedContext, ownedSocket)) return;
         release();
-        status("Microphone unavailable. Allow access and start again.");
+        status(microphoneError(error));
       });
+    } else if (event.type === "error" || event.type === "busy") {
+      release();
+      status(event.type === "busy" ? "A conversation is already open." : "Voice model unavailable. Start again.");
+    } else if (!ready || micFrames === 0) {
+      return;
     } else if (event.type === "reply-start") {
       reply = document.createElement("p");
       byId("thread").append(reply);
@@ -291,16 +396,26 @@ function start() {
       endCheck.resolved = true;
     } else if (event.type === "reply-end") {
       responseEnded();
-    } else if (event.type === "error" || event.type === "busy") {
-      release();
-      status(event.type === "busy" ? "A conversation is already open." : "Voice model unavailable. Start again.");
     }
   };
-  socket.onclose = () => {
-    if (epoch !== current) return;
+  ownedSocket.onerror = () => {
+    if (!currentSocket(current, ownedContext, ownedSocket)) return;
+    release();
+    status("Local voice connection failed. Start again.");
+  };
+  ownedSocket.onclose = () => {
+    if (!currentSocket(current, ownedContext, ownedSocket)) return;
     release();
     status("Voice session closed. Microphone off.");
   };
+  readyWatch = setTimeout(() => {
+    if (currentSocket(current, ownedContext, ownedSocket) && !ready) {
+      release();
+      status("Local voice model did not become ready. Start again.");
+    }
+  // Relay slot (1.5s), model WebSocket open (10s), and two bounded realtime
+  // setup events (12s each) can precede ready. Do not cut off a valid setup.
+  }, 38000);
   status("Connecting to the local voice model…");
   controls();
 }
@@ -316,16 +431,5 @@ byId("pace").onchange = () => {
 byId("end").onclick = () => {
   release();
   status("Microphone off");
-};
-byId("enable-audio").onclick = async () => {
-  if (context) {
-    try {
-      await context.resume();
-      byId("enable-audio").hidden = true;
-      status("Listening…");
-    } catch {
-      status("Audio is still blocked by the browser.");
-    }
-  }
 };
 window.addEventListener("pagehide", release);

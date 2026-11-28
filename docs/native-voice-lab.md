@@ -39,6 +39,84 @@ session** releases the microphone and clears the visible conversation.
 Keep the terminal running while using the page. Each launch prints
 a new private link.
 
+## Recoverable microphone and audio startup
+
+The former room opened the model connection without checking that the
+browser's `AudioContext` had actually started. It then showed Listening
+before the first worklet PCM frame; a suspended context or no input could
+leave a dead session open. Its Enable audio fallback also reported Listening
+without confirming microphone frames. The current room instead:
+
+- Starts only on explicit **Start conversation**. It requires a running
+  context within 2.5 seconds before opening the local model WebSocket.
+  Microphone permission is requested only after the authenticated relay's
+  readiness message. Pending startup has an immediately available **End
+  session** control. No automatic microphone reacquisition.
+- Separates connecting, permission, worklet setup and checking input from
+  Listening. The first valid worklet PCM frame (including silence) is
+  required before Listening. The 38-second relay readiness bound respects
+  the existing relay's worst-case setup limits; worklet setup and no-first-
+  PCM have separate bounded five- and three-second waits. A missing or
+  denied device, audio failure or stalled input releases owned resources and
+  leaves Start available with actionable guidance.
+- Fences the exact context, socket, microphone and startup epoch. Unexpected
+  device ending or context suspension immediately retires the isolated
+  session; late permission, input and playback events cannot affect a new
+  explicit retry. Stop playback detaches old completion callbacks. The
+  speech threshold, timing modes, deferred turns, manual finish and actual
+  model cancellation path are unchanged.
+
+This lab stays separate from the authenticated shared work voice. It has no
+accounts, external tools or durable personal memory. The shared Studio's
+separately verified microphone recovery protects submitted work and allows
+text fallback; this ephemeral audio-native lab instead fully retires its
+disconnected conversation. Neither change proves which voice is more human
+or whether a physical microphone works on a particular device.
+
+### Recovery fixture evidence
+
+The exact isolated lab controller passed 11 deterministic V8 cases:
+activation timeout/rejection, relay readiness timeout and stale open,
+permission denied/missing/busy with retry, late permission and duplicate
+ready, worklet startup timeout, no-PCM timeout/retry, context/track loss
+and stale callbacks, and the existing manual turn-tail/interrupt/late
+playback path. Node was unavailable on this shell PATH; the reusable test
+function ran in the available V8 engine. Both existing exact asset tests pass.
+
+One actual muted Chromium run passed nine gates in 9.063s with the production
+isolated page, token/origin-checked local relay, actual capture AudioWorklet,
+Web Audio and a synthetic loopback realtime peer. Scripted blocked audio
+activation opened zero model sessions and did not request a microphone.
+Denied permission and suppressed PCM released the relay/device. The
+successful synthetic MediaStream retry delivered real worklet frames and
+reported Listening; silent frames produced no model input. Actual synthetic
+track removal and `AudioContext.suspend()` retired their own sessions. A
+late permission after End stopped its stale track. The final retry passed a
+real worklet manual turn, four synthetic input frames, a fixture model
+response and one exact cancellation; the deliberately late output after
+cancel scheduled no additional playback. End removed the visible ephemeral
+conversation and all six loopback relay sessions closed. The peer verified
+the actual `tool_choice: none` setup and no-app instructions. The test never
+connected a real provider or model and never used a physical microphone.
+
+Strict owned Chromium closure: acknowledged Browser.close, 22 total to
+zero active processes, root wait and exit code 0, no forced termination.
+The local fixture peer and relay threads closed. The two local screenshots
+were reviewed for failure/ready status and retry controls. Private evidence:
+`.vance/native-lab-recovery-20261128/report.json`, ownership marker and
+screenshots, including tested source hashes. No raw input was persisted.
+
+```powershell
+node ops/test_native_voice_lab_recovery.mjs
+.\.venv\Scripts\python.exe ops/test_native_voice_lab_assets.py
+.\.venv\Scripts\python.exe ops/test_native_voice_lab_browser_recovery.py --out .vance/NEW-native-recovery
+```
+
+This is actual browser transport and lifecycle evidence, not new LFM3
+inference, physical audio quality, human listening or device-permission
+verification. The earlier pinned LFM3 native speech evidence below remains
+the speech-to-speech reference, independent of the trusted shared work path.
+
 ## Welcome workspace concept
 
 Only the welcome artwork changed. It shows the envisioned transparent
