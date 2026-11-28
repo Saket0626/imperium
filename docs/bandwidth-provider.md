@@ -2212,6 +2212,25 @@ saved privately at `.vance/bandwidth-support-followup-draft-20261127.md`.
 The owner was notified. The human support path on free Build is exhausted;
 use authorized same-case Synthi guidance or an explicitly confirmed free
 alternative transport if one exists, keeping original uncertainty intact.
+
+### November 28 read-only recheck of the same case
+
+Opened only the existing exact saved support thread in the owner's signed-in
+Gmail browser. A newer automated final check-in dated November 27 at 16:37
+local appeared as the fifth message. Status still said **Waiting on you**;
+the message warns of automatic closure within 24 hours unless replied to,
+and says a same-case reply can reopen it. No technical troubleshooting,
+eligibility confirmation or resolution of the previous 403 was supplied.
+The [official Build trial guide](https://dev.bandwidth.com/docs/messaging/build-free-trial/)
+still limits trial SMS to the provisioned number and verified owner's mobile;
+the documented Build endpoint and eligibility alone do not explain this
+particular rejected request. Private redacted disposition saved in
+`.vance/bandwidth-support-gmail-ui-20261128.json`; prior acknowledgment, saved
+uncertain send, explicit 403, and previous unsent follow-up draft intact.
+The new email was opened (marked read); closed only the temporary tab and
+restored the previously selected tab. No reply/new ticket/SMS, provider or
+billing change, consent, public ingress or money spent. New external
+follow-up is not implicitly authorized by this read-only check.
 Official [support access and ticket guidance](https://www.bandwidth.com/support/en/articles/12988357-bandwidth-s-new-support-experience-faq).
 
 November 20 read-only recheck. The existing Chrome profile redirected

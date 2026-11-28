@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Nov 28 actual read-only carrier case recheck
+
+- Exact existing signed-in Gmail support thread now fifth message, automated
+  Nov27 16:37 local final check-in: Waiting on you, warns close in 24h and
+  same-case reply can reopen. No technical fix or eligibility/403 resolution.
+  Official Build trial guide continues verified owner-only free trial;
+  no new send or upgrade. Prior uncertain/403 and private draft preserved.
+  Read new email; closed only temporary tab, restored prior. No reply/ticket,
+  SMS/config/billing/consent/spend. Private sanitized record
+  `.vance/bandwidth-support-gmail-ui-20261128.json`.
+  [Carrier record](docs/bandwidth-provider.md#november-28-read-only-recheck-of-the-same-case).
+
 ## Actual offline speech correction candidate — strict factual gate rejected
 
 - Exact sanitized installed Offline shortcut Vulkan6/4096 and provider-free
