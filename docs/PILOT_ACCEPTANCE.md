@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+[Exact local follow-up draft](studio-lead-queue.md) has actual normal
+owner-local authenticated browser fixture with exact current recipient/
+literal owner draft, one-use copy and denied manual fallback, no Google
+credential or broker/proposal/task/provider/durable draft, all five stages.
+Controlled fixture clipboard only, actual OS clipboard untouched; real
+lead outreach and action approval/delivery remain entirely separate.
+
 [Offline Company word chain](company-word-chain.md) is a now playable local
 text-only opt-in game with actual authenticated disposable browser evidence:
 bounded valid/invalid moves, zero durable game content/model/effects, exact

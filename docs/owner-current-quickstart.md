@@ -95,6 +95,13 @@ Eligible owner-entered records that have never had linked work expose
 correction, or explicitly review removal from the active local journal.
 Records with historical action links are deliberately not editable here;
 removal never retracts anything sent or erases independent backups.
+An eligible qualified local lead in an active workflow with its exact email
+already allowlisted also offers **Prepare follow-up draft**. You provide
+the literal subject/message, review the exact recipient and text, then
+**Copy draft** for manual use. If clipboard access fails, select the
+released text and copy it manually. This works without Google access,
+does not create a work task or send/save a draft, and clears on context
+change. Your operating-system clipboard may retain anything you copy.
 
 For optional offline company, enter **Company on personal** or **Company on
 habitat** and open Company & memory → Word chain. Play up to eight turns

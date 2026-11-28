@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Exact normal owner Activity follow-up **local draft** only for eligible
+  qualified never-linked canonical allowlisted owner lead in active current
+  workflow. Owner literal subject/body, exact recipient and one-use review/
+  release bound to scope/generation/epoch/config/row; no Google credential
+  requirement, broker proposal, review SMS, approval, action, model or
+  persisted draft. Explicit local clipboard/manual fallback only; clipboard
+  may retain content independently. Retire on context/turn/mute/hidden/end,
+  no stale async success, retry or external send route.
+
 - The optional offline owner Company Word chain is a text-only temporary
   panel, not ordinary chat, speaker output or work. Exact current authenticated
   personal/habitat Company scope and ordinary turn generation; independent

@@ -14,14 +14,15 @@ export function run(source){
   const cancel=slice(source,'function cancelCapture(','function audioPacket(');
   const submit=slice(source,'function submitText(','function loadVoices(');
   const speech=slice(source,'function speak(','function startCapture(');
-  const frames=[],lines=[],statuses=[];
-  const test=new Function('frames','lines','statuses',`
+  const frames=[],lines=[],statuses=[],retirements={game:0,wait:0};
+  const test=new Function('frames','lines','statuses','retirements',`
     const inputs={voice:{value:'local'},speak:{checked:false},neural:{checked:false},finish:{disabled:false}};
     const el=id=>inputs[id]||(inputs[id]={});
     const send=value=>frames.push(value);
     const crewContactCurrent=()=>true,stopStockPreview=()=>{},studioMessage=()=>{},prepareNeuralStream=()=>{};
     const clearTranscriptReview=()=>{},clearWorkProgress=()=>{},shutdownMic=()=>{},replyIsPlaying=()=>false,retireReplyCopy=()=>{};
     const clearPendingReply=()=>{},beginPendingReply=()=>{};
+    const companyGamePanel={retire:()=>{retirements.game++;}},stopWaitAudio=()=>{retirements.wait++;},updateWaitVoice=()=>{};
     const stopSpeaking=()=>{throw Error('unexpected speech stop')},requestPriorityMute=()=>{throw Error('unexpected mute')};
     let connected=true,browserMute=false,priorityPending=null,micStarting=false,pending=false;
     let localeSaved=null,localeFingerprint=null,stockPreview=null;
@@ -39,7 +40,7 @@ export function run(source){
     const requestAnimationFrame=callback=>callback();
     ${speech}
     return {submit:message=>{pending=false;submittedRequest={id:'0'.repeat(24)};submitText(message);},speak};
-  `)(frames,lines,statuses);
+  `)(frames,lines,statuses,retirements);
   test.submit('Could you say that again, please?');
   assert.deepEqual(frames[0],{type:'cancel-reply',request:'0'.repeat(24),next_turn:true});
   assert.equal(frames[1].type,'text');
@@ -47,6 +48,7 @@ export function run(source){
   assert.deepEqual(frames[2],{type:'cancel-reply',request:'0'.repeat(24)});
   test.submit('A new ordinary conversation');
   assert.deepEqual(frames[4],{type:'cancel-reply',request:'0'.repeat(24)});
+  assert.equal(retirements.game,3,'each ordinary submission retires temporary game');
   const exact='Copper lens ✨';
   test.speak(exact,{}, {},'2'.repeat(24),false,true,null,false,true);
   assert.equal(lines.at(-1),'VANCE · repeated text: '+exact);
@@ -55,6 +57,7 @@ export function run(source){
   assert.deepEqual(frames.at(-1),{type:'reply-displayed',generation:5,request:'2'.repeat(24),characters:Array.from(exact).length});
   test.speak(exact,{}, {},'3'.repeat(24),false,true,null,false,false);
   assert.equal(lines.at(-1),'VANCE · text only: '+exact);
+  assert.equal(retirements.wait,2,'reply presentation retires old waiting audio');
   assert(!frames.some(value=>value.type==='played'));
   return {repeat_teardown:'passed',repeat_text_mode:'passed',normal_text_mode:'passed',evidence:'production JS blocks with deterministic stubs'};
 }

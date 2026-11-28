@@ -28,10 +28,11 @@ DEFAULT_TESTS = (
     "test_pilot_capability_truth", "test_pilot_connection_directory", "test_pilot_studio_read_targets",
     "test_pilot_local_voice", "test_pilot_reply_evidence", "test_pilot_same_turn_repair",
     "test_pilot_offline_repair_candidate", "test_pilot_offline_reference_projection", "test_pilot_studio_lead_intake",
-    "test_pilot_studio_lead_queue", "test_pilot_studio_lead_lifecycle", "test_pilot_leads",
+    "test_pilot_studio_lead_queue", "test_pilot_studio_lead_lifecycle", "test_pilot_studio_lead_followup", "test_pilot_leads",
     "test_pilot_reply_wait", "test_pilot_offline_owner", "test_pilot_company_word_game", "test_pilot_company_game_session",
     "test_vance_owner_studio_provider_keys",
     "test_vance_google_forms_setup_launcher", "test_mcp_curated_read_fixture", "test_stock_voice_listening_builder",
+    "test_verify_pilot_archive",
 )
 _REVISION = re.compile(r"[a-f0-9]{40}\Z")
 _MODULE = re.compile(r"test_[a-z0-9_]+\Z")

@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Reviewed local follow-up draft manual copy
+
+- Existing eligible qualified never-linked Studio-format owner lead in active
+  exact workflow and canonical allowlisted recipient now offers **Prepare
+  follow-up draft**. Exact owner literal subject/body → current recipient/
+  payload review → explicit one-use local release/copy. No Google consent
+  or credential/capability required; no broker `_propose` (which can queue
+  action and SMS), task, provider, model, approval or persisted draft. Exact
+  row/config/scope/generation/epoch and linked-history gates; context/turn/
+  mute/hidden/end purge, deny clipboard offers selectable literal manual
+  fallback, no retry/stale async success, independent OS clipboard retention
+  explicitly disclosed.
+- 51 combined source tests before final eligibility projection and six focused
+  after, twelve exact V8 UI/wire cases and old lead panels, independent source
+  review. Actual disposable Chromium first run6.032s all five stages,
+  exact controlled local copy without Google, duplicate rejected, denied
+  manual fallback, config drift/private/end, rejoin and competing CLI link
+  retirement with history intact. Zero draft durable rows/task/model/provider/
+  spend; actual OS clipboard untouched; mobile390 and visual check, owned
+  job total20 active11→0 root exit0. Private report
+  `.vance/studio-lead-followup-browser-20261128/report.json`,
+  [Evidence](docs/studio-lead-queue.md). Real manual owner copy only on use.
+
 ## Reusable exact-commit wheel audit (actual smoke)
 
 - New operations helper archives exact committed revision into fresh local

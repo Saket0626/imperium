@@ -24,6 +24,7 @@ function fixture(source,initial={}){
     const window={},speechSynthesis={speaking:false},ws={readyState:1},WebSocket={OPEN:1};
     const stopStockPreview=()=>{},prepareNeuralStream=()=>{},replyIsPlaying=()=>false,retireReplyCopy=()=>{};
     const clearPendingReply=()=>{};
+    const retirements={game:0,wait:0},companyGamePanel={retire:()=>{retirements.game++;}},stopWaitAudio=()=>{retirements.wait++;};
     const stopSpeaking=()=>events.push({type:'stop-speaking'});
     const releaseCapture=()=>events.push({type:'release'});
     const startCapture=()=>{wireCapture={id:'capture-'+(events.filter(e=>e.type==='mic-start').length+1)};transcribing=true;events.push({type:'mic-start',capture:wireCapture.id});el('finish').disabled=false;status('Listening locally…');};
@@ -56,7 +57,7 @@ function fixture(source,initial={}){
     ${source.slice(a,b)}
     ${source.slice(c,d)}
     ${source.slice(e,f)}
-    return {start:microphone,shutdown:shutdownMic,events,tracks,contexts,nodes,timers,el,
+    return {start:microphone,shutdown:shutdownMic,events,tracks,contexts,nodes,timers,el,retirements,
       makeStream,setRequest:fn=>{request=fn;},setOptions:value=>{options=value;},
       unavailableApi:()=>{navigator.mediaDevices=null;},recognition:recognitionState,setMute:value=>{companyMuted=value;},
       runTimers(){for(const [id,fn] of [...timers]){timers.delete(id);fn();}},
@@ -70,6 +71,7 @@ export async function run(source){
   for(const [name,expected] of [['NotAllowedError','denied'],['NotFoundError','No microphone'],['NotReadableError','another app']]){
     const h=fixture(source);h.setRequest(()=>Promise.reject({name}));
     await h.start();check(h.el('status').textContent.includes(expected),name+' actionable error');
+    check(h.retirements.game===1&&h.retirements.wait===1,name+' temporary game and wait audio retired before mic start');
     check(h.el('mic').textContent==='Start microphone'&&!h.state().micStarting&&!h.events.some(e=>e.type==='mic-start'),name+' false listening');
     h.setRequest(async()=>h.makeStream());await h.start();check(h.state().transcribing,name+' retry');
     await h.shutdown();rows.push(name);

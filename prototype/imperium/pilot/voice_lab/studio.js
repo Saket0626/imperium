@@ -27,6 +27,7 @@
   let leadQueueAvailable=false,leadQueueRequest=null,leadQueueBinding=null,leadQueueSelection=null,leadQueueTimer=null;
   let leadIntakeRequest=null,leadIntakeBinding=null,leadIntakeSelection=null,leadIntakeTimer=null;
   let leadLifecycleRequest=null,leadLifecycleBinding=null,leadLifecycleSelection=null,leadLifecycleTimer=null;
+  let leadFollowupPanel=null,leadFollowupBinding=null;
   let briefingAvailable=false,briefingRequest=null,briefingBinding=null,briefingSelection=null,briefingTimer=null;
   let directoryVisibility='unavailable', directoryEntries=[], directoryGroups=[], directorySignature='', directoryFilter='all', guideSelection=null;
   let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
@@ -1964,6 +1965,7 @@
   function clearLeadQueue(){
     clearLeadIntake();
     clearLeadLifecycle();
+    leadFollowupPanel?.retire();
     clearTimeout(leadQueueTimer);leadQueueTimer=null;leadQueueSelection=null;
     $('studio-lead-queue-panel').hidden=true;$('studio-lead-queue-open').setAttribute('aria-expanded','false');
     text('studio-lead-queue-status','');$('studio-lead-queue-content').replaceChildren();
@@ -1977,6 +1979,7 @@
     if(leadQueueSelection&&(!visible||!leadQueueBound(leadQueueSelection)))clearLeadQueue();
     if(leadIntakeSelection&&!leadIntakeLive(leadIntakeSelection))clearLeadIntake();
     if(leadLifecycleSelection&&!leadLifecycleLive(leadLifecycleSelection))clearLeadLifecycle();
+    leadFollowupPanel?.sync();
   }
   function leadQueueProjection(page,selection){
     const keys=(value,expected)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===expected;
@@ -1989,7 +1992,7 @@
       workflowIds.add(row.workflow_id);
     }
     for(const row of page.leads){
-      if(!keys(row,'lead_label,linked_action,manageable,saved_qualification,saved_stage,updated_at,workflow_id')||!workflowIds.has(row.workflow_id)||!masked(row.lead_label)||!Object.hasOwn(leadQueueQualifications,row.saved_qualification)||!Object.hasOwn(leadQueueStages,row.saved_stage)||!date(row.updated_at)||typeof row.manageable!=='boolean'||row.manageable&&(row.linked_action!==null||row.saved_stage!==row.saved_qualification))return null;
+      if(!keys(row,'followup_eligible,lead_label,linked_action,manageable,saved_qualification,saved_stage,updated_at,workflow_id')||!workflowIds.has(row.workflow_id)||!masked(row.lead_label)||!Object.hasOwn(leadQueueQualifications,row.saved_qualification)||!Object.hasOwn(leadQueueStages,row.saved_stage)||!date(row.updated_at)||typeof row.manageable!=='boolean'||row.manageable&&(row.linked_action!==null||row.saved_stage!==row.saved_qualification)||typeof row.followup_eligible!=='boolean'||row.followup_eligible&&(!row.manageable||row.saved_qualification!=='qualified'||row.saved_stage!=='qualified'))return null;
       const action=row.linked_action;
       if(action===null)continue;
       if(keys(action,'state')&&action.state==='unavailable')continue;
@@ -2019,6 +2022,9 @@
       if(item.manageable&&typeof leadLifecycleRequest==='function'&&typeof leadLifecycleBinding==='function'&&leadLifecycleBinding()){
         const manage=node('button','text-button lead-lifecycle-open','Manage local lead');manage.type='button';manage.onclick=()=>openLeadLifecycle(row,item,page.workflows.find(workflow=>workflow.workflow_id===item.workflow_id));row.append(manage);
       }
+      if(item.followup_eligible&&leadFollowupPanel&&typeof leadFollowupBinding==='function'&&leadFollowupBinding()){
+        const draft=node('button','text-button lead-followup-open','Prepare follow-up draft');draft.type='button';draft.onclick=()=>openLeadFollowup(row,item,page.workflows.find(workflow=>workflow.workflow_id===item.workflow_id));row.append(draft);
+      }
       const action=item.linked_action;
       if(action?.state==='unavailable')row.append(node('p','task-meta lead-queue-stale','Latest linked action metadata could not be verified.'));
       else if(action){
@@ -2030,7 +2036,7 @@
     if(leads.children.length)content.append(node('h4','','Owner-entered lead journal'),leads);
     else content.append(node('p','note','No owner-entered leads were shown in this page.'));
     content.append(node('p','note','Saved qualification and stage are not re-evaluated here. Journal state is not a new delivery or provider verification. Estimates are not revenue.'));
-    content.append(node('p','note','The journal projection is read-only. New owner leads and eligible never-linked local records have separate exact review controls; other records retain their history. No messages are sent here.'));
+    content.append(node('p','note','The journal projection is read-only. Eligible local records have separate intake, management and manual-copy draft controls. No message is sent from this panel.'));
   }
   function openLeadQueue(refresh=false){
     const binding=leadQueueLive();if(!binding)return;
@@ -2065,7 +2071,8 @@
     if(prior){prior.panel.replaceChildren();prior.panel.remove();prior.fields=null;if(notify&&typeof leadIntakeRequest==='function')leadIntakeRequest({operation:'retire'});}
   }
   function openLeadIntake(row,workflow){
-    if(leadIntakeSelection?.phase==='saving'||leadLifecycleSelection?.phase==='committing')return;
+    if(leadIntakeSelection?.phase==='saving'||leadLifecycleSelection?.phase==='committing'||leadFollowupPanel?.busy())return;
+    leadFollowupPanel?.retire();
     clearLeadLifecycle();
     clearLeadIntake();const b=typeof leadIntakeBinding==='function'?leadIntakeBinding():null,queue=leadQueueSelection;
     if(!b||!leadQueueBound(queue)||!workflow.owner_intake_enabled||workflow.state!=='enabled')return;
@@ -2132,7 +2139,8 @@
   function leadLifecycleFail(selection,message){if(selection!==leadLifecycleSelection)return;clearLeadLifecycle();text('studio-lead-queue-status',message);}
   function lifecycleTimeout(selection,phase,message,ms=8000){clearTimeout(leadLifecycleTimer);leadLifecycleTimer=setTimeout(()=>{if(leadLifecycleLive(selection)&&selection.phase===phase)leadLifecycleFail(selection,message);},ms);}
   function openLeadLifecycle(row,item,workflow){
-    if(leadLifecycleSelection?.phase==='committing'||leadIntakeSelection?.phase==='saving')return;
+    if(leadLifecycleSelection?.phase==='committing'||leadIntakeSelection?.phase==='saving'||leadFollowupPanel?.busy())return;
+    leadFollowupPanel?.retire();
     clearLeadLifecycle();clearLeadIntake();const b=typeof leadLifecycleBinding==='function'?leadLifecycleBinding():null,queue=leadQueueSelection;
     if(!b||!leadQueueBound(queue)||!item.manageable||!workflow||item.linked_action!==null)return;
     const panel=node('section','lead-intake-form lead-lifecycle-form');panel.setAttribute('aria-label','Manage local lead');row.append(panel);
@@ -2202,6 +2210,12 @@
       else if(keys==='status'&&r.status==='changed')text('studio-lead-queue-status','The record or review changed. No change was made. Refresh queue.');
       else text('studio-lead-queue-status','The change could not be confirmed. Inspect the journal before another attempt.');
     }
+  }
+  function openLeadFollowup(row,item,workflow){
+    if(leadIntakeSelection?.phase==='saving'||leadLifecycleSelection?.phase==='committing'||leadFollowupPanel?.busy())return;
+    const queue=leadQueueSelection,b=typeof leadFollowupBinding==='function'?leadFollowupBinding():null;
+    if(!b||!leadQueueBound(queue)||!item.followup_eligible||!workflow||!leadFollowupPanel)return;
+    clearLeadIntake();clearLeadLifecycle();leadFollowupPanel.open(row,item,workflow,queue,b);
   }
   // Explicit saved daily briefing stop. This is not a new scheduler or
   // provider operation: the host rechecks a single-use exact preview and
@@ -2382,6 +2396,10 @@
     setLeadQueue(request,binding){leadQueueRequest=request;leadQueueBinding=binding;syncLeadQueueControls();},
     setLeadIntake(request,binding){leadIntakeRequest=request;leadIntakeBinding=binding;},
     setLeadLifecycle(request,binding){leadLifecycleRequest=request;leadLifecycleBinding=binding;},
+    setLeadFollowup(request,binding,clipboard){
+      leadFollowupPanel?.retire();leadFollowupBinding=binding;
+      leadFollowupPanel=window.VanceLeadFollowupPanel?.create({document,send:request,nonce:connectionNonce,clipboard,notice:value=>text('studio-lead-queue-status',value),current:s=>{const b=leadFollowupBinding();return !!b&&leadQueueBound(s.queue)&&b.scope===s.scope&&b.generation===s.generation;}})||null;
+    },
     clearBriefingControls,
     setTransientRetire(callback){transientRetire=callback;},
     clearTransientRead,
@@ -2439,6 +2457,7 @@
       else if(value.type==='studio-lead-queue'){readLeadQueue(value);}
       else if(['studio-lead-intake-preview','studio-lead-intake-result','studio-lead-intake-retired'].includes(value.type)){readLeadIntake(value);}
       else if(['studio-lead-lifecycle-inspect','studio-lead-lifecycle-review','studio-lead-lifecycle-result','studio-lead-lifecycle-retired'].includes(value.type)){readLeadLifecycle(value);}
+      else if(['studio-lead-followup-inspect','studio-lead-followup-review','studio-lead-followup-result','studio-lead-followup-retired'].includes(value.type)){leadFollowupPanel?.receive(value);}
       else if(['studio-briefing-list','studio-briefing-preview','studio-briefing-result'].includes(value.type)){readBriefing(value);}
       else if(value.type==='studio-memory-reset'){if(Number.isSafeInteger(value.scope)){if(value.scope<latestScope)return;advanceScope(value.scope);memoryContextReady=false;scheduleRefresh();}clearMemory();}
       else if(value.type==='reply'||value.type==='work-result'||value.type==='work-progress'){

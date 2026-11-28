@@ -290,6 +290,13 @@ def project(session, scope, generation):
                 # Import lazily; lifecycle validates the existing closed row
                 # projection and never expands ordinary queue contact data.
                 from .studio_lead_lifecycle import _eligible as lifecycle_eligible
+                from .studio_lead_followup import eligible_recipient
+
+                configurations = {
+                    row["id"]: _config(json.loads(row["config"]))
+                    for row in workflow_rows
+                    if row["id"] in workflows
+                }
 
                 for row in records[:MAX_LEADS]:
                     if item := _lead(db, session, row, workflows, now, actions_available):
@@ -297,6 +304,10 @@ def project(session, scope, generation):
                             getattr(session, "local_review_enabled", False)
                             and item["linked_action"] is None
                             and lifecycle_eligible(db, session, row, workflows, now)
+                        )
+                        item["followup_eligible"] = bool(
+                            item["manageable"]
+                            and eligible_recipient(row, configurations[row["workflow_id"]], now)
                         )
                         leads.append(item)
                 result = {

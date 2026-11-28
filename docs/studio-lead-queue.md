@@ -189,6 +189,65 @@ queue DOM and wire regressions passed; historical reports are unchanged.
     .\.venv\Scripts\python.exe -m unittest test_pilot_studio_lead_lifecycle test_pilot_studio_lead_intake test_pilot_studio_lead_queue test_pilot_leads test_pilot_management -q
     .\.venv\Scripts\python.exe ops/test_voice_studio_lead_lifecycle.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output .vance/<new-lead-lifecycle-browser-run>
 
+## Prepare a local follow-up draft for manual copy
+
+**Prepare follow-up draft** is a separate local owner control on an eligible
+qualified, never-linked Studio-format record whose current active workflow
+permits owner intake and explicitly allowlists its exact normalized saved
+email. The current saved qualification and independently re-evaluated rules
+must both agree. A configured Gmail connection, OAuth grant, token, connector
+or model is **not** required. Existing normal authenticated Studio session
+and account/epoch/privacy boundaries still apply; private Company, crew,
+carrier and dedicated offline sessions do not expose this lead journal.
+
+Opening the explicit row verifies and reveals the exact saved recipient, not
+a contact inferred from text. Enter the literal subject and message yourself.
+**Review draft** shows the exact To, Subject and message body, including line
+breaks. Nothing is written, sent or saved at this point. **Copy draft** sends
+only the current review request/digest to the host for a one-use release,
+then invokes the local clipboard API with exactly the reviewed three-part
+text. A changed record, configuration, account epoch, expired or stale scope/
+generation, new linked work, cancellation or mismatched response cannot
+release or replay the draft. No broker `action`, review, grant, schedule, SMS,
+model call, provider request or persisted draft is created. The existing
+`LeadWorkflow._propose` is deliberately not used: it may queue already
+permitted work and create SMS outbox messages. Any future pending-send proposal
+needs separate exact approval provenance and a no-outbox transaction contract.
+
+The browser checks the explicit current panel, exact request/phase and echoed
+literal text before invoking clipboard access. If unavailable or denied, it
+shows the already released exact selectable literal text for manual copying,
+with no automatic retry, mailto link or provider action. After successful copy,
+VANCE states that nothing was sent or saved **in VANCE**; the OS clipboard and
+clipboard history may retain what the owner explicitly copied independently
+of panel clearing. A context change after a clipboard request has already
+started cannot retract that browser operation; stale completion never
+reopens the panel or claims a copy result. New turn, Stop, queue close or
+refresh, configuration drift, private scope, mute, hidden document and end
+clear the unpersisted fields/review. The user controls manual copying.
+
+Actual authenticated Chromium first-run acceptance passed all five stages
+in 6.03s: `.vance/studio-lead-followup-browser-20261128/report.json`. The
+disposable owner had no Google token store or connector. An explicitly
+reviewed literal draft invoked one controlled synthetic clipboard write;
+duplicate release was rejected. A separately denied clipboard attempt showed
+the correct manual-copy fallback without a second automatic attempt. Config
+disable/enable, private/end and normal rejoin, unqualified and previously
+linked record exclusion, and a deliberate competing **fixture** CLI action
+after review were tested; the latter's existing history remained unchanged.
+The draft feature created zero broker actions/durable rows, no provider or
+model calls and no spend; exact draft subject/body were absent from the live
+SQL dump. The user's real OS clipboard was not touched. Desktop/390px
+screenshots and the denial fallback were visually inspected, no horizontal
+overflow; Windows Chrome job active 11→0, root exit code 0. Six focused
+source tests and the 51-test adjacent lead suite passed during integration,
+with 12 exact V8 controller/wire cases and existing queue/intake/lifecycle DOM
+regressions passing.
+
+    $env:PYTHONPATH='prototype;prototype/tests;ops'
+    .\.venv\Scripts\python.exe -m unittest test_pilot_studio_lead_followup test_pilot_studio_lead_lifecycle test_pilot_studio_lead_intake test_pilot_studio_lead_queue test_pilot_leads -q
+    .\.venv\Scripts\python.exe ops/test_voice_studio_lead_followup.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output .vance/<new-followup-draft-browser-run>
+
 ## Verification
 
 Six focused synthetic source tests pass: actual owner intake/action,

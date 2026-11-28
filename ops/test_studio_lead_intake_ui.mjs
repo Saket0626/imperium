@@ -16,7 +16,7 @@ class Element{
 const scope=4,generation=7,id='a'.repeat(24),stamp='2026-11-28T12:00:00+00:00';
 const page={version:'studio-lead-queue-v1',scope,generation,captured_at:stamp,
   workflows:[{workflow_id:'owner-workflow',revision:2,state:'enabled',owner_intake_enabled:true}],
-  leads:[{workflow_id:'owner-workflow',lead_label:'…123456',saved_qualification:'qualified',saved_stage:'followup_proposed',updated_at:stamp,manageable:false,
+  leads:[{workflow_id:'owner-workflow',lead_label:'…123456',saved_qualification:'qualified',saved_stage:'followup_proposed',updated_at:stamp,manageable:false,followup_eligible:false,
     linked_action:{kind:'followup',state:'proposed',phase:'ready',task_label:'…abcdef',original_due_at:stamp,current_workflow_revision:false}}],
   coverage:{scope:'owner-entered-local-journal',workflow_candidates:1,lead_candidates:1,omitted_workflows:0,omitted_leads:0,more_workflows:false,more_leads:false}};
 function fixture(source){
@@ -26,7 +26,7 @@ function fixture(source){
   const node=section(source,'  const node =','  function stopMicCheck()');
   const block=section(source,'  // The lead journal is a separate','  // Explicit saved daily briefing stop.');
   const view=new Function('document','ids',`const $=id=>ids[id],text=(id,v)=>$(id).textContent=v,button=(id,fn)=>$(id).onclick=fn; ${node}
-    let leadQueueAvailable=true,ready=true,ended=false,muted=false,latestScope=4,leadQueueSelection=null,leadQueueTimer=null,leadIntakeSelection=null,leadIntakeTimer=null,leadLifecycleSelection=null,leadLifecycleTimer=null,leadLifecycleRequest=null,leadLifecycleBinding=null;
+    let leadQueueAvailable=true,ready=true,ended=false,muted=false,latestScope=4,leadQueueSelection=null,leadQueueTimer=null,leadIntakeSelection=null,leadIntakeTimer=null,leadLifecycleSelection=null,leadLifecycleTimer=null,leadFollowupPanel=null,leadFollowupBinding=null,leadLifecycleRequest=null,leadLifecycleBinding=null;
     let scope=4,generation=7,idle=true,nonce=0,timer=null;const requests=[],intakeRequests=[];const leadIntakeRequest=value=>{intakeRequests.push(value);return true;},leadIntakeBinding=()=>idle?{scope,generation}:null;
     const connectionNonce=()=>String(++nonce).padStart(24,'0'),leadQueueRequest=value=>{requests.push(value);return true;},leadQueueBinding=()=>idle?{scope,generation}:null;
     const setTimeout=fn=>{timer=fn;return 1;},clearTimeout=()=>{timer=null;};

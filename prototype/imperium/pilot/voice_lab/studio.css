@@ -597,10 +597,13 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .lead-workflow-list .task-meta { margin:4px 0 0; }
 .lead-workflow-list .lead-queue-stale { color:#8c4c19; }
 .lead-intake-open,.lead-lifecycle-open { min-height:44px; margin-top:3px; font-size:12px; }
+.lead-followup-open { min-height:44px; margin-top:3px; font-size:12px; }
 .lead-intake-form { margin:8px 0 2px; padding:12px; border:1px solid #cbbdab; background:#faf7f0; min-width:0; }
 .lead-intake-form h4 { margin:0 0 5px !important; }
 .lead-intake-field { display:grid; gap:5px; margin:12px 0; color:var(--ink); font-size:12px; }
 .lead-intake-field input { width:100%; min-width:0; min-height:44px; padding:8px; border:1px solid var(--line); background:#fff; color:var(--ink); font:inherit; }
+.lead-intake-field textarea { width:100%; min-width:0; min-height:112px; padding:8px; border:1px solid var(--line); background:#fff; color:var(--ink); font:inherit; resize:vertical; }
+.lead-followup-literal { white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--line); padding:10px; margin:10px 0; background:#fff; color:var(--ink); font-size:13px; line-height:1.5; }
 .lead-intake-form .controls { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; }
 .lead-intake-form .controls button { min-height:44px; font-size:12px; }
 

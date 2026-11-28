@@ -60,7 +60,13 @@ from .revisions import DROP_CONTROLS, control_name, control_text
 from .store import Store
 from .voice_conversation import respond
 from .voice_repeat import RepeatSource, requested as repeat_requested
-from .reply_wait import PROTOCOL as REPLY_WAIT_PROTOCOL, TEXT as REPLY_WAIT_TEXT, ReplyWait, permits_optional_voice, valid_wav as valid_wait_wav
+from .reply_wait import (
+    PROTOCOL as REPLY_WAIT_PROTOCOL,
+    TEXT as REPLY_WAIT_TEXT,
+    ReplyWait,
+    permits_optional_voice,
+    valid_wav as valid_wait_wav,
+)
 from .company_controls import acknowledged_request, local_crew_mute_pending, settle_local_crew_mute
 from .company_controls import view as company_view
 from .company_controls import voice_capture_policy
@@ -570,8 +576,12 @@ class LocalVoiceSession:
     def begin_reply_wait(self):
         origin = self._reply_wait_origin
         if (
-            not self.reply_wait_enabled or not self.owner_offline or self.crew_profile or not self.busy
-            or origin is None or origin[:2] != (self.generation, self.request_id)
+            not self.reply_wait_enabled
+            or not self.owner_offline
+            or self.crew_profile
+            or not self.busy
+            or origin is None
+            or origin[:2] != (self.generation, self.request_id)
         ):
             return None
         generation, request, scope = origin
@@ -585,8 +595,12 @@ class LocalVoiceSession:
         from .presence import current_db
 
         if (
-            not self.reply_wait_protocol or not self.owner_offline or self.crew_profile or self.closed
-            or generation != self.generation or (idle and (self.busy or self.reply is not None))
+            not self.reply_wait_protocol
+            or not self.owner_offline
+            or self.crew_profile
+            or self.closed
+            or generation != self.generation
+            or (idle and (self.busy or self.reply is not None))
             or (not idle and not self.busy)
         ):
             return None
@@ -594,19 +608,26 @@ class LocalVoiceSession:
             with self.store.read_db(timeout=0, snapshot=False) as db:
                 row = self._active_session(db, preferences=True)
                 state = db.execute(
-                    "SELECT generation,enabled,muted FROM company_state WHERE account_id=?", (self.account_id,)
+                    "SELECT generation,enabled,muted FROM company_state WHERE account_id=?",
+                    (self.account_id,),
                 ).fetchone()
                 if (
-                    row is None or (state and (state["enabled"] or state["muted"]))
+                    row is None
+                    or (state and (state["enabled"] or state["muted"]))
                     or (state["generation"] if state else 0) != scope
-                    or (not idle and (not self.event_id or not current_db(db, self.account_id, self.event_id)))
+                    or (
+                        not idle and (not self.event_id or not current_db(db, self.account_id, self.event_id))
+                    )
                 ):
                     return None
                 prefs = json.loads(row[0])
                 if not permits_optional_voice(prefs, self.store.clock()):
                     return None
                 voice = validate_communication(prefs.get("communication", {}))["voice"]
-                if voice.get("accent") or (voice.get("language_explicit") and (voice.get("language") or "").split("-", 1)[0].casefold() != "en"):
+                if voice.get("accent") or (
+                    voice.get("language_explicit")
+                    and (voice.get("language") or "").split("-", 1)[0].casefold() != "en"
+                ):
                     return None
                 return voice if generation == self.generation else None
         except (sqlite3.Error, ValueError, TypeError, ProviderError):
@@ -621,7 +642,9 @@ class LocalVoiceSession:
             return None
         if self.reply_wait_voice(generation, scope, idle=False) is None:
             return None
-        return self._reply_wait.offer(generation, request, scope, time.monotonic(), permitted=True, voice_id=voice_id)
+        return self._reply_wait.offer(
+            generation, request, scope, time.monotonic(), permitted=True, voice_id=voice_id
+        )
 
     def company_snapshot(self):
         value = company_view(self.store, self.account_id)
@@ -1639,8 +1662,11 @@ class BrowserVoiceLab:
         key = request.headers.get("X-Vance-Speech-Key", "")
         if (
             not isinstance(renderer, PocketSpeech)
-            or session is None or not session.reply_wait_protocol
-            or not self.speech_key or not isinstance(key, str) or not key.isascii()
+            or session is None
+            or not session.reply_wait_protocol
+            or not self.speech_key
+            or not isinstance(key, str)
+            or not key.isascii()
             or not secrets.compare_digest(key, self.speech_key)
         ):
             return connection.respond(HTTPStatus.FORBIDDEN, "Unavailable")
@@ -1656,7 +1682,8 @@ class BrowserVoiceLab:
 
         def current():
             return (
-                self.session is session and self.clock() < self.expires
+                self.session is session
+                and self.clock() < self.expires
                 and renderer.stock_voice == voice_id
                 and session.reply_wait_voice(generation, scope, idle=True) is not None
             )
@@ -1980,6 +2007,7 @@ class BrowserVoiceLab:
             "/capture.js": ("capture.js", "text/javascript; charset=utf-8"),
             "/studio.css": ("studio.css", "text/css; charset=utf-8"),
             "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
+            "/lead-followup-panel.js": ("lead-followup-panel.js", "text/javascript; charset=utf-8"),
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
             "/speech-worklet.js": ("speech-worklet.js", "text/javascript; charset=utf-8"),
@@ -2029,6 +2057,7 @@ class BrowserVoiceLab:
         transient_displayed = None
         lead_review = None
         lead_lifecycle_review = None
+        lead_followup_review = None
         word_game = None
         next_word_game_poll = 0.0
         next_lead_poll = 0.0
@@ -2082,6 +2111,12 @@ class BrowserVoiceLab:
         def retire_lead_lifecycle():
             nonlocal lead_lifecycle_review
             old, lead_lifecycle_review = lead_lifecycle_review, None
+            if old is not None:
+                old[1].retire()
+
+        def retire_lead_followup():
+            nonlocal lead_followup_review
+            old, lead_followup_review = lead_followup_review, None
             if old is not None:
                 old[1].retire()
 
@@ -2382,9 +2417,13 @@ class BrowserVoiceLab:
                 )
 
             if (
-                session is not None and reply_work is not None
-                and pending_text is None and watch is None and media is None
-                and not listening and finishing_capture is None
+                session is not None
+                and reply_work is not None
+                and pending_text is None
+                and watch is None
+                and media is None
+                and not listening
+                and finishing_capture is None
                 and isinstance(self.speech_renderer, PocketSpeech)
             ):
                 offer = session.offer_reply_wait(self.speech_renderer.stock_voice)
@@ -2993,7 +3032,9 @@ class BrowserVoiceLab:
                                 )
                                 continue
                             session.request_id = request_id
-                            session.bind_reply_wait_origin(generation, request_id, expected_context, capture is not None)
+                            session.bind_reply_wait_origin(
+                                generation, request_id, expected_context, capture is not None
+                            )
                             reply_work = (generation, request_id, self.clock())
                             send(
                                 {
@@ -3148,13 +3189,18 @@ class BrowserVoiceLab:
                 browser_live=lambda: connection.state is State.OPEN,
             )
             session.local_review_enabled = bool(studio and self.local_reviews and not session.crew_profile)
-            session.studio_word_game_enabled = bool(studio and session.owner_offline and not session.crew_profile)
+            session.studio_word_game_enabled = bool(
+                studio and session.owner_offline and not session.crew_profile
+            )
             if session.studio_word_game_enabled:
                 word_game = company_game_session.PanelSession(session.id)
             session.browser_pronunciations = "pronunciation_protocol" in auth
             session.reply_wait_protocol = bool(
-                studio and "reply_wait_audio_protocol" in auth and session.owner_offline
-                and not session.crew_profile and isinstance(self.speech_renderer, PocketSpeech)
+                studio
+                and "reply_wait_audio_protocol" in auth
+                and session.owner_offline
+                and not session.crew_profile
+                and isinstance(self.speech_renderer, PocketSpeech)
                 and self.speech_renderer.stock_voices
             )
             session.local_reminders_enabled = bool(
@@ -3165,6 +3211,7 @@ class BrowserVoiceLab:
                 studio_connections,
                 studio_briefing_controls,
                 studio_lead_intake,
+                studio_lead_followup,
                 studio_lead_lifecycle,
                 studio_lead_queue,
                 studio_memory,
@@ -3280,7 +3327,11 @@ class BrowserVoiceLab:
                     ),
                     "presentation_protocol": PRESENTATION_PROTOCOL,
                     "display_protocol": DISPLAY_PROTOCOL,
-                    **({"reply_wait_audio_protocol": REPLY_WAIT_PROTOCOL} if session.reply_wait_protocol else {}),
+                    **(
+                        {"reply_wait_audio_protocol": REPLY_WAIT_PROTOCOL}
+                        if session.reply_wait_protocol
+                        else {}
+                    ),
                     **(
                         {"copy_protocol": COPY_PROTOCOL} if copy_protocol and not session.crew_profile else {}
                     ),
@@ -3376,6 +3427,19 @@ class BrowserVoiceLab:
                         send(
                             {
                                 "type": "studio-lead-lifecycle-retired",
+                                "request": prior[0],
+                                "scope": prior[2],
+                                "generation": prior[3],
+                            }
+                        )
+                if lead_followup_review is not None and time.monotonic() >= next_lead_poll:
+                    next_lead_poll = time.monotonic() + 0.5
+                    if lead_followup_review[1].view() is None:
+                        prior = lead_followup_review
+                        retire_lead_followup()
+                        send(
+                            {
+                                "type": "studio-lead-followup-retired",
                                 "request": prior[0],
                                 "scope": prior[2],
                                 "generation": prior[3],
@@ -3529,8 +3593,11 @@ class BrowserVoiceLab:
                     retire_word_game()
                     retire_lead_review()
                     retire_lead_lifecycle()
+                    retire_lead_followup()
                 if kind in {
-                    company_game_session.TURN, company_game_session.DISPLAYED, company_game_session.RETIRE
+                    company_game_session.TURN,
+                    company_game_session.DISPLAYED,
+                    company_game_session.RETIRE,
                 }:
                     handle_word_game(value)
                     continue
@@ -3552,6 +3619,117 @@ class BrowserVoiceLab:
                     retire_lead_review()
                 elif kind == "studio-lead-lifecycle-retire" and studio and set(value) == {"type"}:
                     retire_lead_lifecycle()
+                elif kind == "studio-lead-followup-retire" and studio and set(value) == {"type"}:
+                    retire_lead_followup()
+                elif (
+                    kind
+                    in {
+                        "studio-lead-followup-inspect",
+                        "studio-lead-followup-review",
+                        "studio-lead-followup-release",
+                    }
+                    and studio
+                ):
+                    request_id, scope, generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    common = {"type", "request", "scope", "generation"}
+                    expected = {
+                        "studio-lead-followup-inspect": {"workflow_id", "lead_label", "updated_at"},
+                        "studio-lead-followup-review": {"inspect_request", "digest", "subject", "body"},
+                        "studio-lead-followup-release": {"review_request", "digest"},
+                    }[kind]
+                    previous = (
+                        "inspect_request"
+                        if kind.endswith("-review")
+                        else "review_request"
+                        if kind.endswith("-release")
+                        else None
+                    )
+                    if (
+                        set(value) != common | expected
+                        or type(request_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                        or (
+                            previous is not None
+                            and (
+                                type(value[previous]) is not str
+                                or not re.fullmatch(r"[a-f0-9]{24}", value[previous])
+                                or value[previous] == request_id
+                                or type(value["digest"]) is not str
+                                or not re.fullmatch(r"[a-f0-9]{64}", value["digest"])
+                            )
+                        )
+                    ):
+                        retire_lead_followup()
+                        continue
+                    base = {"request": request_id, "scope": scope, "generation": generation}
+                    with work_lock, session.lock:
+                        idle = (
+                            pending_text is None
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        )
+                        if previous is None:
+                            retire_lead_review()
+                            retire_lead_lifecycle()
+                            retire_lead_followup()
+                            slot = (
+                                studio_lead_followup.prepare(
+                                    session,
+                                    scope,
+                                    generation,
+                                    value["workflow_id"],
+                                    value["lead_label"],
+                                    value["updated_at"],
+                                )
+                                if idle
+                                else None
+                            )
+                            view = slot.view() if slot is not None else None
+                            if view is not None:
+                                lead_followup_review = (request_id, slot, scope, generation)
+                            response = {"type": kind, **base, "view": view}
+                        else:
+                            exact, lead_followup_review = lead_followup_review, None
+                            slot = (
+                                exact[1]
+                                if exact is not None and exact[0] == value[previous] and idle
+                                else None
+                            )
+                            if exact is not None and slot is None:
+                                exact[1].retire()
+                            if kind.endswith("-review"):
+                                view = (
+                                    slot.compose(
+                                        session,
+                                        scope,
+                                        generation,
+                                        value["digest"],
+                                        value["subject"],
+                                        value["body"],
+                                    )
+                                    if slot is not None
+                                    else None
+                                )
+                                if view is not None:
+                                    lead_followup_review = (request_id, slot, scope, generation)
+                                response = {"type": kind, **base, "view": view}
+                            else:
+                                result = (
+                                    slot.release(session, scope, generation, value["digest"])
+                                    if slot is not None
+                                    else {"status": "changed"}
+                                )
+                                response = {"type": "studio-lead-followup-result", **base, "result": result}
+                        send(response)
                 elif (
                     kind
                     in {
@@ -3611,6 +3789,7 @@ class BrowserVoiceLab:
                         if previous is None:
                             retire_lead_review()
                             retire_lead_lifecycle()
+                            retire_lead_followup()
                             slot = (
                                 studio_lead_lifecycle.prepare(
                                     session,
@@ -3702,6 +3881,7 @@ class BrowserVoiceLab:
                         if previewing:
                             retire_lead_lifecycle()
                             retire_lead_review()
+                            retire_lead_followup()
                             slot = (
                                 studio_lead_intake.prepare(
                                     session,
@@ -3837,6 +4017,7 @@ class BrowserVoiceLab:
                 elif kind == "studio-lead-queue" and studio:
                     retire_lead_review()
                     retire_lead_lifecycle()
+                    retire_lead_followup()
                     request_id, scope, generation = (
                         value.get("request"),
                         value.get("scope"),
@@ -4425,7 +4606,11 @@ class BrowserVoiceLab:
                     else:
                         draft_scope = value["scope"]
                         send({"type": "home-drafts", "request": request, "scope": draft_scope, **data})
-                elif kind == "reply-wait-setting" and session.reply_wait_protocol and set(value) == {"type", "enabled"}:
+                elif (
+                    kind == "reply-wait-setting"
+                    and session.reply_wait_protocol
+                    and set(value) == {"type", "enabled"}
+                ):
                     if type(value["enabled"]) is bool and (not value["enabled"] or not session.busy):
                         session.reply_wait_enabled = value["enabled"]
                         if not value["enabled"]:
@@ -4911,6 +5096,7 @@ class BrowserVoiceLab:
             retire_transient()
             retire_lead_review()
             retire_lead_lifecycle()
+            retire_lead_followup()
             if word_game is not None:
                 word_game.close()
             stop_priority_watch.set()

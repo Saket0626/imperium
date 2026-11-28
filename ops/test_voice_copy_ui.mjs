@@ -64,7 +64,8 @@ export async function run(source){
   const visibilityStart=source.indexOf("document.addEventListener('visibilitychange',()=>{if(document.hidden)"),visibilityEnd=source.indexOf('});',visibilityStart);
   check(visibilityStart>=0&&visibilityEnd>visibilityStart,'visibility handler missing');
   const visibility=source.slice(visibilityStart,visibilityEnd);
-  check(source.includes("if(value.type==='interrupted'){retireReplyCopy()")&&visibility.includes('stopStockPreview()')&&visibility.includes('retireReplyCopy()'),'wire/visibility copy retirement fence');
+  const interruptStart=source.indexOf("if(value.type==='interrupted'){"),interruptEnd=source.indexOf("if(value.type==='status-withdrawn')",interruptStart);
+  check(interruptStart>=0&&interruptEnd>interruptStart&&source.slice(interruptStart,interruptEnd).includes('retireReplyCopy()')&&visibility.includes('stopStockPreview()')&&visibility.includes('retireReplyCopy()'),'wire/visibility copy retirement fence');
   if(source.includes('clearTransientRead?.()'))check(visibility.includes('clearTransientRead?.()'),'visibility transient retirement fence');
   if(source.includes('function clearPendingReply()'))check(visibility.includes('clearPendingReply()'),'visibility pending reply retirement fence');
   return {cases,exact_source:true,actual_clipboard:false};
