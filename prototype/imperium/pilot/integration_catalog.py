@@ -505,6 +505,8 @@ def default_catalog(
     include_sheets=False,
     contacts_enabled=False,
     include_contacts=False,
+    tasks_enabled=False,
+    include_tasks=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -913,6 +915,68 @@ def default_catalog(
                 ),
                 ("contact record", "resource", "read", "contact"),
                 implementation="pilot" if contacts_enabled is True else "candidate",
+            ),
+        )
+    if tasks_enabled is True or include_tasks is True:
+        from .google_tasks_provider import CAPABILITIES as TASKS_CAPABILITIES, METADATA, TASKS_LIST
+
+        tasks_app = AppContract("tasks", "google-tasks", "Google Tasks", ("google tasks",))
+        apps = (*apps, tasks_app)
+        common = (
+            "account_id",
+            "google_subject",
+            "tasklist_id",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "untrusted_content",
+            "source",
+            "list",
+            "identity_before",
+            "identity_after",
+            "list_before",
+            "list_fields",
+            "content_retrieved",
+        )
+        contracts = (
+            (METADATA, ("metadata", "list details"), common),
+            (
+                TASKS_LIST,
+                ("tasks from", "from list id", "from task list id", "from tasklist id"),
+                (
+                    *common,
+                    "tasks",
+                    "max_results",
+                    "list_after",
+                    "page_response",
+                    "page_etag",
+                    "task_fields",
+                    "task_count",
+                    "completed_count",
+                    "coverage",
+                    "complete",
+                    "partial_reason",
+                ),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    tasks_app,
+                    TASKS_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact admitted task list, authenticated identity, bounded first page and explicit visible coverage. Task text and date-only due fields are inert Activity, not local reminders or actions.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if tasks_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
             ),
         )
     return IntegrationCatalog(apps, operations)

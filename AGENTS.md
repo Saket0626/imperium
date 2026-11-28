@@ -1,10 +1,18 @@
 # VANCE working agreement
 
+- Google Tasks is an independent closed read-only grant, exact literal list
+  ID with 3-GET metadata or 5-GET bounded visible/unassigned page proof.
+  Date-only due, explicit partial coverage, never retain continuation token;
+  literal title/notes are authenticated Activity only. No write, import,
+  reminder, model context or broader scope. Closed desktop PKCE profiles now
+  Sheets, Contacts and Tasks, independently consented and protected. Setup
+  picker is owner-local reviewed metadata only. Preserve all peer grants.
+
 - Contacts is an independent exact Google People read grant, contact resource
   plus pinned CONTACT source, exact reviewed dispatch only. Raw names and
   addresses stay inert authenticated Activity, never model history, aliases,
   recipient verification, selection, consent or write. Shared desktop PKCE
-  permits only closed Sheets and Contacts profiles and one-use bound proof.
+  permits only closed Sheets, Contacts and Tasks profiles and one-use bound proof.
   Distinct protected keys/client files, separate live consent, no refresh.
   Optional Contacts setup picker is owner-local only: separate reviewed
   literal query, bounded CONTACT-only transient masked candidates, explicit

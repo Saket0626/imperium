@@ -7,6 +7,31 @@ from imperium.pilot import capability_truth as truth
 
 
 class CapabilityTruthTests(unittest.TestCase):
+    def test_direct_app_ids_remain_closed_branded_routes(self):
+        for text, app_id in (
+            ("Check my GitHub issue #42", "github"),
+            ("List my Canvas courses", "canvas"),
+            ("Search Google Drive for notes", "drive"),
+            ("Read Google Docs document", "docs"),
+            ("Read Google Sheets metadata", "sheets"),
+            ("Read Google Contacts resource people/cFixture42", "people"),
+            ("Read Google Tasks tasks from list ID fixture-tasklist", "tasks"),
+            ("Read 2 tasks from Google Tasks list ID fixture-tasklist", "tasks"),
+            ("Read Notion page ID 1234", "notion"),
+            ("Read Microsoft To Do tasks", "microsoft"),
+            ("Read Slack channel updates", "slack"),
+        ):
+            intent = truth.classify_direct(text)
+            self.assertIsNotNone(intent, text)
+            self.assertEqual((intent.kind, intent.app_id), (truth.APP_READ, app_id), text)
+        for text in (
+            "List my tasks",
+            "What is Google Tasks?",
+            "Explain how to read Google Tasks",
+            "Read this note: Read Google Tasks",
+        ):
+            self.assertIsNone(truth.classify_direct(text), text)
+
     def test_real_benchmark_direct_requests_and_current_read_variants(self):
         cases = {
             truth.MAIL_READ: (
@@ -78,6 +103,8 @@ class CapabilityTruthTests(unittest.TestCase):
                 'Read Microsoft To Do tasks from list "Work"',
                 "Read Slack channel updates",
                 "Read Google Contacts resource people/cFixture42",
+                "Read Google Tasks tasks from list ID fixture-tasklist limit 2",
+                "Read 2 tasks from Google Tasks list ID fixture-tasklist",
             ),
         }
         for expected, texts in cases.items():

@@ -199,7 +199,26 @@ CONTACTS = ReadProvider(
     ("people:%", "google-contacts:%", "google-contacts-read:%"),
     "google_contacts_plan",
 )
-READ_PROVIDERS = (CANVAS, WORKSPACE, GITHUB, NOTION, MICROSOFT_TODO, SLACK, SHEETS, CONTACTS)
+TASKS = ReadProvider(
+    "google-tasks-read",
+    "google-tasks",
+    "google_tasks",
+    "google_tasks",
+    "google_tasks_provider",
+    "GoogleTasksConnector",
+    "google_tasks_connection",
+    "GoogleTasksConnectionStore",
+    frozenset({"tasks.tasklist.get", "tasks.tasks.list"}),
+    (("tasks", "Google Tasks"),),
+    "Connected Google Tasks account",
+    ("google tasks account",),
+    "tasks",
+    "google_subject",
+    ("google-tasks", "google-tasks-read"),
+    ("google-tasks:%", "google-tasks-read:%"),
+    "google_tasks_plan",
+)
+READ_PROVIDERS = (CANVAS, WORKSPACE, GITHUB, NOTION, MICROSOFT_TODO, SLACK, SHEETS, CONTACTS, TASKS)
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}
 BY_OPERATION = {name: spec for spec in READ_PROVIDERS for name in spec.operations}

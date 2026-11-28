@@ -18,6 +18,7 @@ from .read_providers import (
     SLACK,
     SHEETS,
     CONTACTS,
+    TASKS,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -344,6 +345,10 @@ def configured_contacts_capabilities(config):
     return configured_read_capabilities(config, CONTACTS)
 
 
+def configured_tasks_capabilities(config):
+    return configured_read_capabilities(config, TASKS)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -413,6 +418,10 @@ def build_sheets_services(config, store):
 
 def build_contacts_services(config, store):
     return build_read_services(config, store, CONTACTS)
+
+
+def build_tasks_services(config, store):
+    return build_read_services(config, store, TASKS)
 
 
 def build(config, *, with_reasoning=True, rbm_role=None):

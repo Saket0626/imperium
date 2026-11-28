@@ -694,6 +694,10 @@ def render_receipt(
         from .google_contacts_provider import render_contacts_receipt
 
         return render_contacts_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability in {"tasks.tasklist.get", "tasks.tasks.list"}:
+        from .google_tasks_provider import render_tasks_receipt
+
+        return render_tasks_receipt(capability, args, evidence, profile=profile) or fallback
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)

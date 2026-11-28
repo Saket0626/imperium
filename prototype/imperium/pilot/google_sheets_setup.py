@@ -412,7 +412,7 @@ def main(argv=None):
         client = Path(profile["client_secrets_file"])
         if not client.is_absolute():
             raise ProviderError("sheets-oauth-client-invalid")
-        for peer in ("google", "google_workspace", "google_contacts"):
+        for peer in ("google", "google_workspace", "google_contacts", "google_tasks"):
             other = config.get(peer, {}).get("client_secrets_file")
             if other and (args.config.resolve().parent / Path(other)).resolve() == client.resolve():
                 raise ProviderError("sheets-setup-client-not-independent")

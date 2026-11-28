@@ -1,4 +1,4 @@
-"""Closed owner-local desktop PKCE consent for Sheets or Contacts online reads.
+"""Closed owner-local desktop PKCE consent for Sheets, Contacts or Tasks online reads.
 
 The default and existing public constants remain Sheets. No caller-supplied
 scope lists, redirect URLs, token endpoints or arbitrary OAuth profiles.
@@ -30,6 +30,7 @@ from .contracts import ProviderError
 from .google import TOKEN_URL, _EMAIL, _unique_json_object, _reject_json_constant
 from .google_sheets_provider import SCOPES, _TOKEN
 from .google_contacts_provider import SCOPES as CONTACTS_SCOPES
+from .google_tasks_provider import SCOPES as TASKS_SCOPES
 
 
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -66,6 +67,13 @@ _PROFILES = MappingProxyType(
             "/contacts/oauth/callback",
             "/contacts/oauth/complete",
             b"Google Contacts consent returned. Return to VANCE to review the exact contact admission. Nothing has been saved yet.",
+        ),
+        "tasks": _Profile(
+            "tasks",
+            TASKS_SCOPES,
+            "/tasks/oauth/callback",
+            "/tasks/oauth/complete",
+            b"Google Tasks consent returned. Return to VANCE to review the exact task list admission. Nothing has been saved yet.",
         ),
     }
 )

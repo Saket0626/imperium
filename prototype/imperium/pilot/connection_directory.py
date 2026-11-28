@@ -32,12 +32,14 @@ _CARDS = {
         "Exact admitted contact record · no recipient binding",
         "GC",
     ),
+    "google-tasks-read": ("work", "Google Tasks", "Exact task list metadata and visible task page", "GT"),
 }
 _SETUP_GUIDES = {
     "notion-read": "notion",
     "microsoft-todo-read": "microsoft-todo",
     "google-sheets-read": "google-sheets",
     "google-contacts-read": "google-contacts",
+    "google-tasks-read": "google-tasks",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 

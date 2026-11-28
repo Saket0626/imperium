@@ -28,6 +28,7 @@ APP_READ = "connected-app-read"
 @dataclass(frozen=True)
 class DirectIntent:
     kind: str
+    app_id: str | None = None
 
 
 # A polite request prefix is stripped once, never a nested instruction or
@@ -113,14 +114,37 @@ _CAL_CHANGE = re.compile(
 )
 _APP = (
     r"(?:github(?:\s+(?:repo(?:sitory)?|issue|pull request|pr))?|canvas\s+(?:course|courses|assignment|assignments|grades)|"
-    r"google drive|drive\s+(?:file|files|metadata|for)|google docs(?:\s+document)?|google sheets(?:\s+(?:metadata|spreadsheet|range))?|google contacts?(?:\s+resource)?|notion\s+(?:page|pages)|"
+    r"google drive|drive\s+(?:file|files|metadata|for)|google docs(?:\s+document)?|google sheets(?:\s+(?:metadata|spreadsheet|range))?|google contacts?(?:\s+resource)?|google tasks(?:\s+(?:metadata|list|tasks))?|tasks from (?:my )?google tasks|notion\s+(?:page|pages)|"
     r"microsoft\s+to\s*do(?:\s+(?:task|tasks|list|lists))?|ms\s+to\s*do(?:\s+(?:task|tasks|list|lists))?|"
     r"slack\s+(?:channel|message|messages))"
 )
 _APP_READ_DIRECT = re.compile(
     rf"^{_READ_VERB}\s+(?:me\s+)?(?:my\s+|the\s+)?(?:(?:last|latest|most recent)\s+)?"
-    rf"(?:(?:\d{{1,3}}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen)\s+)?{_APP}\b"
+    rf"(?:(?:\d{{1,3}}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen)\s+)?(?P<app>{_APP})\b"
 )
+
+
+def _direct_app_id(app):
+    # Fixed route identities for the closed external-read registry. User
+    # content cannot name arbitrary provider/operation or confer authority.
+    for prefix, app_id in (
+        ("github", "github"),
+        ("canvas", "canvas"),
+        ("google drive", "drive"),
+        ("drive ", "drive"),
+        ("google docs", "docs"),
+        ("google sheets", "sheets"),
+        ("google contact", "people"),
+        ("google tasks", "tasks"),
+        ("tasks from ", "tasks"),
+        ("notion", "notion"),
+        ("microsoft to", "microsoft"),
+        ("ms to", "microsoft"),
+        ("slack", "slack"),
+    ):
+        if app.startswith(prefix):
+            return app_id
+    return None
 
 
 def _normalize(text):
@@ -196,8 +220,11 @@ def classify_direct(text):
             return DirectIntent(CALENDAR_READ)
     if _matches(_CAL_CHANGE, value, reject_draft=True):
         return DirectIntent(CALENDAR_CHANGE)
-    if _matches(_APP_READ_DIRECT, value, reject_draft=True):
-        return DirectIntent(APP_READ)
+    match = _APP_READ_DIRECT.match(value)
+    if match is not None and not _DRAFT_TAIL.match(value[match.end() :]):
+        app_id = _direct_app_id(match["app"])
+        if app_id is not None:
+            return DirectIntent(APP_READ, app_id)
     return None
 
 

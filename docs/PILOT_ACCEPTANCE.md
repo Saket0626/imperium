@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+[Google Tasks](google-tasks-portable-read.md) now has actual authenticated
+Chromium exact-read, partial/date-only Activity, Company/offline isolation,
+revocation and peer-preservation fixture evidence. The separate owner-local
+setup supports explicit consent and reviewed metadata-only list admission;
+no live Tasks grant, real data, task import or write was tested.
+
 The [snooze contract](local-reminder-snooze.md) now has actual authenticated
 Chromium reviewed save, two distinct snoozes, separate rejoin, Company hide,
 same original due occurrence resurfacing and Mark read after correcting the

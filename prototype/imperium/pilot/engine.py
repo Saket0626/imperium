@@ -159,6 +159,9 @@ class Pilot:
         google_contacts_manager=None,
         google_contacts_connector=None,
         google_contacts_capabilities=None,
+        google_tasks_manager=None,
+        google_tasks_connector=None,
+        google_tasks_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -189,6 +192,8 @@ class Pilot:
             google_contacts_connector,
         )
         self.google_contacts_capabilities = dict(google_contacts_capabilities or {})
+        self.google_tasks_manager, self.google_tasks_connector = google_tasks_manager, google_tasks_connector
+        self.google_tasks_capabilities = dict(google_tasks_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -361,13 +366,18 @@ class Pilot:
             not self.owner_offline
             and account.get("sms_provider") != "local"
             and (self.capabilities or capabilities)
-            and not self.google_contacts_capabilities
         ):
-            from .google_contacts_plan import explicit_request
+            from .capability_truth import APP_READ, classify_direct
             from .integration_catalog import Selection
 
-            if explicit_request(text):
-                return Selection("unavailable", "contacts-not-configured", "people")
+            intent = classify_direct(text)
+            if intent is not None and intent.kind == APP_READ and intent.app_id is not None:
+                spec = next(
+                    (entry for entry in READ_PROVIDERS if intent.app_id in {app for app, _ in entry.apps}),
+                    None,
+                )
+                if spec is not None and not getattr(self, spec.runtime + "_capabilities"):
+                    return Selection("unavailable", "independent-read-not-configured", intent.app_id)
         if not capabilities or account.get("sms_provider") == "local":
             return None
         from .integration_catalog import AccountAccess, SelectionContext, default_catalog
@@ -412,6 +422,7 @@ class Pilot:
             slack_enabled=bool(self.slack_capabilities),
             sheets_enabled=bool(self.google_sheets_capabilities),
             contacts_enabled=bool(self.google_contacts_capabilities),
+            tasks_enabled=bool(self.google_tasks_capabilities),
         ).select(route_text, scope)
         apps = {app for spec in enabled for app, _ in spec.apps}
         labels = {label for spec in enabled for _, label in spec.apps}

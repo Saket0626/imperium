@@ -63,8 +63,9 @@ try {
     $vanceSlackConfigured = -not $Offline -and $vanceConfig['slack'] -is [Collections.IDictionary] -and $vanceConfig['slack']['enabled'] -eq $true
     $vanceSheetsConfigured = -not $Offline -and $vanceConfig['google_sheets'] -is [Collections.IDictionary] -and $vanceConfig['google_sheets']['enabled'] -eq $true
     $vanceContactsConfigured = -not $Offline -and $vanceConfig['google_contacts'] -is [Collections.IDictionary] -and $vanceConfig['google_contacts']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured) {
+    $vanceTasksConfigured = -not $Offline -and $vanceConfig['google_tasks'] -is [Collections.IDictionary] -and $vanceConfig['google_tasks']['enabled'] -eq $true
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -111,6 +112,13 @@ try {
         $vanceFailure = 'existing-protected-google-contacts-key-unavailable'
         $vanceProviderKeys[$vanceContactsEnv] = Get-VanceProviderSecret $vanceContactsEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceContactsEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Google Contacts key required' }
+    }
+    if ($vanceTasksConfigured) {
+        $vanceTasksEnv = $vanceConfig['google_tasks']['encryption_key_env']
+        if ($vanceTasksEnv -cnotmatch '^VANCE_GOOGLE_TASKS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Google Tasks key reference' }
+        $vanceFailure = 'existing-protected-google-tasks-key-unavailable'
+        $vanceProviderKeys[$vanceTasksEnv] = Get-VanceProviderSecret $vanceTasksEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceTasksEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Google Tasks key required' }
     }
     if ($vanceGitHubConfigured) {
         $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']

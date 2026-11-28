@@ -201,7 +201,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -367,6 +367,22 @@
       }
       if(list.children.length)section.append(list);else section.append(node('p','note','No supported contact fields were returned.'));
       section.append(node('p','note','Saved contact data is literal, may be stale, and does not verify who owns an address or phone number. No recipient was selected, authorized or imported.'));
+    }else if(result.provider==='google-tasks'&&['tasks.tasklist.get','tasks.tasks.list'].includes(operation)&&typeof d.list?.title?.text==='string'&&((operation==='tasks.tasklist.get'&&d.content_retrieved===false)||(operation==='tasks.tasks.list'&&d.content_retrieved===true&&Array.isArray(d.tasks)&&typeof d.complete==='boolean'&&d.coverage?.continuation_reported===!d.complete))){
+      section.append(node('p','eyebrow','GOOGLE TASKS · SAVED READ'),node('h3','',d.list.title.text||'(Untitled task list)'));
+      if(d.list.title.truncated===true)section.append(node('p','note','List title shortened to the read limit.'));
+      if(operation==='tasks.tasks.list'){
+        const list=node('ul','source-files');
+        for(const task of d.tasks.slice(0,20)){
+          if(!task||typeof task.title?.text!=='string'||!['needsAction','completed'].includes(task.status))continue;
+          const row=node('li');row.append(node('strong','',task.title.text||'(Untitled task)'),node('p','task-meta',`${task.status==='completed'?'Completed':'Needs action'}${typeof task.due_date==='string'?` · Due date ${task.due_date} (date only)`:''}`));
+          if(task.title.truncated===true)row.append(node('p','note','Title shortened to the read limit.'));
+          if(typeof task.notes?.text==='string'){const notes=node('div','source-body',task.notes.text);notes.tabIndex=0;row.append(notes);if(task.notes.truncated===true)row.append(node('p','note','Notes shortened to the read limit.'));}
+          list.append(row);
+        }
+        if(list.children.length)section.append(list);else section.append(node('p','note','No visible tasks were returned in this page.'));
+        section.append(node('p','note',`${d.task_count??'Unknown'} visible tasks · ${d.completed_count??'Unknown'} completed. ${d.complete===false?'Partial: the provider reported another page; it was not retrieved.':'Provider reported no additional page for this filtered read.'}`));
+        section.append(node('p','note','Only this selected list’s visible unassigned tasks; hidden, deleted and assigned tasks are excluded. Notes are literal text. Not an atomic snapshot, reminder or task modification.'));
+      }else section.append(node('p','note','Metadata only; task contents were not retrieved.'));
     }else if(result.provider==='google-workspace'&&operation==='docs.read'&&typeof d.body_text==='string'){
       section.append(node('p','eyebrow','GOOGLE DOCS · SAVED READ'),node('h3','',typeof d.title==='string'&&d.title?d.title:'Untitled document'));
       body('First-tab main-body text',{present:true,text:d.body_text,truncated:d.text_truncated});
@@ -730,6 +746,17 @@
       command:'.\\ops\\vance-google-contacts-setup.ps1 -Config <local-config> -Account <owner-id> -ExpectedEmail <google-email> -PickContact',
       note:'If you already know the exact resource/source IDs, replace -PickContact with -ContactBinding <resource=source-id>. A separate protected key is required. No contact is imported or recipient selected automatically. Read docs/google-contacts-setup-picker.md.',
     },
+    'google-tasks':{
+      title:'Connect Google Tasks',
+      intro:'Admit one or more exact task lists in private setup. Task contents stay outside the setup picker.',
+      steps:[
+        'Enable the Google Tasks API and register a distinct Desktop OAuth client. Keep client credentials outside Git and billing disabled.',
+        'Enable the separate google_tasks profile with its own protected key and intended Google email.',
+        'Close Studio. Use the reviewed private-terminal picker for at most 20 list metadata entries; choose exact IDs and review them again before saving. No task contents, modifications or local imports during setup.',
+      ],
+      command:'.\\ops\\vance-google-tasks-setup.ps1 -Config <local-config> -Account <owner-id> -ExpectedEmail <google-email> -PickTaskLists',
+      note:'For known exact IDs, replace -PickTaskLists with -TaskListId <list-id>. This is a separate read-only connection, not local reminders. Read docs/google-tasks-owner-setup.md.',
+    },
   };
   const directoryState=value=>Object.hasOwn(directoryStateLabels,value)?value:'unavailable';
   function legacyDirectory(studio){
@@ -748,6 +775,7 @@
     add('slack-read','work','Slack','Exact public channel reads - HTTPS setup host required','S',studio.slack,[['slack','Slack']]);
     add('google-sheets-read','work','Google Sheets','Exact spreadsheet metadata and entered-value range','GS',studio.google_sheets,[['sheets','Google Sheets']]);
     add('google-contacts-read','work','Google Contacts','Exact admitted contact record · no recipient binding','GC',studio.google_contacts,[['people','Google Contacts']]);
+    add('google-tasks-read','work','Google Tasks','Exact task list metadata and visible task page','GT',studio.google_tasks,[['tasks','Google Tasks']]);
     add('canvas','school','Canvas LMS','Courses and assignments','C',studio.canvas,[['canvas','Canvas']]);
     add('github-read','developer','GitHub','Repository, issue and pull request metadata','GH',studio.github,[['github','GitHub']]);
     return {visibility:'normal',entries,groups:defaultDirectoryGroups};
@@ -768,11 +796,14 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
     }
     return {visibility:'normal',entries,groups};
   }
+  // `tasks` is the closed Google Tasks operation/app prefix, but
+  // studio-tasks is already the independent Activity list DOM ID.
+  const connectionBadgeId=appId=>appId==='tasks'?'studio-google-tasks':'studio-'+appId;
   function renderDirectoryFallback(value){
     const fallback=$('studio-connection-fallback');
     fallback.replaceChildren(node('span','','Connections'));
@@ -830,7 +861,7 @@
         for(const app of entry.apps){
           const line=node('div','connection-app-status');
           if(entry.apps.length>1)line.append(node('span','connection-app-label',app.label));
-          const badge=node('span','connection-badge',directoryStateLabels[app.authorization]);badge.id='studio-'+app.id;badge.dataset.state=app.authorization;badge.dataset.good=String(app.authorization==='connected');line.append(badge);appStates.append(line);
+          const badge=node('span','connection-badge',directoryStateLabels[app.authorization]);badge.id=connectionBadgeId(app.id);badge.dataset.state=app.authorization;badge.dataset.good=String(app.authorization==='connected');line.append(badge);appStates.append(line);
         }
         copy.append(appStates);row.append(mark,copy);
         const actions=node('div','connection-directory-actions'),allow=connectionEntries.find(item=>item.namespace===entry.namespace);
@@ -884,7 +915,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }

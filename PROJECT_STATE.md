@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Google Tasks independent exact read and private setup
+
+- Tenth implemented connection family, not a tenth live account. Separately
+  protected exact-list grant; metadata-only three GETs or bounded page five
+  GETs with identity/list rechecks, date-only due and explicit partial
+  coverage. No continuation retained, no writes, imported tasks or model data.
+- Owner-local reviewed metadata picker or exact ID path, independent closed
+  desktop PKCE profile and DPAPI key. Separate provider access/consent needed.
+- Actual authenticated Chromium fixture completed all gates: nine synthetic
+  peer grants, zero preapproval GETs, exact five GETs, literal Activity, no
+  raw model/routine leakage, private/offline hide, revoke+erase and preserved
+  peers on rejoin. Strict owned closure 42→0, graceful without force.
+  Source/provider/setup/launcher/workflow and JS contract checks passed.
+  No live provider calls or spending. [Read contract](docs/google-tasks-portable-read.md)
+  · [Owner setup](docs/google-tasks-owner-setup.md).
+
 ## Respect explicit quiet and fence recognizable Company assurances
 
 - Natural explicit endings such as “I'd prefer not to talk any more” now
