@@ -1,5 +1,12 @@
 # Expanding the VANCE integration catalog
 
+The [curated MCP feasibility lab](curated-mcp-feasibility.md) now tests a
+strict stateless JSON MCP boundary on real disposable loopback HTTP. A fixed
+version, exact manifest, current-guard checks and structured result projection
+pass; drift, unsolicited tools, stateful/streaming replies and malformed
+results fail closed. No MCP account, production adapter or additional app
+is counted. Actual provider authorization and entitlement remain separate.
+
 The [Studio connection directory](studio-connection-directory.md) now groups
 and searches the fifteen implemented connection families, with honest
 saved/needs-setup/unavailable states, exact local removal and inert guided

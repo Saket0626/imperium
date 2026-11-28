@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Curated MCP read boundary feasibility (lab only)
+
+- Official 2025-11-25 lifecycle/transport/tools/authorization and GitHub
+  read-only configuration reviewed; read-only tool labels do not bind actual
+  credential scope. Independent operations-only loopback lab, four fixed
+  POSTs, exact manifest/version/capabilities and current guard before/after /
+  each response read, typed JSON-RPC ID, fixed result schema and canonical
+  mirror, no arbitrary path/credentials/commands/discovery, SSE/retry/redirect/
+  pagination. Eight actual synthetic HTTP test groups1.005s, all listeners
+  closed; Ruff/mypy pass. Zero live provider, model, consent, spend or new
+  catalog entry. [Evidence](docs/curated-mcp-feasibility.md).
+
 ## Exact local lead correction/removal
 
 - Normal authenticated Activity offers **Manage local lead** only for exact
