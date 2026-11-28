@@ -8,7 +8,7 @@ results fail closed. No MCP account, production adapter or additional app
 is counted. Actual provider authorization and entitlement remain separate.
 
 The [Studio connection directory](studio-connection-directory.md) now groups
-and searches the fifteen implemented connection families, with honest
+and searches the twenty-three implemented connection surfaces, with honest
 saved/needs-setup/unavailable states, exact local removal and inert guided
 setup. Actual desktop/mobile Chromium passed. A directory listing is not
 a live connection or a blanket operation grant; current scope controls
@@ -18,7 +18,7 @@ what appears and provider reachability is not automatically checked.
 
 Implemented families are not independent owner-connected accounts. Gmail and
 Calendar share one Google action family; Google Drive and Docs share the
-separate Workspace read family. The fourteen independent read families
+separate Workspace read family. The twenty-two independent read families
 have closed contracts, explicit review, provider-shaped loopback reads,
 local protected admission and scope/revocation evidence.
 
@@ -39,10 +39,21 @@ local protected admission and scope/revocation evidence.
 | Dropbox | Exact admitted item metadata or bounded direct-child folder page | Fixture; no file content/download, share or write |
 | Google Slides | Exact admitted presentation metadata or bounded direct shape text from one exact admitted slide page | Fixture; no deck-wide text, notes, images, tables or writes |
 | Outlook Calendar | Exact non-shared calendar metadata and one bounded first basic event page within explicit offset time window | Fixture; redacts sensitive subjects, no availability, body, attendees or writes |
+| Linear | Exact admitted project metadata and bounded ordinary nonarchived issue metadata | Fixture; no issue content, comments, assignees, links or writes |
+| Asana | Exact admitted project and bounded task metadata | Fixture; no descriptions, assignees, links, cursor or writes |
+| OneDrive | Exact admitted owned drive and file/folder metadata, bounded direct child metadata | Fixture; no shares, remote items, content, traversal, import or writes |
+| Google Classroom | Exact admitted active Student course and bounded published coursework metadata | Temporary fixture only; live managed access/app/consent gated, no grades, roster, submissions or body |
+| Microsoft OneNote | Exact owned unshared notebook, admitted section and bounded page-title metadata | Temporary fixture only; live app/consent/retention gated, no page content or writes |
+| Trello | Exact admitted non-enterprise board and normal board/card/list metadata | Temporary fixture only; separate live app/token endpoint/policy gated, no mirror/body/comments/links/writes |
+| GitLab | Exact admitted active human member project and bounded normal nonconfidential issue metadata | Temporary fixture only; live app/schema/consent/retention gated, no repository content/comments/links/mutations |
+| Google Forms | Exact admitted form title/document title and documented publication/acceptance flags | Temporary fixture only; current access not ownership; live app/consent/managed policy/retention gated, no questions, responses or shares |
 
-The fourteen read families require separately admitted configuration and
+The twenty-two read families require separately admitted configuration and
 actual owner access for live use; the same scoped operation review applies
-before any provider read. The expansion remains far from 100+ proven apps.
+before any provider read. Seven connection surfaces have explicit setup
+dependencies unavailable in the current owner environment; the other guides
+are not proof of actual consent, reachability or entitlement. The expansion
+remains far from 100+ proven apps and does not count these as connected accounts.
 Do not count catalog placeholders, provider logos, or OAuth guides as support.
 
 November 27 continuation: [Notion](notion-portable-read.md) and [Microsoft To Do](microsoft-todo-portable-read.md)
