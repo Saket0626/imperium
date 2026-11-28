@@ -81,7 +81,7 @@ function requestEndpoint(){
 }
 function cancelCapture(nextTurn=false){
   if(submittedRequest)send({type:'cancel-reply',request:submittedRequest.id,...(nextTurn===true?{next_turn:true}:{})});
-  if(wireCapture){node?.port.postMessage({type:'cancel',capture:wireCapture.id});send({type:'mic-cancel',capture:wireCapture.id});}
+  if(wireCapture){try{node?.port.postMessage({type:'cancel',capture:wireCapture.id});}catch{}send({type:'mic-cancel',capture:wireCapture.id});}
   wireCapture=null;submittedRequest=null;awaitingTranscript=null;finishing=false;transcribing=false;captureId=null;extraSilence=0;preroll=[];voicedMs=0;silenceMs=0;hadSpeech=false;el('finish').disabled=true;
 }
 function audioPacket(data){
@@ -736,26 +736,70 @@ async function shutdownMic(){
   // A completed capture can still be awaiting transcription/model acknowledgement.
   // Closing hardware after its flush must preserve that explicitly submitted turn.
   const saved=submittedRequest,waiting=awaitingTranscript;submittedRequest=null;cancelCapture();submittedRequest=saved;awaitingTranscript=waiting;
-  transcribing=false;node?.disconnect();node=null;stream?.getTracks().forEach(t=>t.stop());stream=null;
-  const old=audio;audio=null;if(old){try{await old.close();}catch{}}
+  transcribing=false;const oldNode=node;node=null;try{oldNode?.disconnect();}catch{}
+  const oldStream=stream;stream=null;oldStream?.getTracks().forEach(t=>{try{t.stop();}catch{}});
+  const old=audio;audio=null;
+  // Owned resources are detached now. Do not hold the retry control hostage
+  // to a browser/driver close promise that might settle after a new start.
   if(epoch===micEpoch){preroll=[];el('mic').textContent='Start microphone';el('finish').disabled=true;window.VanceStudio?.syncStarterAvailability?.();}
+  if(old){try{await old.close();}catch{}}
+}
+function microphoneAllowed(){return !closed&&crewContactCurrent()&&connected&&recognitionAvailable&&!companyMuted&&!browserMute&&priorityPending===null;}
+function micStartCurrent(epoch){return epoch===micEpoch&&microphoneAllowed();}
+function microphoneFailure(error){
+  if(error?.message==='mic-api-unavailable')return 'This browser cannot access a microphone here. Use text or open Studio in a local browser with microphone access.';
+  if(error?.message==='mic-audio-not-running')return 'The browser could not start microphone audio. Click Start microphone to try again, or use text.';
+  if(error?.message==='mic-track-unavailable'||['NotFoundError','DevicesNotFoundError'].includes(error?.name))return 'No microphone was found. Connect or select a microphone, then try again or use text.';
+  if(['NotAllowedError','PermissionDeniedError','SecurityError'].includes(error?.name))return 'Microphone access was denied or blocked. Allow it in your browser settings, then try again or use text.';
+  if(['NotReadableError','TrackStartError','AbortError'].includes(error?.name))return 'The microphone could not start. Check the device and whether another app is using it, then try again or use text.';
+  return 'Microphone unavailable. Check the device or browser permissions, then try again or use text.';
+}
+async function activateMicContext(context){
+  if(context.state==='running')return true;
+  if(context.state==='closed')return false;
+  let timer;
+  try{
+    const resumed=await Promise.race([
+      Promise.resolve(context.resume()).then(()=>true,()=>false),
+      new Promise(resolve=>{timer=setTimeout(()=>resolve(false),2500);})
+    ]);
+    return resumed&&context.state==='running';
+  }catch{return false;}
+  finally{if(timer!==undefined)clearTimeout(timer);}
+}
+function ownedMicLost(epoch,ownedStream,message){
+  if(epoch!==micEpoch||stream!==ownedStream)return;
+  // Only retire this capture/device. Never call stopSpeaking or cancel
+  // an already submitted turn/authorized external work.
+  const closing=shutdownMic();status(message);return closing;
 }
 async function microphone(){
-  if(!crewContactCurrent()||!connected||!recognitionAvailable||companyMuted)return;
+  if(!microphoneAllowed())return;
   stopStockPreview();
   prepareNeuralStream();
-  if(micStarting){await shutdownMic();return;}
-  if(stream){if(transcribing)releaseCapture(true);else if(!finishing)await shutdownMic();return;}
+  if(micStarting){const closing=shutdownMic();status('Microphone start cancelled. You can try again or use text.');await closing;return;}
+  if(stream){if(transcribing)releaseCapture(true);else if(!finishing){const closing=shutdownMic();status('Microphone is off. You can start it again or use text.');await closing;}return;}
   if(pending||replyIsPlaying()||speechSynthesis.speaking)stopSpeaking(true,false,{nextTurn:true});
   const epoch=++micEpoch;micStarting=true;window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.syncStarterAvailability?.();
+  el('mic').textContent='Cancel microphone start';status('Waiting for microphone access…');
   try{
+    if(!navigator.mediaDevices?.getUserMedia)throw new Error('mic-api-unavailable');
     const ownedStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:false},video:false});
-    if(epoch!==micEpoch||!connected||!crewContactCurrent()){ownedStream.getTracks().forEach(track=>track.stop());return;}
+    if(!micStartCurrent(epoch)){ownedStream.getTracks().forEach(track=>track.stop());if(epoch===micEpoch)await shutdownMic();return;}
     stream=ownedStream;
+    const tracks=ownedStream.getAudioTracks?.()??ownedStream.getTracks();
+    if(!tracks.length||tracks.some(track=>track.readyState==='ended'))throw new Error('mic-track-unavailable');
+    for(const track of tracks)track.addEventListener('ended',()=>ownedMicLost(epoch,ownedStream,
+      'Microphone disconnected or access was revoked. Start it again or use text.'),{once:true});
     // Once attached, shutdownMic owns both the stream and the context.
     const ownedAudio=new AudioContext();audio=ownedAudio;
+    status('Starting local microphone audio…');
+    const activated=await activateMicContext(ownedAudio);
+    if(!micStartCurrent(epoch)){if(epoch===micEpoch)await shutdownMic();return;}
+    if(!activated)throw new Error('mic-audio-not-running');
     await ownedAudio.audioWorklet.addModule('/capture.js');
-    if(epoch!==micEpoch||!connected||!crewContactCurrent())return;
+    if(!micStartCurrent(epoch)){if(epoch===micEpoch)await shutdownMic();return;}
+    if(ownedAudio.state!=='running')throw new Error('mic-audio-not-running');
     node=new AudioWorkletNode(ownedAudio,'vance-capture');const source=ownedAudio.createMediaStreamSource(ownedStream);source.connect(node);
     const mute=ownedAudio.createGain();mute.gain.value=0;node.connect(mute).connect(ownedAudio.destination);
     node.port.onmessage=({data})=>{
@@ -786,11 +830,15 @@ async function microphone(){
         if(wireCapture||finishing)audioPacket(data);else if(data.capture===null){preroll.push(data);if(preroll.length>3)preroll.shift();}
       }
     };
+    ownedAudio.addEventListener('statechange',()=>{
+      if(ownedAudio.state!=='running')ownedMicLost(epoch,ownedStream,
+        'Microphone audio stopped. Start it again or use text.');
+    });
     el('mic').textContent='Stop microphone';startCapture();
   }catch(error){
     if(epoch===micEpoch){
       const closing=shutdownMic();
-      status('Microphone unavailable. You can type below.');
+      status(microphoneFailure(error));
       await closing;
     }
   }
@@ -881,8 +929,8 @@ function recognitionState(value){
   if(!connected||ws.readyState!==WebSocket.OPEN)return;
   recognitionAvailable=value.state==='ready'&&value.capture_protocol==='vance-capture-v2';
   el('mic').disabled=!recognitionAvailable||companyMuted;
-  if(!recognitionAvailable&&stream)shutdownMic();
-  if(!pending&&!stream&&!transcribing&&!finishing)status(priorityPending!==null?'Muted for human communication. Saving the mute.':companyMuted?'Paused for human communication. Type Resume company to continue.':recognitionAvailable?'Ready. Microphone is off.':value.state==='preparing'?'Getting the microphone ready. You can type now.':'Microphone unavailable. You can type below.');
+  if(!recognitionAvailable&&(stream||micStarting))shutdownMic();
+  if(!pending&&!stream&&!micStarting&&!transcribing&&!finishing)status(priorityPending!==null?'Muted for human communication. Saving the mute.':companyMuted?'Paused for human communication. Type Resume company to continue.':recognitionAvailable?'Ready. Microphone is off.':value.state==='preparing'?'Getting the microphone ready. You can type now.':'Microphone unavailable. You can type below.');
 }
 function refreshCrewContact(){crewContact={monotonic:performance.now(),wall:Date.now()};}
 function crewContactRemaining(){

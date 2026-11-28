@@ -9,18 +9,18 @@ const dir=new URL('../prototype/imperium/pilot/voice_lab/',import.meta.url);
 const main=await readFile(new URL('voice.js',dir),'utf8'),worklet=await readFile(new URL('capture.js',dir),'utf8');
 export function harness(hooks={}){
   const els=new Map(),events=[],nodes=[],tracks=[],contexts=[],timers=[],scheduled=[],utterances=[],pageEvents={};let nonce=0,now=0,wallOffset=0,socket,Processor;
-  const element=id=>{if(!els.has(id))els.set(id,{value:'',checked:id==='speak',disabled:false,textContent:'',children:[],append(x){this.children.push(x);if(!this.value&&x.value)this.value=x.value;},replaceChildren(){this.children=[];this.value='';},scrollIntoView(){}});return els.get(id);};
+  const element=id=>{if(!els.has(id))els.set(id,{value:'',checked:id==='speak',disabled:false,textContent:'',children:[],append(x){this.children.push(x);if(!this.value&&x.value)this.value=x.value;},replaceChildren(){this.children=[];this.value='';},scrollIntoView(){},addEventListener(){},dispatchEvent(event){this['on'+event.type]?.(event);}});return els.get(id);};
   const localVoice={name:'Local',voiceURI:'local',lang:'en-US',localService:true};
   const wc={sampleRate:16000,AudioWorkletProcessor:class{constructor(){this.port={postMessage(value){this.deliver?.(value);}};}},registerProcessor(_name,p){Processor=p;}};
   vm.createContext(wc);vm.runInContext(worklet,wc);
-  let request=async()=>{const track={stops:0,stop(){this.stops++;}};tracks.push(track);return {getTracks:()=>[track]};};
+  let request=async()=>{const track={stops:0,readyState:'live',addEventListener(){},stop(){this.stops++;this.readyState='ended';}};tracks.push(track);return {getTracks:()=>[track]};};
   let moduleReady=async()=>{};
-  const ctx={document:{getElementById:element,createElement:()=>({scrollIntoView(){}})},location:{hash:'#fixture',pathname:'/',host:'127.0.0.1:8796'},history:{replaceState(){}},
+  const ctx={document:{getElementById:element,createElement:()=>({scrollIntoView(){}}),addEventListener(){}},location:{hash:'#fixture',pathname:'/',host:'127.0.0.1:8796'},history:{replaceState(){}},
     window:{addEventListener(name,fn){pageEvents[name]=fn;}},navigator:{mediaDevices:{getUserMedia:()=>request()}},performance:{now:()=>now},Date:class extends Date{static now(){return now+wallOffset;}},
-    crypto:{getRandomValues(bytes){bytes.fill(++nonce);return bytes;}},setTimeout(fn,delay){timers.push(fn);scheduled.push({at:now+delay,fn});},Blob,URL,Option:class{constructor(text,value){this.textContent=text;this.value=value;}},
+    crypto:{getRandomValues(bytes){bytes.fill(++nonce);return bytes;}},setTimeout(fn,delay){timers.push(fn);scheduled.push({at:now+delay,fn});},Blob,URL,Event:class{constructor(type){this.type=type;}},Option:class{constructor(text,value){this.textContent=text;this.value=value;}},
     SpeechSynthesisUtterance:class{constructor(text){this.text=text;}},speechSynthesis:{speaking:false,getVoices:()=>[localVoice],addEventListener(){},speak(v){utterances.push(v);},cancel(){events.push({type:'cancel-playback',at:now});}},
     WebSocket:class{static OPEN=1;constructor(){socket=this;this.readyState=1;this.bufferedAmount=0;}send(v){events.push(typeof v==='string'?{...JSON.parse(v),at:now}:{type:'binary',buffer:v,at:now});hooks.send?.(v);}close(){this.readyState=3;hooks.close?.();}},
-    AudioContext:class{constructor(){this.audioWorklet={addModule:()=>moduleReady()};this.destination={};this.closes=0;contexts.push(this);}createMediaStreamSource(){return {connect(){}};}createGain(){return {gain:{},connect(){}};}async close(){this.closes++;}},
+    AudioContext:class{constructor(){this.state='running';this.audioWorklet={addModule:()=>moduleReady()};this.destination={};this.closes=0;contexts.push(this);}createMediaStreamSource(){return {connect(){}};}createGain(){return {gain:{},connect(){}};}addEventListener(){}async resume(){this.state='running';}async close(){this.closes++;this.state='closed';}},
     AudioWorkletNode:class{constructor(){this.processor=new Processor();const self=this;this.port={postMessage(value){self.processor.port.onmessage({data:value});}};this.processor.port.deliver=value=>this.port.onmessage?.({data:value});nodes.push(this);}connect(){return this;}disconnect(){}},
   };
   vm.createContext(ctx);vm.runInContext(hooks.mainSource||main,ctx);

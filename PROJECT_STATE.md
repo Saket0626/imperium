@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Recoverable conversation microphone activation and device loss
+
+- Fixes actual capture lifecycle defects: no false Listening on suspended
+  AudioContext, bounded explicit activation, retry after permission/device
+  errors, owned track-ended/context interruption recovery and stale-event
+  fencing. Capture loss cannot cancel external or already submitted work.
+  15 new plus 19 existing deterministic V8 checks passed. Real muted Chrome
+  silent MediaStream/AudioWorklet/WS/recognition fixture passed nine stages in
+  4.79s, strict owned graceful closure 21→0 and decoder worker closed; no
+  user data, physical mic, model, task or provider calls. [Details](docs/studio-microphone-recovery.md).
+
 ## Grounded memory claims in private Company
 
 - Narrow deterministic defense against recognizable unsupported personal/shared
