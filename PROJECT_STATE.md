@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Clear, calm pending reply controls in the shared workspace
+
+- While waiting for the actual host reply, a compact static band below
+  chat shows exact waiting/accepted/host progress/status state, no fake
+  typing, countdown, assistant utterance, audio, tool or new authority.
+  Stop reply uses existing interruption/cancel path, not external action
+  cancellation; Correct message restores exact current typed text only into
+  empty composer, preserves drafts and focuses (no auto-send); scoped Escape
+  ignores IME/repeat. Request/scope/generation fences, RAM retired-request
+  ID prevents hidden/privacy delayed ACK rearm; fresh voice request allowed.
+- Actual authenticated Chrome first5.15s and final4.42s each five stages,
+  four deliberately held synthetic model replies, only current fourth
+  emerges, no cancelled response in chat/SQL, no pseudo message, zero
+  action/provider/spend. Desktop/390px mobile visually checked, controls
+  fit, strict final Chrome19→0. Source pending/Copy28/Repeat3/mic15 pass.
+  Copy static visibility assertion now examines bounded real hidden handler
+  instead of exact old closing brace. [Record](docs/studio-pending-reply.md),
+  `.vance/studio-pending-reply-browser-20261128-retired-fence/report.json`.
+  Improves usability during actual wait, not inference speed.
+
 ## Actual installed normal Studio Vulkan speech correction
 
 - Exact installed owner Start Menu normal recipe verified as Vulkan6/context4096,

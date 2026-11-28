@@ -32,6 +32,13 @@ answer/draft. Shift+Enter adds lines on desktop; Return adds lines on mobile
 and the Send button submits. Stop speaking stops local playback, not external
 work. The human-channel priority mute is separate.
 
+While a reply is pending, the small wait band by the composer shows the
+actual local request state. **Stop reply** stops the current response, not
+already queued or issuing external work. **Correct message** returns your
+current typed text to an empty composer (or preserves an unsent draft); it
+never sends the correction automatically. Escape in the composer works as
+the same pending-response stop.
+
 The normal pinned local Studio can now repair a narrow explicit single-subject
 correction in ordinary speech without changing your recorded transcript. An
 actual synthetic speech test corrected Italy to Spain, then handled an

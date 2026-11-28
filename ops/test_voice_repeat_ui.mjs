@@ -21,6 +21,7 @@ export function run(source){
     const send=value=>frames.push(value);
     const crewContactCurrent=()=>true,stopStockPreview=()=>{},studioMessage=()=>{},prepareNeuralStream=()=>{};
     const clearTranscriptReview=()=>{},clearWorkProgress=()=>{},shutdownMic=()=>{},replyIsPlaying=()=>false,retireReplyCopy=()=>{};
+    const clearPendingReply=()=>{},beginPendingReply=()=>{};
     const stopSpeaking=()=>{throw Error('unexpected speech stop')},requestPriorityMute=()=>{throw Error('unexpected mute')};
     let connected=true,browserMute=false,priorityPending=null,micStarting=false,pending=false;
     let localeSaved=null,localeFingerprint=null,stockPreview=null;

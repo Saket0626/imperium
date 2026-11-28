@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Pending Studio reply status is separate presentation, not a spoken or
+  durable message/receipt. Exact request/scope/generation gate, no simulated
+  progress or authority; Stop reply stops conversational reply, not external
+  work. Correct only restores exact typed text into an empty composer,
+  never sends. Clear raw transient text on retire; one RAM request ID
+  fences late acceptance after hidden/privacy transitions.
+
 - OneNote transient-only exact owned and unshared notebook metadata, exact
   separately admitted section pair, or bounded page-title metadata. Independent
   delegated `Notes.Read/User.Read`, exact principal/tenant and parent checks,

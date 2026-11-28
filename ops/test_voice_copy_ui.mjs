@@ -61,7 +61,12 @@ export async function run(source){
   for(const name of ['function submitText(','function cancelSpeechOutput(','function startCapture(','async function microphone(']){
     const index=source.indexOf(name);check(index>=0&&source.slice(index,index+550).includes('retireReplyCopy()'),'lifecycle fence '+name);
   }
-  check(source.includes("if(value.type==='interrupted'){retireReplyCopy()")&&source.includes("if(document.hidden){stopStockPreview();retireReplyCopy();}"),'wire/visibility lifecycle fence');
+  const visibilityStart=source.indexOf("document.addEventListener('visibilitychange',()=>{if(document.hidden)"),visibilityEnd=source.indexOf('});',visibilityStart);
+  check(visibilityStart>=0&&visibilityEnd>visibilityStart,'visibility handler missing');
+  const visibility=source.slice(visibilityStart,visibilityEnd);
+  check(source.includes("if(value.type==='interrupted'){retireReplyCopy()")&&visibility.includes('stopStockPreview()')&&visibility.includes('retireReplyCopy()'),'wire/visibility copy retirement fence');
+  if(source.includes('clearTransientRead?.()'))check(visibility.includes('clearTransientRead?.()'),'visibility transient retirement fence');
+  if(source.includes('function clearPendingReply()'))check(visibility.includes('clearPendingReply()'),'visibility pending reply retirement fence');
   return {cases,exact_source:true,actual_clipboard:false};
 }
 
