@@ -71,8 +71,9 @@ try {
     $vanceDiscordConfigured = -not $Offline -and $vanceConfig['discord'] -is [Collections.IDictionary] -and $vanceConfig['discord']['enabled'] -eq $true
     $vanceDropboxConfigured = -not $Offline -and $vanceConfig['dropbox'] -is [Collections.IDictionary] -and $vanceConfig['dropbox']['enabled'] -eq $true
     $vanceSlidesConfigured = -not $Offline -and $vanceConfig['google_slides'] -is [Collections.IDictionary] -and $vanceConfig['google_slides']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured) {
+    $vanceOutlookCalendarConfigured = -not $Offline -and $vanceConfig['outlook_calendar'] -is [Collections.IDictionary] -and $vanceConfig['outlook_calendar']['enabled'] -eq $true
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -154,6 +155,13 @@ try {
         $vanceFailure = 'existing-protected-slides-key-unavailable'
         $vanceProviderKeys[$vanceSlidesEnv] = Get-VanceProviderSecret $vanceSlidesEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceSlidesEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Slides read key required' }
+    }
+    if ($vanceOutlookCalendarConfigured) {
+        $vanceCalendarEnv = $vanceConfig['outlook_calendar']['encryption_key_env']
+        if ($vanceCalendarEnv -cnotmatch '^VANCE_OUTLOOK_CALENDAR_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Outlook Calendar key reference' }
+        $vanceFailure = 'existing-protected-outlook-calendar-key-unavailable'
+        $vanceProviderKeys[$vanceCalendarEnv] = Get-VanceProviderSecret $vanceCalendarEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceCalendarEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Outlook Calendar read key required' }
     }
     if ($vanceGitHubConfigured) {
         $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']

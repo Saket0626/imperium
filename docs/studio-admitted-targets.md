@@ -238,3 +238,13 @@ composer, and explicit Send reached separate review in 510.171 ms with zero
 reasoner calls. Five synthetic GETs after approval, direct shape text partial
 receipt and literal Activity, Company/offline/revoke with Dropbox preserved.
 See [Google Slides evidence](google-slides-portable-read.md).
+
+## Outlook Calendar extension
+
+Eighth chooser family: exact non-shared saved calendar ID, masked as usual,
+metadata-only prepared command. Event windows cannot be inferred from the
+chooser; the owner supplies explicit offset start/end and reviewed limit.
+The actual browser fixture edited the copied metadata request to an exact
+window, no model call and 507.616 ms to independent review, then seven
+synthetic work-tenant GETs with sensitive title redaction and partial/no
+availability claims. [Evidence](outlook-calendar-portable-read.md).

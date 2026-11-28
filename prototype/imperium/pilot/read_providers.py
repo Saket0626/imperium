@@ -297,6 +297,26 @@ SLIDES = ReadProvider(
     ("slides:%", "google-slides:%", "google-slides-read:%"),
     "google_slides_plan",
 )
+OUTLOOK_CALENDAR = ReadProvider(
+    "outlook-calendar-read",
+    "outlook-calendar",
+    "outlook_calendar",
+    "outlook_calendar",
+    "outlook_calendar_provider",
+    "OutlookCalendarConnector",
+    "outlook_calendar_connection",
+    "OutlookCalendarConnectionStore",
+    frozenset({"outlook-calendar.calendar.get", "outlook-calendar.events.list"}),
+    (("outlook-calendar", "Outlook Calendar"),),
+    "Connected Outlook Calendar account",
+    ("outlook calendar account",),
+    "outlook-calendar",
+    "microsoft_subject",
+    ("outlook-calendar", "outlook-calendar-read"),
+    ("outlook-calendar:%", "outlook-calendar-read:%"),
+    "outlook_calendar_plan",
+    ("subject", "tenant_id"),
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -311,6 +331,7 @@ READ_PROVIDERS = (
     DISCORD,
     DROPBOX,
     SLIDES,
+    OUTLOOK_CALENDAR,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

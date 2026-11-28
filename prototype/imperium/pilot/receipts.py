@@ -714,6 +714,10 @@ def render_receipt(
         from .google_slides_provider import render_slides_receipt
 
         return render_slides_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability in {"outlook-calendar.calendar.get", "outlook-calendar.events.list"}:
+        from .outlook_calendar_provider import render_outlook_calendar_receipt
+
+        return render_outlook_calendar_receipt(capability, args, evidence, profile=profile) or fallback
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)

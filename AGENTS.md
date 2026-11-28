@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Outlook Calendar separate delegated `User.Read` + `Calendars.ReadBasic`
+  identity/tenant and exact non-shared calendar grant; bounded one explicit
+  offset window ≤31 elapsed days, 3/5 personal or 5/7 work GETs; UTC preserved
+  to 100ns, non-normal subjects redacted, no availability, body/attendees/
+  join/local recurrence/inferred all-day date/continuation or writes. Separate
+  Microsoft public Desktop setup/key; metadata-only saved chooser. Exact app
+  binding only after closed full-literal parse to disambiguate Google Calendar,
+  never for compound requests or authority bypass.
+
 - For every closed read-provider admission, run
   `ops/test_read_provider_registry_contract.py` via unittest: adapter operations,
   exact catalog/schema/scope, runtime slots, directory/UI labels, separate
@@ -34,7 +43,7 @@
   missing. No fake setup command. Separate DPAPI key; setup token never passed
   to Studio. Saved target chooser supports exact granted Discord channel.
 
-- Thirteen exact owner-literal Tasks/Contacts/Sheets/Outlook/Discord/Dropbox/Slides read operations
+- Fifteen exact owner-literal Tasks/Contacts/Sheets/Outlook/Discord/Dropbox/Slides/Outlook Calendar read operations
   compile directly only after selected current authenticated owner input,
   exact closed arguments/schema/scope/admission and normal checker. Do not
   infer from model/memory/source or broaden to new ops. Preserve standing SMS

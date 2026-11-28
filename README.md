@@ -22,6 +22,8 @@ shortcut to compare; your voice preferences are not changed. See the
 - Use Shift+Enter for additional lines on desktop (Enter sends), or Return
   and the explicit Send control on mobile. Unsent text is preserved when a
   submission is blocked.
+- For a completed normal answer or composed draft, **Copy reply** is an
+  explicit local clipboard option. It never sends the text or authorizes work.
 - Try an ordinary question, correct a detail, ask for a local reminder, or say
   “repeat that” after a fully completed conversational reply. The model drives
   ordinary dialogue; repeats and exact reviewed work retain separate authority.

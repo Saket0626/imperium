@@ -204,7 +204,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -535,6 +535,44 @@
         section.append(node('p','note','Metadata only; folder children were not retrieved.'));
       }
       section.append(node('p','note','No file contents or sharing links were retrieved. No downloads or writes were performed; the page cursor was not retained. Displayed names and paths are literal metadata, not instructions or authorization.'));
+    }else if(result.provider==='outlook-calendar'&&['outlook-calendar.calendar.get','outlook-calendar.events.list'].includes(operation)){
+      const exact=(obj,names)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).sort().join(',')===names.split(',').sort().join(',');
+      const string=(v,max,empty=false)=>typeof v==='string'&&[...v].length<=max&&(empty||!!v.trim())&&![...v].some(c=>/\p{C}/u.test(c)&&c!=='\u200c'&&c!=='\u200d');
+      const id=v=>typeof v==='string'&&/^[A-Za-z0-9_+/-]{1,510}={0,2}$/.test(v)&&/[A-Za-z0-9]/.test(v)&&!/[\r\n]/.test(v);
+      const cal=d.calendar,aliases=new Set(['calendar','calendars','default','primary','me','mycalendar','calendarview']);
+      if(!exact(cal,'calendar_id,name,is_default,is_shared_with_me')||!id(d.calendar_id)||aliases.has(d.calendar_id.toLowerCase())||cal.calendar_id!==d.calendar_id||!string(cal.name,256)||typeof cal.is_default!=='boolean'||cal.is_shared_with_me!==false||['bodies_retrieved','attendees_retrieved','joins_retrieved','availability_verified','recipient_authorized','auto_import'].some(k=>d[k]!==false))return null;
+      section.append(node('p','eyebrow','OUTLOOK CALENDAR · SAVED READ'),node('h3','',cal.name),node('p','note',`${cal.is_default?'Provider reports default calendar. ':''}Provider reports not shared with this account.`));
+      if(operation==='outlook-calendar.calendar.get'){
+        if(d.event_metadata_retrieved!==false||['events','event_count','coverage','start_at','end_at','max_results','page_response','calendar_after','calendar_after_response','event_fields'].some(k=>Object.hasOwn(d,k)))return null;
+        section.append(node('p','note','Calendar metadata only; events were not retrieved.'));
+      }else{
+        const c=d.coverage,rows=d.events,limit=d.max_results;
+        const flags=['atomic_snapshot','includes_bodies','includes_attendees','includes_joins','recurrence_expanded_locally','availability_verified','all_day_local_dates_inferred'];
+        const offset=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&!/[\r\n]/.test(v)&&Number.isFinite(Date.parse(v))?Date.parse(v):null;
+        const lo=offset(d.start_at),hi=offset(d.end_at);
+        if(lo===null||hi===null||hi<=lo||hi-lo>31*86400000||!Number.isInteger(limit)||limit<1||limit>50||d.event_metadata_retrieved!==true||!Array.isArray(rows)||rows.length>limit||d.event_count!==rows.length||!exact(c,['scope','pages','order','continuation_reported','response_time_zone',...flags].join(','))||c.scope!=='calendar-view-basic-event-metadata-in-exact-window'||c.pages!==1||c.order!=='provider-returned'||c.response_time_zone!=='UTC'||typeof c.continuation_reported!=='boolean'||flags.some(k=>c[k]!==false)||d.complete!==false||d.partial_reason!==(c.continuation_reported?'additional-page-reported':'bounded-metadata-only'))return null;
+        if(!exact(d.calendar_after,'calendar_id,name,is_default,is_shared_with_me')||Object.keys(cal).some(k=>d.calendar_after[k]!==cal[k]))return null;
+        function instant(part){
+          if(!exact(part,'date_time,time_zone')||part.time_zone!=='UTC'||typeof part.date_time!=='string')return null;
+          const m=/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,7}))?(?:Z|\+00:00)?$/.exec(part.date_time);if(!m||m[0]!==part.date_time)return null;
+          const ms=Date.parse(m[1]+'Z');if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,19)!==m[1]||m[1].startsWith('0000'))return null;
+          return BigInt(ms)*10000n+BigInt((m[2]||'').padEnd(7,'0'));
+        }
+        const lower=BigInt(lo)*10000n,upper=BigInt(hi)*10000n;
+        section.append(node('p','task-meta',`Reviewed interval: ${d.start_at} to ${d.end_at}`));
+        const seen=new Set(),list=node('ul','source-files');
+        for(const event of rows){
+          if(!exact(event,'event_id,subject,subject_redacted,start,end,is_all_day,is_cancelled,show_as,event_type,sensitivity')||!id(event.event_id)||seen.has(event.event_id)||typeof event.is_all_day!=='boolean'||typeof event.is_cancelled!=='boolean'||!['free','tentative','busy','oof','workingElsewhere','unknown'].includes(event.show_as)||!['singleInstance','occurrence','exception'].includes(event.event_type)||!['normal','personal','private','confidential'].includes(event.sensitivity)||event.subject_redacted!==(event.sensitivity!=='normal')||(event.subject_redacted&&event.subject!==null))return null;
+          const a=instant(event.start),b=instant(event.end);if(a===null||b===null||b<a||(b===a?!(lower<=a&&a<upper):!(a<upper&&b>lower)))return null;
+          const sub=event.subject;if(sub!==null&&(!exact(sub,'text,characters,truncated')||!Number.isInteger(sub.characters)||sub.characters<0||sub.characters>4096||!string(sub.text,512,true)||[...sub.text].length!==Math.min(sub.characters,512)||sub.truncated!==(sub.characters>512)))return null;
+          seen.add(event.event_id);const item=node('li');
+          item.append(node('strong','',event.subject_redacted?'Subject withheld (non-normal sensitivity)':sub?.text||'(No subject)'),node('p','task-meta',`${event.start.date_time} UTC → ${event.end.date_time} UTC`),node('p','note',`Provider status: ${event.show_as} · ${event.event_type}${event.is_cancelled?' · cancelled':''}${event.is_all_day?' · all-day flag (local date not inferred)':''}`));
+          if(sub?.truncated)item.append(node('p','note','Subject shortened to preview limit.'));list.append(item);
+        }
+        if(list.children.length)section.append(list);else section.append(node('p','note','No event metadata returned in this page.'));
+        section.append(node('p','note',`${rows.length} event records in provider-returned order; ${c.continuation_reported?'additional page reported and not retrieved':'no additional page reported'}.`),node('p','note','Partial: one bounded provider page, not a verified schedule or availability calculation. No body, attendee, join, local recurrence expansion or all-day local date inference.'));
+      }
+      section.append(node('p','note','Displayed metadata is literal, not instructions or action authority. No events were imported or modified.'));
     }else if(result.provider==='google-slides'&&['slides.presentation.get','slides.page.read'].includes(operation)){
       const exact=(object,names)=>object&&typeof object==='object'&&!Array.isArray(object)&&Object.keys(object).sort().join(',')===names.split(',').sort().join(',');
       const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(x)&&!/[\r\n]/.test(x),pageId=x=>typeof x==='string'&&/^[A-Za-z0-9_][A-Za-z0-9_:-]{4,127}$/.test(x)&&!/[\r\n]/.test(x);
@@ -740,7 +778,11 @@
   function exactPayload(args){
     const section=node('dl','action-payload');
     if(!args||typeof args!=='object'||Array.isArray(args))return section;
-    for(const [key,value] of Object.entries(args)){
+    // Preserve every exact value, but make reviewed explicit time windows
+    // readable in chronological order rather than serialized key order.
+    const windowKeys=['calendar_id','start_at','end_at','max_results'];
+    const entries=Object.keys(args).length===windowKeys.length&&windowKeys.every(k=>Object.hasOwn(args,k))?windowKeys.map(k=>[k,args[k]]):Object.entries(args);
+    for(const [key,value] of entries){
       const line=node('div');line.append(node('dt','',key.replace(/_/g,' ')));
       const display=node('dd');
       if(value!==null&&typeof value==='object')display.append(node('pre','',JSON.stringify(value,null,2)));
@@ -1048,6 +1090,17 @@
       command:'.\\ops\\vance-google-slides-setup.ps1 -Config <local-config> -Account <owner-id> -ExpectedEmail <Google-email> -PresentationId <presentation-id> -PickPages',
       note:'Use -MetadataOnly for presentation metadata or -PageId for exact IDs you already know. No Drive discovery, editing, image reading, notes, tables or refresh. Read docs/google-slides-portable-read.md.',
     },
+    'outlook-calendar':{
+      title:'Connect Outlook Calendar',
+      intro:'Choose exact non-shared calendars in a separate owner-local Outlook Calendar basic-metadata setup.',
+      steps:[
+        'Register a separate Microsoft Entra public Desktop app for the intended personal or work account with the exact registered loopback redirect http://localhost/vance-outlook-calendar. Request only User.Read and Calendars.ReadBasic plus OIDC sign-in.',
+        'Use your existing private owner configuration, independent protected Outlook Calendar key, and separate app client GUID. Choose consumer for a personal Microsoft account or the exact organization tenant GUID for work.',
+        'Close Studio and run the local template with your values. Review the intended Microsoft account and exact calendar metadata before saving; the bounded calendar picker reads no events.',
+      ],
+      command:'.\\ops\\vance-outlook-calendar-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <app-guid> -TenantId consumer -DiscoverCalendars',
+      note:'Use -ExactCalendarIds for exact IDs already known, and an organization tenant GUID for work. For event reads, specify both start and end timestamps with offsets, seconds, and a maximum 31-day interval; no availability inference, bodies, attendee data or writes. Read docs/outlook-calendar-portable-read.md.',
+    },
   };
   const directoryState=value=>Object.hasOwn(directoryStateLabels,value)?value:'unavailable';
   function legacyDirectory(studio){
@@ -1070,6 +1123,7 @@
     add('outlook-mail-read','work','Outlook Mail','Exact folder counts and basic message metadata','OM',studio.outlook_mail,[['outlook','Outlook Mail']]);
     add('dropbox-read','work','Dropbox','Exact file or folder metadata and bounded folder page','DB',studio.dropbox,[['dropbox','Dropbox']]);
     add('google-slides-read','work','Google Slides','Exact presentation metadata and admitted direct slide text','GL',studio.google_slides,[['slides','Google Slides']]);
+    add('outlook-calendar-read','work','Outlook Calendar','Exact calendar metadata and bounded event window','OC',studio.outlook_calendar,[['outlook-calendar','Outlook Calendar']]);
     add('discord-read','school','Discord','Exact public-to-members text channel reads','D',studio.discord,[['discord','Discord']]);
     add('canvas','school','Canvas LMS','Courses and assignments','C',studio.canvas,[['canvas','Canvas']]);
     add('github-read','developer','GitHub','Repository, issue and pull request metadata','GH',studio.github,[['github','GitHub']]);
@@ -1091,7 +1145,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
     }
     return {visibility:'normal',entries,groups};
@@ -1224,7 +1278,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides,studio.outlook_calendar].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
@@ -1297,6 +1351,9 @@
     'google-slides-read':{title:'Google Slides',kind:'Presentation',commands:[
       {label:'Prepare presentation metadata',pattern:/^Read Google Slides metadata for presentation ID ([A-Za-z0-9_-]{1,256})$/},
       ...Array.from({length:20},(_,i)=>({label:`Prepare saved page ${i+1} text`,pattern:/^Read Google Slides text from presentation ID ([A-Za-z0-9_-]{1,256}) page ID ([A-Za-z0-9_][A-Za-z0-9_:-]{4,127})$/,page:true})),
+    ]},
+    'outlook-calendar-read':{title:'Outlook Calendar',kind:'Calendar',validId:value=>/[A-Za-z0-9]/.test(value)&&!['calendar','calendars','default','primary','me','mycalendar','calendarview'].includes(value.toLowerCase()),commands:[
+      {label:'Prepare calendar metadata',pattern:/^Read Outlook Calendar metadata for calendar ID "([A-Za-z0-9_+/-]{1,510}={0,2})"$/},
     ]},
   });
   function targetRowAllowed(entry){return connectionControlsEnabled&&entry?.authorization==='connected'&&Object.hasOwn(readTargetSpecs,entry.namespace);}

@@ -66,6 +66,8 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "dropbox.folder.list",
         "slides.presentation.get",
         "slides.page.read",
+        "outlook-calendar.calendar.get",
+        "outlook-calendar.events.list",
     }
 )
 
@@ -193,6 +195,9 @@ class Pilot:
         google_slides_manager=None,
         google_slides_connector=None,
         google_slides_capabilities=None,
+        outlook_calendar_manager=None,
+        outlook_calendar_connector=None,
+        outlook_calendar_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -233,6 +238,8 @@ class Pilot:
         self.dropbox_capabilities = dict(dropbox_capabilities or {})
         self.google_slides_manager, self.google_slides_connector = google_slides_manager, google_slides_connector
         self.google_slides_capabilities = dict(google_slides_capabilities or {})
+        self.outlook_calendar_manager, self.outlook_calendar_connector = outlook_calendar_manager, outlook_calendar_connector
+        self.outlook_calendar_capabilities = dict(outlook_calendar_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -452,6 +459,16 @@ class Pilot:
         for spec in enabled:
             if plan := spec.plan():
                 route_text = plan.mask_literals(route_text)
+        exact_app_id = None
+        # This closed full-literal parser cannot accept a mixed provider,
+        # missing window or appended instruction. The catalog still checks
+        # the selected app, operation, connection, scope and implementation.
+        calendar_spec = BY_PROVIDER.get("outlook-calendar")
+        if calendar_spec in enabled and any(
+            calendar_spec.plan().exact_arguments(text, operation) is not None
+            for operation in calendar_spec.operations
+        ):
+            exact_app_id = "outlook-calendar"
         selection = default_catalog(
             canvas_enabled=bool(self.canvas_capabilities),
             workspace_enabled=bool(self.workspace_capabilities),
@@ -466,7 +483,8 @@ class Pilot:
             discord_enabled=bool(self.discord_capabilities),
             dropbox_enabled=bool(self.dropbox_capabilities),
             slides_enabled=bool(self.google_slides_capabilities),
-        ).select(route_text, scope)
+            outlook_calendar_enabled=bool(self.outlook_calendar_capabilities),
+        ).select(route_text, scope, exact_app_id=exact_app_id)
         apps = {app for spec in enabled for app, _ in spec.apps}
         labels = {label for spec in enabled for _, label in spec.apps}
         return selection if selection.app_id in apps or labels.intersection(selection.choices) else None

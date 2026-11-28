@@ -39,6 +39,7 @@ CATALOG_FLAGS = {
     "discord-read": "discord",
     "dropbox-read": "dropbox",
     "google-slides-read": "slides",
+    "outlook-calendar-read": "outlook_calendar",
 }
 
 

@@ -97,7 +97,13 @@ class ExactOwnerReadsTests(unittest.TestCase):
 
     def test_all_eleven_signed_exact_reads_no_model_or_reserve(self):
         self.assertEqual(
-            {operation for _, operation, _ in CASES} | {"slides.presentation.get", "slides.page.read"},
+            {operation for _, operation, _ in CASES}
+            | {
+                "slides.presentation.get",
+                "slides.page.read",
+                "outlook-calendar.calendar.get",
+                "outlook-calendar.events.list",
+            },
             EXACT_OWNER_READ_OPERATIONS,
         )
         self.assertEqual(self.f.ingest(CASES[0][0], signed=False), "refused")

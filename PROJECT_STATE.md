@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Independent Outlook Calendar basic metadata and exact offset window
+
+- Fifteenth implemented family, separate `User.Read` + `Calendars.ReadBasic`
+  protected exact calendar/tenant grant, metadata and one first bounded event
+  page ≤31 elapsed days; no bodies, attendees, joins, local recurrence expansion,
+  all-day inference, continuation, availability or writes. Sensitive subjects
+  redacted; UTC 100ns precision retained. Separate public Desktop PKCE/OIDC,
+  exact calendar metadata picker and protected DPAPI; 20 new setup/wrapper
+  and 42 related peer/provider regression tests pass. First integrated test
+  exposed generic Google Calendar alias collision; full-literal exact app
+  binding fixes it without accepting compounds. Final 76 combined source
+  tests in55.109s, 10 production V8 suites pass and registry audit covers all
+  14 independent providers. Two actual Chrome runs pass all seven stages;
+  final chronological exact review in507.616ms model0/GET0, 7 synthetic work
+  tenant GETs after approval, partial UTC/redacted inert Activity, Company/
+  offline and revoke preserving Slides. Strict graceful closure20→0, no
+  live account/consent, availability or carrier. [Evidence](docs/outlook-calendar-portable-read.md). $0.
+
 ## Honest private Company direct-work boundary
 
 - Specific native failure replay: two models invented Jordan Lee/Jordan Shah

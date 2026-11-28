@@ -20,6 +20,7 @@ from .microsoft_todo_setup import (
     _digest,
     _existing_owner,
     _fault,
+    _independent_setup_config,
     _serialized,
 )
 from .outlook_mail_connection import OutlookMailConnectionStore
@@ -34,18 +35,7 @@ def _identity_fields(folder):
 
 
 def _client_config(config, client):
-    own, peer = config.get("outlook_mail", {}), config.get("microsoft_todo", {})
-    if (
-        type(client) is not PublicClient
-        or client.profile != "outlook-mail"
-        or own.get("client_id") is None
-        or outlook.principal_id(own["client_id"]) != client.client_id
-        or peer.get("enabled")
-        and peer.get("client_id") is None
-        or peer.get("client_id") is not None
-        and outlook.principal_id(peer["client_id"]) == client.client_id
-    ):
-        raise _fault("client-configuration", "outlook-mail")
+    _independent_setup_config(config, client, "outlook-mail")
 
 
 class OutlookMailSetup(_MicrosoftReadSetup):

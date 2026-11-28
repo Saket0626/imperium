@@ -21,6 +21,12 @@ the exact chosen page reached review in 510.171 ms with zero model calls and
 no GET until separate approval. The five synthetic reads bracketed identity
 and current presentation membership.
 
+The two independent Outlook Calendar exact operations bring the total to 15.
+The exact app is bound only after the full literal parse to distinguish it
+from the generic Google Calendar alias; compound requests still clarify.
+Actual final browser exact offset-window review reached 507.616 ms with zero
+model calls and seven work-tenant fixture GETs *after* separate approval.
+
 ## Local evidence
 
 ```powershell

@@ -1,7 +1,7 @@
 # Expanding the VANCE integration catalog
 
 The [Studio connection directory](studio-connection-directory.md) now groups
-and searches the fourteen implemented connection families, with honest
+and searches the fifteen implemented connection families, with honest
 saved/needs-setup/unavailable states, exact local removal and inert guided
 setup. Actual desktop/mobile Chromium passed. A directory listing is not
 a live connection or a blanket operation grant; current scope controls
@@ -11,7 +11,7 @@ what appears and provider reachability is not automatically checked.
 
 Implemented families are not independent owner-connected accounts. Gmail and
 Calendar share one Google action family; Google Drive and Docs share the
-separate Workspace read family. The thirteen independent read families
+separate Workspace read family. The fourteen independent read families
 have closed contracts, explicit review, provider-shaped loopback reads,
 local protected admission and scope/revocation evidence.
 
@@ -31,8 +31,9 @@ local protected admission and scope/revocation evidence.
 | Discord | Exact admitted public-to-guild-members text channel / bounded explicitly entitled page | Fixture; signed trusted live relay and admin bot setup missing, no sends |
 | Dropbox | Exact admitted item metadata or bounded direct-child folder page | Fixture; no file content/download, share or write |
 | Google Slides | Exact admitted presentation metadata or bounded direct shape text from one exact admitted slide page | Fixture; no deck-wide text, notes, images, tables or writes |
+| Outlook Calendar | Exact non-shared calendar metadata and one bounded first basic event page within explicit offset time window | Fixture; redacts sensitive subjects, no availability, body, attendees or writes |
 
-The thirteen read families require separately admitted configuration and
+The fourteen read families require separately admitted configuration and
 actual owner access for live use; the same scoped operation review applies
 before any provider read. The expansion remains far from 100+ proven apps.
 Do not count catalog placeholders, provider logos, or OAuth guides as support.

@@ -8,7 +8,7 @@ ordinary typed literal request and independent action review remain mandatory.
 import sqlite3
 
 from .contracts import ProviderError
-from .read_providers import CONTACTS, SHEETS, TASKS, OUTLOOK_MAIL, DISCORD, DROPBOX, SLIDES
+from .read_providers import CONTACTS, SHEETS, TASKS, OUTLOOK_MAIL, DISCORD, DROPBOX, SLIDES, OUTLOOK_CALENDAR
 from .studio_connections import _current
 
 
@@ -21,6 +21,7 @@ SUPPORTED = frozenset(
         DISCORD.namespace,
         DROPBOX.namespace,
         SLIDES.namespace,
+        OUTLOOK_CALENDAR.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -199,6 +200,26 @@ def _choices(namespace, grant):
                     ),
                 )
                 for binding in grant.presentations
+            ),
+        )
+    if namespace == OUTLOOK_CALENDAR.namespace:
+        from .outlook_calendar_provider import CALENDAR_GET
+
+        return (
+            OUTLOOK_CALENDAR,
+            "Calendar",
+            tuple(
+                (
+                    value,
+                    (
+                        (
+                            CALENDAR_GET,
+                            "Prepare calendar metadata",
+                            f'Read Outlook Calendar metadata for calendar ID "{value}"',
+                        ),
+                    ),
+                )
+                for value in grant.calendar_ids
             ),
         )
     raise ValueError("unsupported-local-targets")

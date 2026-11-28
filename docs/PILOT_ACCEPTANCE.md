@@ -2,6 +2,19 @@
 
 ## Active acceptance gates
 
+[Outlook Calendar](outlook-calendar-portable-read.md) has an independent
+`Calendars.ReadBasic` grant, exact non-shared calendar metadata and a bounded
+explicit offset window. Separate owner-local Microsoft public-client setup,
+no model inference for its exact requests, actual Chromium compound refusal,
+review and seven synthetic GETs, UTC precision, sensitive subject redaction,
+partial/no availability disclosure, private/offline/revocation and peer
+preservation. No live Calendar account or provider data.
+
+The [explicit Copy reply](studio-copy-reply.md) and [Company work boundary](company-direct-work-boundary.md)
+have verified local fixture evidence for current fully presented ordinary
+reply text and honest no-contact-work capability disclosure, respectively.
+Physical clipboard and subjective empathy remain separate gates.
+
 [Google Slides](google-slides-portable-read.md) has an independent exact
 presentation/page read grant, separate Desktop PKCE owner setup with a bounded
 metadata-only page picker, and actual authenticated browser fixture. Exact
@@ -21,7 +34,7 @@ The matched [Company reflection experiment](company-reflection-research.md)
 failed specific reflective conversation quality and was not promoted; this
 remains a real product quality gap, not a passed companionship gate.
 
-The [exact owner-literal read lane](exact-owner-read-planning.md) covers thirteen
+The [exact owner-literal read lane](exact-owner-read-planning.md) covers fifteen
 explicit connected read operations without model inference, including actual
 local browser Discord and Dropbox reviews at ~0.52s each before approval.
 

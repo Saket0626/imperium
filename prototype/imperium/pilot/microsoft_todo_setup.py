@@ -14,10 +14,12 @@ import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import math
+import os
 import re
 import secrets
 import threading
 import time
+from types import MappingProxyType
 from urllib.parse import parse_qs, urlencode, urlsplit
 import webbrowser
 
@@ -29,6 +31,7 @@ from .contracts import ProviderError
 from .external_read_connection import ExternalReadGrantStore
 from . import microsoft_todo_provider as todo
 from . import outlook_mail_provider as outlook
+from . import outlook_calendar_provider as calendar
 from .microsoft_todo_connection import MicrosoftTodoConnectionStore
 
 LOGIN = "https://login.microsoftonline.com"
@@ -49,11 +52,30 @@ _MAX_ACCESS_SECONDS = 48 * 3600
 _OPAQUE = re.compile(r"[\x21-\x7e]{1,8192}\Z")
 _KID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 
+# Closed profiles only. Keep the existing To Do constants/default and Mail
+# semantics; never accept custom OAuth scopes, callback route or authority.
+_PROFILES = MappingProxyType(
+    {
+        "todo": ("microsoft-todo", "microsoft_todo", CALLBACK_PATH, READ_SCOPES),
+        "outlook-mail": (
+            "outlook-mail",
+            "outlook_mail",
+            "/vance-outlook-mail",
+            tuple(sorted(outlook.SCOPES)),
+        ),
+        "outlook-calendar": (
+            "outlook-calendar",
+            "outlook_calendar",
+            "/vance-outlook-calendar",
+            tuple(sorted(calendar.SCOPES)),
+        ),
+    }
+)
+
 
 def _fault(code, profile="todo"):
-    return ProviderError(
-        ("outlook-mail" if profile == "outlook-mail" else "microsoft-todo") + "-setup-" + code
-    )
+    prefix = _PROFILES[profile][0] if type(profile) is str and profile in _PROFILES else "microsoft-todo"
+    return ProviderError(prefix + "-setup-" + code)
 
 
 def _b64(value):
@@ -81,11 +103,11 @@ class PublicClient:
 
     @property
     def callback_path(self):
-        return "/vance-outlook-mail" if self.profile == "outlook-mail" else CALLBACK_PATH
+        return _PROFILES[self.profile][2]
 
     @property
     def read_scopes(self):
-        return tuple(sorted(outlook.SCOPES)) if self.profile == "outlook-mail" else READ_SCOPES
+        return _PROFILES[self.profile][3]
 
     @property
     def scope_text(self):
@@ -94,13 +116,13 @@ class PublicClient:
         )
 
     def __post_init__(self):
-        if self.profile not in ("todo", "outlook-mail"):
+        if type(self.profile) is not str or self.profile not in _PROFILES:
             raise _fault("client-configuration")
         try:
             object.__setattr__(self, "client_id", todo.principal_id(self.client_id))
             object.__setattr__(self, "tenant_id", todo.principal_id(self.tenant_id))
         except ProviderError:
-            raise _fault("client-configuration") from None
+            raise _fault("client-configuration", self.profile) from None
 
     @property
     def authority(self):
@@ -109,6 +131,56 @@ class PublicClient:
     @property
     def issuer(self):
         return LOGIN + "/" + self.tenant_id + "/v2.0"
+
+
+def _independent_setup_config(config, client, profile, *, require_own=True):
+    """Verify configured client identities and key references without opening peer grants.
+
+    To Do's legacy own-client omission remains supported; all enabled Microsoft
+    peer profiles must now name a distinct registered application. A peer key
+    is not loaded or fetched: only collision with the same process key is refused.
+    """
+    try:
+        if type(config) is not dict or type(client) is not PublicClient or client.profile != profile:
+            raise ValueError()
+        own_name = _PROFILES[profile][1]
+        own = config.get(own_name, {})
+        if type(own) is not dict:
+            raise ValueError()
+        own_id = own.get("client_id")
+        if (require_own and own_id is None) or (
+            own_id is not None and todo.principal_id(own_id) != client.client_id
+        ):
+            raise ValueError()
+        for _, peer_name, _, _ in _PROFILES.values():
+            if peer_name == own_name:
+                continue
+            peer = config.get(peer_name, {})
+            if type(peer) is not dict:
+                raise ValueError()
+            peer_id = peer.get("client_id")
+            if (peer.get("enabled") and peer_id is None) or (
+                peer_id is not None and todo.principal_id(peer_id) == client.client_id
+            ):
+                raise ValueError()
+    except (ProviderError, ValueError, TypeError, KeyError, AttributeError):
+        raise _fault("client-configuration", profile) from None
+    own_ref = own.get("encryption_key_env")
+    if own_ref is None:
+        return
+    if type(own_ref) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", own_ref):
+        raise _fault("key-configuration", profile)
+    own_value = os.environ.get(own_ref)
+    for name, other in config.items():
+        if name == own_name or type(other) is not dict:
+            continue
+        ref = other.get("encryption_key_env")
+        if (
+            type(ref) is str
+            and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", ref)
+            and (ref.casefold() == own_ref.casefold() or (own_value and os.environ.get(ref) == own_value))
+        ):
+            raise _fault("key-configuration", profile)
 
 
 @dataclass(frozen=True, repr=False)
@@ -856,16 +928,7 @@ def interactive_setup(
         state = Path(config["state_directory"]).resolve()
     except (OSError, ValueError, KeyError, TypeError):
         raise _fault("configuration-unavailable") from None
-    own = config.get("microsoft_todo", {})
-    peer = config.get("outlook_mail", {})
-    if (
-        client.profile != "todo"
-        or own.get("client_id") is not None
-        and str(own["client_id"]).lower() != client.client_id
-        or peer.get("client_id") is not None
-        and str(peer["client_id"]).lower() == client.client_id
-    ):
-        raise _fault("client-configuration")
+    _independent_setup_config(config, client, "todo", require_own=False)
     database = state / "pilot.sqlite3"
     _existing_owner(database, account)
     guard = RuntimeLock(state / "runtime/worker.lock")

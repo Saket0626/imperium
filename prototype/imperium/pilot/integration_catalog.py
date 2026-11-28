@@ -288,7 +288,7 @@ class IntegrationCatalog:
             operation_name, operation.implementation, "available" if refs else "unavailable", refs
         )
 
-    def select(self, owner_text, context):
+    def select(self, owner_text, context, *, exact_app_id=None):
         if type(owner_text) is not str or len(owner_text) > _MAX_QUERY:
             return Selection("no-match", "unrecognized-request")
         # Literal message/subject/title data is not a request to open another
@@ -299,6 +299,15 @@ class IntegrationCatalog:
         explicit = [
             app for app in self.apps if any(_contains(words, alias) for alias in (*app.aliases, app.label))
         ]
+        # The host may supply an app only after its closed full-literal plan
+        # parser has succeeded. An exact Outlook Calendar request contains the
+        # generic word "calendar", but is not a request for Google Calendar.
+        # This does not infer a provider from model text or resolve compounds.
+        if exact_app_id is not None:
+            bound = [app for app in explicit if app.app_id == exact_app_id]
+            if len(bound) != 1:
+                return Selection("no-match", "exact-app-not-recognized")
+            explicit = bound
         if len(explicit) > 1:
             return Selection(
                 "clarify", "multiple-apps", choices=tuple(app.label for app in explicit[:_MAX_CHOICES])
@@ -515,6 +524,8 @@ def default_catalog(
     include_dropbox=False,
     slides_enabled=False,
     include_slides=False,
+    outlook_calendar_enabled=False,
+    include_outlook_calendar=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1213,6 +1224,81 @@ def default_catalog(
                     ),
                     aliases,
                     implementation="pilot" if slides_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
+            ),
+        )
+    if outlook_calendar_enabled is True or include_outlook_calendar is True:
+        from .outlook_calendar_provider import (
+            CAPABILITIES as CALENDAR_CAPABILITIES,
+            CALENDAR_GET,
+            EVENTS_LIST,
+        )
+
+        app = AppContract("outlook-calendar", "outlook-calendar", "Outlook Calendar", ("outlook calendar",))
+        apps = (*apps, app)
+        common = (
+            "calendar_id",
+            "account_id",
+            "microsoft_subject",
+            "microsoft_tenant_id",
+            "tenant_verification",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "source",
+            "untrusted_content",
+            "identity_before",
+            "identity_after",
+            "calendar",
+            "calendar_before_response",
+            "calendar_fields",
+            "event_metadata_retrieved",
+            "bodies_retrieved",
+            "attendees_retrieved",
+            "joins_retrieved",
+            "availability_verified",
+            "recipient_authorized",
+            "auto_import",
+        )
+        contracts = (
+            (CALENDAR_GET, ("metadata for calendar", "calendar details", "calendar metadata"), common),
+            (
+                EVENTS_LIST,
+                ("events from", "event metadata", "events", "from calendar id"),
+                (
+                    *common,
+                    "events",
+                    "event_count",
+                    "coverage",
+                    "complete",
+                    "partial_reason",
+                    "start_at",
+                    "end_at",
+                    "max_results",
+                    "page_response",
+                    "calendar_after",
+                    "calendar_after_response",
+                    "event_fields",
+                ),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    app,
+                    CALENDAR_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify identity, exact non-shared calendar and bounded first event metadata page in the reviewed offset window, explicit partial coverage without availability claim; no body, attendees, joins or writes.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if outlook_calendar_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),
