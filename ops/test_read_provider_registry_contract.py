@@ -40,6 +40,7 @@ CATALOG_FLAGS = {
     "dropbox-read": "dropbox",
     "google-slides-read": "slides",
     "outlook-calendar-read": "outlook_calendar",
+    "linear-read": "linear",
 }
 
 

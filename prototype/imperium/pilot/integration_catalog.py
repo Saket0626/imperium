@@ -297,7 +297,12 @@ class IntegrationCatalog:
         if not words:
             return Selection("no-match", "unrecognized-request")
         explicit = [
-            app for app in self.apps if any(_contains(words, alias) for alias in (*app.aliases, app.label))
+            app
+            for app in self.apps
+            if any(
+                _contains(words, alias)
+                for alias in (app.aliases if app.app_id == "linear" else (*app.aliases, app.label))
+            )
         ]
         # The host may supply an app only after its closed full-literal plan
         # parser has succeeded. An exact Outlook Calendar request contains the
@@ -526,6 +531,8 @@ def default_catalog(
     include_slides=False,
     outlook_calendar_enabled=False,
     include_outlook_calendar=False,
+    linear_enabled=False,
+    include_linear=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1299,6 +1306,79 @@ def default_catalog(
                     ),
                     aliases,
                     implementation="pilot" if outlook_calendar_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
+            ),
+        )
+    if linear_enabled is True or include_linear is True:
+        from .linear_provider import CAPABILITIES as LINEAR_CAPABILITIES, PROJECT_GET, ISSUES_LIST
+
+        app = AppContract(
+            "linear",
+            "linear",
+            "Linear",
+            ("linear project", "linear issues", "linear metadata", "linear issue"),
+        )
+        apps = (*apps, app)
+        common = (
+            "project_id",
+            "account_id",
+            "linear_subject",
+            "linear_organization_id",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "source",
+            "untrusted_content",
+            "actor",
+            "identity_before",
+            "identity_after",
+            "project",
+            "project_before_response",
+            "issue_metadata_retrieved",
+            "descriptions_retrieved",
+            "comments_retrieved",
+            "assignees_retrieved",
+            "links_retrieved",
+            "recipient_authorized",
+            "auto_import",
+        )
+        contracts = (
+            (PROJECT_GET, ("metadata for project", "project metadata"), common),
+            (
+                ISSUES_LIST,
+                ("issues from project", "issue metadata", "issues from"),
+                (
+                    *common,
+                    "issues",
+                    "issue_count",
+                    "coverage",
+                    "complete",
+                    "partial_reason",
+                    "max_results",
+                    "project_in_page",
+                    "project_after",
+                    "page_response",
+                    "project_after_response",
+                ),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    app,
+                    LINEAR_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact admitted project UUID and active user/workspace identity; bounded first issue metadata page, explicit partial coverage. No descriptions, comments, assignees, links or writes.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if linear_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),

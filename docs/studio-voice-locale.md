@@ -40,8 +40,9 @@ external credentials, or spend occurred. The model's reply language and
 voice quality remain separate acceptance gates.
 
 Sixty related Python tests passed in 23.137 seconds. Whole-source V8
-verified 19 capture and 36 voice-lab checks using the existing test scripts
+verified 19 capture and 37 voice-lab checks using the existing test scripts
 and platform shims (Node was unavailable); eight locale selector groups and
 three Repeat UI checks passed. The whole-lab fixture now models DOM events,
 AudioContext running/resume/state changes and track readiness without
 weakening its assertions. An additional 14 Python locale/Repeat tests passed.
+The 28 Copy and 15 microphone recovery V8 checks passed as well.

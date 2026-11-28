@@ -103,6 +103,8 @@ class ExactOwnerReadsTests(unittest.TestCase):
                 "slides.page.read",
                 "outlook-calendar.calendar.get",
                 "outlook-calendar.events.list",
+                "linear.project.get",
+                "linear.issues.list",
             },
             EXACT_OWNER_READ_OPERATIONS,
         )

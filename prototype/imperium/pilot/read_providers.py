@@ -317,6 +317,26 @@ OUTLOOK_CALENDAR = ReadProvider(
     "outlook_calendar_plan",
     ("subject", "tenant_id"),
 )
+LINEAR = ReadProvider(
+    "linear-read",
+    "linear",
+    "linear",
+    "linear",
+    "linear_provider",
+    "LinearReadConnector",
+    "linear_connection",
+    "LinearConnectionStore",
+    frozenset({"linear.project.get", "linear.issues.list"}),
+    (("linear", "Linear"),),
+    "Connected Linear account",
+    ("linear account",),
+    "linear",
+    "linear_subject",
+    ("linear", "linear-read"),
+    ("linear:%", "linear-read:%"),
+    "linear_plan",
+    ("subject", "organization_id"),
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -332,6 +352,7 @@ READ_PROVIDERS = (
     DROPBOX,
     SLIDES,
     OUTLOOK_CALENDAR,
+    LINEAR,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

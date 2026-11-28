@@ -27,6 +27,9 @@ shortcut to compare; your voice preferences are not changed. See the
 - Use Shift+Enter for additional lines on desktop (Enter sends), or Return
   and the explicit Send control on mobile. Unsent text is preserved when a
   submission is blocked.
+- Use the persistent Chat, Connections, Activity, Voice and Privacy rail to
+  jump to existing workspace controls, including on a narrow phone display.
+  [Navigation details](docs/studio-workspace-navigation.md).
 - For a completed normal answer or composed draft, **Copy reply** is an
   explicit local clipboard option. It never sends the text or authorizes work.
 - Try an ordinary question, correct a detail, ask for a local reminder, or say

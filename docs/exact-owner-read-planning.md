@@ -27,6 +27,12 @@ from the generic Google Calendar alias; compound requests still clarify.
 Actual final browser exact offset-window review reached 507.616 ms with zero
 model calls and seven work-tenant fixture GETs *after* separate approval.
 
+Two exact independent Linear project/issue metadata operations bring the total
+to 17. Actual authenticated Chromium Send → exact review 610.045 ms, model
+0/query POST 0 before approval, with five fixed synthetic query POSTs after
+approval. Plain questions about linear mathematics remain ordinary dialogue.
+See [Linear](linear-portable-read.md).
+
 ## Local evidence
 
 ```powershell

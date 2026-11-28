@@ -1,5 +1,17 @@
 # VANCE working agreement
 
+- Linear is a separately admitted user-actor OAuth `read` grant with exact
+  active human viewer, organization UUID and reviewed project UUIDs, no
+  refresh. Only fixed GraphQL query POSTs (3/5), no arbitrary queries or
+  mutations; one nonarchived issue metadata page ≤25, never descriptions,
+  comments, assignees or links. Exact local PKCE fixed registered loopback
+  setup, metadata-only project picker and protected CAS. Do not treat
+  ordinary linear mathematics as a provider request.
+- Studio workspace jump rail is presentation-only and uses existing visible
+  panels. Private/offline Connections lands on the generic account heading;
+  mute/end cannot reveal stale content. Preserve the verified sticky desktop
+  chat/review and mobile return to actual conversation controls.
+
 - Playback locale is an independent explicit owner setting, not the browser
   dropdown's locale metadata. Only exact installed local voices can satisfy
   requested language/region, no remote or wrong-region fallback. English-only
@@ -50,7 +62,7 @@
   missing. No fake setup command. Separate DPAPI key; setup token never passed
   to Studio. Saved target chooser supports exact granted Discord channel.
 
-- Fifteen exact owner-literal Tasks/Contacts/Sheets/Outlook/Discord/Dropbox/Slides/Outlook Calendar read operations
+- Seventeen exact owner-literal Tasks/Contacts/Sheets/Outlook/Discord/Dropbox/Slides/Outlook Calendar/Linear read operations
   compile directly only after selected current authenticated owner input,
   exact closed arguments/schema/scope/admission and normal checker. Do not
   infer from model/memory/source or broaden to new ops. Preserve standing SMS

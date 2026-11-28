@@ -524,3 +524,38 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
   .starter-card small { font-size: 10px; line-height: 1.15; }
   .conversation-foot { padding-block: 12px; }
 }
+
+
+/* A compact workspace jump rail stays over the settings column, preserving
+   the existing document scroll and tall-desktop sticky conversation. */
+.workspace-jump-rail {
+  position:sticky; top:8px; z-index:12; display:grid;
+  grid-template-columns:minmax(0,1.9fr) minmax(290px,.95fr);
+  gap:clamp(20px,3vw,42px); margin:-8px 0 14px;
+  pointer-events:none;
+}
+.workspace-jump-nav {
+  grid-column:2; display:flex; flex-wrap:wrap; align-items:stretch; gap:2px;
+  padding:4px; background:#f7f6f2; border:1px solid var(--line);
+  border-radius:5px; box-shadow:0 3px 12px #29241a0d; pointer-events:auto;
+}
+.workspace-jump-button {
+  flex:1 1 auto; min-width:44px; min-height:44px; padding:0 8px;
+  border:0; border-radius:3px; background:transparent; color:#625c51;
+  font-size:12px; font-weight:500; white-space:nowrap;
+}
+.workspace-jump-button:not(:disabled):hover { background:#eae6de; color:var(--ink); }
+.workspace-jump-button:active:not(:disabled) { background:#dfd9cd; color:var(--ink); }
+.workspace-jump-button:focus-visible { outline:2px solid #b84014; outline-offset:-2px; }
+.workspace-jump-focus:focus-visible { outline:2px solid #b84014; outline-offset:4px; }
+@media(max-width:1020px) {
+  .workspace-jump-rail { grid-template-columns:minmax(0,1fr) minmax(255px,.62fr); gap:18px; }
+  .workspace-jump-button { padding-inline:6px; font-size:11.5px; }
+}
+@media(max-width:790px) {
+  .workspace-jump-rail { grid-template-columns:minmax(0,1fr); top:0; margin:0 0 13px; gap:0; }
+  .workspace-jump-nav { grid-column:1; }
+}
+@media(max-width:365px) {
+  .workspace-jump-button { padding-inline:4px; font-size:11px; }
+}

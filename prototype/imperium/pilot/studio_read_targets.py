@@ -8,7 +8,17 @@ ordinary typed literal request and independent action review remain mandatory.
 import sqlite3
 
 from .contracts import ProviderError
-from .read_providers import CONTACTS, SHEETS, TASKS, OUTLOOK_MAIL, DISCORD, DROPBOX, SLIDES, OUTLOOK_CALENDAR
+from .read_providers import (
+    CONTACTS,
+    SHEETS,
+    TASKS,
+    OUTLOOK_MAIL,
+    DISCORD,
+    DROPBOX,
+    SLIDES,
+    OUTLOOK_CALENDAR,
+    LINEAR,
+)
 from .studio_connections import _current
 
 
@@ -22,6 +32,7 @@ SUPPORTED = frozenset(
         DROPBOX.namespace,
         SLIDES.namespace,
         OUTLOOK_CALENDAR.namespace,
+        LINEAR.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -220,6 +231,31 @@ def _choices(namespace, grant):
                     ),
                 )
                 for value in grant.calendar_ids
+            ),
+        )
+    if namespace == LINEAR.namespace:
+        from .linear_provider import PROJECT_GET, ISSUES_LIST
+
+        return (
+            LINEAR,
+            "Project",
+            tuple(
+                (
+                    value,
+                    (
+                        (
+                            PROJECT_GET,
+                            "Prepare project metadata",
+                            f"Read Linear metadata for project ID {value}",
+                        ),
+                        (
+                            ISSUES_LIST,
+                            "Prepare issue metadata",
+                            f"Read Linear issues from project ID {value} limit 10",
+                        ),
+                    ),
+                )
+                for value in grant.project_ids
             ),
         )
     raise ValueError("unsupported-local-targets")

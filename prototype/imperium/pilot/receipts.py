@@ -718,6 +718,10 @@ def render_receipt(
         from .outlook_calendar_provider import render_outlook_calendar_receipt
 
         return render_outlook_calendar_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability in {"linear.project.get", "linear.issues.list"}:
+        from .linear_provider import render_linear_receipt
+
+        return render_linear_receipt(capability, args, evidence, profile=profile) or fallback
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)

@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Integrated independent Linear and workspace navigation
+
+- Sixteenth implemented family, separate Linear user actor `read`, exact
+  viewer/organization/project UUIDs and fixed GraphQL query POSTs 3/5.
+  One nonarchived issue metadata page ≤25, no descriptions/comments/assignees/
+  links/mutations/cursor/project total. Private registered loopback PKCE,
+  metadata-only picker, protected CAS, finite token no refresh; 30 isolated
+  provider/setup/DPAPI tests and four integrated workflow tests pass; 14
+  normal launcher tests. Exact owner-literal compile now 17 operations. Final
+  actual Chromium seven stages, Send→review 610.045ms model0/POST0, five
+  synthetic fixed read POSTs after approval; literal inert Activity, partial
+  counts, private/offline/revoke preserving Outlook Calendar, strict11→0.
+  [Evidence](docs/linear-portable-read.md); no real consent/spend. Todoist
+  scoped identity exposure gate [recorded](docs/todoist-identity-gate.md),
+  not an admitted integration.
+  Combined 81 source tests passed in68.736s; Ruff and mypy for four new
+  provider source modules passed.
+- Workspace persistent Chat/Connections/Activity/Voice/Privacy jump rail
+  desktop and mobile, existing visible panels and focus only, no work or
+  data authority. Actual pointer/Enter retry passed desktop1440×1100 and
+  mobile390×844; mobile Voice→Chat returns from2936→254px, desktop chat/Stop/
+  priority remain visible, private/offline fallback, mute/end fences. Prior
+  accepted actual Activity receipt layout passed unchanged and ten V8 DOM/
+  wire suites passed. [Evidence](docs/studio-workspace-navigation.md).
+
 ## Independent voice playback language and region
 
 - Exact local renderer selection, separate persisted wording/stock/system

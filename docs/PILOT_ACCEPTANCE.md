@@ -2,6 +2,15 @@
 
 ## Active acceptance gates
 
+[Linear](linear-portable-read.md) is an independent exact user-actor read
+adapter and private OAuth setup, tested through signed fixtures and actual
+authenticated Chromium. Exact project/first issue metadata page review needs
+no model; five fixed GraphQL query POSTs occur only after separate approval.
+Owner-local separate registered app and consent remain unverified.
+[Workspace navigation](studio-workspace-navigation.md) now passes actual
+desktop/mobile pointer and keyboard checks with private/offline/mute/end
+boundaries and the prior Activity terminal receipt layout intact.
+
 [Voice locale preferences](studio-voice-locale.md) are independently persisted
 and tested with actual authenticated Chromium and synthetic local installed
 speech API descriptors. A regional preference never silently uses a different
@@ -41,7 +50,7 @@ The matched [Company reflection experiment](company-reflection-research.md)
 failed specific reflective conversation quality and was not promoted; this
 remains a real product quality gap, not a passed companionship gate.
 
-The [exact owner-literal read lane](exact-owner-read-planning.md) covers fifteen
+The [exact owner-literal read lane](exact-owner-read-planning.md) covers seventeen
 explicit connected read operations without model inference, including actual
 local browser Discord and Dropbox reviews at ~0.52s each before approval.
 

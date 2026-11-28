@@ -68,6 +68,8 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "slides.page.read",
         "outlook-calendar.calendar.get",
         "outlook-calendar.events.list",
+        "linear.project.get",
+        "linear.issues.list",
     }
 )
 
@@ -198,6 +200,9 @@ class Pilot:
         outlook_calendar_manager=None,
         outlook_calendar_connector=None,
         outlook_calendar_capabilities=None,
+        linear_manager=None,
+        linear_connector=None,
+        linear_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -236,10 +241,18 @@ class Pilot:
         self.discord_capabilities = dict(discord_capabilities or {})
         self.dropbox_manager, self.dropbox_connector = dropbox_manager, dropbox_connector
         self.dropbox_capabilities = dict(dropbox_capabilities or {})
-        self.google_slides_manager, self.google_slides_connector = google_slides_manager, google_slides_connector
+        self.google_slides_manager, self.google_slides_connector = (
+            google_slides_manager,
+            google_slides_connector,
+        )
         self.google_slides_capabilities = dict(google_slides_capabilities or {})
-        self.outlook_calendar_manager, self.outlook_calendar_connector = outlook_calendar_manager, outlook_calendar_connector
+        self.outlook_calendar_manager, self.outlook_calendar_connector = (
+            outlook_calendar_manager,
+            outlook_calendar_connector,
+        )
         self.outlook_calendar_capabilities = dict(outlook_calendar_capabilities or {})
+        self.linear_manager, self.linear_connector = linear_manager, linear_connector
+        self.linear_capabilities = dict(linear_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -484,6 +497,7 @@ class Pilot:
             dropbox_enabled=bool(self.dropbox_capabilities),
             slides_enabled=bool(self.google_slides_capabilities),
             outlook_calendar_enabled=bool(self.outlook_calendar_capabilities),
+            linear_enabled=bool(self.linear_capabilities),
         ).select(route_text, scope, exact_app_id=exact_app_id)
         apps = {app for spec in enabled for app, _ in spec.apps}
         labels = {label for spec in enabled for _, label in spec.apps}
@@ -633,11 +647,17 @@ class Pilot:
         The two authenticated channel callers supply the actual current turn.
         """
         operation = selection.operation
-        if selection.status != "selected" or operation is None or operation.name not in EXACT_OWNER_READ_OPERATIONS:
+        if (
+            selection.status != "selected"
+            or operation is None
+            or operation.name not in EXACT_OWNER_READ_OPERATIONS
+        ):
             return None
         spec = BY_PROVIDER.get(operation.provider)
-        if spec is None or operation.name not in spec.operations or not selection.matches_operation(
-            operation.name, account_id, selection.connection_revision
+        if (
+            spec is None
+            or operation.name not in spec.operations
+            or not selection.matches_operation(operation.name, account_id, selection.connection_revision)
         ):
             raise ProviderError("external-read-proposal-unverified")
         plan = spec.plan()
@@ -689,7 +709,9 @@ class Pilot:
                 and grant.namespace == namespace
                 and grant.revision == selection.connection_revision
                 and operation.scopes <= grant.scopes
-                and self.store.read_connection_current(namespace, account_id, grant.revision, grant.account_epoch)
+                and self.store.read_connection_current(
+                    namespace, account_id, grant.revision, grant.account_epoch
+                )
             )
         except (ProviderError, AttributeError, ValueError, TypeError, OSError):
             return False
@@ -1494,7 +1516,9 @@ class Pilot:
 
         def binding_current():
             if exact is not None:
-                return self.exact_owner_read_source_current(account_id, task["args"].get("event_id"), text) and self.exact_owner_read_binding_current(selection, account_id)
+                return self.exact_owner_read_source_current(
+                    account_id, task["args"].get("event_id"), text
+                ) and self.exact_owner_read_binding_current(selection, account_id)
             return self.external_binding_current(account_id, operation, selection.connection_revision)
 
         if exact is not None:

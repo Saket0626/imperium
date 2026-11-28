@@ -36,8 +36,19 @@ _CARDS = {
     "outlook-mail-read": ("work", "Outlook Mail", "Exact folder counts and basic message metadata", "OM"),
     "discord-read": ("school", "Discord", "Exact public-to-members text channel reads", "D"),
     "dropbox-read": ("work", "Dropbox", "Exact file or folder metadata and bounded folder page", "DB"),
-    "google-slides-read": ("work", "Google Slides", "Exact presentation metadata and admitted direct slide text", "GL"),
-    "outlook-calendar-read": ("work", "Outlook Calendar", "Exact calendar metadata and bounded event window", "OC"),
+    "google-slides-read": (
+        "work",
+        "Google Slides",
+        "Exact presentation metadata and admitted direct slide text",
+        "GL",
+    ),
+    "outlook-calendar-read": (
+        "work",
+        "Outlook Calendar",
+        "Exact calendar metadata and bounded event window",
+        "OC",
+    ),
+    "linear-read": ("work", "Linear", "Exact project and bounded issue metadata", "L"),
 }
 _SETUP_GUIDES = {
     "notion-read": "notion",
@@ -50,6 +61,7 @@ _SETUP_GUIDES = {
     "dropbox-read": "dropbox",
     "google-slides-read": "google-slides",
     "outlook-calendar-read": "outlook-calendar",
+    "linear-read": "linear",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 

@@ -24,6 +24,7 @@ from .read_providers import (
     DROPBOX,
     SLIDES,
     OUTLOOK_CALENDAR,
+    LINEAR,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -374,6 +375,10 @@ def configured_outlook_calendar_capabilities(config):
     return configured_read_capabilities(config, OUTLOOK_CALENDAR)
 
 
+def configured_linear_capabilities(config):
+    return configured_read_capabilities(config, LINEAR)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -456,6 +461,7 @@ def build_outlook_mail_services(config, store):
 def build_discord_services(config, store):
     return build_read_services(config, store, DISCORD)
 
+
 def build_dropbox_services(config, store):
     return build_read_services(config, store, DROPBOX)
 
@@ -467,6 +473,9 @@ def build_slides_services(config, store):
 def build_outlook_calendar_services(config, store):
     return build_read_services(config, store, OUTLOOK_CALENDAR)
 
+
+def build_linear_services(config, store):
+    return build_read_services(config, store, LINEAR)
 
 
 def build(config, *, with_reasoning=True, rbm_role=None):
