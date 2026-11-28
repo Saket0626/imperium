@@ -2,6 +2,11 @@
 
 ## Active acceptance gates
 
+Exact committed runtime `6fe984c`: archive-built wheel matched all309
+runtime paths and passed87 targeted archived fixture tests, exact wheel
+import. This extends the preceding integrated package/voice evidence; it
+does not rerun unchanged provider/inference suites.
+
 [Exact owner-local reminder form](local-reminder-entry.md) adds real
 provider-free productivity with DST disambiguation, read-only preview, real
 owner turn and existing review/executor. Actual Chrome six stages verified
@@ -32,7 +37,7 @@ same-wheel cross-channel regression found one old printable SMS test decoder
 error; corrected fixture passes three times including sibling SMS part tests,
 with actual event and delivery assertions intact. [Exact evidence](exact-archive-wheel-audit.md).
 
-Current exact committed `139dfd9` package matches all306 runtime paths;
+Previous full integrated `139dfd9` package matches all306 runtime paths;
 309 archived Python fixture tests and35 extracted JS/wire/worklet contract
 groups passed. The same current installed standard Offline shortcut recipe
 completed actual native readiness (local recognizer and all four stock voices)

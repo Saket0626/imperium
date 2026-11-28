@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Exact package for reminder and science checkpoint
+
+- Archived runtime `6fe984cf8f55f7d31acfd4638df444b1b1ea72f2` built from
+  exact Git revision without dependency retrieval; all309 runtime path bytes
+  matched, wheel2,381,138 bytes SHA-256
+  `361412f143ce47c828211e478b9442acf9e09cfe8d5d10478232111cbf1fcd3b`.
+  Verified exact wheel import and87 targeted archived fixture tests35.717s
+  (reminder, owner, voice, references and archive audit). No source-tree
+  runtime imports and no spend. `.vance/archive-reminder-science-20261128/report.json`.
+
 ## Exact local reminder entry and review
 
 - Actual Studio New reminder date/time/literal-text form, server read-only
