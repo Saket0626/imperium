@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/studio.css">
   <script src="/studio.js" defer></script>
   <script src="/speech-stream.js" defer></script>
+  <script src="/company-game-panel.js" defer></script>
   <script src="/voice.js" defer></script>
 </head>
 <body data-stage="welcome">
@@ -282,6 +283,7 @@
             <label class="stacked-label">Recall <select id="recall"><option value="on">Thread and saved facts</option><option value="facts">Saved facts only</option><option value="off">Current message only</option></select></label>
             <div class="controls"><button id="apply-recall" type="button" disabled>Apply recall</button><button id="checkin-preview" type="button" disabled>Preview check-in</button><button id="checkin-off" type="button" disabled>Pause all check-ins</button></div>
             <p class="note">Check-ins are optional. Set a daily or weekly time by authenticated text or local account controls. Turning recall off stops retrieval; saved copies remain until removed separately.</p>
+            <section id="studio-word-game-panel" class="studio-word-game" hidden></section>
             <section id="studio-memory-panel" hidden aria-labelledby="studio-memory-title">
               <h3 id="studio-memory-title">Saved facts</h3>
               <p class="note">Inspect locally saved facts in this conversation's context, with their last saved time. This does not turn recall on or ask a model.</p>

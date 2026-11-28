@@ -1,5 +1,29 @@
 # VANCE project state
 
+## Playable temporary offline Company word chain
+
+- Normal credential-free offline owner personal/habitat Company now has
+  actual optional Word chain panel; explicit Short game directs there. Small
+  deterministic letter/reuse rules and profile wording, eight rounds maximum,
+  no dictionary proof. Exact current host scope/generation and independent
+  per-panel nonce/game generation, one-use literal display ACK; game words
+  stay in RAM only, no normal thread, storage, model, speech or action. Clear
+  on ordinary turn/mic/Stop/context/hidden/collapse/mute/end and rejoin;
+  explicit Stop waits for real next host generation, not a timed guess.
+- 31 focused Python and nine V8 contract groups pass. Actual final
+  authenticated disposable Chromium seven stages, two valid moves, invalid
+  retry, same scope, stale panel, hidden/collapse/Stop, drycrew/mute/resume/End,
+  new offline join, exact connected existing starter and separate crew
+  negative. No game SQL/model/provider/spend; peers preserved. 390px fit,
+  corrected actual separator text and desktop/mobile visual checks; job
+  total20 active11→0 root exit0. Initial fixture startup bugs and Stop
+  acknowledgement race fixed, prior evidence preserved.
+  `.vance/studio-company-word-game-20261128-6/report.json`,
+  [Record](docs/company-word-chain.md). Not human or operational acceptance.
+- Installed owner Start Menu **VANCE - Compare expressive voices** points
+  exactly at the verified offline A–D listening artifact; shortcut target
+  exists, no arguments, not launched unattended. No settings changed.
+
 ## Actual waiting-phrase native stock screen and installed Google reconnect
 
 - Same fixed status phrase rendered through pinned actual Pocket selected

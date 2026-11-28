@@ -29,7 +29,7 @@ from typing import Any
 from .audio import TurnBinding
 from .asr_capture_review import CaptureReviewScope, CaptureShadowCoordinator, TRANSCRIPT_SHADOW_PROTOCOL
 from .asr_final_review import FinalRecognitionReviewer
-from . import contacts
+from . import company_game_session, contacts
 from .contracts import ProviderError
 from .engine import Pilot
 from .local_speech import (
@@ -44,7 +44,7 @@ from .local_speech import (
 from .studio_state import PROTOCOL as STUDIO_PROTOCOL, snapshot as studio_snapshot
 from .model_readiness import available, guard as model_readiness_guard
 from .presence import _COMPANY_ON, _conversation_reasoner, bind_turn
-from .profiles import render_event, validate_communication
+from .profiles import effective_profile, render_event, validate_communication
 from .pronunciation_aliases import (
     Alias,
     PROTOCOL as PRONUNCIATION_PROTOCOL,
@@ -220,6 +220,7 @@ class LocalVoiceSession:
         self._reply_wait_origin = None
         self.local_review_enabled = False
         self.local_reminders_enabled = False
+        self.studio_word_game_enabled = False
         self.owner_offline = getattr(self.pilot, "owner_offline", False) is True
         if self.owner_offline and carrier_live is not None:
             raise ValueError("offline-owner-browser-only")
@@ -1979,6 +1980,7 @@ class BrowserVoiceLab:
             "/capture.js": ("capture.js", "text/javascript; charset=utf-8"),
             "/studio.css": ("studio.css", "text/css; charset=utf-8"),
             "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
+            "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
             "/speech-worklet.js": ("speech-worklet.js", "text/javascript; charset=utf-8"),
             "/assets/assistant-workspace.jpg": ("assets/assistant-workspace.jpg", "image/jpeg"),
@@ -2027,6 +2029,8 @@ class BrowserVoiceLab:
         transient_displayed = None
         lead_review = None
         lead_lifecycle_review = None
+        word_game = None
+        next_word_game_poll = 0.0
         next_lead_poll = 0.0
         next_transient_poll = 0.0
         handler_done = False
@@ -2104,6 +2108,89 @@ class BrowserVoiceLab:
                         "digest": binding.action_digest,
                     }
                 )
+
+        def retire_word_game():
+            if word_game is not None:
+                frame = word_game.retire()
+                if frame is not None:
+                    send(frame)
+
+        def current_word_game():
+            # Called with the normal work/session lock ordering. No journal
+            # mutation or normal turn creation; all game literals stay in RAM.
+            assert session is not None
+            generation = session.generation
+            scope = last_context_scope if type(last_context_scope) is int else 0
+            eligible, profile = False, "friend"
+            try:
+                with session.store.read_db(timeout=0) as db:
+                    active = session._active_session(db, preferences=True)
+                    scope, muted, review_required = voice_capture_policy(
+                        session.store, session.account_id, db=db
+                    )
+                    state = db.execute(
+                        "SELECT enabled FROM company_state WHERE account_id=? AND generation=?",
+                        (session.account_id, scope),
+                    ).fetchone()
+                    eligible = bool(
+                        word_game is not None
+                        and session.studio_word_game_enabled
+                        and session.owner_offline
+                        and not session.crew_profile
+                        and active is not None
+                        and state is not None
+                        and state["enabled"] == 1
+                        and not muted
+                        and not review_required
+                        and priority_id == cleared_priority
+                        and pending_text is None
+                        and not worker_busy
+                        and not local_work_busy
+                        and not session.busy
+                        and not listening
+                        and finishing_capture is None
+                        and reviewed_capture is None
+                        and session.reply is None
+                        and session.playback_offer is None
+                        and session._pending_prefix is None
+                        and not session.listening_only(scope)
+                    )
+                    if eligible:
+                        profile = effective_profile(json.loads(active[0]), channel="voice")
+            except (sqlite3.Error, ProviderError, OSError, ValueError, TypeError):
+                eligible = False
+            return company_game_session.HostContext(scope, generation, eligible), profile
+
+        def poll_word_game():
+            nonlocal next_word_game_poll
+            if word_game is None or not word_game.engaged() or time.monotonic() < next_word_game_poll:
+                return
+            next_word_game_poll = time.monotonic() + 0.25
+            assert session is not None
+            with work_lock, session.lock:
+                current, _ = current_word_game()
+                frame = word_game.sync(current)
+                if frame is not None:
+                    send(frame)
+
+        def handle_word_game(value):
+            if word_game is None:
+                return
+            assert session is not None
+            with work_lock, session.lock:
+                current, profile = current_word_game()
+                frames = word_game.handle(value, current, profile=profile)
+                # Re-read current protected auth/scope/idle before emitting
+                # any literal or committing visible progress. Lost local
+                # authority retires the entire RAM game, never journals it.
+                latest, _ = current_word_game()
+                if latest != current or not latest.eligible:
+                    retired = word_game.sync(latest)
+                    frames = [frame for frame in frames if frame["type"] == company_game_session.RETIRED]
+                    if retired is not None:
+                        frames.append(retired)
+                for frame in frames:
+                    send(frame)
 
         def retire_shadow(scope=None):
             nonlocal shadow_scope, shadow_finished_at
@@ -2208,6 +2295,7 @@ class BrowserVoiceLab:
         def publish_context_changed(voice_session: LocalVoiceSession, **extra):
             nonlocal last_context_scope
             retire_transient()
+            retire_word_game()
             retire_shadow()
             current_company = voice_session.company_snapshot()
             last_context_scope = current_company.get("scope")
@@ -3060,6 +3148,9 @@ class BrowserVoiceLab:
                 browser_live=lambda: connection.state is State.OPEN,
             )
             session.local_review_enabled = bool(studio and self.local_reviews and not session.crew_profile)
+            session.studio_word_game_enabled = bool(studio and session.owner_offline and not session.crew_profile)
+            if session.studio_word_game_enabled:
+                word_game = company_game_session.PanelSession(session.id)
             session.browser_pronunciations = "pronunciation_protocol" in auth
             session.reply_wait_protocol = bool(
                 studio and "reply_wait_audio_protocol" in auth and session.owner_offline
@@ -3221,6 +3312,7 @@ class BrowserVoiceLab:
                             "local_review": session.local_review_enabled,
                             "local_reminders": session.local_reminders_enabled,
                             "studio_memory": True,
+                            "studio_word_game": session.studio_word_game_enabled,
                             "studio_memory_edit": not session.crew_profile,
                             "studio_read_connection_controls": not session.crew_profile
                             and not getattr(session, "owner_offline", False),
@@ -3246,6 +3338,8 @@ class BrowserVoiceLab:
                 from .presence import current as company_current
 
                 timeout = min(idle_poll, BROWSER_STATUS_POLL_SECONDS) if session.browser_status else idle_poll
+                if word_game is not None and word_game.engaged():
+                    timeout = min(timeout, 0.25)
                 if endpoint.pending is not None or (recognizer and recognizer.pending()):
                     timeout = 0.02
                 try:
@@ -3386,6 +3480,7 @@ class BrowserVoiceLab:
                         send({"type": "company-availability", **snapshot})
                 poll_reminders()
                 poll_transient()
+                poll_word_game()
                 if message is None:
                     now = self.clock()
                     if now >= next_playback_recovery:
@@ -3431,8 +3526,14 @@ class BrowserVoiceLab:
                     "local-review-cancel",
                 }:
                     retire_transient()
+                    retire_word_game()
                     retire_lead_review()
                     retire_lead_lifecycle()
+                if kind in {
+                    company_game_session.TURN, company_game_session.DISPLAYED, company_game_session.RETIRE
+                }:
+                    handle_word_game(value)
+                    continue
                 if (
                     kind == "transcript-review-dismiss"
                     and shadow is not None
@@ -4810,6 +4911,8 @@ class BrowserVoiceLab:
             retire_transient()
             retire_lead_review()
             retire_lead_lifecycle()
+            if word_game is not None:
+                word_game.close()
             stop_priority_watch.set()
             if priority_watch is not None:
                 priority_watch.join(0.1)
@@ -4955,7 +5058,7 @@ def main(argv=None):
     if args.owner_offline and (not args.owner_local_review or args.crew_timezone):
         parser.error("Owner offline mode requires explicit owner-local-review and an existing owner")
     if not 1024 <= args.port <= 65535 or not 1 <= args.minutes <= 30:
-        parser.error("Use a port above 1023 and a duration of 1–30 minutes")
+        parser.error("Use a port above 1023 and a duration of 1â€“30 minutes")
     if args.local_speech_port is not None and not 1024 <= args.local_speech_port <= 65535:
         parser.error("Local speech port must be above 1023")
     if (args.stock_voice_root is None) != (args.stock_george is None) or (

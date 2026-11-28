@@ -405,6 +405,11 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
             None,
         )
     if normalized == "short game" and context:
+        if getattr(session, "studio_word_game_enabled", False) is True:
+            return (
+                "The optional word chain is in Company & memory. Start it there; game words stay out of saved conversation history.",
+                None,
+            )
         return "Let's try a word chain. Start with moon; your next word begins with N.", None
     if is_ending(text) or normalized in {"thanks", "thank you"}:
         return render_event("ending", preferences=prefs, channel="voice"), None

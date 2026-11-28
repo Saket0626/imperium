@@ -620,3 +620,15 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .transient-read ul { list-style:none; margin:10px 0; padding:0; }
 .transient-read li { padding:10px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
 .transient-read li:last-child { border-bottom:1px solid var(--line); }
+
+/* Optional temporary game is a small local Company control, not a chat log. */
+.studio-word-game {
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+  padding-top: 1rem;
+  min-width: 0;
+}
+.studio-word-game[hidden] { display: none; }
+#studio-word-game-reply { margin: .75rem 0; line-height: 1.5; overflow-wrap: anywhere; }
+#studio-word-game-form { display: grid; gap: .5rem; min-width: 0; }
+#studio-word-game-input { width: 100%; min-width: 0; }

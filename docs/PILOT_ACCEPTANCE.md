@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+[Offline Company word chain](company-word-chain.md) is a now playable local
+text-only opt-in game with actual authenticated disposable browser evidence:
+bounded valid/invalid moves, zero durable game content/model/effects, exact
+Stop/private/crew/hidden/rejoin boundaries. It supports optional company
+without automatic engagement or operational claims; human comfort remains open.
+
 [Optional spoken waiting update](studio-spoken-wait-study.md) has 12 actual
 muted Chrome fixture gates; off-default, actual ≥2s model-call marker, fixed
 idle local status media, no live mic/watch, no status transcript/effect.

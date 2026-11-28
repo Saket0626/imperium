@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- The optional offline owner Company Word chain is a text-only temporary
+  panel, not ordinary chat, speaker output or work. Exact current authenticated
+  personal/habitat Company scope and ordinary turn generation; independent
+  panel/request nonce and monotonic game generation, bounded eight rounds,
+  literal one-use displayed ACK, no dictionary claim/model/journal/history.
+  Stop waits for exact newer host interrupt acknowledgement before reopening;
+  collapse/hidden/context/mute/normal intake/end/rejoin retire all game words.
+  Connected and crew/drycrew starter behavior remains separate; no mission
+  or health authority.
+
 - Experimental optional spoken reply wait is off every session, only exact
   normal provider-free offline owner recognized/unchanged reviewed speech
   and actual empty-action ordinary model-call marker ≥2s. Fixed truthful

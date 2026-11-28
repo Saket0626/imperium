@@ -72,7 +72,8 @@ local model; this is not a general offline encyclopedia or a live lookup.
 Wording (Butler, Robotic, Friend), stock voice, local speaking locale, speed
 and pronunciation are independent controls. Preview and reset are explicit.
 On the current machine, compare the four actual local expressive voices
-blind using `.vance/owner-voice-listening-20261128-2/listener/index.html`.
+blind from Start Menu **VANCE - Compare expressive voices**, or open
+`.vance/owner-voice-listening-20261128-2/listener/index.html`.
 It contains 24 pinned synthetic recordings, optional ratings and a separate
 voice-name reveal. Choose your favorite in Studio after comparing; the page
 does not change preferences, use your microphone, or upload anything.
@@ -94,6 +95,13 @@ Eligible owner-entered records that have never had linked work expose
 correction, or explicitly review removal from the active local journal.
 Records with historical action links are deliberately not editable here;
 removal never retracts anything sent or erases independent backups.
+
+For optional offline company, enter **Company on personal** or **Company on
+habitat** and open Company & memory → Word chain. Play up to eight turns
+using one English word at a time; the game checks letters and reuse, not a
+dictionary. Clear or stop whenever you like. Game words are not saved,
+spoken, sent to the model or restored after you leave. Regular conversation
+continues through Chat; the independent human communication channel has priority.
 
 Google Classroom, Microsoft OneNote, Trello, GitLab and Google Forms are restricted, local-only
 connectors demonstrated with fixtures, not live account connections. Their
