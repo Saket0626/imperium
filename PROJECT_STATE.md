@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Optional quantized voice trial (offline)
+
+- Actual matched muted Chrome/Pocket experiment (one short and one long
+  clip per mode) observed short underrun 1408→635ms, first signal 2253→1356ms,
+  drain 5269→3765ms; long underrun 3280→2261ms, first signal 2489→1957ms,
+  drain 13128→11726ms. Long int8 still produced only 0.850× real time and
+  one 849ms frame gap. Native-to-wire p95 10.7–32.3ms, worklet transport near
+  zero; producer dominates. Both owned process sets closed; no listener.
+- Explicit `-QuantizeSpeech` / `--quantize-speech` adds only pinned Pocket
+  int8 flag, separate redacted mode label and optional offline shortcut.
+  Default remains unchanged; no automatic promotion or startup retry.
+  31 launcher and 8 independent DPAPI wrapper tests, copied actual PS
+  forwarding/PlanOnly passed. Installed only the new *VANCE Studio -
+  Quantized voice trial (Offline)* Start Menu shortcut; all prior eleven
+  links verified byte-identical, 12 total, none launched. No money spent.
+  [Measured study](docs/pocket-speech-smoothness-study.md). Real listening
+  comparison and repeated timing remain open.
+
 ## Grounded local model-driven topic draft lane
 
 - A host-admitted exact 4B owner Studio recipe now narrows simple standalone

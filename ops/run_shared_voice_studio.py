@@ -131,8 +131,14 @@ def parser():
     cli.add_argument("--url-file", type=Path, help="New private URL file under .vance, removed on shutdown")
     cli.add_argument("--stop-file", type=Path, help="New path under .vance; create this file to stop")
     cli.add_argument("--report-file", type=Path, help="New redacted readiness/cleanup JSON under .vance")
-    cli.add_argument(
+    speech_mode = cli.add_mutually_exclusive_group()
+    speech_mode.add_argument(
         "--no-expressive-speech", action="store_true", help="Use the installed local voice instead"
+    )
+    speech_mode.add_argument(
+        "--quantize-speech",
+        action="store_true",
+        help="Explicit local Pocket int8 listening trial; default expressive voice path remains unchanged",
     )
     return cli
 
@@ -438,7 +444,9 @@ def check_model_mode(args):
 
         try:
             recipe = model_configuration(STUDIO, 1, args.threads, args.context_size, args.device)
-            selected = observe_preferred_model(STUDIO / "warm-model", recipe_fingerprint(recipe), args.minutes)
+            selected = observe_preferred_model(
+                STUDIO / "warm-model", recipe_fingerprint(recipe), args.minutes
+            )
         except WarmModelError as error:
             raise StudioError(str(error)) from None
         # One selection under the launch guard. Subsequent lease acquisition
@@ -848,6 +856,9 @@ def launch(args, stop, report):
             model_device=args.device,
             model_mode="warm-lease" if lease is not None else "cold-owned",
             asr_final_review_requested=args.asr_final_review,
+            expressive_speech_mode="system-installed"
+            if args.no_expressive_speech
+            else ("pocket-int8-trial" if args.quantize_speech else "pocket-default"),
             ports_closed=False,
         )
         unowned_ports = (
@@ -945,6 +956,7 @@ def launch(args, stop, report):
                         str(POCKET_CONFIG),
                         "--default-voice",
                         str(POCKET_VOICE),
+                        *(["--quantize"] if args.quantize_speech else []),
                     ],
                     isolated_environment(),
                 )
@@ -1010,6 +1022,11 @@ def launch(args, stop, report):
                 "Local voice and text; no live provider worker. Session link expires on server exit.",
                 flush=True,
             )
+            if args.quantize_speech:
+                print(
+                    "Experimental local int8 voice trial; launch without --quantize-speech to restore default.",
+                    flush=True,
+                )
             speech_failed = False
             while not stop.wait(0.2):
                 if voice.poll() is not None:

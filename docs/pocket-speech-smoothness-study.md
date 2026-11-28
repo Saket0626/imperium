@@ -137,3 +137,111 @@ persist. A candidate should consistently produce faster than realtime with
 bounded frame gaps and maintain exact receipts, interruption and real human
 listening quality before changing the default. The selected voice and
 fallback behavior must remain usable independently of optional optimization.
+
+### Matched actual browser extension (2026-11-28)
+
+```powershell
+.\.venv\Scripts\python.exe ops/probe_pocket_smoothness.py --out .vance/pocket-smoothness-browser-REPEAT --rounds 1
+```
+
+The coordinated one-round extension completed with eight exact utterance
+measurements: both modes, both literals, fast-consumer direct and actual
+muted Chromium. Private evidence:
+`.vance/pocket-smoothness-browser-20261128/report.json`. The production
+worklet, speech stream and voice source digests match the preceding direct
+study. Both Chrome jobs proved root wait zero, zero active owned processes,
+and completed browser body; both Pocket child handles and listening ports
+closed. Each browser short had exactly 58,560 samples and each long 192,960
+samples across native PCM, wire, worklet and drain. All exact full played
+receipts were present with the same selected Alba voice, no fallback,
+provider calls, external work, microphone, spending or physical listener.
+
+| Mode | Literal | Direct native wall ms / sustained ratio | Browser native wall ms / sustained ratio | First browser signal ms | Browser underrun ms | Browser drain ms |
+|---|---|---:|---:|---:|---:|---:|
+| Default | Short | 696 / 4.640× | 4938 / 0.587× | 2253 | 1408 | 5269 |
+| Default | Long | 6319 / 1.258× | 12809 / 0.712× | 2489 | 3280 | 13128 |
+| Int8 | Short | 541 / 5.507× | 3396 / 0.803× | 1356 | 635 | 3765 |
+| Int8 | Long | 1486 / 5.763× | 10527 / 0.850× | 1957 | 2261 | 11726 |
+
+For the four browser cases, normalized per-frame native-to-wire timing
+drift had maximum absolute magnitude 27–43 ms; wire-to-worklet-post drift
+was at most 0.6 ms. These are relative arrival differences, not absolute
+one-way delay, internal worklet delivery, or acoustic timing. They are small
+compared with the measured multi-second underruns. Browser presence/run
+order or host load may affect native throughput, so the direct producer
+ratio should not be treated as a steady-state browser predictor. The
+evidence does show that wire/post delivery maintained frame timing while
+the native producer supplied less than realtime during all four browser
+utterances.
+
+The long sample's actual int8 browser underrun improved 31%, first signal
+21%, and drain 11%; short improved 55%, 40%, and 29%, respectively. Yet
+the int8 browser long maximum native interframe gap increased from 307 to
+849 ms, underrun was still 2.261 seconds, and neither browser int8 trial
+exceeded 1× sustained ratio. This extension is **n=1 per case**, not a
+population claim; the preceding exact Vosk screen was a different set
+of direct utterances. Both modes' PCM was valid and non-silent, but there
+was no human listener or perceived-quality test.
+
+Replaying the four captured browser wire traces through the same isolated
+buffer candidate rejected it again (private `buffer-replay.json` alongside
+the browser report). Fixed-worklet replay underrun matched actual browser
+underrun within 100 ms for three of four; default short differed by 261 ms.
+All four candidate onset delays exceeded the 200 ms bound (299–384 ms);
+int8 short also added 128 ms to its maximum gap. Exact sentinel drain,
+completion acknowledgement and Stop passed. This approximation does not
+supplant the actual browser record.
+
+**Decision:** the current default remains unchanged. The measured
+improvement and earlier exact word-error screen justify an explicitly
+selected local quantized listening trial as the next test, not an automatic
+promotion. The owner must be able to choose the existing voice path again,
+and quantization's remaining stalls, timing variability and perceived
+quality still need paired human evaluation.
+
+### Explicit local listening-trial launcher
+
+The opt-in launcher supports `--quantize-speech` (Python) and
+`-QuantizeSpeech` (owner PowerShell wrapper). Quantization adds only the
+pinned native Pocket binary's `--quantize` flag after the same offline
+asset validation; the selected stock voice, language, rate, account,
+permissions and work executor are unchanged. The flags
+`--quantize-speech` and `--no-expressive-speech` are mutually exclusive.
+The normal launch is still the unquantized Pocket path. No trial setting
+is persisted to the user's voice preferences.
+
+For a paired private owner listening session, stop any currently running
+Studio first, then use the existing account ID in these commands:
+
+```powershell
+pwsh -NoProfile -File ops/vance-owner-studio.ps1 -Account <owner-account> -Offline -OpenBrowser -QuantizeSpeech
+pwsh -NoProfile -File ops/vance-owner-studio.ps1 -Account <owner-account> -Offline -OpenBrowser
+```
+
+The second command restores the normal voice path for the comparison; no
+provider credentials are loaded in either offline command. The existing
+reviewed owner flow can likewise explicitly select quantization without
+altering its authorization policy. Startup failure reports the failure
+instead of automatically starting a second/default Pocket sidecar. The
+existing installed-voice runtime fallback remains available if the
+expressive sidecar later exits. Readiness/cleanup reports include
+`expressive_speech_mode` (`pocket-int8-trial`, `pocket-default`, or
+`system-installed`), which identifies the requested path, not an
+intelligibility or comfort guarantee.
+
+The optional Start Menu installer flag `-QuantizeSpeech` appends one
+explicitly labeled **VANCE Studio - Quantized voice trial (Offline)**
+shortcut, leaving all default shortcut definitions unchanged. Preview its
+plan without installation:
+
+```powershell
+pwsh -NoProfile -File ops/install-vance-studio-shortcuts.ps1 -Account <owner-account> -QuantizeSpeech -PlanOnly
+```
+
+Production launcher source regressions test exact default/trial native
+commands, unchanged child scope, exclusivity, readiness, startup failure
+without retry, and owned cleanup. Copied PowerShell fixtures test exact
+argument forwarding, unchanged offline credential behavior, and one
+additional PlanOnly entry without modifying the actual Start Menu. They
+do not start the assistant, model or speech sidecar. The actual paired
+listening trial is still pending.

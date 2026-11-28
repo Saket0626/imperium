@@ -14,6 +14,8 @@ WarmModel explicitly leases an already-running matching local model host.
 It does not start, stop or change that model-only supervisor.
 PreferWarmModel opts into the existing matching idle warm host when verified,
 otherwise cold only when no warm host is held; no automatic warm startup.
+QuantizeSpeech explicitly selects a local Pocket int8 listening trial.
+Omit it to restore default speech; no provider or review policy changes.
 #>
 [CmdletBinding()]
 param(
@@ -27,6 +29,7 @@ param(
     [switch]$ReconnectGoogle,
     [switch]$Offline,
     [switch]$RecognitionReview,
+    [switch]$QuantizeSpeech,
     [switch]$WarmModel,
     [switch]$PreferWarmModel,
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')] [string]$KeyName = 'google-token-key',
@@ -183,6 +186,7 @@ try {
     if ($ReconnectGoogle) { $vanceArguments += '--reconnect-google' }
     if ($Offline) { $vanceArguments += '--owner-offline' }
     if ($RecognitionReview) { $vanceArguments += '--asr-final-review' }
+    if ($QuantizeSpeech) { $vanceArguments += '--quantize-speech' }
     if ($WarmModel) { $vanceArguments += '--warm-model' }
     if ($PreferWarmModel) { $vanceArguments += '--prefer-warm-model' }
     foreach ($vanceArgument in $vanceArguments) { $vanceStart.ArgumentList.Add($vanceArgument) }

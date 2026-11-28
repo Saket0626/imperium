@@ -9,6 +9,7 @@ an explicit owner-initiated consent operation, not an automatic login.
 WarmModel optionally adds separate model-host start/stop and warm Studio
 shortcuts with a matching recipe. PreferWarmModel adds two separate Quick start
 shortcuts that choose a verified matching idle host only when already running.
+QuantizeSpeech adds an explicitly labeled offline voice listening trial.
 PlanOnly returns the shortcut plan without
 touching the Start Menu or launching anything.
 #>
@@ -19,6 +20,7 @@ param(
     [ValidateSet('cpu','vulkan')] [string]$Device = 'cpu',
     [switch]$WarmModel,
     [switch]$PreferWarmModel,
+    [switch]$QuantizeSpeech,
     [switch]$PlanOnly
 )
 
@@ -70,6 +72,9 @@ if ($PreferWarmModel) {
     $vanceQuickArguments=$vanceCommon+' -Threads 6 -ContextSize 4096 -PreferWarmModel'
     $vanceActions+=@{Name='VANCE Studio - Quick start'; Target=$vancePowerShell; Script=$vanceLauncher; Arguments=$vanceQuickArguments; WindowStyle=7; Description='Open VANCE using a verified matching idle warm model when already available, or cold when no warm host is held.'}
     $vanceActions+=@{Name='VANCE Studio - Quick start Offline'; Target=$vancePowerShell; Script=$vanceLauncher; Arguments=($vanceQuickArguments+' -Offline'); WindowStyle=7; Description='Open existing local owner context without provider credentials, preferring the verified matching idle warm model.'}
+}
+if ($QuantizeSpeech) {
+    $vanceActions+=@{Name='VANCE Studio - Quantized voice trial (Offline)'; Target=$vancePowerShell; Script=$vanceLauncher; Arguments=($vanceCommon+' -Offline -QuantizeSpeech'); WindowStyle=7; Description='Experimental local Pocket int8 listening trial without provider credentials. Use regular Studio to restore default voice.'}
 }
 if ($PlanOnly) {
     foreach ($vanceAction in $vanceActions) {
