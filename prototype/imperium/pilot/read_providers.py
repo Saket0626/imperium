@@ -28,6 +28,7 @@ class ReadProvider:
     source_prefixes: tuple[str, ...]
     plan_module: str | None = None
     connector_identity_fields: tuple[str, ...] = ("subject",)
+    catalog_flag: str | None = None
 
     def contract(self):
         return import_module("." + self.adapter, __package__)
@@ -37,6 +38,11 @@ class ReadProvider:
 
     def plan(self):
         return import_module("." + self.plan_module, __package__) if self.plan_module else None
+
+    @property
+    def catalog_enable_key(self):
+        """Closed registry name, not model-selected provider discovery."""
+        return (self.catalog_flag or self.runtime) + "_enabled"
 
     @property
     def label(self):
@@ -179,6 +185,7 @@ SHEETS = ReadProvider(
     ("sheets", "google-sheets", "google-sheets-read"),
     ("sheets:%", "google-sheets:%", "google-sheets-read:%"),
     "google_sheets_plan",
+    catalog_flag="sheets",
 )
 CONTACTS = ReadProvider(
     "google-contacts-read",
@@ -198,6 +205,7 @@ CONTACTS = ReadProvider(
     ("people", "google-contacts", "google-contacts-read"),
     ("people:%", "google-contacts:%", "google-contacts-read:%"),
     "google_contacts_plan",
+    catalog_flag="contacts",
 )
 TASKS = ReadProvider(
     "google-tasks-read",
@@ -217,6 +225,7 @@ TASKS = ReadProvider(
     ("google-tasks", "google-tasks-read"),
     ("google-tasks:%", "google-tasks-read:%"),
     "google_tasks_plan",
+    catalog_flag="tasks",
 )
 OUTLOOK_MAIL = ReadProvider(
     "outlook-mail-read",
@@ -296,6 +305,7 @@ SLIDES = ReadProvider(
     ("slides", "google-slides", "google-slides-read"),
     ("slides:%", "google-slides:%", "google-slides-read:%"),
     "google_slides_plan",
+    catalog_flag="slides",
 )
 OUTLOOK_CALENDAR = ReadProvider(
     "outlook-calendar-read",
@@ -337,6 +347,26 @@ LINEAR = ReadProvider(
     "linear_plan",
     ("subject", "organization_id"),
 )
+ASANA = ReadProvider(
+    "asana-read",
+    "asana",
+    "asana",
+    "asana",
+    "asana_provider",
+    "AsanaReadConnector",
+    "asana_connection",
+    "AsanaConnectionStore",
+    frozenset({"asana.project.get", "asana.tasks.list"}),
+    (("asana", "Asana"),),
+    "Connected Asana account",
+    ("asana account",),
+    "asana",
+    "asana_subject",
+    ("asana", "asana-read"),
+    ("asana:%", "asana-read:%"),
+    "asana_plan",
+    ("subject", "workspace_id", "client_id"),
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -353,6 +383,7 @@ READ_PROVIDERS = (
     SLIDES,
     OUTLOOK_CALENDAR,
     LINEAR,
+    ASANA,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

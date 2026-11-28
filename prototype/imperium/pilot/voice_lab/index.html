@@ -180,6 +180,15 @@
             <p class="eyebrow">ACTIVITY</p><h2 id="studio-work-heading">Recent work</h2>
             <p id="studio-task-note" class="note">Task history has not been supplied by the session.</p>
             <ul id="studio-tasks" class="task-list" aria-live="polite"></ul>
+            <section id="studio-lead-queue-control" class="lead-queue-control" hidden aria-labelledby="studio-lead-queue-heading">
+              <div class="side-heading"><div><p class="eyebrow">WORKFLOWS</p><h3 id="studio-lead-queue-heading">Lead workflows</h3></div><button id="studio-lead-queue-open" type="button" aria-expanded="false" aria-controls="studio-lead-queue-panel" disabled>Inspect</button></div>
+              <p class="note">Owner-entered intake and linked action journal. No imported messages or contact details.</p>
+              <div id="studio-lead-queue-panel" hidden>
+                <div class="lead-queue-toolbar"><button id="studio-lead-queue-refresh" type="button" class="text-button">Refresh queue</button><button id="studio-lead-queue-close" type="button" class="text-button">Close</button></div>
+                <p id="studio-lead-queue-status" class="note" role="status"></p>
+                <div id="studio-lead-queue-content"></div>
+              </div>
+            </section>
           </section>
           <section id="studio-reminders-panel" class="side-panel reminders-panel" aria-labelledby="studio-reminders-heading" hidden>
             <div class="side-heading"><div><p class="eyebrow">LOCAL WORK</p><h2 id="studio-reminders-heading">Reminders <span id="studio-reminder-count" class="reminder-count" hidden></span></h2></div><button id="studio-reminder-manage" class="text-button" type="button" aria-expanded="false" aria-controls="studio-reminder-history">Manage</button></div>

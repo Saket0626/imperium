@@ -287,6 +287,7 @@ def snapshot(session, *, external_execution=False):
                 "available": not session.crew_profile and session.pilot.sms_adapter is not None,
             },
             "tasks": tasks,
+            "lead_queue_available": visibility == "normal",
             "external_execution": bool(
                 external_execution
                 and not offline

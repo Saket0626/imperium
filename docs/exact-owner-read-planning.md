@@ -33,6 +33,11 @@ to 17. Actual authenticated Chromium Send → exact review 610.045 ms, model
 approval. Plain questions about linear mathematics remain ordinary dialogue.
 See [Linear](linear-portable-read.md).
 
+Two independent Asana project/task metadata operations bring the total to 19.
+Actual Chromium Send→review 610.735 ms, model0/provider0 before review; two
+synthetic OAuth introspection POSTs and five fixed GETs after approval. See
+[Asana](asana-portable-read.md). No ordinary yoga request is selected as work.
+
 ## Local evidence
 
 ```powershell

@@ -1,5 +1,54 @@
 # VANCE project state
 
+## Actual matched audio-native conversation quality study
+
+- One existing signed LFM3 native CPU-only process, exact cached model/
+  projector and unchanged isolated lab; actual muted Chromium synthetic
+  speech with 1.05s hesitation, Thursday→Friday and deliberate Saturday
+  correction during first output. Patient 0 vs Quick 2 initial+1 correction
+  premature finishes, 2 vs5 model responses/1 vs4 cancellations. Both final
+  text exact, final offline Vosk content 0/9 word errors each. Stop from
+  correction source start329.9/271.7ms, cancel→done146.4/83.3ms, 8640 late
+  bytes discarded each/no stale schedule. Final speech-end→first PCM
+  1822.5/1295.6ms, endpoint→PCM452.2/485.6ms; waveform-relative first word
+  starts600/840ms, neither first PCM nor actual human hearing. Existing
+  Patient default retained; no promotion/tuning with n1. Health6.610s,
+  strict Chrome46→0/native process reaped and ports closed. Original
+  report SHA256 `7298a8fd4ff366834445cf5594dfdfcb33c9190b61f0f7f2e729a4cc02b7f78f`.
+  No owner data/tools/provider/spend. [Study](docs/native-voice-conversation-study.md), `1982215`.
+
+## Asana and owner-local lead journal inspection
+
+- Seventeenth implemented family: Asana separate exact delegated `users:read`,
+  `projects:read`, `tasks:read` user/workspace/app-client/expiry proof, exact
+  admitted project GID, fixed metadata-only 5/7 calls including two OAuth
+  introspections; one task page ≤25, no descriptions/assignees/links/writes
+  or cursor retention. Separate fixed documented loopback PKCE and setup-only
+  DPAPI client secret, bounded project picker/CAS, conditional actual dedicated
+  REST callback registration and new consent remain unverified. 32 isolated
+  tests, 4 shared workflow tests, 15 normal DPAPI and 83 combined source
+  tests91.304s, strict Ruff/mypy. Actual authenticated Chrome7 stages,
+  review610.735ms model0/request0; 2 introspection POSTs +5 fixed GETs after
+  approval, inert partial Activity, Company/offline/revoke preserving Linear,
+  strict11→0. No real provider/cost. [Record](docs/asana-portable-read.md).
+  Closed exact owner read compilation now 19 operations; ten chooser
+  families. Runtime catalog enable keys derive solely from closed registry
+  configuration, with independent single-provider/nonpromotion audit.
+- Owner-local normal Studio Activity now has explicit **Lead workflows →
+  Inspect**, bounded saved configuration and up to20 owner-entered records,
+  masked local IDs, last saved stage/qualification, exact linked current
+  broker state/revision, no imported Gmail or contact/recipient/payload.
+  Read-only, not a fresh receipt/delivery/approval, no automatic inspection
+  or work. Six focused source/actual authenticated WebSocket tests; final
+  actual desktop/mobile Chrome retry5 stages, no private fields/work
+  controls, stale revision, isolated Company/offline, revoked late response,
+  unchanged action/no model/provider and strict closure. Prior fixture-only
+  microphone-ready assumption failure preserved. Integrated 138 related
+  voice/lead/state/actual claim-corpus tests47.898s. [Record](docs/studio-lead-queue.md).
+- Local-only Hume readiness Nov28: both independent product keys unconfigured;
+  no provider or audio request. [Current owner launch guide](docs/owner-current-quickstart.md)
+  summarizes usable local features and precise unmet live dependencies.
+
 ## Expressive output interruption and recovery under audio-context loss
 
 - Fixed a real output lifecycle bug: previous PCM renderer remained attached

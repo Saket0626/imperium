@@ -49,6 +49,7 @@ _CARDS = {
         "OC",
     ),
     "linear-read": ("work", "Linear", "Exact project and bounded issue metadata", "L"),
+    "asana-read": ("work", "Asana", "Exact project and bounded task metadata", "A"),
 }
 _SETUP_GUIDES = {
     "notion-read": "notion",
@@ -62,6 +63,7 @@ _SETUP_GUIDES = {
     "google-slides-read": "google-slides",
     "outlook-calendar-read": "outlook-calendar",
     "linear-read": "linear",
+    "asana-read": "asana",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 

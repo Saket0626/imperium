@@ -17,9 +17,9 @@ class Element{
   setSelectionRange(start,end){this.selection=[start,end];}
   scrollIntoView(){}
 }
-const TASK='google-tasks-read',CONTACT='google-contacts-read',SHEET='google-sheets-read',OUTLOOK='outlook-mail-read',DISCORD='discord-read',DROPBOX='dropbox-read',SLIDES='google-slides-read',OUTLOOK_CALENDAR='outlook-calendar-read',LINEAR='linear-read';
-const entries=[TASK,CONTACT,SHEET,OUTLOOK,DISCORD,DROPBOX,SLIDES,OUTLOOK_CALENDAR,LINEAR].map(namespace=>({namespace,authorization:'connected'}));
-const taskId='fixture-task-list-abcdef',contactId='people/cFixtureContact',sheetId='fixtureSheet123456',outlookId='AAMkFixtureOpaqueFolder+/==',discordId='523456789012345678',dropboxId='id:FixtureFolderAb123456',presentationId='DeckFixture_A123',calendarId='AAMkCalendarFixture+/==',linearId='44444444-1234-4abc-8def-444444444444';
+const TASK='google-tasks-read',CONTACT='google-contacts-read',SHEET='google-sheets-read',OUTLOOK='outlook-mail-read',DISCORD='discord-read',DROPBOX='dropbox-read',SLIDES='google-slides-read',OUTLOOK_CALENDAR='outlook-calendar-read',LINEAR='linear-read',ASANA='asana-read';
+const entries=[TASK,CONTACT,SHEET,OUTLOOK,DISCORD,DROPBOX,SLIDES,OUTLOOK_CALENDAR,LINEAR,ASANA].map(namespace=>({namespace,authorization:'connected'}));
+const taskId='fixture-task-list-abcdef',contactId='people/cFixtureContact',sheetId='fixtureSheet123456',outlookId='AAMkFixtureOpaqueFolder+/==',discordId='523456789012345678',dropboxId='id:FixtureFolderAb123456',presentationId='DeckFixture_A123',calendarId='AAMkCalendarFixture+/==',linearId='44444444-1234-4abc-8def-444444444444',asanaId='4444444444444444';
 const commands={
   [TASK]:[{label:'Prepare list metadata',text:'Read Google Tasks metadata for list ID '+taskId},{label:'Prepare 10-task page',text:'Read 10 tasks from Google Tasks list ID '+taskId}],
   [CONTACT]:[{label:'Prepare contact read',text:'Read Google Contacts resource '+contactId}],
@@ -30,8 +30,9 @@ const commands={
   [SLIDES]:[{label:'Prepare presentation metadata',text:'Read Google Slides metadata for presentation ID '+presentationId},{label:'Prepare saved page 1 text',text:'Read Google Slides text from presentation ID '+presentationId+' page ID page:Fixture_55'},{label:'Prepare saved page 2 text',text:'Read Google Slides text from presentation ID '+presentationId+' page ID page:Fixture_02'}],
   [OUTLOOK_CALENDAR]:[{label:'Prepare calendar metadata',text:`Read Outlook Calendar metadata for calendar ID "${calendarId}"`}],
   [LINEAR]:[{label:'Prepare project metadata',text:`Read Linear metadata for project ID ${linearId}`},{label:'Prepare issue metadata',text:`Read Linear issues from project ID ${linearId} limit 10`}],
+  [ASANA]:[{label:'Prepare project metadata',text:`Read Asana metadata for project ID ${asanaId}`},{label:'Prepare task metadata',text:`Read Asana tasks from project ID ${asanaId} limit 10`}],
 };
-const kinds={[TASK]:'List',[CONTACT]:'Contact record',[SHEET]:'Spreadsheet',[OUTLOOK]:'Folder',[DISCORD]:'Channel',[DROPBOX]:'Item',[SLIDES]:'Presentation',[OUTLOOK_CALENDAR]:'Calendar',[LINEAR]:'Project'},idsByFamily={[TASK]:taskId,[CONTACT]:contactId,[SHEET]:sheetId,[OUTLOOK]:outlookId,[DISCORD]:discordId,[DROPBOX]:dropboxId,[SLIDES]:presentationId,[OUTLOOK_CALENDAR]:calendarId,[LINEAR]:linearId};
+const kinds={[TASK]:'List',[CONTACT]:'Contact record',[SHEET]:'Spreadsheet',[OUTLOOK]:'Folder',[DISCORD]:'Channel',[DROPBOX]:'Item',[SLIDES]:'Presentation',[OUTLOOK_CALENDAR]:'Calendar',[LINEAR]:'Project',[ASANA]:'Project'},idsByFamily={[TASK]:taskId,[CONTACT]:contactId,[SHEET]:sheetId,[OUTLOOK]:outlookId,[DISCORD]:discordId,[DROPBOX]:dropboxId,[SLIDES]:presentationId,[OUTLOOK_CALENDAR]:calendarId,[LINEAR]:linearId,[ASANA]:asanaId};
 const page=(namespace,scope=4,generation=7)=>({namespace,scope,generation,targets:[{label:`${kinds[namespace]} 1 · …${idsByFamily[namespace].slice(-6)}`,commands:commands[namespace]}]});
 function fixture(source){
   const ids={};for(const id of ['studio-room','studio-read-connections','send','text','studio-read-targets','studio-read-target-title','studio-read-target-status','studio-read-target-list'])ids[id]=new Element();
@@ -107,6 +108,13 @@ export function run(source,voice,html,css){
   }
   const wrongProject=structuredClone(page(LINEAR));wrongProject.targets[0].commands[1].text=wrongProject.targets[0].commands[1].text.replace(linearId,'55555555-1234-4abc-8def-555555555555');check(view.readTargetProjection(wrongProject,linearBinding)===null,'mixed Linear project admitted');
   const modifiedLimit=structuredClone(page(LINEAR));modifiedLimit.targets[0].commands[1].text=modifiedLimit.targets[0].commands[1].text.replace('limit 10','limit 25');check(view.readTargetProjection(modifiedLimit,linearBinding)===null,'forged chooser limit admitted');
+  const asanaBinding={namespace:ASANA,scope:4,generation:7};
+  for(const bad of ['0','0444444444444444','project-name','1'.repeat(65),asanaId+'\n']){
+    const invalid={namespace:ASANA,scope:4,generation:7,targets:[{label:`Project 1 · …${bad.length>6?bad.slice(-6):'•••'}`,commands:[{label:'Prepare project metadata',text:`Read Asana metadata for project ID ${bad}`}]}]};
+    check(view.readTargetProjection(invalid,asanaBinding)===null,'invalid Asana project admitted');
+  }
+  const wrongAsana=structuredClone(page(ASANA));wrongAsana.targets[0].commands[1].text=wrongAsana.targets[0].commands[1].text.replace(asanaId,'5555555555555555');check(view.readTargetProjection(wrongAsana,asanaBinding)===null,'mixed Asana project admitted');
+  const modifiedAsana=structuredClone(page(ASANA));modifiedAsana.targets[0].commands[1].text=modifiedAsana.targets[0].commands[1].text.replace('limit 10','limit 25');check(view.readTargetProjection(modifiedAsana,asanaBinding)===null,'forged Asana chooser limit admitted');
   view.openReadTargets(entries[0]);const first=view.requests[0];
   check(first.namespace===TASK&&first.scope===4&&first.generation===7&&first.request.length===24&&!ids['studio-read-targets'].hidden,'exact local request not sent');
   const response={type:'studio-read-targets',...first,page:page(TASK)};
@@ -146,6 +154,7 @@ export function run(source,voice,html,css){
   check(transport.request({...good,namespace:SLIDES})&&transport.wire[4].namespace===SLIDES,'Slides controller namespace missing');
   check(transport.request({...good,namespace:OUTLOOK_CALENDAR})&&transport.wire[5].namespace===OUTLOOK_CALENDAR,'Outlook Calendar controller namespace missing');
   check(transport.request({...good,namespace:LINEAR})&&transport.wire[6].namespace===LINEAR,'Linear controller namespace missing');
+  check(transport.request({...good,namespace:ASANA})&&transport.wire[7].namespace===ASANA,'Asana controller namespace missing');
   for(const wrong of [{...good,namespace:'github-read'},{...good,scope:5},{...good,generation:8},{...good,request:'x'}])check(transport.request(wrong)===false,'wrong wire binding admitted');
   for(const state of [{offline:true},{company:true},{pending:true},{muted:true},{transcript:'review'},{closed:true}]){
     const f=transportFixture(voice);f.api.state(state);check(f.binding()===null&&f.request(good)===false&&f.wire.length===0,'blocked wire state admitted');
@@ -153,7 +162,7 @@ export function run(source,voice,html,css){
   check(section(voice,'function submitText(','function loadVoices(').includes('clearReadTargets')&&section(voice,'function stopSpeaking(','function speak(').includes('clearReadTargets')&&section(voice,'function clearPrivateMedia(','function requestPriorityMute(').includes('clearReadTargets'),'actual lifecycle did not clear chooser');
   check(source.includes("else if(value.type==='studio-read-targets'){readTargetResponse(value);}")&&voice.includes("if(value.type==='studio-read-targets')"),'response route missing');
   check(html.includes('id="studio-read-targets"')&&html.includes('Choose an operation to fill the empty message field')&&css.includes('.read-target-operation { min-height:44px; }'),'visible guidance or mobile touch boundary missing');
-  return {only_nine_connected_families:true,closed_exact_commands:true,masked_ids:true,slides_exact_parent_and_distinct_page:true,calendar_exact_non_alias:true,linear_exact_uuid_and_limit:true,no_auto_send:true,empty_composer_only:true,nonce_scope_generation:true,stale_revoked_private_offline_mute:true,actual_controller_wire:true,lifecycle_and_mobile_source:true,evidence:'production JS deterministic DOM + transport; not actual browser'};
+  return {only_ten_connected_families:true,closed_exact_commands:true,masked_ids:true,slides_exact_parent_and_distinct_page:true,calendar_exact_non_alias:true,linear_exact_uuid_and_limit:true,asana_exact_gid_and_limit:true,no_auto_send:true,empty_composer_only:true,nonce_scope_generation:true,stale_revoked_private_offline_mute:true,actual_controller_wire:true,lifecycle_and_mobile_source:true,evidence:'production JS deterministic DOM + transport; not actual browser'};
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
   const source=name=>readFileSync(new URL('../prototype/imperium/pilot/voice_lab/'+name,import.meta.url),'utf8');

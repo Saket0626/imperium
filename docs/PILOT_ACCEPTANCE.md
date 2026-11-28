@@ -2,6 +2,19 @@
 
 ## Active acceptance gates
 
+[Actual native audio-native conversation study](native-voice-conversation-study.md)
+demonstrates the cached local LFM3 model's paired synthetic pause and spoken
+correction behavior, but also exposes premature cutoffs in Quick and
+slower-than-target endpoint-to-intelligible speech. Retain Patient; no
+production substitution or human-heard empathy claim.
+
+[Asana](asana-portable-read.md) has independently verified scoped fixed
+metadata contract, protected owner-local PKCE/secret setup fixtures, exact
+review and actual authenticated browser synthetic read evidence; real
+dedicated app registration and consent remain prerequisites. The [lead
+journal inspector](studio-lead-queue.md) is a separately tested, explicit
+normal owner-local read-only Activity surface, not delivery or work authority.
+
 [Expressive output recovery](expressive-output-recovery.md) has matched actual
 muted Chromium evidence with the same cached synthetic audio: suspension
 retires the candidate renderer immediately instead of retaining queued audio;
@@ -56,7 +69,7 @@ The matched [Company reflection experiment](company-reflection-research.md)
 failed specific reflective conversation quality and was not promoted; this
 remains a real product quality gap, not a passed companionship gate.
 
-The [exact owner-literal read lane](exact-owner-read-planning.md) covers seventeen
+The [exact owner-literal read lane](exact-owner-read-planning.md) covers nineteen
 explicit connected read operations without model inference, including actual
 local browser Discord and Dropbox reviews at ~0.52s each before approval.
 

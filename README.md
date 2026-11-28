@@ -2,6 +2,9 @@
 
 ## Start using the local assistant
 
+The concise [owner quick-start and live readiness guide](docs/owner-current-quickstart.md)
+shows the installed launch options, current usable features and exact pilot gates.
+
 On a configured Windows owner machine, open **VANCE Studio - Quick start
 Offline** from the Start Menu to speak or type without loading connected
 provider credentials. **VANCE Studio - Quick start** uses the separately

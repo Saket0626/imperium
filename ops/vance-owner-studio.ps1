@@ -72,9 +72,10 @@ try {
     $vanceDropboxConfigured = -not $Offline -and $vanceConfig['dropbox'] -is [Collections.IDictionary] -and $vanceConfig['dropbox']['enabled'] -eq $true
     $vanceSlidesConfigured = -not $Offline -and $vanceConfig['google_slides'] -is [Collections.IDictionary] -and $vanceConfig['google_slides']['enabled'] -eq $true
     $vanceOutlookCalendarConfigured = -not $Offline -and $vanceConfig['outlook_calendar'] -is [Collections.IDictionary] -and $vanceConfig['outlook_calendar']['enabled'] -eq $true
+    $vanceAsanaConfigured = -not $Offline -and $vanceConfig['asana'] -is [Collections.IDictionary] -and $vanceConfig['asana']['enabled'] -eq $true
     $vanceLinearConfigured = -not $Offline -and $vanceConfig['linear'] -is [Collections.IDictionary] -and $vanceConfig['linear']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured) {
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -170,6 +171,13 @@ try {
         $vanceFailure = 'existing-protected-linear-key-unavailable'
         $vanceProviderKeys[$vanceLinearEnv] = Get-VanceProviderSecret $vanceLinearEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceLinearEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Linear read key required' }
+    }
+    if ($vanceAsanaConfigured) {
+        $vanceAsanaEnv = $vanceConfig['asana']['encryption_key_env']
+        if ($vanceAsanaEnv -cnotmatch '^VANCE_ASANA_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Asana key reference' }
+        $vanceFailure = 'existing-protected-asana-key-unavailable'
+        $vanceProviderKeys[$vanceAsanaEnv] = Get-VanceProviderSecret $vanceAsanaEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceAsanaEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Asana read key required' }
     }
     if ($vanceGitHubConfigured) {
         $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']

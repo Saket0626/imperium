@@ -301,7 +301,7 @@ class IntegrationCatalog:
             for app in self.apps
             if any(
                 _contains(words, alias)
-                for alias in (app.aliases if app.app_id == "linear" else (*app.aliases, app.label))
+                for alias in (app.aliases if app.app_id in {"linear", "asana"} else (*app.aliases, app.label))
             )
         ]
         # The host may supply an app only after its closed full-literal plan
@@ -533,6 +533,8 @@ def default_catalog(
     include_outlook_calendar=False,
     linear_enabled=False,
     include_linear=False,
+    asana_enabled=False,
+    include_asana=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1379,6 +1381,80 @@ def default_catalog(
                     ),
                     aliases,
                     implementation="pilot" if linear_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
+            ),
+        )
+    if asana_enabled is True or include_asana is True:
+        from .asana_provider import CAPABILITIES as ASANA_CAPABILITIES, PROJECT_GET, TASKS_LIST
+
+        app = AppContract(
+            "asana",
+            "asana",
+            "Asana",
+            ("asana project", "asana tasks", "asana metadata", "asana task"),
+        )
+        apps = (*apps, app)
+        common = (
+            "project_id",
+            "account_id",
+            "asana_subject",
+            "asana_workspace_id",
+            "asana_client_id",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "source",
+            "untrusted_content",
+            "token_before",
+            "token_after",
+            "identity_before",
+            "identity_after",
+            "project",
+            "project_before_response",
+            "task_metadata_retrieved",
+            "descriptions_retrieved",
+            "comments_retrieved",
+            "assignees_retrieved",
+            "links_retrieved",
+            "recipient_authorized",
+            "auto_import",
+        )
+        contracts = (
+            (PROJECT_GET, ("metadata for project", "project metadata"), common),
+            (
+                TASKS_LIST,
+                ("tasks from project", "task metadata", "tasks from"),
+                (
+                    *common,
+                    "tasks",
+                    "task_count",
+                    "coverage",
+                    "complete",
+                    "partial_reason",
+                    "max_results",
+                    "project_after",
+                    "page_response",
+                    "project_after_response",
+                ),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    app,
+                    ASANA_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact admitted project GID and exact OAuth client/scopes/expiry and user/workspace identity; bounded first task metadata page, explicit partial coverage. No descriptions, comments, assignees, links or writes.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if asana_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),

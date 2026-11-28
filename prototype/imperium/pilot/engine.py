@@ -70,6 +70,8 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "outlook-calendar.events.list",
         "linear.project.get",
         "linear.issues.list",
+        "asana.project.get",
+        "asana.tasks.list",
     }
 )
 
@@ -203,6 +205,9 @@ class Pilot:
         linear_manager=None,
         linear_connector=None,
         linear_capabilities=None,
+        asana_manager=None,
+        asana_connector=None,
+        asana_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -253,6 +258,8 @@ class Pilot:
         self.outlook_calendar_capabilities = dict(outlook_calendar_capabilities or {})
         self.linear_manager, self.linear_connector = linear_manager, linear_connector
         self.linear_capabilities = dict(linear_capabilities or {})
+        self.asana_manager, self.asana_connector = asana_manager, asana_connector
+        self.asana_capabilities = dict(asana_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None
@@ -483,21 +490,10 @@ class Pilot:
         ):
             exact_app_id = "outlook-calendar"
         selection = default_catalog(
-            canvas_enabled=bool(self.canvas_capabilities),
-            workspace_enabled=bool(self.workspace_capabilities),
-            github_enabled=bool(self.github_capabilities),
-            notion_enabled=bool(self.notion_capabilities),
-            microsoft_todo_enabled=bool(self.microsoft_todo_capabilities),
-            slack_enabled=bool(self.slack_capabilities),
-            sheets_enabled=bool(self.google_sheets_capabilities),
-            contacts_enabled=bool(self.google_contacts_capabilities),
-            tasks_enabled=bool(self.google_tasks_capabilities),
-            outlook_mail_enabled=bool(self.outlook_mail_capabilities),
-            discord_enabled=bool(self.discord_capabilities),
-            dropbox_enabled=bool(self.dropbox_capabilities),
-            slides_enabled=bool(self.google_slides_capabilities),
-            outlook_calendar_enabled=bool(self.outlook_calendar_capabilities),
-            linear_enabled=bool(self.linear_capabilities),
+            **{
+                spec.catalog_enable_key: bool(getattr(self, spec.runtime + "_capabilities"))
+                for spec in READ_PROVIDERS
+            }
         ).select(route_text, scope, exact_app_id=exact_app_id)
         apps = {app for spec in enabled for app, _ in spec.apps}
         labels = {label for spec in enabled for _, label in spec.apps}

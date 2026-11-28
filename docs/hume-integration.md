@@ -48,6 +48,11 @@ unauthenticated GET. This confirms the endpoints answered. The
 Hume account and media permissions remain unverified. No audio was
 transmitted and spending was $0.
 
+November 28 local-only readiness recheck (without `--check-provider`): both
+named product credentials still not configured; media access and free-media
+eligibility unverified, no audio transmitted and zero provider requests.
+No account or billable call attempted.
+
 The package passed 81 access, expression, recognition and voice
 analysis checks. Lint, formatting and targeted typing passed.
 

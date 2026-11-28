@@ -973,7 +973,9 @@ class LocalVoiceSession:
                 "next_generation": self.interrupt(),
             }
 
-    def work_progress(self, work, *, follow_earlier=False, include_result=False, read_timeout=0, current_delivery=None):
+    def work_progress(
+        self, work, *, follow_earlier=False, include_result=False, read_timeout=0, current_delivery=None
+    ):
         from .work_status import foreground_progress
 
         earlier = (self._carrier_live is not None or follow_earlier) and work.generation != self.generation
@@ -1271,7 +1273,11 @@ class LocalVoiceSession:
                     # chosen speaking language or regional preference.
                     validate_communication({"voice": fields})
                     saved_voice = validate_communication(preferences.get("communication", {}))["voice"]
-                    fields = {"voice_id": fields["voice_id"]} if saved_voice["language_explicit"] else fields | {"language_explicit": False}
+                    fields = (
+                        {"voice_id": fields["voice_id"]}
+                        if saved_voice["language_explicit"]
+                        else fields | {"language_explicit": False}
+                    )
                 prefs = update_preferences(
                     preferences,
                     {"communication": {"voice": fields}},
@@ -1581,13 +1587,18 @@ class BrowserVoiceLab:
                 auth = json.loads(raw)
                 if (
                     type(auth) is not dict
-                    or set(auth) not in (
+                    or set(auth)
+                    not in (
                         {"type", "protocol", "key", "generation", "start", "end"},
                         {"type", "protocol", "key", "generation", "start", "end", "work_grant"},
                     )
-                    or ("work_grant" in auth and (
-                        type(auth["work_grant"]) is not str or not re.fullmatch(r"[a-f0-9]{32}", auth["work_grant"])
-                    ))
+                    or (
+                        "work_grant" in auth
+                        and (
+                            type(auth["work_grant"]) is not str
+                            or not re.fullmatch(r"[a-f0-9]{32}", auth["work_grant"])
+                        )
+                    )
                     or auth["type"] != "render"
                     or auth["protocol"] != SPEECH_STREAM_PROTOCOL
                     or type(auth["key"]) is not str
@@ -1628,7 +1639,12 @@ class BrowserVoiceLab:
                 assert session is not None
                 with self.speech_media_lock:
                     owned = self.speech_media is connection
-                if not (owned and connection.state is State.OPEN and self.clock() < self.expires and self.session is session):
+                if not (
+                    owned
+                    and connection.state is State.OPEN
+                    and self.clock() < self.expires
+                    and self.session is session
+                ):
                     return False
                 if work_grant is not None:
                     return self._work_speech_current(work_grant)
@@ -1743,7 +1759,10 @@ class BrowserVoiceLab:
             return connection.respond(HTTPStatus.FORBIDDEN, "Unavailable")
         try:
             query = parse_qs(urlsplit(request.path).query, strict_parsing=True, max_num_fields=4)
-            if set(query) not in ({"generation", "start", "end"}, {"generation", "start", "end", "work_grant"}):
+            if set(query) not in (
+                {"generation", "start", "end"},
+                {"generation", "start", "end", "work_grant"},
+            ):
                 raise ValueError
             token = None
             if "work_grant" in query:
@@ -2116,7 +2135,10 @@ class BrowserVoiceLab:
             assert session is not None
             try:
                 return session.work_progress(
-                    work, follow_earlier=True, include_result=work_results, read_timeout=read_timeout,
+                    work,
+                    follow_earlier=True,
+                    include_result=work_results,
+                    read_timeout=read_timeout,
                     current_delivery=current_delivery,
                 )
             except sqlite3.OperationalError as error:
@@ -2243,32 +2265,46 @@ class BrowserVoiceLab:
                         # brief SQLite writer collision one bounded retry;
                         # never reuse the preceding proof or stream while it
                         # is uncertain. Ordinary work polling remains no-wait.
-                        latest = observe_work(work, read_timeout=CONTROL_WRITE_TIMEOUT / 2, current_delivery=delivery)
+                        latest = observe_work(
+                            work, read_timeout=CONTROL_WRITE_TIMEOUT / 2, current_delivery=delivery
+                        )
                         if latest is None and work_is_current(work, delivery):
-                            latest = observe_work(work, read_timeout=CONTROL_WRITE_TIMEOUT / 2, current_delivery=delivery)
+                            latest = observe_work(
+                                work, read_timeout=CONTROL_WRITE_TIMEOUT / 2, current_delivery=delivery
+                            )
                         if latest is None or not work_is_current(work, delivery):
                             return False
                         _, proof = latest
                         if result:
                             return work.result_offer is offer and proof == offer
                         return (
-                            work.visible and work.result_offer is None and isinstance(proof, tuple)
-                            and proof[0] == lease and proof[1] == message
+                            work.visible
+                            and work.result_offer is None
+                            and isinstance(proof, tuple)
+                            and proof[0] == lease
+                            and proof[1] == message
                         )
 
                     try:
                         grant = WorkSpeechGrant(
-                            generation=delivery[0], request=delivery[1], action_id=work.action_id,
-                            result=result, message=message, current=current_work, clock=self.clock,
+                            generation=delivery[0],
+                            request=delivery[1],
+                            action_id=work.action_id,
+                            result=result,
+                            message=message,
+                            current=current_work,
+                            clock=self.clock,
                         )
                     except ValueError:
                         pass  # Unrenderable work stays on the existing text/installed-voice path.
                     self._replace_work_speech_grant(grant)
                 elif work_media_enabled:
                     self._replace_work_speech_grant(None)
-                send(value | {"type": kind, "message": message, "as_of": as_of} | (
-                    {"work_speech_grant": grant.token} if grant is not None else {}
-                ))
+                send(
+                    value
+                    | {"type": kind, "message": message, "as_of": as_of}
+                    | ({"work_speech_grant": grant.token} if grant is not None else {})
+                )
 
         def publish_reply(reply, generation, request_id):
             nonlocal echo_reply, foreground_work
@@ -2786,7 +2822,8 @@ class BrowserVoiceLab:
                 or auth.get("work_progress_protocol", WORK_PROGRESS_PROTOCOL) != WORK_PROGRESS_PROTOCOL
                 or auth.get("work_result_protocol", WORK_RESULT_PROTOCOL) != WORK_RESULT_PROTOCOL
                 or ("work_result_protocol" in auth and "work_progress_protocol" not in auth)
-                or auth.get("work_speech_media_protocol", WORK_SPEECH_MEDIA_PROTOCOL) != WORK_SPEECH_MEDIA_PROTOCOL
+                or auth.get("work_speech_media_protocol", WORK_SPEECH_MEDIA_PROTOCOL)
+                != WORK_SPEECH_MEDIA_PROTOCOL
                 or ("work_speech_media_protocol" in auth and "work_progress_protocol" not in auth)
                 or auth.get("company_status_protocol", COMPANY_STATUS_PROTOCOL) != COMPANY_STATUS_PROTOCOL
                 or auth.get("crew_heartbeat_protocol", CREW_HEARTBEAT_PROTOCOL) != CREW_HEARTBEAT_PROTOCOL
@@ -2844,7 +2881,13 @@ class BrowserVoiceLab:
                 studio and self.local_reminders and not session.crew_profile
             )
             external_execution = bool(session.local_review_enabled and self.external_reviews)
-            from . import studio_connections, studio_memory, studio_read_targets, studio_reminders
+            from . import (
+                studio_connections,
+                studio_lead_queue,
+                studio_memory,
+                studio_read_targets,
+                studio_reminders,
+            )
 
             next_reminder_poll = self.clock()
             last_reminder_projection = None
@@ -2946,7 +2989,11 @@ class BrowserVoiceLab:
                     "work_progress_protocol": WORK_PROGRESS_PROTOCOL,
                     "work_speech": work_updates,
                     "work_results": work_results,
-                    **({"work_speech_media_protocol": WORK_SPEECH_MEDIA_PROTOCOL} if work_media_enabled else {}),
+                    **(
+                        {"work_speech_media_protocol": WORK_SPEECH_MEDIA_PROTOCOL}
+                        if work_media_enabled
+                        else {}
+                    ),
                     "presentation_protocol": PRESENTATION_PROTOCOL,
                     "display_protocol": DISPLAY_PROTOCOL,
                     **(
@@ -3173,6 +3220,37 @@ class BrowserVoiceLab:
                     # A manual refresh may also settle missed/expired local
                     # reminders; there is no external worker or contact.
                     poll_reminders(force=True)
+                elif kind == "studio-lead-queue" and studio:
+                    request_id, scope, generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    if (
+                        set(value) != {"type", "request", "scope", "generation"}
+                        or type(request_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                    ):
+                        continue
+                    with work_lock:
+                        page = (
+                            studio_lead_queue.project(session, scope, generation)
+                            if pending_text is None and not listening and finishing_capture is None
+                            else None
+                        )
+                    send(
+                        {
+                            "type": kind,
+                            "request": request_id,
+                            "scope": scope,
+                            "generation": generation,
+                            "page": page,
+                        }
+                    )
                 elif kind == "studio-read-targets" and studio:
                     request_id, scope, namespace, generation = (
                         value.get("request"),
@@ -3402,7 +3480,9 @@ class BrowserVoiceLab:
                         or minutes not in studio_reminder_snooze.MINUTES
                     ):
                         continue
-                    result = studio_reminder_snooze.snooze(session, scope, action_id, digest, revision, minutes)
+                    result = studio_reminder_snooze.snooze(
+                        session, scope, action_id, digest, revision, minutes
+                    )
                     send(
                         {
                             "type": "studio-reminder-result",

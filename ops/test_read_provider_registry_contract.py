@@ -41,12 +41,25 @@ CATALOG_FLAGS = {
     "google-slides-read": "slides",
     "outlook-calendar-read": "outlook_calendar",
     "linear-read": "linear",
+    "asana-read": "asana",
 }
 
 
 class ReadProviderRegistryContractTests(unittest.TestCase):
+    def test_one_configured_catalog_flag_never_promotes_peer_reads(self):
+        for configured in READ_PROVIDERS:
+            with self.subTest(namespace=configured.namespace):
+                catalog = default_catalog(**{configured.catalog_enable_key: True})
+                active = {operation.name for operation in catalog.operations if operation.implementation == "pilot"}
+                self.assertEqual(active & READ_OPERATIONS, configured.operations)
+
     def test_every_closed_operation_has_one_adapter_catalog_and_runtime_owner(self):
         self.assertEqual(set(CATALOG_FLAGS), set(BY_NAMESPACE))
+        self.assertEqual(
+            {spec.namespace: spec.catalog_enable_key for spec in READ_PROVIDERS},
+            {namespace: flag + "_enabled" for namespace, flag in CATALOG_FLAGS.items()},
+        )
+        self.assertEqual(len({spec.catalog_enable_key for spec in READ_PROVIDERS}), len(READ_PROVIDERS))
         self.assertEqual(len(BY_NAMESPACE), len(READ_PROVIDERS))
         self.assertEqual(len(BY_PROVIDER), len(READ_PROVIDERS))
         self.assertEqual(len(BY_OPERATION), sum(len(spec.operations) for spec in READ_PROVIDERS))

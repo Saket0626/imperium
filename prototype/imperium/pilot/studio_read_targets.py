@@ -18,6 +18,7 @@ from .read_providers import (
     SLIDES,
     OUTLOOK_CALENDAR,
     LINEAR,
+    ASANA,
 )
 from .studio_connections import _current
 
@@ -33,6 +34,7 @@ SUPPORTED = frozenset(
         SLIDES.namespace,
         OUTLOOK_CALENDAR.namespace,
         LINEAR.namespace,
+        ASANA.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -252,6 +254,31 @@ def _choices(namespace, grant):
                             ISSUES_LIST,
                             "Prepare issue metadata",
                             f"Read Linear issues from project ID {value} limit 10",
+                        ),
+                    ),
+                )
+                for value in grant.project_ids
+            ),
+        )
+    if namespace == ASANA.namespace:
+        from .asana_provider import PROJECT_GET, TASKS_LIST
+
+        return (
+            ASANA,
+            "Project",
+            tuple(
+                (
+                    value,
+                    (
+                        (
+                            PROJECT_GET,
+                            "Prepare project metadata",
+                            f"Read Asana metadata for project ID {value}",
+                        ),
+                        (
+                            TASKS_LIST,
+                            "Prepare task metadata",
+                            f"Read Asana tasks from project ID {value} limit 10",
                         ),
                     ),
                 )

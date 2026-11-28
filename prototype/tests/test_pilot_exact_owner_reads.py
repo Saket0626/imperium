@@ -105,6 +105,8 @@ class ExactOwnerReadsTests(unittest.TestCase):
                 "outlook-calendar.events.list",
                 "linear.project.get",
                 "linear.issues.list",
+                "asana.project.get",
+                "asana.tasks.list",
             },
             EXACT_OWNER_READ_OPERATIONS,
         )

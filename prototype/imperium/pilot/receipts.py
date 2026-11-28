@@ -722,6 +722,10 @@ def render_receipt(
         from .linear_provider import render_linear_receipt
 
         return render_linear_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability in {"asana.project.get", "asana.tasks.list"}:
+        from .asana_provider import render_asana_receipt
+
+        return render_asana_receipt(capability, args, evidence, profile=profile) or fallback
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)

@@ -25,6 +25,7 @@ from .read_providers import (
     SLIDES,
     OUTLOOK_CALENDAR,
     LINEAR,
+    ASANA,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -379,6 +380,10 @@ def configured_linear_capabilities(config):
     return configured_read_capabilities(config, LINEAR)
 
 
+def configured_asana_capabilities(config):
+    return configured_read_capabilities(config, ASANA)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -476,6 +481,10 @@ def build_outlook_calendar_services(config, store):
 
 def build_linear_services(config, store):
     return build_read_services(config, store, LINEAR)
+
+
+def build_asana_services(config, store):
+    return build_read_services(config, store, ASANA)
 
 
 def build(config, *, with_reasoning=True, rbm_role=None):

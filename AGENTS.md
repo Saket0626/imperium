@@ -1,5 +1,19 @@
 # VANCE working agreement
 
+- Asana delegated exact `users:read/projects:read/tasks:read` grant pins
+  exact user/workspace/app client and finite token; two introspection POSTs
+  bracket fixed metadata GETs, no write/description/assignee/link/cursor.
+  Separate setup-only DPAPI client secret and fixed documented localhost
+  callback, actual dedicated app registration and consent still conditional.
+- Lead journal inspector is explicit read-only normal owner-local Activity,
+  bounded existing workflow configs and owner-entered lead metadata only;
+  no Gmail imports/contact/payload/full task IDs, no provider, sync or work
+  authority. Scope/generation/nonce, current account epoch and privacy
+  tombstone checks, clear stale rows on scope/turn/mute/offline/end.
+- Runtime catalog enable key derives from closed `READ_PROVIDERS` configuration
+  (explicit legacy Google flag overrides); independent audit checks exact
+  flags and each isolated provider cannot promote a peer operation.
+
 - Linear is a separately admitted user-actor OAuth `read` grant with exact
   active human viewer, organization UUID and reviewed project UUIDs, no
   refresh. Only fixed GraphQL query POSTs (3/5), no arbitrary queries or
@@ -62,7 +76,7 @@
   missing. No fake setup command. Separate DPAPI key; setup token never passed
   to Studio. Saved target chooser supports exact granted Discord channel.
 
-- Seventeen exact owner-literal Tasks/Contacts/Sheets/Outlook/Discord/Dropbox/Slides/Outlook Calendar/Linear read operations
+- Nineteen exact owner-literal Tasks/Contacts/Sheets/Outlook/Discord/Dropbox/Slides/Outlook Calendar/Linear/Asana read operations
   compile directly only after selected current authenticated owner input,
   exact closed arguments/schema/scope/admission and normal checker. Do not
   infer from model/memory/source or broaden to new ops. Preserve standing SMS

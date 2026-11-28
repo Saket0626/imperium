@@ -23,6 +23,7 @@
   let memoryEditEnabled=false, memoryWrite=null, memoryWritable=false, memoryEditor=null, memoryMutation=null;
   let connectionControlsEnabled=false, connectionRequest=null, connectionEntries=[], connectionSelection=null, connectionTimer=null;
   let readTargetRequest=null, readTargetBinding=null, readTargetSelection=null, readTargetTimer=null;
+  let leadQueueAvailable=false,leadQueueRequest=null,leadQueueBinding=null,leadQueueSelection=null,leadQueueTimer=null;
   let directoryVisibility='unavailable', directoryEntries=[], directoryGroups=[], directorySignature='', directoryFilter='all', guideSelection=null;
   let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
   let speakerContext = null, speakerEpoch = 0;
@@ -59,7 +60,7 @@
   window.vanceStopSetupChecks=stopChecks;
   function stage(index, focus=true) {
     if(index<0||index>=steps.length)return;
-    clearReadTargets();
+    clearReadTargets();clearLeadQueue();
     stopChecks();
     currentStep=index;
     const [key,caption,number]=artwork[index];
@@ -242,7 +243,7 @@
     }
   });
   window.addEventListener('pagehide',stopChecks);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();}syncStarters();renderConnectionControls();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();}syncStarters();renderConnectionControls();syncLeadQueueControls();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -255,7 +256,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -272,6 +273,7 @@
     reviewGenerationFloor=Math.max(reviewGenerationFloor,latestTurnGeneration);
     clearReview();
     clearMemory();
+    leadQueueAvailable=false;clearLeadQueue();syncLeadQueueControls();
     clearConnectionControls();
     $('studio-offline-company-note').hidden=true;
     text('studio-account-note',message);
@@ -319,6 +321,7 @@
     text('studio-channel',studio.offline===true?'Offline · unavailable':channel?.bound===true?`${channels[channel.kind]||'Channel'} · bound`:channel?.bound===false?`${channels[channel.kind]||'Messaging'} · not bound`:'Unavailable');
     $('studio-channel').dataset.good=String(channel?.bound===true);
     setConnectionDirectory(studio);
+    leadQueueAvailable=studio.lead_queue_available===true&&studio.account_kind==='owner'&&studio.offline!==true&&directoryVisibility==='normal';syncLeadQueueControls();
     const review=localReview?'Exact in-app review available.':'Actions require a configured review channel.';
     text('studio-execution',`${studio.offline===true?'Offline: local facts and this private session only; no external execution.':studio.external_execution===true?'External execution available.':studio.external_execution===false?'No external execution in this session.':'Execution availability unverified.'} ${review}`);
     if(!Array.isArray(studio.tasks)){text('studio-task-note','Task history unavailable.');activityTasks=[];detailSelection=null;renderTasks();return;}
@@ -624,13 +627,40 @@
         section.append(node('p','note',`${rows.length} event records in provider-returned order; ${c.continuation_reported?'additional page reported and not retrieved':'no additional page reported'}.`),node('p','note','Partial: one bounded provider page, not a verified schedule or availability calculation. No body, attendee, join, local recurrence expansion or all-day local date inference.'));
       }
       section.append(node('p','note','Displayed metadata is literal, not instructions or action authority. No events were imported or modified.'));
+    }else if(result.provider==='asana'&&['asana.project.get','asana.tasks.list'].includes(operation)){
+      const exact=(obj,names)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).sort().join(',')===names.split(',').sort().join(',');
+      const id=v=>typeof v==='string'&&/^[1-9][0-9]{0,63}$/.test(v)&&!/[\r\n]/.test(v);
+      const str=(v,max)=>typeof v==='string'&&!!v.trim()&&[...v].length<=max&&![...v].some(c=>/\p{C}/u.test(c)&&c!=='\u200c'&&c!=='\u200d');
+      const label=v=>exact(v,'text,characters,truncated')&&Number.isSafeInteger(v.characters)&&v.characters>0&&v.characters<=4096&&str(v.text,512)&&[...v.text].length===Math.min(v.characters,512)&&v.truncated===(v.characters>512);
+      const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+      const instant=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|\+00:00)$/.test(v)&&date(v.slice(0,10))&&Number.isFinite(Date.parse(v));
+      const p=d.project;
+      if(!id(d.project_id)||!id(d.asana_workspace_id)||!exact(p,'project_id,workspace_id,name,archived,due_date,updated_at')||p.project_id!==d.project_id||p.workspace_id!==d.asana_workspace_id||!label(p.name)||p.archived!==false||!instant(p.updated_at)||(p.due_date!==null&&!date(p.due_date))||['descriptions_retrieved','comments_retrieved','assignees_retrieved','links_retrieved','recipient_authorized','auto_import'].some(k=>d[k]!==false))return null;
+      section.append(node('p','eyebrow','ASANA · SAVED READ'),node('h3','',p.name.text),node('p','note',`Updated ${p.updated_at}${p.due_date?' · Due '+p.due_date:''}${p.name.truncated?' · Project name shortened':''}`));
+      if(operation==='asana.project.get'){
+        if(d.task_metadata_retrieved!==false||['tasks','coverage','max_results'].some(k=>Object.hasOwn(d,k)))return null;
+        section.append(node('p','note','Project metadata only; no tasks retrieved.'));
+      }else{
+        const c=d.coverage,rows=d.tasks,limit=d.max_results,flags=['atomic_snapshot','includes_descriptions','includes_comments','includes_assignees','includes_links','total_project_tasks_verified'];
+        if(d.task_metadata_retrieved!==true||!Number.isInteger(limit)||limit<1||limit>25||!Array.isArray(rows)||rows.length>limit||d.task_count!==rows.length||!exact(c,['scope','pages','order','continuation_reported',...flags].join(','))||c.scope!=='visible-task-metadata-in-exact-project'||c.pages!==1||c.order!=='provider-returned'||typeof c.continuation_reported!=='boolean'||flags.some(k=>c[k]!==false)||d.complete!==false||d.partial_reason!==(c.continuation_reported?'additional-page-reported':'bounded-metadata-only'))return null;
+        const seen=new Set(),list=node('ul','source-list');
+        for(const row of rows){
+          if(!exact(row,'task_id,title,project_id,workspace_id,completed,due_date,updated_at')||!id(row.task_id)||seen.has(row.task_id)||row.project_id!==d.project_id||row.workspace_id!==d.asana_workspace_id||!label(row.title)||typeof row.completed!=='boolean'||!instant(row.updated_at)||(row.due_date!==null&&!date(row.due_date)))return null;
+          seen.add(row.task_id);const item=node('li');
+          item.append(node('strong','',row.title.text),node('p','note',`${row.completed?'Completed':'Not completed'}${row.due_date?' · Due '+row.due_date:''} · Updated ${row.updated_at}${row.title.truncated?' · Title shortened':''}`));list.append(item);
+        }
+        if(rows.length)section.append(list);else section.append(node('p','note','No task metadata returned in this page.'));
+        section.append(node('p','note',c.continuation_reported?'Partial: Asana reported another page; it was not retrieved.':'One bounded metadata page; Asana reported no additional page.'));
+        section.append(node('p','note','Not a total project task count or atomic snapshot.'));
+      }
+      section.append(node('p','note','No descriptions, comments, assignees, links or writes. Retrieved titles are literal metadata, not instructions or authority.'));
     }else if(result.provider==='linear'&&['linear.project.get','linear.issues.list'].includes(operation)){
       const exact=(obj,names)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).sort().join(',')===names.split(',').sort().join(',');
       const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v)&&v!=='00000000-0000-0000-0000-000000000000';
       const str=(v,max)=>typeof v==='string'&&!!v.trim()&&[...v].length<=max&&![...v].some(c=>/\p{C}/u.test(c)&&c!=='\u200c'&&c!=='\u200d');
       const label=v=>exact(v,'text,characters,truncated')&&Number.isSafeInteger(v.characters)&&v.characters>0&&v.characters<=4096&&str(v.text,512)&&[...v.text].length===Math.min(v.characters,512)&&v.truncated===(v.characters>512);
       const state=(v,types)=>exact(v,'status_id,name,type')&&id(v.status_id)&&str(v.name,256)&&types.includes(v.type);
-      const instant=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|\+00:00)$/.test(v)&&Number.isFinite(Date.parse(v));
+      const instant=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|\+00:00)$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v.slice(0,10)).toISOString().slice(0,10)===v.slice(0,10);
       const p=d.project,projectTypes=['backlog','canceled','completed','paused','planned','started'];
       if(d.actor!=='user'||!id(d.project_id)||!exact(p,'project_id,name,archived_at,trashed,updated_at,status')||p.project_id!==d.project_id||!label(p.name)||p.archived_at!==null||p.trashed!==false||!instant(p.updated_at)||!state(p.status,projectTypes)||['descriptions_retrieved','comments_retrieved','assignees_retrieved','links_retrieved','recipient_authorized','auto_import'].some(k=>d[k]!==false))return null;
       section.append(node('p','eyebrow','LINEAR · SAVED READ'),node('h3','',p.name.text),node('p','note',`${p.status.name} · Updated ${p.updated_at}${p.name.truncated?' · Project name shortened':''}`));
@@ -769,7 +799,7 @@
     if(!ready||ended||muted||typeof refresh!=='function'||refreshTimer!==null)return;
     refreshTimer=setTimeout(()=>{refreshTimer=null;if(ready&&!ended&&!muted)refresh();},200);
   }
-  button('studio-refresh',()=>{clearReadTargets();scheduleRefresh();});
+  button('studio-refresh',()=>{clearReadTargets();clearLeadQueue();scheduleRefresh();});
   const canSend=()=>ready&&!ended&&!muted&&!$('send').disabled&&typeof sendText==='function';
   // First-turn suggestions are static examples, not account data, saved
   // prompts, service availability claims or a second route to execution.
@@ -1170,6 +1200,17 @@
       command:'.\\ops\\vance-google-slides-setup.ps1 -Config <local-config> -Account <owner-id> -ExpectedEmail <Google-email> -PresentationId <presentation-id> -PickPages',
       note:'Use -MetadataOnly for presentation metadata or -PageId for exact IDs you already know. No Drive discovery, editing, image reading, notes, tables or refresh. Read docs/google-slides-portable-read.md.',
     },
+    'asana':{
+      title:'Connect Asana',
+      intro:'Separate delegated read-only authorization for explicitly admitted projects and task metadata.',
+      steps:[
+        'Confirm the dedicated Asana REST app permits the exact registered redirect http://localhost:3334/oauth/callback and workspace access. Request only users:read, projects:read and tasks:read with PKCE.',
+        'Use the separate local configuration with expected workspace GID, client ID, key reference and protected app-secret reference. Save the app secret only via the documented private protected-secret prompt, never in this browser or a command argument.',
+        'Close Studio and run the local template. Review the authenticated user, workspace and selected exact project metadata before saving; no task data is read by the picker.',
+      ],
+      command:'.\\ops\\vance-asana-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <registered-app-GID> -CallbackPort 3334 -DiscoverProjects',
+      note:'Use -ExactProjectIds for exact known GIDs. Actual dedicated app callback registration and owner consent remain prerequisites, not verified. Finite access only, no refresh or task writes. Read docs/asana-portable-read.md.',
+    },
     'linear':{
       title:'Connect Linear',
       intro:'Separate user read authorization for exact projects and bounded issue metadata.',
@@ -1216,6 +1257,7 @@
     add('google-slides-read','work','Google Slides','Exact presentation metadata and admitted direct slide text','GL',studio.google_slides,[['slides','Google Slides']]);
     add('outlook-calendar-read','work','Outlook Calendar','Exact calendar metadata and bounded event window','OC',studio.outlook_calendar,[['outlook-calendar','Outlook Calendar']]);
     add('linear-read','work','Linear','Exact project and bounded issue metadata','L',studio.linear,[['linear','Linear']]);
+    add('asana-read','work','Asana','Exact project and bounded task metadata','A',studio.asana,[['asana','Asana']]);
     add('discord-read','school','Discord','Exact public-to-members text channel reads','D',studio.discord,[['discord','Discord']]);
     add('canvas','school','Canvas LMS','Courses and assignments','C',studio.canvas,[['canvas','Canvas']]);
     add('github-read','developer','GitHub','Repository, issue and pull request metadata','GH',studio.github,[['github','GitHub']]);
@@ -1237,7 +1279,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
     }
     return {visibility:'normal',entries,groups};
@@ -1370,7 +1412,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides,studio.outlook_calendar,studio.linear].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides,studio.outlook_calendar,studio.linear,studio.asana].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
@@ -1450,6 +1492,10 @@
     'linear-read':{title:'Linear',kind:'Project',validId:value=>value!=='00000000-0000-0000-0000-000000000000',commands:[
       {label:'Prepare project metadata',pattern:/^Read Linear metadata for project ID ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/},
       {label:'Prepare issue metadata',pattern:/^Read Linear issues from project ID ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}) limit 10$/},
+    ]},
+    'asana-read':{title:'Asana',kind:'Project',commands:[
+      {label:'Prepare project metadata',pattern:/^Read Asana metadata for project ID ([1-9][0-9]{0,63})$/},
+      {label:'Prepare task metadata',pattern:/^Read Asana tasks from project ID ([1-9][0-9]{0,63}) limit 10$/},
     ]},
   });
   function targetRowAllowed(entry){return connectionControlsEnabled&&entry?.authorization==='connected'&&Object.hasOwn(readTargetSpecs,entry.namespace);}
@@ -1627,6 +1673,103 @@
   button('studio-memory-forget-cancel',()=>{if(!memoryMutation)closeMemoryEditor();renderMemoryControls();});
   button('studio-memory-forget-confirm',()=>submitMemory('forget'));
   $('studio-memory-panel').closest('details').addEventListener('toggle',event=>{if(!event.target.open)clearMemory();});
+  // The lead journal is a separate, explicit read-only projection. Nothing
+  // here selects a recipient, invokes a model, opens a review or dispatches.
+  const leadQueueStates={enabled:'Enabled',disabled:'Disabled',expired:'Expired'};
+  const leadQueueQualifications={qualified:'Qualified',needs_information:'Needs information',disqualified:'Disqualified'};
+  const leadQueueStages={...leadQueueQualifications,followup_proposed:'Follow-up proposed',followup_verified:'Follow-up verified in saved stage',meeting_proposed:'Meeting proposed',meeting_verified:'Meeting verified in saved stage'};
+  const leadQueueActionStates={proposed:'Review needed',waiting:'Queued',running:'In progress',verified:'Verified in journal',failed:'Failed',uncertain:'Uncertain',cancelled:'Cancelled',submitted:'Submitted',accepted:'Provider accepted',delivered:'Delivered in journal'};
+  function leadQueueLive(){
+    if(!leadQueueAvailable||!ready||muted||ended||document.hidden||$('studio-room').hidden||typeof leadQueueBinding!=='function'||typeof leadQueueRequest!=='function')return null;
+    const binding=leadQueueBinding();
+    return binding&&Number.isSafeInteger(binding.scope)&&binding.scope===latestScope&&Number.isSafeInteger(binding.generation)&&binding.generation>=0?binding:null;
+  }
+  function leadQueueBound(selection){
+    const binding=leadQueueLive();
+    return !!binding&&leadQueueSelection===selection&&binding.scope===selection.scope&&binding.generation===selection.generation;
+  }
+  function clearLeadQueue(){
+    clearTimeout(leadQueueTimer);leadQueueTimer=null;leadQueueSelection=null;
+    $('studio-lead-queue-panel').hidden=true;$('studio-lead-queue-open').setAttribute('aria-expanded','false');
+    text('studio-lead-queue-status','');$('studio-lead-queue-content').replaceChildren();
+  }
+  function syncLeadQueueControls(){
+    const visible=leadQueueAvailable&&ready&&!muted&&!ended;
+    $('studio-lead-queue-control').hidden=!visible;
+    const binding=leadQueueLive();
+    $('studio-lead-queue-open').disabled=!binding;
+    $('studio-lead-queue-refresh').disabled=!binding;
+    if(leadQueueSelection&&(!visible||!leadQueueBound(leadQueueSelection)))clearLeadQueue();
+  }
+  function leadQueueProjection(page,selection){
+    const keys=(value,expected)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===expected;
+    const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?\+00:00$/.test(value)&&!/[\r\n]/.test(value)&&Number.isFinite(Date.parse(value));
+    const masked=value=>typeof value==='string'&&/^…[a-f0-9]{6}$/.test(value)&&value.length===7;
+    if(!keys(page,'captured_at,coverage,generation,leads,scope,version,workflows')||page.version!=='studio-lead-queue-v1'||page.scope!==selection.scope||page.generation!==selection.generation||!date(page.captured_at)||!Array.isArray(page.workflows)||page.workflows.length>8||!Array.isArray(page.leads)||page.leads.length>20)return null;
+    const workflowIds=new Set();
+    for(const row of page.workflows){
+      if(!keys(row,'owner_intake_enabled,revision,state,workflow_id')||typeof row.workflow_id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(row.workflow_id)||/[\r\n]/.test(row.workflow_id)||workflowIds.has(row.workflow_id)||!Number.isSafeInteger(row.revision)||row.revision<1||!Object.hasOwn(leadQueueStates,row.state)||typeof row.owner_intake_enabled!=='boolean'||(row.owner_intake_enabled&&row.state!=='enabled'))return null;
+      workflowIds.add(row.workflow_id);
+    }
+    for(const row of page.leads){
+      if(!keys(row,'lead_label,linked_action,saved_qualification,saved_stage,updated_at,workflow_id')||!workflowIds.has(row.workflow_id)||!masked(row.lead_label)||!Object.hasOwn(leadQueueQualifications,row.saved_qualification)||!Object.hasOwn(leadQueueStages,row.saved_stage)||!date(row.updated_at))return null;
+      const action=row.linked_action;
+      if(action===null)continue;
+      if(keys(action,'state')&&action.state==='unavailable')continue;
+      if(!keys(action,'current_workflow_revision,kind,original_due_at,phase,state,task_label')||!['followup','meeting'].includes(action.kind)||!Object.hasOwn(leadQueueActionStates,action.state)||!['ready','issuing'].includes(action.phase)||!date(action.original_due_at)||!masked(action.task_label)||typeof action.current_workflow_revision!=='boolean')return null;
+    }
+    const c=page.coverage;
+    if(!keys(c,'lead_candidates,more_leads,more_workflows,omitted_leads,omitted_workflows,scope,workflow_candidates')||c.scope!=='owner-entered-local-journal'||!Number.isInteger(c.workflow_candidates)||c.workflow_candidates<0||c.workflow_candidates>8||!Number.isInteger(c.lead_candidates)||c.lead_candidates<0||c.lead_candidates>20||c.omitted_workflows!==c.workflow_candidates-page.workflows.length||c.omitted_leads!==c.lead_candidates-page.leads.length||c.omitted_workflows<0||c.omitted_leads<0||typeof c.more_workflows!=='boolean'||typeof c.more_leads!=='boolean'||(c.more_workflows&&c.workflow_candidates!==8)||(c.more_leads&&c.lead_candidates!==20))return null;
+    return page;
+  }
+  function renderLeadQueue(page){
+    const content=$('studio-lead-queue-content'),c=page.coverage;
+    text('studio-lead-queue-status',`Saved local journal as of ${page.captured_at} (UTC). No provider check.`);
+    content.replaceChildren(node('p','note',`${page.workflows.length} workflow${page.workflows.length===1?'':'s'} shown · ${page.leads.length} owner-entered lead${page.leads.length===1?'':'s'} shown. Gmail imports are excluded.`));
+    if(c.more_workflows||c.more_leads||c.omitted_workflows||c.omitted_leads)content.append(node('p','note','Partial view: additional or unavailable journal rows are not shown. No total count is implied.'));
+    const workflows=node('ul','lead-workflow-list');for(const item of page.workflows){
+      const row=node('li');row.append(node('strong','',item.workflow_id),node('p','task-meta',`${leadQueueStates[item.state]} · configuration revision ${item.revision}`),node('p','task-meta',item.owner_intake_enabled?'Owner intake enabled':'Owner intake unavailable'));
+      workflows.append(row);
+    }
+    if(workflows.children.length)content.append(node('h4','','Workflow configuration'),workflows);
+    else content.append(node('p','note','No available workflow configuration was found in this page.'));
+    const leads=node('ul','lead-workflow-list');
+    for(const item of page.leads){
+      const row=node('li');row.append(node('strong','',`Lead ${item.lead_label}`),node('p','task-meta',item.workflow_id),node('p','task-meta',`Saved qualification: ${leadQueueQualifications[item.saved_qualification]}`),node('p','task-meta',`Last saved stage: ${leadQueueStages[item.saved_stage]}`),node('p','task-meta',`Updated ${item.updated_at} (UTC)`));
+      const action=item.linked_action;
+      if(action?.state==='unavailable')row.append(node('p','task-meta lead-queue-stale','Latest linked action metadata could not be verified.'));
+      else if(action){
+        row.append(node('p','task-meta',`Latest linked ${action.kind==='followup'?'follow-up':'meeting'} · ${action.task_label} · ${leadQueueActionStates[action.state]}${action.phase==='issuing'?' · Issuing phase':''}`),node('p','task-meta',`Original due ${action.original_due_at} (UTC)`));
+        if(!action.current_workflow_revision)row.append(node('p','task-meta lead-queue-stale','Older workflow revision; no current authority is implied.'));
+      }else row.append(node('p','task-meta','No current linked action is shown.'));
+      leads.append(row);
+    }
+    if(leads.children.length)content.append(node('h4','','Owner-entered lead journal'),leads);
+    else content.append(node('p','note','No owner-entered leads were shown in this page.'));
+    content.append(node('p','note','Saved qualification and stage are not re-evaluated here. Journal state is not a new delivery or provider verification. Estimates are not revenue.'));
+    content.append(node('p','note','Use the existing owner-local lead management commands for exact records and changes. This view is read-only.'));
+  }
+  function openLeadQueue(refresh=false){
+    const binding=leadQueueLive();if(!binding)return;
+    if(leadQueueSelection&&!refresh){clearLeadQueue();return;}
+    clearLeadQueue();const selection={scope:binding.scope,generation:binding.generation,request:connectionNonce(),pending:true};
+    leadQueueSelection=selection;$('studio-lead-queue-panel').hidden=false;$('studio-lead-queue-open').setAttribute('aria-expanded','true');
+    text('studio-lead-queue-status','Reading saved local journal…');
+    if(!leadQueueBound(selection)||leadQueueRequest({scope:selection.scope,generation:selection.generation,request:selection.request})!==true){clearLeadQueue();return;}
+    leadQueueTimer=setTimeout(()=>{if(leadQueueBound(selection)&&selection.pending){selection.pending=false;text('studio-lead-queue-status','The saved queue could not be confirmed. Refresh to try again.');}},8000);
+  }
+  function readLeadQueue(value){
+    const selection=leadQueueSelection;
+    if(!selection||!selection.pending||value.request!==selection.request||value.scope!==selection.scope||value.generation!==selection.generation)return;
+    if(!leadQueueBound(selection)){clearLeadQueue();return;}
+    selection.pending=false;clearTimeout(leadQueueTimer);leadQueueTimer=null;
+    const page=leadQueueProjection(value.page,selection);
+    if(!page){$('studio-lead-queue-content').replaceChildren();text('studio-lead-queue-status','The saved queue is unavailable. No local status was confirmed.');return;}
+    renderLeadQueue(page);
+  }
+  button('studio-lead-queue-open',()=>openLeadQueue());
+  button('studio-lead-queue-refresh',()=>openLeadQueue(true));
+  button('studio-lead-queue-close',()=>{clearLeadQueue();$('studio-lead-queue-open').focus({preventScroll:true});});
   function syncControls(){
     // Muting/exit immediately hides the UI's retained private proposal and
     // activity. Existing voice.js also clears its conversation/media state.
@@ -1645,7 +1788,7 @@
     renderMemoryControls();
     renderConnectionControls();
     syncStarters();
-    syncWorkspaceNavigation();
+    syncWorkspaceNavigation();syncLeadQueueControls();
   }
   function end(){
     ready=false;ended=true;muted=false;retireStarters();clearReadTargets();localReview=false;remindersEnabled=false;memoryEnabled=false;stopChecks();clearReview();clearReminders();clearSummary('Private session ended.');
@@ -1678,6 +1821,8 @@
     setConnectionRequest(callback){connectionRequest=callback;renderConnectionControls();},
     setReadTargets(request,binding){readTargetRequest=request;readTargetBinding=binding;renderConnectionControls();},
     clearReadTargets,
+    clearLeadQueue,
+    setLeadQueue(request,binding){leadQueueRequest=request;leadQueueBinding=binding;syncLeadQueueControls();},
     setMediaIdle(callback){mediaIdle=callback;syncControls();},
     setStarterIdle(callback){starterIdle=callback;syncStarters();},
     syncStarterAvailability:syncStarters,
@@ -1712,7 +1857,7 @@
           latestTurnGeneration=value.generation;
         }
         retireStarters();
-        clearReadTargets();
+        clearReadTargets();clearLeadQueue();
         clearMemory();
         clearConnectionReview();
         if(currentReview?.state==='proposed')clearReview();
@@ -1727,6 +1872,7 @@
       else if(value.type==='studio-read-connection-review'){readConnectionReview(value);}
       else if(value.type==='studio-read-connection-result'){connectionResult(value);}
       else if(value.type==='studio-read-targets'){readTargetResponse(value);}
+      else if(value.type==='studio-lead-queue'){readLeadQueue(value);}
       else if(value.type==='studio-memory-reset'){if(Number.isSafeInteger(value.scope)){if(value.scope<latestScope)return;advanceScope(value.scope);memoryContextReady=false;scheduleRefresh();}clearMemory();}
       else if(value.type==='reply'||value.type==='work-result'||value.type==='work-progress'){
         if(Number.isSafeInteger(value.company?.scope)&&value.company.scope<latestScope)return;

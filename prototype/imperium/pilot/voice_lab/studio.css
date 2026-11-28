@@ -559,3 +559,19 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 @media(max-width:365px) {
   .workspace-jump-button { padding-inline:4px; font-size:11px; }
 }
+
+
+/* Explicit read-only lead journal within Activity. No action controls. */
+.lead-queue-control { border-top:1px solid var(--line); margin-top:16px; padding-top:16px; min-width:0; }
+.lead-queue-control h3 { margin:0; font-size:16px; font-weight:600; letter-spacing:-.025em; }
+.lead-queue-control .eyebrow { margin:0 0 5px; font-size:9px; }
+#studio-lead-queue-open { min-height:44px; font-size:12px; padding:8px 12px; }
+.lead-queue-toolbar { display:flex; justify-content:space-between; align-items:center; gap:8px; border-top:1px solid var(--line); margin-top:9px; padding-top:5px; }
+.lead-queue-toolbar button { min-height:44px; }
+#studio-lead-queue-content h4 { margin:15px 0 8px; font-size:12px; font-weight:600; }
+.lead-workflow-list { list-style:none; padding:0; margin:0; }
+.lead-workflow-list li { border-top:1px solid var(--line); padding:10px 0; min-width:0; overflow-wrap:anywhere; }
+.lead-workflow-list li:last-child { border-bottom:1px solid var(--line); }
+.lead-workflow-list strong { color:var(--ink); font-size:13px; }
+.lead-workflow-list .task-meta { margin:4px 0 0; }
+.lead-workflow-list .lead-queue-stale { color:#8c4c19; }
