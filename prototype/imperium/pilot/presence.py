@@ -1423,6 +1423,16 @@ def respond(
     if quick is not None:
         record_timing(timings, quick)
         return quick.text, None
+    from .company_work_boundary import boundary, record_timing as boundary_timing
+
+    limitation = boundary(text, account["preferences"], channel=channel, local_profile=local_profile)
+    if limitation is not None:
+        if cancellation is not None:
+            cancellation.check()
+        with store.db() as db:
+            _assert_current(store, db, account, event_id, live)
+        boundary_timing(timings, limitation)
+        return limitation.text, None
     from .model_readiness import available
 
     reasoner = _conversation_reasoner(pilot, state)
@@ -1493,14 +1503,9 @@ def respond(
         if write:
             if timings is not None:
                 timings["home_status_guard"] = "write-request"
-            if local_profile:
-                return "This profile keeps home drafts on this device.", None
-            if write in {"send", "email", "submit"}:
-                return (
-                    "To send a saved home draft, use HOME REVIEW with its ID, then approve the exact message.",
-                    None,
-                )
-            return "Check the saved action in activity before changing or retrying it.", None
+            from .company_work_boundary import home_guidance
+
+            return home_guidance(write, local_profile=local_profile), None
         return read_home()
     if (
         isinstance(selection, dict)

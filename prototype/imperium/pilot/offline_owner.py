@@ -464,6 +464,15 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
     if control is not None:
         return control, None
     reminder_intent = bool(_REMINDER_INTENT.search(text))
+    if context and not reminder_intent:
+        from .company_work_boundary import boundary, record_timing as boundary_timing
+
+        limitation = boundary(text, prefs, channel="voice", offline=True)
+        if limitation is not None:
+            if not current():
+                raise ProviderError("voice-turn-interrupted")
+            boundary_timing(timings, limitation)
+            return limitation.text, None
     if not reminder_intent:
         from .capability_truth import record_timing, unavailable_reply
 

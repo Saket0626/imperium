@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Honest private Company direct-work boundary
+
+- Specific native failure replay: two models invented Jordan Lee/Jordan Shah
+  when asked to send something to Jordan. Active Company now routes explicit
+  external inbox/mail/message/calendar/connected-read requests through the
+  existing direct intent classifier plus narrow literal-send fallback, after
+  existing Home/preferences/status/priority controls. Truthful current-scope
+  reply; no model/quota/contact lookup/task/approval/provider effect. Offline
+  and crew cannot promise connectivity on leaving Company. 4 focused and
+  152 related regression tests pass, ordinary model chat/draft/fiction and
+  existing exact Home review unaffected. [Contract](docs/company-direct-work-boundary.md).
+
 ## Explicit copy of completed ordinary Studio replies
 
 - Copy reply control for exact latest fully displayed/played normal reply and
