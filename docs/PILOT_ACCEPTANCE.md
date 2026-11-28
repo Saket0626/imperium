@@ -2,6 +2,15 @@
 
 ## Active acceptance gates
 
+The [native offline waiting-audio gate](studio-spoken-wait-study.md) now uses
+the real pinned Qwen, Vosk and selected Alba renderer together, actual 14/14
+synthetic browser gates, first accurate reply and exact complete playback,
+real Stop/cancel/no late reply. Primary signal remained about11.4s from input;
+status2–3s, not subsecond conversation or human acoustic proof. Additional
+same-wheel cross-channel regression found one old printable SMS test decoder
+error; corrected fixture passes three times including sibling SMS part tests,
+with actual event and delivery assertions intact. [Exact evidence](exact-archive-wheel-audit.md).
+
 Current exact committed `139dfd9` package matches all306 runtime paths;
 309 archived Python fixture tests and35 extracted JS/wire/worklet contract
 groups passed. The same current installed standard Offline shortcut recipe

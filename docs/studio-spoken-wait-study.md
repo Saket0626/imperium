@@ -165,3 +165,69 @@ no raw audio stored). The preserved first preflight report
 the fixture initially called the existing stop context manager without
 entering it and failed before asset verification or native launch. The
 corrected invocation did not change the renderer or study gate.
+
+## Combined native offline Studio gate
+
+A separate actual end-to-end pilot used the installed offline Studio
+recipe (Vulkan, six model threads, context 4096), the pinned local
+Qwen3-4B, real Vosk, the real Pocket renderer, selected Alba stock,
+the actual authenticated Studio web socket and a muted owned Chromium
+session. The account, inputs and journal were disposable. George
+rendered the two public synthetic mic questions locally in RAM; both
+passed direct Vosk recognition, and the actual browser capture reviewed
+and submitted the **unchanged** exact words: “why is the sky blue” and
+“what is a neutron star”. This was normal offline owner mode, not a
+research model/profile or mock. No real owner data, provider, mic,
+audio storage or human listener was involved.
+
+The explicit checkbox prepared exactly one valid selected-stock
+2.12-second wait WAV while idle (782 ms). The real model request was
+observed but unmodified. Both calls had an empty action schema; the
+startup native readiness canary was recorded separately and was not
+counted as an owner turn or supplementary wait model request.
+
+| Observed event | First turn | Second turn (Stop) |
+| --- | ---: | ---: |
+| Actual marker to one-shot host offer (ms) | 2,953 | 2,015 |
+| Turn received to status nonzero browser signal (ms) | 3,068 | 2,056 |
+| Offer to status nonzero browser signal (ms) | 24.6 | 16.8 |
+| Actual model call wall time (ms) | 10,672 | 2,859 (cancelled) |
+
+The first real answer correctly explained atmospheric scattering of
+shorter blue light waves. Its status clip ended before primary speech.
+Two actual renderer ranges completed with 146,880 and 123,840 sample
+frames and zero browser-reported underrun samples. The first primary
+nonzero signal was 11,437 ms from the recorded input activity origin;
+the complete visible 222-character reply exactly matched the durable
+played prefix. No wait acknowledgment was mistaken for primary speech,
+heard-prefix evidence or a turn. The second status was already producing
+signal when Stop was clicked: browser pause was invoked 0.4 ms after
+the click, the real model call retired with ProviderError, and the
+second turn remained interrupted with zero heard characters and no
+assistant message or primary playback acknowledgment. There were two
+actual owner model requests, one completed, and no tasks, schedules,
+provider requests, status transcript or extra model invocation.
+
+All **14** declared integration gates passed on the first native run.
+Exact source hashes stayed unchanged; the owned native model and speech
+children were reaped, model/speech/asset-bank/relay ports closed, the
+recognizer worker exited, and the owned Chrome job closed nine active
+processes to zero with root exit 0. This is stronger evidence than the
+prior held-model/synthetic-tone exercise, but only one combined native
+run and one selected voice. Browser signal, timing and cancellation
+events still do not prove physical acoustic hearing, subjective comfort,
+less model inference time, a faster primary response across scenarios,
+simultaneous listening, or phone transport.
+
+Reproduction with the installed offline assets and no running owner
+Studio/warm-model lease:
+
+```powershell
+$env:PYTHONPATH = 'prototype;prototype/tests;ops'
+.venv/Scripts/python.exe -u ops/probe_shared_native_spoken_wait.py --out .vance/studio-native-spoken-wait-new-run
+```
+
+Exact report and screenshots:
+`.vance/studio-native-spoken-wait-20261128/report.json`,
+`native-wait-first-signal.png`, and `native-wait-stop.png`.
+No changes to runtime or default behavior were needed for this test.

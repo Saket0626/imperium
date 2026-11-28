@@ -1,5 +1,37 @@
 # VANCE project state
 
+## Actual full native waiting-audio path and current cross-channel regression
+
+- Full native normal provider-free offline Studio with installed Vulkan6/4096
+  Qwen3-4B, actual Vosk and selected Alba Pocket in authenticated muted owned
+  Chromium, two public synthetic questions. First real answer correctly
+  explains sky light scattering, exact unchanged reviewed ASR for both; one
+  idle fixed selected clip, actual model-held markers→offer2953/2015ms,
+  turn→status analyser3068/2056ms, offer→signal24.6/16.8ms. First actual
+  model10.672s, primary first nonzero from input origin11.437s, exact visible/
+  durable played222 chars and two native ranges146,880+123,840/zero reported
+  underrun. Second actual Stop while status signal: click→pause0.4ms,
+  model retired2.859s, heard0/no late reply. All14 native integration gates
+  first run; two actual empty-action model requests, one completed, no status
+  transcript/task/provider/extra model; strict native/recognizer/all four
+  ports and Chrome job9→0 closed, source hashes unchanged. n=1 combined
+  selected voice; no human/acoustic, simultaneous listening, subsecond
+  primary or carrier claim. [Record](docs/studio-spoken-wait-study.md),
+  `.vance/studio-native-spoken-wait-20261128/report.json`.
+- Additional same exact 139dfd9 wheel cross-channel/regression ten legacy
+  modules,646 tests601.184s: 645 passed, one error in the corrected Calendar
+  SMS fixture's old `json.loads` concatenation. Current production verified
+  printable receipts intentionally preserve literal ASCII quotations instead
+  of escaped review envelopes. Fixture had already checked one Friday write,
+  exact event/attendees and old cancellation; updated only fixture to join
+  literal body, assert exact title quotes and each trial-part bound. Same
+  archived runtime targeted corrected scenario +15 SMS part tests now16/16
+  pass3.376s; two independent corrected scenario repetitions1.835/1.816s.
+  No runtime change, original broad fail preserved, not misreported as a
+  full rerun. No real carrier/provider effect or spend.
+  `.vance/package-audit-local-pilot-20261128/cross-channel-fixtures.log`,
+  [record](docs/exact-archive-wheel-audit.md).
+
 ## Current exact local product package and installed standard readiness
 
 - Independent verified `139dfd9b7df36fe5091cd12e361cc34a8594cf26` exact

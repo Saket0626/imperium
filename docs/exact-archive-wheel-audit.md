@@ -69,3 +69,37 @@ Copy expected uninterrupted source-text adjacency. Their corrected source
 fixtures additionally check game/wait retirement call counts and the complete
 actual interrupt-handling boundary. They passed against the same earlier
 production JS and the final exact archive, without changing runtime behavior.
+
+Additional independent same-wheel regression (not a new wheel build): ten
+archived context/revision/privacy/presence/voice/transport suites ran **646
+tests** in601.184s, process602.406s. 645 passed and one errored in the legacy
+`test_corrected_calendar_work_requires_exact_sms_and_returns_verified_result`
+fixture after checking one Friday event, exact fields and no Thursday write.
+It attempted JSON-unescaping joined receipt SMS text even though the current
+production verified printable receipt intentionally sends literal ASCII quote
+marks. The original exact aggregate failure log stays intact at
+`.vance/package-audit-local-pilot-20261128/cross-channel-fixtures.log`.
+
+Only the test changed: join the exact numbered literal parts; explicitly
+check the quoted title, no JSON escapes, trial size of every outgoing part,
+verified Friday and time, old cancellation, one write, and delivered fixture
+tasks. Against the **same unchanged archived wheel**, the corrected critical
+scenario and the 15 existing SMS part tests passed16/16 in3.376s; the same
+corrected scenario independently repeated1.835s and1.816s, both pass. The
+complete 646 tests were not rerun after this test-only repair; do not label
+the initial aggregate as a full pass. No actual handset/provider was used.
+
+```powershell
+# The archived runtime was imported first. Corrected fixture source is from
+# the reviewed checkout; no production source change.
+$repo=(Get-Location).Path
+$audit=Join-Path $repo '.vance/package-audit-local-pilot-20261128'
+$source=Join-Path $audit 'source'
+$wheel=(Get-Item "$audit/wheel/*.whl").FullName
+$python=(Resolve-Path '.vance/activity-env/Scripts/python.exe').Path
+$env:PYTHONPATH="$wheel;$repo/prototype/tests;$source/ops;$source"
+Push-Location $source
+try {
+  & $python -m unittest test_pilot_bandwidth_voice.BandwidthVoiceTests.test_corrected_calendar_work_requires_exact_sms_and_returns_verified_result test_pilot_sms_parts -q
+} finally { Pop-Location }
+```

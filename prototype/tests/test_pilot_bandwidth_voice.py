@@ -29,7 +29,7 @@ from xml.etree import ElementTree as ET
 from cryptography.fernet import Fernet
 
 from imperium.pilot import contacts
-from imperium.pilot.bandwidth import BandwidthAdapter
+from imperium.pilot.bandwidth import BandwidthAdapter, fits_trial_sms
 from imperium.pilot.bandwidth_media import BandwidthMediaError, BandwidthMediaOffer
 from imperium.pilot.bandwidth_speech_host import (
     BandwidthSpeechHost,
@@ -7835,7 +7835,13 @@ class BandwidthVoiceTests(unittest.TestCase):
             if part:
                 outgoing.append((int(part[1]), int(part[2]), part[3]))
         self.assertEqual([(index, total) for index, total, _ in outgoing], [(1, 2), (2, 2)])
-        receipt_text = json.loads('"' + "".join(part for _, _, part in outgoing) + '"')
+        # Verified printable receipt SMS is literal ASCII, unlike the reversible
+        # escaped review envelope. Decode no JSON: the actual handset body
+        # must retain the title's ordinary quotation marks and exact parts.
+        receipt_text = "".join(part for _, _, part in outgoing)
+        self.assertIn('"Radio practice"', receipt_text)
+        self.assertNotIn(r'\"Radio practice\"', receipt_text)
+        self.assertTrue(all(fits_trial_sms(payload["text"]) for payload in self.payloads[start:]))
         self.assertIn("Confirmed in Google Calendar", receipt_text)
         self.assertIn("Fri, Dec 4, 2026 at 2:00 PM CST to 2:30 PM CST", receipt_text)
         self.assertNotIn("Thu,", receipt_text)
