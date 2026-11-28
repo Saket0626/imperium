@@ -1,0 +1,201 @@
+"""Build and verify an exact committed VANCE wheel without touching live state.
+
+Uses the already installed local build/test interpreters, no dependency fetch,
+archive-only source and fixture suites. Output must be a new local directory.
+The source checkout (including uncommitted changes) is never staged or used to
+import the runtime under test.
+"""
+
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import stat
+import subprocess
+import time
+from zipfile import ZipFile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = "imperium/"
+DEFAULT_TESTS = (
+    "test_pilot_google_forms_provider", "test_pilot_google_forms_connection", "test_pilot_google_forms_setup",
+    "test_pilot_forms_transient_workflow", "test_pilot_classroom_transient_workflow",
+    "test_pilot_onenote_transient_workflow", "test_pilot_trello_transient_workflow", "test_pilot_gitlab_transient_workflow",
+    "test_pilot_transient_read", "test_read_provider_registry_contract", "test_pilot_exact_owner_reads",
+    "test_pilot_capability_truth", "test_pilot_connection_directory", "test_pilot_studio_read_targets",
+    "test_pilot_local_voice", "test_pilot_reply_evidence", "test_pilot_same_turn_repair",
+    "test_pilot_offline_repair_candidate", "test_pilot_offline_reference_projection", "test_pilot_studio_lead_intake",
+    "test_pilot_studio_lead_queue", "test_pilot_studio_lead_lifecycle", "test_pilot_leads",
+    "test_pilot_reply_wait", "test_pilot_offline_owner", "test_pilot_company_word_game", "test_pilot_company_game_session",
+    "test_vance_owner_studio_provider_keys",
+    "test_vance_google_forms_setup_launcher", "test_mcp_curated_read_fixture", "test_stock_voice_listening_builder",
+)
+_REVISION = re.compile(r"[a-f0-9]{40}\Z")
+_MODULE = re.compile(r"test_[a-z0-9_]+\Z")
+
+
+def archive_paths(names):
+    """Reject aliases, parent/absolute paths, backslashes and duplicate names."""
+    seen = set()
+    for name in names:
+        if type(name) is not str or not name or "\\" in name or ":" in name or "\0" in name:
+            raise ValueError("invalid-archive-path")
+        name = name.removesuffix("/")
+        path = PurePosixPath(name)
+        if path.is_absolute() or not path.parts or any(p in {".", ".."} for p in name.split("/")) or str(path) != name:
+            raise ValueError("invalid-archive-path")
+        key = name.casefold()
+        if key in seen:
+            raise ValueError("duplicate-archive-path")
+        seen.add(key)
+
+
+def extract(archive, dest):
+    with ZipFile(archive) as packed:
+        archive_paths(packed.namelist())
+        for item in packed.infolist():
+            if stat.S_ISLNK(item.external_attr >> 16):
+                raise ValueError("archive-symlink-refused")
+        packed.extractall(dest)
+
+
+def expected_runtime(source):
+    prototype = source / "prototype"
+    package = prototype / "imperium"
+    expected = {path.relative_to(prototype).as_posix() for path in package.rglob("*.py") if path.is_file()}
+    ui = package / "pilot/voice_lab"
+    expected |= {path.relative_to(prototype).as_posix() for path in ui.iterdir()
+                 if path.is_file() and path.suffix in {".html", ".js", ".css"}}
+    expected |= {path.relative_to(prototype).as_posix() for path in (ui / "assets").iterdir()
+                 if path.is_file() and path.suffix in {".jpg", ".woff2", ".txt"}}
+    if not expected:
+        raise ValueError("runtime-source-unavailable")
+    return expected
+
+
+def parity(source, wheel):
+    with ZipFile(wheel) as packed:
+        archive_paths(packed.namelist())
+        names = {name for name in packed.namelist() if name.startswith(RUNTIME) and not name.endswith("/")}
+        expected = expected_runtime(source)
+        if names != expected:
+            raise ValueError("runtime-wheel-coverage-mismatch: " + str({"missing": sorted(expected - names),
+                                                                        "extra": sorted(names - expected)}))
+        for name in sorted(names):
+            if (source / "prototype" / name).read_bytes() != packed.read(name):
+                raise ValueError("runtime-wheel-byte-mismatch: " + name)
+    return len(names)
+
+
+def _run(command, cwd, env, log):
+    start = time.monotonic()
+    with log.open("wb") as output:
+        result = subprocess.run(command, cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT, check=False)
+    return result.returncode, round(time.monotonic() - start, 3)
+
+
+def _test_environment(wheel, source):
+    env = os.environ.copy()
+    # Do not inherit a source-checkout PYTHONPATH or private provider variables.
+    # Fixture subprocesses can still use the normal OS/DPAPI/synthetic settings.
+    for key in list(env):
+        upper = key.upper()
+        if (upper in {"PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "VIRTUAL_ENV"}
+                or upper.startswith(("TWILIO_", "BANDWIDTH_", "HUME_", "GOOGLE_OAUTH_")) or any(
+            marker in upper for marker in ("API_KEY", "ACCESS_TOKEN", "AUTH_TOKEN", "CLIENT_SECRET", "VANCE_SECRET",
+                                           "TWILIO_ACCOUNT", "BANDWIDTH_ACCOUNT", "GOOGLE_APPLICATION_CREDENTIALS")
+        )):
+            del env[key]
+    env["PYTHONPATH"] = os.pathsep.join(map(str, (wheel, source / "prototype/tests", source / "ops", source)))
+    env["PYTHONNOUSERSITE"] = "1"
+    env["PIP_NO_INDEX"] = "1"
+    return env
+
+
+def verify(revision, output, tests):
+    if not _REVISION.fullmatch(revision) or not tests or any(not _MODULE.fullmatch(test) for test in tests):
+        raise ValueError("exact-revision-and-fixture-modules-required")
+    if len(set(tests)) != len(tests):
+        raise ValueError("duplicate-fixture-module")
+    current = subprocess.check_output(["git", "rev-parse", f"{revision}^{{commit}}"], cwd=ROOT, text=True).strip()
+    if current != revision:
+        raise ValueError("revision-not-exact-commit")
+    output = output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    report = {"revision": revision, "complete": False, "source_only_from_archive": True, "spend": 0,
+              "test_modules": list(tests)}
+
+    def record():
+        (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+    record()
+    archive, source, wheels = output / "source.zip", output / "source", output / "wheel"
+    source.mkdir()
+    wheels.mkdir()
+    try:
+        subprocess.run(["git", "archive", "--format=zip", "-o", str(archive), revision], cwd=ROOT, check=True)
+        extract(archive, source)
+        for test in tests:
+            if not any((source / folder / f"{test}.py").is_file() for folder in ("prototype/tests", "ops")):
+                raise ValueError("archive-fixture-module-not-found: " + test)
+        build = ROOT / ".vance/build-env/Scripts/python.exe"
+        runner = ROOT / ".vance/activity-env/Scripts/python.exe"
+        if not build.is_file() or not runner.is_file():
+            raise ValueError("local-verified-build-or-test-interpreter-unavailable")
+        build_env = _test_environment(wheels, source)
+        build_env.pop("PYTHONPATH")
+        code, elapsed = _run([str(build), "-m", "pip", "wheel", "--no-index", "--no-deps", "--no-build-isolation",
+                              "-w", str(wheels), str(source)], source, build_env, output / "build.log")
+        report.update(build_exit=code, build_seconds=elapsed)
+        record()
+        if code != 0:
+            raise RuntimeError("archive-wheel-build-failed")
+        packed = list(wheels.glob("vance_pilot-*.whl"))
+        if len(packed) != 1:
+            raise ValueError("archive-wheel-count-mismatch")
+        wheel = packed[0]
+        report.update(wheel_bytes=wheel.stat().st_size, wheel_sha256=sha256(wheel.read_bytes()).hexdigest(),
+                      runtime_byte_matches=parity(source, wheel))
+        env = _test_environment(wheel, source)
+        # Import verify before unittest in the same interpreter which will run
+        # fixtures. A path leak from the current mutable checkout fails closed.
+        fixture = (
+            "import sys, os, unittest; import imperium.pilot.engine as engine; "
+            "assert os.path.normcase(str(engine.__file__)).startswith(os.path.normcase(sys.argv[1] + os.sep)); "
+            "print('exact wheel runtime import verified', flush=True); "
+            "unittest.main(module=None, argv=['unittest', *sys.argv[2:], '-q'])"
+        )
+        code, elapsed = _run([str(runner), "-c", fixture, str(wheel), *tests], source, env, output / "fixtures.log")
+        # The full fixture log stays in the private output. Only a known test
+        # count and return code are projected into the report.
+        log = (output / "fixtures.log").read_text(encoding="utf-8", errors="replace")
+        counts = re.findall(r"^Ran (\d+) tests? in ([\d.]+)s$", log, flags=re.MULTILINE)
+        exact_import = "exact wheel runtime import verified" in log
+        report.update(fixture_exit=code, fixture_wall_seconds=elapsed, exact_wheel_import=exact_import,
+                      tests=int(counts[-1][0]) if counts else None,
+                      fixture_test_seconds=float(counts[-1][1]) if counts else None)
+        report["complete"] = bool(code == 0 and exact_import and len(counts) == 1)
+        if not report["complete"]:
+            raise RuntimeError("archive-fixture-suite-failed")
+        return report
+    except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as exc:
+        report["failure"] = type(exc).__name__
+        raise
+    finally:
+        record()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--test", action="append", help="Exact test module from the archived fixture suite; repeat as needed")
+    args = parser.parse_args()
+    print(json.dumps(verify(args.revision, args.output, tuple(args.test) if args.test else DEFAULT_TESTS), indent=2))
+
+
+if __name__ == "__main__":
+    main()

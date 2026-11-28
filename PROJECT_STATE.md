@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Reusable exact-commit wheel audit (actual smoke)
+
+- New operations helper archives exact committed revision into fresh local
+  directory; validates archive paths, no symlink, no-index existing build,
+  bidirectional runtime coverage and exact bytes; fixture interpreter imports
+  archived wheel, never changing checkout, known provider credential env
+  names dropped. Three source negative/parity/env cases, Ruff/mypy pass.
+- Actual game revision `362c3ff859ab7933674b8edd1c87214f53dcdb7a` smoke:
+  2,361,128B SHA-256 `b2cfc4474cf57cbc11471381788ca4211d1dc5a263487ddd8c564c879daad5b4`,
+  all304 runtime exact, 31 archived game/listener/MCP fixture tests1.152s,
+  build1.922s, process1.813s, total6.63s. No native/Chrome/user/provider/spend;
+  broader package verification separately. [Command](docs/exact-archive-wheel-audit.md).
+
 ## Playable temporary offline Company word chain
 
 - Normal credential-free offline owner personal/habitat Company now has
