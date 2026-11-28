@@ -89,3 +89,30 @@ class ConnectionDirectoryTests(unittest.TestCase):
         self.assertTrue(all(entry["setup_guide"] is None for entry in result["entries"]))
         self.assertEqual(result["entries"][0]["authorization"], "unavailable")
         self.assertTrue(all(entry["authorization"] == "not-configured" for entry in result["entries"][1:]))
+
+    def test_setup_dependency_independent_from_saved_authorization_and_live_reachability(self):
+        raw = {
+            "trello-read": {"state": "connected", "setup_dependency": "private-secret"},
+            "microsoft-onenote-read": {"state": "unavailable"},
+            "google-classroom-read": {"state": "disconnected"},
+            "discord-read": {"state": "not-configured"},
+            "notion-read": {"state": "connected", "setup_dependency": "provider-policy-and-admission"},
+        }
+        result = directory.project({}, raw, [{"namespace": "trello-read"}], visibility="normal", guided_setup=True)
+        rows = {entry["namespace"]: entry for entry in result["entries"]}
+        self.assertEqual(
+            {key: entry["setup_dependency"] for key, entry in rows.items() if entry["setup_dependency"] is not None},
+            {
+                "trello-read": "provider-policy-and-admission",
+                "microsoft-onenote-read": "provider-policy-and-admission",
+                "google-classroom-read": "provider-policy-and-admission",
+                "discord-read": "signed-interaction-relay",
+                "slack-read": "private-https-redirect",
+            },
+        )
+        self.assertEqual(rows["trello-read"]["authorization"], "connected")
+        self.assertTrue(rows["trello-read"]["removable"])
+        self.assertEqual(rows["microsoft-onenote-read"]["authorization"], "unavailable")
+        self.assertEqual(rows["google-classroom-read"]["authorization"], "disconnected")
+        self.assertTrue(all(entry["reachability"] == "not-checked" for entry in rows.values()))
+        self.assertNotIn("private-secret", json.dumps(result))

@@ -153,15 +153,16 @@
             </div>
             <details id="studio-read-connections" class="connection-controls" hidden open>
               <summary><span class="connection-summary-title">Connections</span><span id="studio-directory-summary" class="connection-summary-count"></span></summary>
-              <p class="connection-directory-caption">Saved access only. Live reachability is not checked.</p>
+              <p class="connection-directory-caption">Saved authorization is not a live check. Some surfaces have verified fixtures but unavailable live setup.</p>
               <div class="connection-search-row">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
-                <input id="studio-connection-search" type="search" maxlength="100" autocomplete="off" placeholder="Search apps" aria-label="Search supported connections">
+                <input id="studio-connection-search" type="search" maxlength="100" autocomplete="off" placeholder="Search apps or requirements" aria-label="Search connection surfaces">
               </div>
               <div id="studio-connection-filters" class="connection-filters" role="group" aria-label="Filter connections">
                 <button type="button" data-connection-filter="all" aria-pressed="true">All</button>
                 <button type="button" data-connection-filter="saved" aria-pressed="false">Saved</button>
                 <button type="button" data-connection-filter="setup" aria-pressed="false">Needs setup</button>
+                <button type="button" data-connection-filter="unavailable" aria-pressed="false">Unavailable</button>
               </div>
               <p id="studio-connection-results" class="connection-results" role="status"></p>
               <div id="studio-read-connection-list" class="connection-directory-list"></div>

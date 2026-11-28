@@ -1,5 +1,44 @@
 # VANCE project state
 
+## Exact packaged Trello, pending controls and rejected offline study
+
+- Exact archive `3e0e862b1a2856b03fe88d4b9764fda11d0e209e`, offline wheel
+  2,282,195 bytes SHA256
+  `dcd0c11a8342cc168c8426cb48375952b89bc620283f25d259f3c8436fc69f23`.
+  All287 runtime paths byte-identical and direct wheel import. 208 exact
+  package tests178.531s pass, including transient providers, registry,
+  normal launcher, original evidence corpus, offline default-off and actual
+  probe harness. All20 archived Studio V8 suites and exact Copy28/Repeat3/
+  mic15/locale8 groups pass, including corrected visibility assertion.
+  `.vance/package-trello-pending-offline-study-20261128`. No actual provider,
+  handset or spend; offline research remains default-off.
+
+## Honest separate connection setup readiness in owner Studio
+
+- Directory saved authorization and live reachability remain separate;
+  closed host setup_dependency for three hard-gated transient providers,
+  Discord signed relay and Slack private HTTPS redirect. Five distinct
+  unavailable setup surfaces, even when a disposable saved grant exists.
+  No raw provider reason, no live-ready inference. Not configured versus
+  disconnected/verification unavailable preserved. Needs setup excludes
+  blocked surfaces, Unavailable/search and inert Requirements guide explain
+  dependencies; displayed count is connection surfaces, not live accounts.
+- Five server projection tests pass, production JS readiness and adjacent
+  V8 guards pass. Actual authenticated Chromium final five stages4.80s,
+  21 surfaces and five dependencies, synthetic saved Trello plus independent
+  block, mobile no overflow, exact privacy clears search/guides, offline
+  rejoin no data, unchanged protected grants, model/provider/spend0, strict
+  Chrome11→0. Earlier two separate fixture failures preserved: expected
+  unconfigured instead of actual disconnected, then intermediate privacy
+  state race; fixed test predicates only, no runtime weakening. Final
+  `.vance/studio-connection-readiness-browser-20261128-final/report.json`.
+  Legacy directory browser test updated to derive exact current registry/
+  auth/dependencies rather than obsolete seven-card count; actual refreshed
+  run6.770s passes current21/five saved, both guides, canceled removal,
+  normal/private/offline and mobile. Two owned Chrome jobs11→0, no effects.
+  `.vance/studio-connection-directory-current-20261128/report.json`.
+  [Directory record](docs/studio-connection-directory.md).
+
 ## Nov 28 actual read-only carrier case recheck
 
 - Exact existing signed-in Gmail support thread now fifth message, automated

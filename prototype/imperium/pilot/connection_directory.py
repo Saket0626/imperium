@@ -74,6 +74,13 @@ _SETUP_GUIDES = {
     "trello-read": "trello",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
+_SETUP_DEPENDENCIES = {
+    "google-classroom-read": "provider-policy-and-admission",
+    "microsoft-onenote-read": "provider-policy-and-admission",
+    "trello-read": "provider-policy-and-admission",
+    "discord-read": "signed-interaction-relay",
+    "slack-read": "private-https-redirect",
+}
 
 
 def _state(status):
@@ -94,6 +101,9 @@ def _entry(namespace, group, label, summary, mark, status, apps, removable, guid
         "apps": apps,
         "removable": bool(removable and status == "connected"),
         "setup_guide": guide,
+        # Independent from saved grant status or live reachability. This is
+        # a closed capability dependency, never a provider-supplied reason.
+        "setup_dependency": _SETUP_DEPENDENCIES.get(namespace),
     }
 
 

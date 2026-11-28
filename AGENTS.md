@@ -1,5 +1,11 @@
 # VANCE working agreement
 
+- Connection directory setup dependencies are closed host metadata independent
+  of saved authorization and untested reachability. Blocked surfaces are not
+  advertised as runnable; distinguish Not configured, Not connected, Saved
+  authorization, Verification unavailable and Live setup unavailable. Filter
+  and count connection surfaces, not live accounts. Private/offline hide all.
+
 - Trello independently admitted exact non-enterprise workspace board or regular
   board/card/list pair, exact current read-only member identity, finite ≤1h
   grant. Fixed four/six GETs, bearer header only; no collection enumeration,

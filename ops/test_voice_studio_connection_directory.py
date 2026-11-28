@@ -7,6 +7,9 @@ import time
 from unittest.mock import patch
 
 from imperium.pilot import canvas_provider as canvas
+from imperium.pilot import studio_state
+from imperium.pilot.local_voice import LocalVoiceSession
+from imperium.pilot.read_providers import READ_PROVIDERS
 from imperium.pilot.studio_owner import build_owner_pilot
 from test_voice_studio_reminders import room
 from test_voice_studio_ui import until
@@ -38,6 +41,35 @@ def run(chrome, output):
         test.publish()
         f.pilot.sync_external_read_connections(f.account)
         f.pilot.sms_adapter = None
+        # Compare the browser with the independently projected current host
+        # registry/status, not the original seven-family launch snapshot.
+        verification = LocalVoiceSession(f.pilot, f.account)
+        try:
+            verification.local_review_enabled = True
+            projection = studio_state.snapshot(verification, external_execution=True)["connection_directory"]
+        finally:
+            verification.close()
+        expected = {entry["namespace"]: entry for entry in projection["entries"]}
+        assert set(expected) == {"google", *(spec.namespace for spec in READ_PROVIDERS)}
+        saved_names = {name for name, entry in expected.items() if entry["authorization"] == "connected"}
+        setup_names = {
+            name
+            for name, entry in expected.items()
+            if entry["setup_dependency"] is None
+            and entry["authorization"] in {"not-configured", "disconnected"}
+        }
+        unavailable_names = {
+            name
+            for name, entry in expected.items()
+            if entry["setup_dependency"] is not None or entry["authorization"] == "unavailable"
+        }
+        slack_status = expected["slack-read"]["apps"][0]["authorization"]
+        slack_label = {
+            "connected": "Saved authorization",
+            "disconnected": "Not connected",
+            "not-configured": "Not configured",
+            "unavailable": "Verification unavailable",
+        }[slack_status]
         peer_epochs = test.peer_epochs()
         prior = test.manager.load(f.account)
 
@@ -82,7 +114,7 @@ def run(chrome, output):
                         "!document.getElementById('studio-read-connections').hidden&&['studio-canvas','studio-drive','studio-github','studio-notion'].every(id=>document.getElementById(id)?.textContent==='Saved authorization')"
                     )
                 )
-                assert len(visible(js)) == 7, visible(js)
+                assert set(visible(js)) == set(expected), visible(js)
                 assert js("document.getElementById('studio-microsoft').textContent==='Setup needed'")
                 assert js("document.getElementById('studio-google').textContent==='Saved authorization'"), js(
                     "document.getElementById('studio-google').textContent"
@@ -95,18 +127,21 @@ def run(chrome, output):
                 )
                 screenshot("connections-desktop")
                 click('[data-connection-filter="saved"]')
-                assert set(visible(js)) == {
+                assert saved_names == {
                     "google",
                     "canvas",
                     "google-workspace-read",
                     "github-read",
                     "notion-read",
-                }, visible(js)
+                }
+                assert set(visible(js)) == saved_names, visible(js)
                 click('[data-connection-filter="setup"]')
-                assert set(visible(js)) == {"microsoft-todo-read", "slack-read"}
+                assert set(visible(js)) == setup_names and "slack-read" not in setup_names
                 assert js(
-                    "document.getElementById('studio-slack').textContent==='Setup needed'&&!document.querySelector('[data-setup-guide=slack]')"
+                    f"document.getElementById('studio-slack').textContent==={json.dumps(slack_label)}&&!document.querySelector('[data-setup-guide=slack]')&&document.querySelector('[data-connection-id=slack-read] .connection-dependency').textContent.includes('Private HTTPS redirect host required')"
                 )
+                click('[data-connection-filter="unavailable"]')
+                assert set(visible(js)) == unavailable_names and "slack-read" in unavailable_names
                 click('[data-connection-filter="all"]')
                 search("notion", js)
                 assert visible(js) == ["notion-read"]
@@ -114,7 +149,7 @@ def run(chrome, output):
                 assert visible(js) == []
                 assert not js("document.getElementById('studio-connection-empty').hidden")
                 search("", js)
-                assert len(visible(js)) == 7
+                assert set(visible(js)) == set(expected)
                 click('[data-setup-guide="microsoft-todo"]')
                 assert js(
                     "!document.getElementById('studio-connection-guide').hidden&&document.getElementById('studio-connection-guide-title').textContent.includes('Microsoft To Do')"
@@ -206,7 +241,7 @@ def run(chrome, output):
         assert f.sent == [] and f.google_http.calls == []
         report = {
             "actual_authenticated_directory": True,
-            "seven_real_supported_grant_families": True,
+            "directory_connection_surfaces": len(expected),
             "five_saved_grants_not_live_reachability": True,
             "search_filter_and_empty": True,
             "inert_guided_setup_both_providers": True,

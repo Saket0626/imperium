@@ -66,6 +66,10 @@ connectors demonstrated with fixtures, not live account connections. Their
 temporary result panels cannot be reopened from Activity; closing them or
 changing session context discards the returned material. Live setup is
 deliberately disabled pending registration, applicable policy and consent.
+The **Unavailable** filter in Connections shows separate live setup
+dependencies and verification-unavailable entries. Saved authorization, if
+present, is not a live connectivity check; connection-surface counts are not
+counts of live accounts.
 
 ## What is verified, and what is not
 

@@ -1234,6 +1234,18 @@
   function memoryLive(){return memoryEnabled&&memoryContextReady&&ready&&!muted&&!ended&&!$('send').disabled&&latestScope>=0&&typeof memoryRequest==='function'&&typeof mediaIdle==='function'&&mediaIdle();}
 
   const directoryStateLabels={connected:'Saved authorization',disconnected:'Not connected','not-configured':'Setup needed',unavailable:'Verification unavailable'};
+  const knownSetupDependency=Object.freeze({'google-classroom-read':'provider-policy-and-admission','microsoft-onenote-read':'provider-policy-and-admission','trello-read':'provider-policy-and-admission','discord-read':'signed-interaction-relay','slack-read':'private-https-redirect'});
+  const setupDependencyLabels=Object.freeze({'provider-policy-and-admission':'Provider policy, app admission and consent required.','signed-interaction-relay':'Approved signed interaction relay required.','private-https-redirect':'Private HTTPS redirect host required.'});
+  function directorySetupDependency(namespace,declared){
+    // Exact host metadata, never an arbitrary reason or a live status. The
+    // closed local list also conservatively covers older snapshots without
+    // this field; malformed/foreign declarations cannot unlock setup.
+    const expected=Object.hasOwn(knownSetupDependency,namespace)?knownSetupDependency[namespace]:null;
+    return declared===expected?declared:expected;
+  }
+  const setupBlocked=entry=>!!entry&&directorySetupDependency(entry.namespace,entry.setup_dependency)!==null;
+  const authorizationLabel=(entry,state)=>setupBlocked(entry)&&state==='not-configured'?'Not configured':directoryStateLabels[state];
+
   const defaultDirectoryGroups=[{id:'work',label:'Work & planning'},{id:'school',label:'School'},{id:'developer',label:'Developer'}];
   const setupGuides={
     notion:{
@@ -1391,7 +1403,7 @@
     const add=(namespace,group,label,summary,mark,info,apps)=>{
       if(!info)return;
       const state=directoryState(info.state),appRows=apps.map(([id,name])=>({id,label:name,authorization:directoryState(info.apps?.[id]??state)}));
-      entries.push({namespace,group,label,summary,mark,authorization:state,reachability:'not-checked',apps:appRows,removable:false,setup_guide:null});
+      entries.push({namespace,group,label,summary,mark,authorization:state,reachability:'not-checked',apps:appRows,removable:false,setup_guide:null,setup_dependency:directorySetupDependency(namespace,undefined)});
     };
     add('google','work','Google account','Gmail and Calendar · reviewed actions','G',studio.google??{state:'unavailable'},[['google','Gmail & Calendar']]);
     add('google-workspace-read','work','Google Workspace','Drive and Docs · separate read access','W',studio.workspace,[['drive','Google Drive'],['docs','Google Docs']].filter(([id])=>typeof studio.workspace?.apps?.[id]==='string'));
@@ -1433,7 +1445,7 @@
       }
       if(!apps.length)continue;
       const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':raw.namespace==='microsoft-onenote-read'&&raw.setup_guide==='microsoft-onenote'?'microsoft-onenote':raw.namespace==='trello-read'&&raw.setup_guide==='trello'?'trello':null;
-      ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
+      ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup,setup_dependency:directorySetupDependency(raw.namespace,raw.setup_dependency)});
     }
     return {visibility:'normal',entries,groups};
   }
@@ -1457,7 +1469,7 @@
     const steps=node('ol','connection-guide-steps');
     for(const step of guide.steps)steps.append(node('li','',step));
     const contents=[node('p','note',guide.intro),steps];
-    if(typeof guide.command==='string'&&guide.command){
+    if(!setupBlocked(entry)&&typeof guide.command==='string'&&guide.command){
       const command=node('pre','connection-guide-command',guide.command);command.tabIndex=0;command.setAttribute('aria-label','Local terminal command template');
       contents.push(node('p','connection-guide-caption','LOCAL COMMAND TEMPLATE'),command);
     }
@@ -1465,19 +1477,32 @@
     text('studio-connection-guide-title',guide.title);$('studio-connection-guide').hidden=false;
     $('studio-connection-guide').scrollIntoView({block:'nearest'});renderConnectionControls();
   }
-  const setupNeeded=entry=>entry.authorization==='not-configured'||entry.authorization==='disconnected';
+  const setupNeeded=entry=>!setupBlocked(entry)&&(entry.authorization==='not-configured'||entry.authorization==='disconnected');
+  const directoryUnavailable=entry=>setupBlocked(entry)||entry.authorization==='unavailable';
+  function directoryCounts(entries){
+    const counts={saved:0,setup:0,blocked:0,unverified:0};
+    for(const entry of entries){if(entry.authorization==='connected')counts.saved++;else if(setupNeeded(entry))counts.setup++;else if(setupBlocked(entry))counts.blocked++;else counts.unverified++;}
+    return counts;
+  }
+  function directoryMatch(entry,filter,query){
+    if(!entry||!(filter==='all'||filter==='saved'&&entry.authorization==='connected'||filter==='setup'&&setupNeeded(entry)||filter==='unavailable'&&directoryUnavailable(entry)))return false;
+    const labels=[entry.label,entry.summary,...entry.apps.flatMap(app=>[app.label,authorizationLabel(entry,app.authorization)]),authorizationLabel(entry,entry.authorization)];
+    if(setupBlocked(entry))labels.push('Live setup unavailable',setupDependencyLabels[directorySetupDependency(entry.namespace,entry.setup_dependency)]);
+    return !query||labels.some(value=>typeof value==='string'&&value.toLocaleLowerCase().includes(query));
+  }
+
   function applyDirectoryFilter(){
     const query=$('studio-connection-search').value.trim().toLocaleLowerCase(),list=$('studio-read-connection-list');
     let visible=0;
     for(const row of list.querySelectorAll('.connection-directory-row')){
       const entry=directoryEntries.find(item=>item.namespace===row.dataset.connectionId);
-      const matches=entry&&(directoryFilter==='all'||directoryFilter==='saved'&&entry.authorization==='connected'||directoryFilter==='setup'&&setupNeeded(entry))&&(!query||[entry.label,entry.summary,...entry.apps.map(app=>app.label),directoryStateLabels[entry.authorization]].some(value=>value.toLocaleLowerCase().includes(query)));
+      const matches=directoryMatch(entry,directoryFilter,query);
       row.hidden=!matches;
       if(matches)visible++;
     }
     for(const group of list.querySelectorAll('.connection-directory-group'))group.hidden=!group.querySelector('.connection-directory-row:not([hidden])');
     $('studio-connection-empty').hidden=visible!==0;
-    text('studio-connection-results',visible===directoryEntries.length?`${visible} supported connection${visible===1?'':'s'}`:`${visible} of ${directoryEntries.length} connections`);
+    text('studio-connection-results',visible===directoryEntries.length?`${visible} connection surface${visible===1?'':'s'}`:`${visible} of ${directoryEntries.length} connection surfaces`);
     for(const control of $('studio-connection-filters').querySelectorAll('button'))control.setAttribute('aria-pressed',String(control.dataset.connectionFilter===directoryFilter));
   }
   function renderConnectionDirectory(){
@@ -1487,9 +1512,8 @@
       text('studio-directory-summary','');text('studio-connection-results','');$('studio-connection-empty').hidden=true;return;
     }
     $('studio-connection-fallback').replaceChildren();$('studio-connection-fallback').hidden=true;
-    const saved=directoryEntries.filter(x=>x.authorization==='connected').length,setup=directoryEntries.filter(setupNeeded).length;
-    const unavailable=directoryEntries.length-saved-setup;
-    text('studio-directory-summary',[`${saved} saved`,setup?`${setup} setup`:'',unavailable?`${unavailable} unavailable`:''].filter(Boolean).join(' · '));
+    const counts=directoryCounts(directoryEntries);
+    text('studio-directory-summary',[`${counts.saved} saved`,counts.setup?`${counts.setup} setup`:'',counts.blocked?`${counts.blocked} setup unavailable`:'',counts.unverified?`${counts.unverified} verification unavailable`:''].filter(Boolean).join(' · '));
     for(const group of directoryGroups){
       const entries=directoryEntries.filter(entry=>entry.group===group.id);
       if(!entries.length)continue;
@@ -1502,9 +1526,11 @@
         for(const app of entry.apps){
           const line=node('div','connection-app-status');
           if(entry.apps.length>1)line.append(node('span','connection-app-label',app.label));
-          const badge=node('span','connection-badge',directoryStateLabels[app.authorization]);badge.id=connectionBadgeId(app.id);badge.dataset.state=app.authorization;badge.dataset.good=String(app.authorization==='connected');line.append(badge);appStates.append(line);
+          const badge=node('span','connection-badge',authorizationLabel(entry,app.authorization));badge.id=connectionBadgeId(app.id);badge.dataset.state=app.authorization;badge.dataset.good=String(app.authorization==='connected');line.append(badge);appStates.append(line);
         }
-        copy.append(appStates);row.append(mark,copy);
+        copy.append(appStates);
+        if(setupBlocked(entry)){const dependency=node('div','connection-dependency'),badge=node('span','connection-badge','Live setup unavailable');badge.dataset.state='setup-unavailable';dependency.append(badge,node('p','connection-dependency-detail',setupDependencyLabels[directorySetupDependency(entry.namespace,entry.setup_dependency)]));copy.append(dependency);}
+        row.append(mark,copy);
         const actions=node('div','connection-directory-actions'),allow=connectionEntries.find(item=>item.namespace===entry.namespace);
         if(targetRowAllowed(entry)){
           const choose=node('button','connection-action connection-target-link','Choose saved target');choose.type='button';choose.dataset.targetNamespace=entry.namespace;
@@ -1518,8 +1544,8 @@
           actions.append(remove);
         }
         if(entry.setup_guide){
-          const guide=node('button','connection-action connection-guide-link','Setup guide');guide.type='button';guide.dataset.setupGuide=entry.setup_guide;
-          guide.setAttribute('aria-label','Show setup guide for '+entry.label);guide.onclick=()=>openConnectionGuide(entry);actions.append(guide);
+          const blocked=setupBlocked(entry),guide=node('button','connection-action connection-guide-link',blocked?'Requirements':'Setup guide');guide.type='button';guide.dataset.setupGuide=entry.setup_guide;
+          guide.setAttribute('aria-label',(blocked?'Show live setup requirements for ':'Show setup guide for ')+entry.label);guide.onclick=()=>openConnectionGuide(entry);actions.append(guide);
         }
         if(actions.children.length)row.append(actions);container.append(row);
       }
@@ -1572,7 +1598,7 @@
   }
   $('studio-connection-search').addEventListener('input',()=>{clearReadTargets();closeConnectionGuide();applyDirectoryFilter();});
   $('studio-connection-filters').addEventListener('click',event=>{
-    const value=event.target?.dataset?.connectionFilter;if(!['all','saved','setup'].includes(value))return;
+    const value=event.target?.dataset?.connectionFilter;if(!['all','saved','setup','unavailable'].includes(value))return;
     directoryFilter=value;clearReadTargets();closeConnectionGuide();applyDirectoryFilter();
   });
   button('studio-connection-guide-close',closeConnectionGuide);
