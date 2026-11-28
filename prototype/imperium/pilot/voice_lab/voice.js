@@ -849,7 +849,7 @@ window.VanceStudio?.setConnectionRequest?.(value=>{
   if(value.operation==='confirm'&&(typeof value.digest!=='string'||!/^[a-f0-9]{64}$/.test(value.digest)))return false;
   send({type:'studio-read-connection-'+value.operation,namespace:value.namespace,scope:value.scope,request:value.request,...(value.operation==='confirm'?{digest:value.digest}:{})});return true;
 });
-const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read','outlook-mail-read','discord-read']);
+const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read','outlook-mail-read','discord-read','dropbox-read']);
 function readTargetBinding(){
   if(!studioReadConnectionControls||studioOwnerOffline||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||replyIsPlaying()||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
   return {scope:companyScope,generation};

@@ -204,7 +204,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -475,6 +475,66 @@
         if(['messages','coverage','max_results','proof_page'].some(key=>Object.hasOwn(d,key)))return null;
         section.append(node('p','note','Metadata only; messages were not retrieved.'));
       }
+    }else if(result.provider==='dropbox'&&['dropbox.metadata.get','dropbox.folder.list'].includes(operation)){
+      const exactKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===keys;
+      const string=(value,limit)=>typeof value==='string'&&[...value].length<=limit&&!!value.trim()&&![...value].some(c=>/\p{C}/u.test(c)&&c!=='\u200c'&&c!=='\u200d');
+      const id=value=>typeof value==='string'&&/^id:[A-Za-z0-9_-]{6,256}$/.test(value)&&!/[\r\n]/.test(value);
+      const path=value=>string(value,2048)&&value.startsWith('/')&&!value.includes('\\')&&value.slice(1).split('/').every(part=>part&&part!=='.'&&part!=='..');
+      const comparePath=(first,second)=>first.toLowerCase()===second.toLowerCase();
+      const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(value)&&!/[\r\n]/.test(value)&&Number.isFinite(Date.parse(value));
+      function itemValid(item){
+        if(!item||!['file','folder'].includes(item.kind))return false;
+        const fields=item.kind==='file'?'client_modified,is_downloadable,item_id,kind,name,path_display,path_lower,revision,server_modified,size_bytes':'item_id,kind,name,path_display,path_lower';
+        if(!exactKeys(item,fields)||!id(item.item_id)||!string(item.name,255)||/[\/\\]/.test(item.name)||!path(item.path_lower)||item.path_lower!==item.path_lower.toLowerCase()||
+          !comparePath(item.path_lower.split('/').at(-1),item.name)||(item.path_display!==null&&(!path(item.path_display)||!comparePath(item.path_lower,item.path_display))))return false;
+        // The API permits uint64 sizes. JS cannot represent every integer
+        // exactly above MAX_SAFE_INTEGER; do not invent a rounded byte count.
+        return item.kind==='folder'||Number.isInteger(item.size_bytes)&&item.size_bytes>=0&&item.size_bytes<=2**64&&
+          typeof item.revision==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(item.revision)&&!/[\r\n]/.test(item.revision)&&date(item.client_modified)&&date(item.server_modified)&&
+          (item.is_downloadable===null||typeof item.is_downloadable==='boolean');
+      }
+      function appendDetails(target,item){
+        target.append(node('p','task-meta',item.kind==='folder'?'Folder':'File'));
+        const value=node('div','source-body',item.path_display??item.path_lower);value.tabIndex=0;value.setAttribute('aria-label','Root-relative Dropbox path');
+        target.append(node('p','task-meta',item.path_display===null?'Root-relative lower-case path':'Root-relative display path'),value);
+        if(item.kind==='file'){
+          target.append(node('p','task-meta',Number.isSafeInteger(item.size_bytes)?`${item.size_bytes} bytes`:'Exact byte count is not representable in this browser.'),
+            node('p','task-meta',`Revision ${item.revision}`),node('p','task-meta',`Client modified ${item.client_modified}`),
+            node('p','task-meta',`Server modified ${item.server_modified}`),
+            node('p','task-meta',`Provider downloadability flag: ${item.is_downloadable===null?'Not returned':item.is_downloadable?'Yes':'No'} (metadata only)`));
+        }
+      }
+      const item=d.item;
+      if(!id(d.item_id)||!itemValid(item)||d.item_id!==item.item_id)return null;
+      section.append(node('p','eyebrow','DROPBOX · SAVED READ'),node('h3','',item.name));appendDetails(section,item);
+      if(operation==='dropbox.folder.list'){
+        const rows=d.entries,coverage=d.coverage,limit=d.max_results;
+        if(item.kind!=='folder'||!Number.isInteger(limit)||limit<1||limit>20||!Array.isArray(rows)||rows.length>limit||
+          !exactKeys(coverage,'atomic_snapshot,include_mounted_folders,local_omitted,pagination_followed,projected_entries,provider_has_more,provider_returned,recursive,scope,single_page')||
+          coverage.scope!=='direct-children-excluding-mounted-traversal'||coverage.single_page!==true||coverage.recursive!==false||coverage.include_mounted_folders!==false||
+          coverage.pagination_followed!==false||coverage.atomic_snapshot!==false||typeof coverage.provider_has_more!=='boolean'||
+          !['local_omitted','projected_entries','provider_returned'].every(key=>Number.isInteger(coverage[key])&&coverage[key]>=0)||
+          coverage.provider_returned>40||rows.length!==Math.min(limit,coverage.provider_returned)||coverage.projected_entries!==rows.length||
+          coverage.local_omitted!==coverage.provider_returned-rows.length)return null;
+        const reason=coverage.provider_has_more?(coverage.local_omitted?'provider-continuation-and-local-limit':'provider-continuation'):(coverage.local_omitted?'local-limit':null);
+        if(d.partial_reason!==reason||d.complete!==(reason===null))return null;
+        const list=node('ul','source-files'),seenIds=new Set(),seenPaths=new Set(),prefix=item.path_lower+'/';
+        for(const child of rows){
+          if(!itemValid(child)||child.item_id===item.item_id||!child.path_lower.startsWith(prefix)||!child.path_lower.slice(prefix.length)||child.path_lower.slice(prefix.length).includes('/')||
+            seenIds.has(child.item_id)||seenPaths.has(child.path_lower))return null;
+          seenIds.add(child.item_id);seenPaths.add(child.path_lower);
+          const row=node('li');row.append(node('strong','',child.name));appendDetails(row,child);list.append(row);
+        }
+        if(list.children.length)section.append(list);else section.append(node('p','note','No direct child metadata was returned in this page.'));
+        section.append(node('p','note',`${coverage.provider_returned} provider entries · ${coverage.projected_entries} shown · ${coverage.local_omitted} omitted by the selected limit.`));
+        if(coverage.local_omitted)section.append(node('p','note','Partial: Dropbox returned more entries than the reviewed limit; those additional entries were omitted.'));
+        section.append(node('p','note',coverage.provider_has_more?'Partial: Dropbox reported another page; it was not retrieved.':'Dropbox reported no additional page.'));
+        section.append(node('p','note','One bounded direct-child page only; not an atomic snapshot, recursive folder tree or full account inventory. Mounted-folder traversal and pagination were not performed.'));
+      }else{
+        if(d.complete!==true||d.partial_reason!==null||['entries','coverage','max_results','page_response','metadata_after'].some(key=>Object.hasOwn(d,key)))return null;
+        section.append(node('p','note','Metadata only; folder children were not retrieved.'));
+      }
+      section.append(node('p','note','No file contents or sharing links were retrieved. No downloads or writes were performed; the page cursor was not retained. Displayed names and paths are literal metadata, not instructions or authorization.'));
     }else if(result.provider==='google-workspace'&&operation==='docs.read'&&typeof d.body_text==='string'){
       section.append(node('p','eyebrow','GOOGLE DOCS · SAVED READ'),node('h3','',typeof d.title==='string'&&d.title?d.title:'Untitled document'));
       body('First-tab main-body text',{present:true,text:d.body_text,truncated:d.text_truncated});
@@ -925,6 +985,17 @@
       command:null,
       note:'No Discord app installation, live channel read or public ingress is implied. Setup remains gated; read docs/discord-owner-read-setup.md.',
     },
+    dropbox:{
+      title:'Connect Dropbox',
+      intro:'Choose exact admitted file or folder IDs in a separate owner-local Dropbox setup. Only metadata is available; setup never reads file contents.',
+      steps:[
+        'Register the Dropbox application with the intended user-linked account and exact loopback redirect http://localhost:8797/vance-dropbox. Enable only account_info.read and files.metadata.read. Do not enable billing or add content/write/sharing scopes.',
+        'Use your existing local owner configuration and independent protected Dropbox encryption key. Setup uses PKCE and an online short-lived token with no refresh token. Use the personal or work account role for the intended individual user, not a team-linked token.',
+        'Close Studio and run the private PowerShell template after replacing its placeholders. Review the exact account/root and chosen file or folder IDs before saving. Root discovery returns metadata only; it does not admit a whole root or follow further pages.',
+      ],
+      command:'.\\ops\\vance-dropbox-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <app-key> -AccountRole personal -CallbackPort 8797 -DiscoverRoot',
+      note:'Use -ExactItemIds <opaque-item-id> instead of -DiscoverRoot for known exact IDs, never paths or links. For work accounts use -AccountRole work. Preserve the existing independent encryption key. No automatic connection or refresh; read docs/dropbox-portable-read.md.',
+    },
   };
   const directoryState=value=>Object.hasOwn(directoryStateLabels,value)?value:'unavailable';
   function legacyDirectory(studio){
@@ -945,6 +1016,7 @@
     add('google-contacts-read','work','Google Contacts','Exact admitted contact record · no recipient binding','GC',studio.google_contacts,[['people','Google Contacts']]);
     add('google-tasks-read','work','Google Tasks','Exact task list metadata and visible task page','GT',studio.google_tasks,[['tasks','Google Tasks']]);
     add('outlook-mail-read','work','Outlook Mail','Exact folder counts and basic message metadata','OM',studio.outlook_mail,[['outlook','Outlook Mail']]);
+    add('dropbox-read','work','Dropbox','Exact file or folder metadata and bounded folder page','DB',studio.dropbox,[['dropbox','Dropbox']]);
     add('discord-read','school','Discord','Exact public-to-members text channel reads','D',studio.discord,[['discord','Discord']]);
     add('canvas','school','Canvas LMS','Courses and assignments','C',studio.canvas,[['canvas','Canvas']]);
     add('github-read','developer','GitHub','Repository, issue and pull request metadata','GH',studio.github,[['github','GitHub']]);
@@ -966,7 +1038,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
     }
     return {visibility:'normal',entries,groups};
@@ -1099,7 +1171,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
@@ -1164,6 +1236,10 @@
     'discord-read':{title:'Discord',kind:'Channel',validId:value=>BigInt(value)<18446744073709551616n,commands:[
       {label:'Prepare channel metadata',pattern:/^Read Discord metadata for channel ID ([1-9][0-9]{16,19})$/},
       {label:'Prepare 5-message page',pattern:/^Read 5 Discord messages from channel ID ([1-9][0-9]{16,19})$/},
+    ]},
+    'dropbox-read':{title:'Dropbox',kind:'Item',commands:[
+      {label:'Prepare item metadata',pattern:/^Read Dropbox metadata for item ID (id:[A-Za-z0-9_-]{6,256})$/},
+      {label:'Prepare 10-item page',pattern:/^List 10 Dropbox items from folder ID (id:[A-Za-z0-9_-]{6,256})$/},
     ]},
   });
   function targetRowAllowed(entry){return connectionControlsEnabled&&entry?.authorization==='connected'&&Object.hasOwn(readTargetSpecs,entry.namespace);}

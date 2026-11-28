@@ -258,6 +258,26 @@ DISCORD = ReadProvider(
     "discord_plan",
     ("subject", "guild_id", "application_id", "owner_user_id"),
 )
+DROPBOX = ReadProvider(
+    "dropbox-read",
+    "dropbox",
+    "dropbox",
+    "dropbox",
+    "dropbox_provider",
+    "DropboxReadConnector",
+    "dropbox_connection",
+    "DropboxConnectionStore",
+    frozenset({"dropbox.metadata.get", "dropbox.folder.list"}),
+    (("dropbox", "Dropbox"),),
+    "Connected Dropbox account",
+    ("dropbox account",),
+    "dropbox",
+    "dropbox_subject",
+    ("dropbox", "dropbox-read"),
+    ("dropbox:%", "dropbox-read:%"),
+    "dropbox_plan",
+    ("subject", "root"),
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -270,6 +290,7 @@ READ_PROVIDERS = (
     TASKS,
     OUTLOOK_MAIL,
     DISCORD,
+    DROPBOX,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

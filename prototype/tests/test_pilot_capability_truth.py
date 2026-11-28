@@ -109,6 +109,8 @@ class CapabilityTruthTests(unittest.TestCase):
                 'Read 2 Outlook Mail messages from folder ID "fixture-folder=="',
                 "Read Discord metadata for channel ID 523456789012345678",
                 "Read 3 Discord messages from channel ID 523456789012345678",
+                "Read Dropbox metadata for item ID id:FileFixture_456",
+                "List 2 Dropbox items from folder ID id:FolderFixture_123",
             ),
         }
         for expected, texts in cases.items():
@@ -158,6 +160,8 @@ class CapabilityTruthTests(unittest.TestCase):
             "Explain how to read Outlook Mail folder metadata.",
             "What is Discord?",
             "Write a Discord message draft about the club meeting.",
+            "What is Dropbox?",
+            "Explain how Dropbox files are organized.",
             "When am I free to leave?",
             "Am I free to use the software?",
             "Can you tell me if I'm free to use this data tomorrow?",

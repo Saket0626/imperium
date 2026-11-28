@@ -216,3 +216,12 @@ copied/edited 5→3 without model/work/provider before explicit Send; separate
 review and 15 fixture GETs after approval. No live Discord setup. Current
 model-free exact planner remains restricted to the seven explicitly accepted
 operations of the four earlier families, not Discord. See [Discord evidence](discord-portable-read.md).
+## Dropbox extension
+
+Sixth chooser family. Exact admitted file and folder IDs are masked; the
+metadata choice applies to either type, whereas only a saved folder-kind
+admission supplies the 10-item page choice. Actual Chromium copied/edited
+10→2 and explicitly sent/reviewed; 5 metadata read RPC fixture POSTs after
+approval, both provider continuation and local omission. The explicit
+model-free planner still admits only its original seven operations, not
+Dropbox. [Evidence](dropbox-portable-read.md).

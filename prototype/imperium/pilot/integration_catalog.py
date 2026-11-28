@@ -511,6 +511,8 @@ def default_catalog(
     include_outlook_mail=False,
     discord_enabled=False,
     include_discord=False,
+    dropbox_enabled=False,
+    include_dropbox=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1100,6 +1102,56 @@ def default_catalog(
                     ),
                     aliases,
                     implementation="pilot" if discord_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
+            ),
+        )
+    if dropbox_enabled is True or include_dropbox is True:
+        from .dropbox_provider import CAPABILITIES as DROPBOX_CAPABILITIES, METADATA_GET, FOLDER_LIST
+
+        dropbox_app = AppContract("dropbox", "dropbox", "Dropbox", ("dropbox",))
+        apps = (*apps, dropbox_app)
+        common = (
+            "item_id",
+            "account_id",
+            "dropbox_subject",
+            "root",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "item",
+            "identity_before",
+            "identity_after",
+            "metadata_before",
+            "complete",
+            "partial_reason",
+            "untrusted_content",
+            "source",
+        )
+        contracts = (
+            (METADATA_GET, ("metadata", "item details"), common),
+            (
+                FOLDER_LIST,
+                ("folder id", "folder contents", "items from", "entries from"),
+                (*common, "entries", "coverage", "max_results", "page_response", "metadata_after"),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    dropbox_app,
+                    DROPBOX_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact admitted Dropbox item, account/root identity and bounded nonrecursive folder page coverage. Metadata only, no content/download, sharing, write or continued pages.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if dropbox_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),

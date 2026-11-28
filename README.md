@@ -20,6 +20,10 @@ shortcut to compare; your voice preferences are not changed. See the
 - Try an ordinary question, correct a detail, ask for a local reminder, or say
   “repeat that” after a fully completed conversational reply. The model drives
   ordinary dialogue; repeats and exact reviewed work retain separate authority.
+- For an admitted read-only connection, **Choose saved target** can prepare an
+  exact request in the editable message field. It does not send or grant
+  permission. Send it when ready and use the ordinary review if required.
+  See [the saved-target chooser](docs/studio-admitted-targets.md).
 - Activity shows the actual saved work evidence. A local review or connection
   card is not a provider-completion or delivery receipt. Use Company only when
   you want a separate private conversation; human-channel priority mute and

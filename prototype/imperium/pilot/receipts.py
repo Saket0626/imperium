@@ -706,6 +706,10 @@ def render_receipt(
         from .discord_provider import render_discord_receipt
 
         return render_discord_receipt(capability, args, evidence, profile=profile) or fallback
+    if capability in {"dropbox.metadata.get", "dropbox.folder.list"}:
+        from .dropbox_provider import render_dropbox_receipt
+
+        return render_dropbox_receipt(capability, args, evidence, profile=profile) or fallback
     try:
         if type(evidence) is dict:
             evidence = Evidence(**evidence)

@@ -1,7 +1,7 @@
 # Expanding the VANCE integration catalog
 
 The [Studio connection directory](studio-connection-directory.md) now groups
-and searches the twelve implemented connection families, with honest
+and searches the thirteen implemented connection families, with honest
 saved/needs-setup/unavailable states, exact local removal and inert guided
 setup. Actual desktop/mobile Chromium passed. A directory listing is not
 a live connection or a blanket operation grant; current scope controls
@@ -11,7 +11,7 @@ what appears and provider reachability is not automatically checked.
 
 Implemented families are not independent owner-connected accounts. Gmail and
 Calendar share one Google action family; Google Drive and Docs share the
-separate Workspace read family. The remaining ten independent read families
+separate Workspace read family. The remaining eleven independent read families
 have closed contracts, explicit review, provider-shaped loopback reads,
 local protected admission and scope/revocation evidence.
 
@@ -29,8 +29,9 @@ local protected admission and scope/revocation evidence.
 | Google Tasks | Exact admitted list metadata or bounded visible task page | Fixture; no local import or mutation |
 | Outlook Mail | Exact visible folder and bounded basic message metadata | Fixture; no body, attachment, recipient binding or write |
 | Discord | Exact admitted public-to-guild-members text channel / bounded explicitly entitled page | Fixture; signed trusted live relay and admin bot setup missing, no sends |
+| Dropbox | Exact admitted item metadata or bounded direct-child folder page | Fixture; no file content/download, share or write |
 
-The latter eleven read families require separately admitted configuration and
+The latter twelve read families require separately admitted configuration and
 actual owner access for live use; the same scoped operation review applies
 before any provider read. The expansion remains far from 100+ proven apps.
 Do not count catalog placeholders, provider logos, or OAuth guides as support.

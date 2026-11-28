@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Dropbox independent closed user-linked metadata-only grant with exact
+  account/team/root namespace and stable item ID+kind admission. Read RPC
+  POSTs only for account/metadata/one nonrecursive folder page; no file
+  content/download/share/write/cursor, no root migration or child import.
+  Approximate provider limit: validate ≤40 and project reviewed ≤20, explicit
+  local omission and provider continuation, not atomic. Separate online PKCE
+  exact app/redirect/scopes and account+root review/picker/protected DPAPI CAS;
+  no refresh or auto-reauth. Chooser file metadata or admitted folder page.
+
 - Discord is a separate closed server-bot read only, exact admitted guild/
   public-to-members non-NSFW text channel and optional bounded text page only
   with explicit scope+actual content flag/permission proof. Human membership,

@@ -4,7 +4,7 @@
 Start private shared VANCE Studio with exact local owner reviews or offline mode.
 .DESCRIPTION
 Unlocks the existing CurrentUser-protected Google encryption key when configured.
-Configured Notion, Microsoft To Do, Slack, Google Sheets, Contacts, Tasks, Outlook Mail and Discord
+Configured Notion, Microsoft To Do, Slack, Google Sheets, Contacts, Tasks, Outlook Mail, Discord and Dropbox
 use their existing independent CurrentUser DPAPI encryption keys (or the exact process key). Other provider key mechanisms
 are unchanged. No OAuth credentials or unrelated secrets enter Studio. Offline
 mode loads no provider keys. Does not initialize keys or grants, enable
@@ -69,8 +69,9 @@ try {
     $vanceTasksConfigured = -not $Offline -and $vanceConfig['google_tasks'] -is [Collections.IDictionary] -and $vanceConfig['google_tasks']['enabled'] -eq $true
     $vanceOutlookConfigured = -not $Offline -and $vanceConfig['outlook_mail'] -is [Collections.IDictionary] -and $vanceConfig['outlook_mail']['enabled'] -eq $true
     $vanceDiscordConfigured = -not $Offline -and $vanceConfig['discord'] -is [Collections.IDictionary] -and $vanceConfig['discord']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured) {
+    $vanceDropboxConfigured = -not $Offline -and $vanceConfig['dropbox'] -is [Collections.IDictionary] -and $vanceConfig['dropbox']['enabled'] -eq $true
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -138,6 +139,13 @@ try {
         $vanceFailure = 'existing-protected-discord-key-unavailable'
         $vanceProviderKeys[$vanceDiscordEnv] = Get-VanceProviderSecret $vanceDiscordEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceDiscordEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Discord read key required' }
+    }
+    if ($vanceDropboxConfigured) {
+        $vanceDropboxEnv = $vanceConfig['dropbox']['encryption_key_env']
+        if ($vanceDropboxEnv -cnotmatch '^VANCE_DROPBOX_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Dropbox key reference' }
+        $vanceFailure = 'existing-protected-dropbox-key-unavailable'
+        $vanceProviderKeys[$vanceDropboxEnv] = Get-VanceProviderSecret $vanceDropboxEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceDropboxEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Dropbox read key required' }
     }
     if ($vanceGitHubConfigured) {
         $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']

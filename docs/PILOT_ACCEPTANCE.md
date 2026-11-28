@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+[Dropbox](dropbox-portable-read.md) has exact independent read admission,
+owner-local metadata-only PKCE picker and actual local
+Chromium fixture of file/folder chooser, separate reviewed folder read,
+five read-only RPC POSTs, cursor-free partial evidence, privacy and revoke
+with peer preservation. No live account, file content, sharing or writes.
+
 [Discord](discord-portable-read.md) fixture evidence verifies a masked exact
 channel chooser and reviewed public-to-members read, 15 fixed synthetic GETs,
 no raw nested data/model/sends, private/offline isolation and local revoke

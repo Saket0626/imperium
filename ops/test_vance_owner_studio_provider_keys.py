@@ -22,6 +22,7 @@ REFS = {
     "google_tasks": "VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "outlook_mail": "VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "discord": "VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "dropbox": "VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google": "VANCE_GOOGLE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "canvas": "VANCE_CANVAS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_workspace": "VANCE_WORKSPACE_STUDIO_FIXTURE_ENCRYPTION_KEY",
@@ -46,6 +47,7 @@ EXTRAS = {
     "VANCE_OUTLOOK_MAIL_ACCESS_TOKEN": "synthetic-outlook-token",
     "VANCE_OUTLOOK_MAIL_CLIENT_SECRET": "synthetic-outlook-client-secret",
     "VANCE_DISCORD_STUDIO_FIXTURE_BOT_TOKEN": "synthetic-discord-setup-only-bot-token",
+    "VANCE_DROPBOX_ACCESS_TOKEN": "synthetic-dropbox-token",
     "VANCE_NOTION_ACCESS_TOKEN": "synthetic-notion-access-token",
     "VANCE_TWILIO_AUTH_TOKEN": "synthetic-carrier-token",
     "VANCE_LOCAL_MODEL_KEY": "synthetic-model-key",
@@ -72,7 +74,7 @@ OS_ENV = (
 )
 PROTECT = r"""
 $ErrorActionPreference='Stop'
-foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
+foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
   $value=[Environment]::GetEnvironmentVariable($name,'Process')
   if(-not $value){continue}
   $raw=[Text.Encoding]::UTF8.GetBytes($value)
@@ -185,7 +187,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def recorded(self):
         return json.loads(self.result.read_text(encoding="utf-8"))
 
-    def test_existing_dpapi_eight_and_other_provider_process_keys_preserved_no_oauth(self):
+    def test_existing_dpapi_nine_and_other_provider_process_keys_preserved_no_oauth(self):
         self.write_config(*REFS)
         self.save_keys(
             "notion",
@@ -196,6 +198,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
             "google_tasks",
             "outlook_mail",
             "discord",
+            "dropbox",
         )
         others = {
             REFS[name]: KEYS[REFS[name]]
@@ -210,6 +213,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
                 "google_tasks",
                 "outlook_mail",
                 "discord",
+                "dropbox",
             }
         }
         result = self.launch("-WarmModel", "-Device", "vulkan", "-OpenBrowser", process_keys=others)
@@ -324,6 +328,21 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         result = self.launch(process_keys=KEYS)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.recorded()["key_names"], [REFS["discord"]])
+
+    def test_dropbox_only_protected_key_not_token(self):
+        self.write_config("dropbox")
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("existing-protected-dropbox-key-unavailable", result.stderr)
+        self.assertFalse(self.result.exists())
+        self.save_keys("dropbox")
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["dropbox"]])
+        (self.secrets / (REFS["dropbox"].lower() + ".dpapi")).write_bytes(b"fixture-not-dpapi")
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["dropbox"]])
 
     def test_offline_does_not_even_import_reader_or_forward_any_provider_secret(self):
         self.write_config(*REFS)

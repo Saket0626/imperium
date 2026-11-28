@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Independent Dropbox metadata and masked file/folder chooser
+
+- Thirteenth implemented connection family, not live owner consent. Exact
+  user-linked `account_info.read` + `files.metadata.read`, account/team/root
+  pin and exact item ID+kind. Metadata or one bounded nonrecursive folder
+  page, fixed 3/5 read-only RPC POSTs, no file content, sharing, writes, cursor,
+  automatic child/root traversal. Approximate limit explicit local omission
+  plus provider continuation. Separate online PKCE exact redirect, read-only
+  consent/account/root/metadata-only root picker and protected CAS/DPAPI.
+  36 setup+provider/grant/wrapper tests, 5 workflow tests, 29 combined
+  capability/catalog/target/wrapper tests; seven production V8 suites pass.
+- Actual Chromium initial guide passed then wrong fixture substring timed out;
+  original preserved, strict 42→0. Corrected phrase only; fresh retry complete.
+  Masked admitted file metadata vs folder-page choices, editable-only draft,
+  explicit edit 10→2, send/review, five fixture RPC POSTs; 3 returned/2 shown,
+  1 omitted and additional page, no cursor/nested data/raw model. Literal
+  Activity, Company/offline/revoke preserving Discord peer. Five screenshots,
+  strict graceful closure 20→0/root exit0. No live provider/spend.
+  [Read contract](docs/dropbox-portable-read.md) · [Owner setup](docs/dropbox-owner-setup.md).
+
 ## Rejected post-drain lexical echo recovery
 
 - Explicit lab-only candidate for fresh post-drain watch capture after

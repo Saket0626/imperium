@@ -8,12 +8,19 @@ ordinary typed literal request and independent action review remain mandatory.
 import sqlite3
 
 from .contracts import ProviderError
-from .read_providers import CONTACTS, SHEETS, TASKS, OUTLOOK_MAIL, DISCORD
+from .read_providers import CONTACTS, SHEETS, TASKS, OUTLOOK_MAIL, DISCORD, DROPBOX
 from .studio_connections import _current
 
 
 SUPPORTED = frozenset(
-    (CONTACTS.namespace, SHEETS.namespace, TASKS.namespace, OUTLOOK_MAIL.namespace, DISCORD.namespace)
+    (
+        CONTACTS.namespace,
+        SHEETS.namespace,
+        TASKS.namespace,
+        OUTLOOK_MAIL.namespace,
+        DISCORD.namespace,
+        DROPBOX.namespace,
+    )
 )
 MAX_TARGETS = 20
 
@@ -132,6 +139,37 @@ def _choices(namespace, grant):
                     ),
                 )
                 for value in grant.channel_ids
+            ),
+        )
+    if namespace == DROPBOX.namespace:
+        from .dropbox_provider import METADATA_GET, FOLDER_LIST
+
+        return (
+            DROPBOX,
+            "Item",
+            tuple(
+                (
+                    value.item_id,
+                    (
+                        (
+                            METADATA_GET,
+                            "Prepare item metadata",
+                            f"Read Dropbox metadata for item ID {value.item_id}",
+                        ),
+                        *(
+                            (
+                                (
+                                    FOLDER_LIST,
+                                    "Prepare 10-item page",
+                                    f"List 10 Dropbox items from folder ID {value.item_id}",
+                                ),
+                            )
+                            if value.kind == "folder"
+                            else ()
+                        ),
+                    ),
+                )
+                for value in grant.items
             ),
         )
     raise ValueError("unsupported-local-targets")
