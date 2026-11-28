@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+[Current stock-voice pacing listener](pocket-cue-listening.md) creates seven
+actual Pocket matched pairs, four reply playback-rate changes and three
+unchanged controls; same PCM, fixed gap and exact browser qualification.
+Native and Chrome close, no Hume request, human ratings or endpoint/latency
+acceptance. Real owner listening and optional live Hume remain open.
+
 Exact committed runtime `6fe984c`: archive-built wheel matched all309
 runtime paths and passed87 targeted archived fixture tests, exact wheel
 import. This extends the preceding integrated package/voice evidence; it

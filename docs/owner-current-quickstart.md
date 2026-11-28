@@ -93,6 +93,10 @@ blind from Start Menu **VANCE - Compare expressive voices**, or open
 It contains 24 pinned synthetic recordings, optional ratings and a separate
 voice-name reveal. Choose your favorite in Studio after comparing; the page
 does not change preferences, use your microphone, or upload anything.
+For a separate same-voice pacing comparison, open **VANCE - Compare speech
+pacing**. Seven blinded synthetic conversation pairs use actual Pocket audio,
+with optional private ratings; this does not connect to Hume or change your
+voice settings.
 An unavailable regional playback voice gives text rather than silently using
 the wrong region. The current English expressive renderer and system voices
 do not establish multilingual recognition, independent expressiveness control,

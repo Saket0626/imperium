@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Actual stock voice cue-pacing comparison
+
+- Seven matched pinned Pocket George/Alba synthetic pairs (14 alternatives),
+  identical within-pair PCM and fixed600ms gap. Four actual browser reply
+  rate0.9/1 pairs, three unchanged controls, balanced A/B, no live analysis
+  or human ratings. Actual owned Chrome five gates first pass, real playback
+  rate/source/ended qualification, Stop no late reply, no external calls/
+  fake ratings/mobile, strict12→0. Two source fixtures + Ruff. Native child/
+  bank ports closed. Local Start Menu **VANCE - Compare speech pacing**
+  exact target/hash verified not launched. [Record](docs/pocket-cue-listening.md),
+  `.vance/pocket-cue-listening-20261128/report.json`,
+  `.vance/pocket-cue-listening-browser-20261128/report.json`. No runtime
+  changes, live Hume, human quality or first-speech latency improvement.
+
 ## Exact package for reminder and science checkpoint
 
 - Archived runtime `6fe984cf8f55f7d31acfd4638df444b1b1ea72f2` built from
