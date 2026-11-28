@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Rejected local Kokoro producer candidate
+
+- Isolated Sherpa-ONNX Kokoro alternative with exact bounded callback PCM,
+  no stale playback, retained native busy slot and callback/terminal byte
+  parity. First native failure diagnosed float32 array vs float64 Python-list
+  quantization rounding; corrected canonical conversion passes 7 synthetic
+  tests and four actual complete exact parity rows. Original failure retained.
+- Actual corrected long samples first PCM 16.283/18.452s for 8.180s audio;
+  short 0.701/6.273s; each initial callback contained the whole utterance.
+  Not streaming or faster than current path. Pre-first cancellation retired
+  consumer/no frame/ACK, but worker did not release within 5s; process ended,
+  not cooperative unwind. Gate failed, no later/replacement/Vosk/browser or
+  human evidence. Reject; keep Pocket default and explicit int8 trial.
+  No new dependencies or spending. [Study](docs/kokoro-speech-smoothness-study.md).
+
 ## Editable Studio first-turn examples
 
 - Replaced the empty conversation pseudo-text with a small, scope-admitted
