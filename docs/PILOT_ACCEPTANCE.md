@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+[Expressive output recovery](expressive-output-recovery.md) has matched actual
+muted Chromium evidence with the same cached synthetic audio: suspension
+retires the candidate renderer immediately instead of retaining queued audio;
+fresh explicit playback drains exactly, no stale heard-history acknowledgment.
+This does not close physical owner listening or Hume/phone acceptance.
+
 [Linear](linear-portable-read.md) is an independent exact user-actor read
 adapter and private OAuth setup, tested through signed fixtures and actual
 authenticated Chromium. Exact project/first issue metadata page review needs

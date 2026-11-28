@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Expressive output interruption and recovery under audio-context loss
+
+- Fixed a real output lifecycle bug: previous PCM renderer remained attached
+  and retained active media after the browser/OS suspends audio. Each stream
+  now owns a context and immediately disconnects on state loss, fences late
+  callbacks, removes listener, and shuts down without falsely ACKing played
+  speech. Actual matched muted Chromium with the same cached synthetic
+  LFM3 Paris clip (61,440 frames @24k) and actual exact host ranges: baseline
+  still attached after350ms suspended; candidate disconnected0.1ms after
+  actual statechange, journal interrupted/heard0, no fallback or completion.
+  Fresh explicit gesture/new turn drained exactly61,440 frames, only new
+  journal played/heard31; stale node never completes. 7.653s fixture, strict
+  owned Chrome21→0 and both rooms closed, existing stream/worklet V8 +5
+  context gate groups pass. This is renderer reliability, not heard-acoustic
+  latency or native inference. [Evidence](docs/expressive-output-recovery.md).
+
 ## Exact packaged Linear, workspace navigation and voice locale
 
 - Offline archive of remote `1a241d73385da2e5db315459d3e82eea74538a71`;

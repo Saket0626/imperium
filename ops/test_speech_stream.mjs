@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const root=new URL('../prototype/imperium/pilot/voice_lab/',import.meta.url);
 const source=await readFile(new URL('speech-stream.js',root),'utf8');
 const worklet=await readFile(new URL('speech-worklet.js',root),'utf8');
-const sockets=[],nodes=[];
+const sockets=[],nodes=[],contexts=[];
 class Socket {
   static OPEN=1;static CONNECTING=0;
   constructor(url){this.url=url;this.readyState=0;this.sent=[];sockets.push(this);}
@@ -22,8 +22,12 @@ class Node {
   receive(value){this.port.onmessage?.({data:value});}
 }
 class AudioContext {
-  constructor(){this.state='running';this.sampleRate=24000;this.audioWorklet={addModule:async()=>{}};}
-  close(){this.state='closed';return Promise.resolve();}
+  constructor(){this.state='running';this.sampleRate=24000;this.audioWorklet={addModule:async()=>{}};this.listeners=new Set();contexts.push(this);}
+  addEventListener(kind,listener){assert.equal(kind,'statechange');this.listeners.add(listener);}
+  removeEventListener(kind,listener){assert.equal(kind,'statechange');this.listeners.delete(listener);}
+  change(state){this.state=state;for(const listener of [...this.listeners])listener();}
+  resume(){this.change('running');return Promise.resolve();}
+  close(){this.change('closed');return Promise.resolve();}
 }
 const env={window:{},location:{host:'127.0.0.1:8899'},AudioContext,AudioWorkletNode:Node,WebSocket:Socket,
   ArrayBuffer,DataView,Int16Array,Float32Array,setTimeout,clearTimeout};
@@ -90,6 +94,42 @@ for(const corrupt of [packet(1),packet(0,new Array(2049).fill(1)),{type:'speech-
   assert.deepEqual(wire.sent,[{type:'render',protocol:'vance-local-pcm-v1',key:'fixture-grant',generation:7,start:0,end:9,work_grant:grant}]);
   session.stop();
 }
+// Output device/context loss is not an ordinary underrun. No accepted
+// samples can resume after a later gesture or be acknowledged as drain.
+{
+  const {wire,node}=begin();wire.receive(header);wire.receive(packet(0));
+  const ctx=contexts.at(-1),lateFrame=wire.onmessage,lateDone=node.port.onmessage,lateState=[...ctx.listeners][0];
+  ctx.change('suspended');
+  assert.deepEqual(events,[['failed',false]]);assert.equal(node.connected,false);assert.equal(wire.readyState,3);assert.equal(ctx.listeners.size,0);
+  lateFrame({data:packet(1)});lateDone({data:{type:'finished',samples:2,underrun_samples:0}});
+  assert.deepEqual(events,[['failed',false]]);assert.equal(client.ready(),false);
+  client.prepare();assert.equal(client.ready(),true);
+  const fresh=begin();lateState();assert.equal(fresh.node.connected,true);assert.deepEqual(events,[]);fresh.session.stop();
+}
+{
+  const {wire,node}=begin();contexts.at(-1).change('interrupted');
+  assert.deepEqual(events,[['failed',false]]);assert.equal(node.connected,false);assert.equal(wire.readyState,3);
+  client.prepare();assert.equal(client.ready(),true);
+}
+{
+  const {wire,node}=begin();wire.receive(header);wire.receive(packet(0));
+  contexts.at(-1).state='suspended'; // frame callback can precede statechange notification
+  wire.receive(packet(1));assert.deepEqual(events,[['failed',false]]);assert.equal(node.connected,false);
+  client.prepare();assert.equal(client.ready(),true);
+}
+{
+  const {wire,node}=begin();wire.receive(header);wire.receive(packet(0));
+  const old=contexts.at(-1),lateDone=node.port.onmessage,lateState=[...old.listeners][0];
+  client.shutdown();assert.equal(node.connected,false);assert.equal(wire.readyState,3);assert.equal(old.listeners.size,0);
+  lateDone({data:{type:'finished',samples:2,underrun_samples:0}});assert.deepEqual(events,[]);
+  client.prepare();await new Promise(resolve=>setImmediate(resolve));assert.equal(client.ready(),true);assert.notEqual(contexts.at(-1),old);
+  const fresh=begin();old.state='suspended';lateState();assert.equal(fresh.node.connected,true);assert.deepEqual(events,[]);fresh.session.stop();
+}
+{
+  const {wire,node}=begin();wire.receive(header);wire.receive(packet(0));wire.receive({type:'speech-end',frames:1,samples:2});node.receive({type:'playing'});node.receive({type:'finished',samples:2,underrun_samples:0});
+  assert.deepEqual(events,['playing',['done',0]]);contexts.at(-1).change('closed');assert.deepEqual(events,['playing',['done',0]]);
+  client.prepare();await new Promise(resolve=>setImmediate(resolve));assert.equal(client.ready(),true);
+}
 client.shutdown();assert.equal(client.ready(),false);
 
 let Worklet,workletMessages=[];
@@ -108,4 +148,4 @@ interrupted.process([],[[output]]);assert.equal(output[0],800/32768);
 interrupted.port.onmessage({data:{type:'stop'}});interrupted.port.onmessage({data:{type:'pcm',samples:new Int16Array(128).fill(1000)}});
 assert.equal(interrupted.process([],[[output]]),false);assert.equal(output.every(value=>value===0),true);
 assert.equal(workletMessages.some(value=>value.type==='finished'),false);
-console.log('Speech stream contracts: exact authorization, sequence/size/format, guarded fallback, complete-range drain, stale/stop rejection and bounded prebuffer passed.');
+console.log('Speech stream contracts: exact authorization, sequence/size/format, guarded fallback, complete-range drain, stale/stop rejection, bounded prebuffer and five output-context recovery gates passed.');
