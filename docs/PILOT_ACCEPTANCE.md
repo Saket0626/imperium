@@ -2,6 +2,18 @@
 
 ## Active acceptance gates
 
+Exact `60a7445091f573ce138a4b1f3f55b47fea5e3a25` archive/wheel: 299 runtime
+files match; 245 packaged tests passed; 24 Studio UI suites, offline-source
+contract and four voice UI suites passed against extracted JS, including a
+corrected out-of-date pending-reply source assertion. This is packaging and
+local contract evidence, not new live acceptance. See [project state](../PROJECT_STATE.md).
+
+[Local vocal-cue quality-veto research](local-vocal-cue-options.md) measured
+a pinned local GTCRN graph and an independent holdout. All four synchronized/
+phone mixed-speaker false adjustments persisted. Quiet development suggestions
+also regressed; rejected without enabling new processing. Hume access,
+meaningful human listening and mixed-source safety remain unverified.
+
 [Google Forms](google-forms-portable-read.md) exact approved temporary title
 and publication/acceptance flags, fixture-only current identity and form
 access (not ownership). No questions, responses or sharing. Actual checked

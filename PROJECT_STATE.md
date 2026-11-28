@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Exact Forms, lead intake and offline reference package
+
+- Verified remote implementation `60a7445091f573ce138a4b1f3f55b47fea5e3a25`.
+  Exact `git archive` source produced a 2,335,036-byte wheel, SHA-256
+  `3469e6759a09056d9edab1a5b0dca087da4c464e8cdba1ece93880ac71b82a79`.
+  All 299 packaged runtime paths byte-matched the archive; direct import
+  from the wheel and 245 artifact tests passed in 170.219s. Twenty-four
+  Studio UI contract suites, source-reference projection and Copy28,
+  Repeat3, locale8 and microphone15 passed in V8 against archived sources.
+  The old pending-reply source assertion expected adjacency before an added
+  offline-reference clear; the corrected boundary checks both retirements,
+  then passes the same archived JS. V8 read needed LF normalization and a
+  structuredClone shim; no production changes from those harness issues.
+  `.vance/package-forms-lead-reference-20261128`. No live provider or spend.
+- Rejected independent [GTCRN quality-veto study](docs/local-vocal-cue-options.md).
+  Exact pinned 535,638-byte graph on cached CPU runtime; four alignment
+  calibrations at zero samples, unchanged 30/30 raw baseline. Development
+  candidate retained 3/6 appropriate adaptations and falsely adjusted 2/24;
+  held-out retained 6/6 but falsely adjusted 4/20 (all four mixed-source cases).
+  Largest per-case CPU hop p95 2.98/2.70ms; quality failed, no attachment or
+  production behavior change. No real recordings or Hume access claimed.
+
 ## Google Forms exact temporary publication metadata
 
 - Twenty-third implemented family (fixture only), independent exact Google
