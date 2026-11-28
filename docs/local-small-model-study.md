@@ -6,6 +6,13 @@ The second run meets the predeclared matched speed and integrity gate. No
 promotion, model routing or runtime configuration change; Qwen3-4B remains
 the default pending broader composition and consequential-work quality tests.
 
+The subsequent [strict native quality admission](local-small-model-quality-admission.md)
+completed and failed: original 7/9 per arm, stricter contradictory-agreement
+audit 4B 7/9 and candidate 6/9. Both had neutral-draft and missing-home
+company misses; the candidate additionally agreed with a false premise
+before contradicting it. The speed evidence remains valid for the matched
+study; it does not justify replacing the default.
+
 ## Official artifact and rationale
 
 The [official Qwen3-1.7B GGUF repository at its pinned revision](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/tree/90862c4b9d2787eaed51d12237eafdfe7c5f6077)

@@ -90,8 +90,43 @@ failed before `DevToolsActivePort` or any owner action. The original exact
 ownership marker recorded cleanup unverified after a root-close timeout;
 a separate postcheck confirmed the exact PID and profile were absent. The
 original failure remains preserved in
-`.vance/studio-reminder-snooze-owned-chromium-20261127/`. The unmodified
-runtime/fixture deadlines remain. The prepared Chromium test exercises the two actual buttons, a
-separate rejoin, Company privacy, the same resuming notice, explicit read and
-the generic monitor. **Browser acceptance remains pending** until that test
-passes; the backend evidence alone is not a real UI or user perception proof.
+`.vance/studio-reminder-snooze-owned-chromium-20261127/`. Subsequent attempts
+also preserved opening/review and root-handle teardown failures, as recorded in
+[the disposable browser ownership record](studio-activity-layout.md).
+
+### Final actual Chromium acceptance (2026-11-28 local time)
+
+The initial final retry `.vance/studio-reminder-snooze-final-20261128/partial-report.json`
+proved the exact review, initial snooze, monitor idle, separate rejoin and
+Company private hiding. Both owned browsers closed strictly, but the fixture
+timed out at the expected resume. The cause was independently reproduced using
+the actual local journal, `LocalVoiceSession`, reminder projection and read-only
+monitor. The rejoined fixture used a 180-second session lifetime while its
+injected journal clock advanced by 600 seconds. At the exact resume the original
+reminder and single due event were intact and the monitor was ready, but the
+session had correctly expired and no projection was authorized. The same
+sequence with the existing supported 1800-second session lifetime kept the
+session active and returned exactly one due notice. See the ignored
+`expiry-diagnosis.json` in that failed run's folder. No production expiry or
+reminder policy was changed; only the second test room requests the longer
+session, while the common room's normal default remains 180 seconds.
+
+The corrected actual Chromium run **passed** all gates:
+
+- `.vance/studio-reminder-snooze-lifetime-fixed-20261128/report.json` and three
+  screenshots prove one exact reviewed local reminder, one due occurrence,
+  two snooze controls (10 minutes then 1 hour), rejoin persistence, Company
+  private hiding, same occurrence resurfacing at the original exact resume,
+  and one explicit Mark read.
+- The actual journal expiry `1795854681` exceeded exact resume `1795853481`;
+  the session remained active and its host projection returned precisely the
+  original due action at that clock. No duplicate due occurrence, schedule,
+  carrier task, delivery, monitor write, or expenditure was created.
+- Both separate owned Chromium jobs acknowledged `Browser.close` and recorded
+  completed bodies, 11 total process associations each, zero active final
+  processes, root wait 0, root exit 0, no forced termination and
+  `verified_closed: true` in their individual ownership markers. Earlier
+  failed markers and partial reports remain unchanged.
+
+This is actual browser/loopback/fixture acceptance, not production owner use or
+a physical listener/device-delivery test.

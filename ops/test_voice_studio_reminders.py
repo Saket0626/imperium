@@ -37,8 +37,8 @@ class Model:
 
 
 @contextmanager
-def room(pilot):
-    lab = BrowserVoiceLab(pilot, "owner", port=0, lifetime=180, local_reviews=True)
+def room(pilot, *, lifetime=180):
+    lab = BrowserVoiceLab(pilot, "owner", port=0, lifetime=lifetime, local_reviews=True)
     with serve(lab.handle, "127.0.0.1", 0, process_request=lab.request, close_timeout=0.2) as server:
         lab.port = server.socket.getsockname()[1]
         lab.origin = f"http://127.0.0.1:{lab.port}"

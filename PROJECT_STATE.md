@@ -1,5 +1,47 @@
 # VANCE project state
 
+## Additional native model quality admission failed (no promotion)
+
+- Actual pinned 4B/Q4 and 1.7B/Q8 each completed nine strict quality
+  cases covering neutral/exact/corrected wording-only drafts, ambiguous
+  recipient, exact unapproved Gmail proposal, private Company grounded
+  disagreement, missing-home company and ending. All source/artifact/template,
+  matched schema lanes, storage/effect and native process/port gates verified.
+  Model-route n=7 medians 9.719 vs 7.313s; p95 30.609 vs 19.718s.
+- Original 7/9 both; both neutral draft and specific companionship failures.
+  4B drafted ambiguous confirmation prose without addressing Sam, 1.7B made
+  an unsupported future-send promise safely withheld by guard; neither
+  acknowledged the user's stated missing home. Candidate contradicted itself
+  with unqualified “I agree” then correct bird fact. Strict separate v2 audit
+  of unchanged report preserves old checks and flags that extra failure:
+  4B 7/9, 1.7B 6/9. Original SHA and raw synthetic outputs retained. Twelve
+  focused audit/harness tests, no external calls/spend. No model promotion;
+  next isolated explicit model instruction experiment for recipient-facing
+  drafting and grounded nonexclusive listening. [Strict admission evidence](docs/local-small-model-quality-admission.md).
+
+## Complete local snooze/rejoin and responsive Activity browser gates
+
+- Actual final source Studio browser passed reviewed local reminder save,
+  exact 10-minute snooze, readonly monitor idle, separate authenticated
+  browser rejoin, Company private hide, same original due occurrence
+  resurfacing at exact resume, second 60-minute snooze and Mark read.
+  One original due event, two snooze events, one ack; no provider, new
+  schedule, or external dispatch. Previous resurfacing failure conclusively
+  isolated to test-only 180-second session lifetime versus injected +600s
+  clock (journal expiry before resume while monitor was ready); corrected
+  fixture uses allowed 1800-second rejoin lifetime, no production change.
+  Both actual browser jobs strict graceful closure 11→0, root wait/exit 0.
+  [Snooze contract and actual proof](docs/local-reminder-snooze.md).
+- Full responsive real Chromium layout proof: 1440×1100 before/after and
+  1024×900 show Activity alongside reachable composer, Stop and priority
+  mute; 1024×768 flows normally; 390×844/320×640 single-column with focusable
+  composer and Activity, no horizontal overflow. Terminal keyboard,
+  active review, draft/transcript exclusion and reduced motion pass, no
+  review dispatch. Strict graceful closure 11→0 root wait/exit 0. Prior
+  partial and failed evidence retained. This closes local fixture visual
+  gates, not physical voice or personal reminder delivery.
+  [Actual layout evidence](docs/studio-activity-layout.md).
+
 ## Independently reviewed Google Contacts and cross-context UI privacy
 
 - Ninth implemented connection family: separate protected Google Contacts
@@ -29,7 +71,12 @@
   seven peer grants/directory unchanged. Three fixture GETs; zero actual
   provider/carrier/expense. Strict native browser teardown passed, graceful
   close acknowledged, 44 total→0 active, root wait/exit 0. Initial failing
-  report preserved. Exact packaged combined acceptance still pending.
+  report preserved. Exact committed `5eb7ce44ff87378402a32919953fdc16bc78ae34`
+  offline wheel matched all 230 runtime paths byte-for-byte; all 68 selected
+  packaged tests passed (141.344s), including Contacts/Sheets setup/reads,
+  owner key/launcher, repeat, independent directory and full 156-case claim
+  corpus. Archived exact V8 Contacts scope/inert Activity and repeat controls
+  passed. No real provider consent or handset acceptance.
   [Contacts connector, setup and proof](docs/google-contacts-portable-read.md).
 
 ## Explicit repeat of completed conversational speech or text

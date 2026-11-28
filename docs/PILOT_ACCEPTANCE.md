@@ -2,12 +2,12 @@
 
 ## Active acceptance gates
 
-The [snooze contract](local-reminder-snooze.md) has local backend/actual
-authenticated WebSocket and deterministic UI fixture evidence; real Chrome
-startup failed under contention before UI action. The [Activity layout and
-owned fixture cleanup](studio-activity-layout.md) has partial actual desktop
-proof plus native child-job fixture proof; complete mobile/real closing
-browser acceptance remains pending. No real user schedule/notification.
+The [snooze contract](local-reminder-snooze.md) now has actual authenticated
+Chromium reviewed save, two distinct snoozes, separate rejoin, Company hide,
+same original due occurrence resurfacing and Mark read after correcting the
+fixture-only session expiry. The [Activity layout and owned fixture cleanup](studio-activity-layout.md)
+now passes full desktop, short desktop, mobile, keyboard, reduced-motion and
+strict owned-browser closure evidence. No real user schedule/notification.
 
 The [updated goal](VANCE_UPDATED_GOAL.md#8-finish-in-verifiable-batches)
 defines acceptance for Batches A–C. The latest commits, reproducible
@@ -51,8 +51,9 @@ real rater panel, entitlement or clinical claim. The [small-model study](local-s
 has actual pinned local two-order comparisons: the initial stale direct-path
 grader failed both arms, the corrected reverse order passed 17/17 each and
 showed a 30.55% median paired speed improvement across twelve warm model
-turns. Additional composition/work/companion quality admission and any
-runtime promotion remain open; no physical voice timing or comfort claim.
+turns. The additional [strict composition/work/companion native admission](local-small-model-quality-admission.md)
+failed both arms (4B 7/9, smaller 6/9 after explicit contradictory-agreement
+audit); no runtime promotion. No physical voice timing or comfort claim.
 [Text-only conversation continuity](studio-text-display.md) has an actual
 browser context-dependent follow-up without falsely marking the reply heard
 or a consequential draft approved. Carrier, human, Hume and live gates remain.

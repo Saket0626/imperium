@@ -95,7 +95,15 @@ def run(chrome, output):
             self.end_headers()
             self.wfile.write(body)
 
-    report = {}
+    report = {
+        "complete": False,
+        "evidence": "Actual Chromium; production Studio renderer with synthetic UI frames",
+    }
+
+    def mark(**fields):
+        report.update(fields)
+        (output / "partial-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+
     review, activity, task = frames()
     with ThreadingHTTPServer(("127.0.0.1", 0), LayoutHandler) as server:
         server.candidate = False
@@ -191,8 +199,7 @@ def run(chrome, output):
                     after["receipt"]["scrollHeight"] > after["receipt"]["clientHeight"]
                     and after["receipt"]["overflow"] == "auto"
                 )
-                report["desktop_before"] = before
-                report["desktop_after"] = after
+                mark(desktop_before=before, desktop_after=after)
                 # Structured terminal content remains available; keyboard focus
                 # traverses from the open summary into Check status without
                 # forcing the entire conversation/Activity off the viewport.
@@ -209,7 +216,7 @@ def run(chrome, output):
                     and js("document.getElementById('studio-action-region').scrollTop>0")
                 ), focus
                 screenshot("desktop-keyboard-terminal-details")
-                report["keyboard_terminal_reachable"] = True
+                mark(keyboard_terminal_reachable=True)
                 # Explicit pending review restores normal flow, no overflow pane.
                 pending = {
                     "action_id": "c" * 32,
@@ -236,7 +243,7 @@ def run(chrome, output):
                 )
                 assert js("calls.filter(x=>x[0]==='review').length===0")
                 screenshot("desktop-pending-review-unchanged")
-                report["pending_review_normal_flow"] = True
+                mark(pending_review_normal_flow=True)
                 # Restore synthetic terminal review, then exercise excluded draft
                 # and alternate transcript sections without any context changes.
                 js("VanceStudio.onMessage({type:'turn',generation:3})")
@@ -253,14 +260,19 @@ def run(chrome, output):
                 )
                 assert js("getComputedStyle(document.querySelector('.conversation')).position==='static'")
                 js("document.getElementById('transcript-shadow').hidden=true")
-                report["draft_and_transcript_normal_flow"] = True
+                mark(draft_and_transcript_normal_flow=True)
                 for w, h in ((1024, 900), (1024, 768), (390, 844), (320, 640)):
                     viewport(w, h)
                     js("document.querySelector('#studio-action-region details.action-result').open=false")
                     scroll_activity()
                     m = metrics()
                     expected = "sticky" if h >= 900 and w >= 900 else "static"
-                    assert m["conversation"]["position"] == expected and not m["horizontal"], m
+                    assert (
+                        m["conversation"]["position"] == expected
+                        and not m["horizontal"]
+                        and m["activity"]["visible"]
+                    ), m
+                    screenshot(f"viewport-{w}x{h}-activity")
                     if expected == "sticky":
                         assert (
                             m["composer"]["visible"] and m["stop"]["visible"] and m["priority"]["visible"]
@@ -278,10 +290,10 @@ def run(chrome, output):
                                 "(()=>{const e=document.getElementById('text'),r=e.getBoundingClientRect();return document.activeElement===e&&r.top>=0&&r.bottom<=innerHeight})()"
                             )
                         )
+                        screenshot(f"viewport-{w}x{h}-composer")
                     if w < 790:
                         assert len(m["columns"].split()) == 1, m
-                    report[f"viewport_{w}x{h}"] = m
-                    screenshot(f"viewport-{w}x{h}")
+                    mark(**{f"viewport_{w}x{h}": m})
                 rpc(
                     "Emulation.setEmulatedMedia",
                     features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
@@ -294,12 +306,21 @@ def run(chrome, output):
                     and m["stop"]["visible"]
                     and js("matchMedia('(prefers-reduced-motion: reduce)').matches")
                 )
-                report["reduced_motion"] = True
+                mark(reduced_motion=True)
                 assert js("calls.filter(x=>x[0]==='review').length===0")
-                report["review_requests"] = 0
+                mark(review_requests=0, body_completed=True)
         finally:
             server.shutdown()
             thread.join(2)
+    markers = [json.loads(path.read_text()) for path in output.glob("browser-ownership-*.json")]
+    assert (
+        len(markers) == 1
+        and markers[0].get("verified_closed") is True
+        and markers[0].get("body_state") == "completed"
+    ), markers
+    if markers[0].get("mechanism") == "windows-child-job":
+        assert markers[0]["after"]["active"] == 0 and markers[0]["root_wait"] == 0, markers[0]
+    mark(complete=True, owned_browser_closures=1)
     (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
 
