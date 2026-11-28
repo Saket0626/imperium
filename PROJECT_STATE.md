@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Rejected Pocket two-thread latency tuning
+
+- Official pinned Rust 3.3.0 source supports process-local RAYON_NUM_THREADS,
+  default max four. Actual int8 ABBA fresh owned sidecars, default unset vs
+  explicit two, same short/long Alba in reversed order; all eight PCM rows
+  and four child/port closures pass. Valid Win32 process CPU/system telemetry.
+- Long paired wall 1294→1250ms (-3.5%), then 1114→1349ms (+21.2%); second
+  short +18.1%; first PCM 57–129ms all, rate 5.87–6.99×, max gaps328–383ms.
+  Two threads reduced native core-equivalent 4.18→2.61 and 4.01→2.51, but
+  did not meet repeatable latency gate. Earlier severe stall not reproduced;
+  no causal claim, no global priority/affinity or default change. 7 source
+  checks. Reject speed tuning, no browser/human proof. $0.
+  [Thread study](docs/pocket-thread-contention-study.md).
+
 ## Exact packaged Outlook/chooser/starter runtime
 
 - From exact remote `1cd264cff16666e80ec65fe22a6593645e474ddf` archive,
