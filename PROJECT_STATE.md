@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Rejected natural-clause Pocket splitting candidate
+
+- Isolated exact post-planner natural clause split, 9/9 V8 source gates
+  (Unicode, alias, offset and punctuation preservation); no production change.
+- Actual matched one round/mode native, same pinned Alba 140-character
+  text and 38/102 ranges. Default first PCM 214→296ms, serial producer
+  3386→7919ms (2.34×), max frame gap 1099→1183ms; int8 first PCM 84→83ms,
+  serial 1165→3492ms (3.00×), max gap 385→1752ms. Both produced 7240→8080ms
+  speech; exact text and valid PCM, both native children/ports closed.
+  Sequential split creates extra startup/drain and worsens producer timing;
+  reject, no browser/listener/Vosk evidence. Existing planner unchanged.
+  [Clause splitting study](docs/pocket-clause-splitting-study.md). $0.
+
 ## Prepare exact saved Google targets without memorizing provider IDs
 
 - Normal authenticated owner Studio connection rows for Tasks, Contacts and
