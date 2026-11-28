@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Exact word boundaries in bounded local speech
+
+- Existing long sentence hard 180 Unicode spoken/original range cap could
+  break an ordinary word mid-speech request. Literal planner now starts the
+  next chunk at a word boundary when feasible; short/sentence boundaries
+  unchanged, overlong tokens still bounded, exact character and alias
+  offsets conserved. V8 actual production planner passes normal/multilingual,
+  combining/UTF16, overlong, browser/host alias and compressed original cap
+  cases. No model, media or physical quality claim; distinct from the 140-char
+  Pocket underrun investigation. [Chunk plan proof](docs/voice-chunk-boundaries.md).
+
 ## Native repeat audio correctness and rejected prompt-only revision
 
 - Actual selected Alba Pocket + muted Chrome repeat fixture passed exact

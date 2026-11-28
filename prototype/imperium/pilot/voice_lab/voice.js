@@ -462,7 +462,20 @@ function speechChunks(text, pronunciations, serverAliases=null){
     originalOffset+=originalSize;
     boundaries.push(originalOffset);
   }
-  function literal(part){for(const char of part)append(char,1);}
+  function literal(part){
+    // Preserve ordinary word boundaries when the hard 180-point renderer
+    // limit requires more than one chunk. The individual character mapping
+    // still records exact original Unicode offsets, and aliases remain atomic.
+    // Only an intrinsically overlong unbroken token needs the old point-wise
+    // fallback; never increase the renderer or original-range limit.
+    for(const token of part.match(/\S+|\s+/gu)||[]){
+      const points=codepoints(token);
+      if(spoken&&/\S/u.test(token)&&(
+        spokenPoints+points>180||originalOffset-boundaries[0]+points>180
+      ))flush();
+      for(const char of token)append(char,1);
+    }
+  }
   if(serverAliases!==null){
     // The host owns the name matches and original Unicode coordinates.
     // Never re-match or normalize a substring in the browser.
