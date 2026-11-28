@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Exact packaged OneNote and narrow speech correction
+
+- Remote archive `10583533831053805ce12a0e1f3c725fa97c3d97` offline wheel
+  2,261,774 bytes SHA256
+  `566aff1e2255d14f70e3a5d9eb89a9f3e2596e85ce92eb6880085bd351de457f`;
+  all 283 runtime paths archived byte-identical and direct wheel import.
+  203 exact package tests passed151.567s, including Classroom/OneNote,
+  independent normal Studio key launcher, correction constructor/benchmark
+  harnesses and original evidence corpus. 18 archived Studio V8 suites,
+  15 microphone recovery, 3 Repeat, 8 locale groups pass. Original Copy
+  test's one static closing-brace assertion was stale after adding transient
+  clearing to the same visibility handler. Exact archived production JS
+  rechecked with corrected source-only lifecycle assertion; all28 behavioral
+  Copy cases pass. No runtime relaxation. Evidence
+  `.vance/package-onenote-correction-20261128`. No real provider or spend.
+
 ## Microsoft OneNote transient-only integrated metadata
 
 - Twentieth implemented family (fixtures, live setup disabled), independent
