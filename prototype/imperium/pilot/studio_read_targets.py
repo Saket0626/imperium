@@ -21,6 +21,7 @@ from .read_providers import (
     ASANA,
     ONEDRIVE,
     CLASSROOM,
+    ONENOTE,
 )
 from .studio_connections import _current
 
@@ -39,6 +40,7 @@ SUPPORTED = frozenset(
         ASANA.namespace,
         ONEDRIVE.namespace,
         CLASSROOM.namespace,
+        ONENOTE.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -345,6 +347,48 @@ def _choices(namespace, grant):
                 for value in grant.course_ids
             ),
         )
+    if namespace == ONENOTE.namespace:
+        from .microsoft_onenote_provider import NOTEBOOK_GET, SECTION_GET, PAGES_LIST
+
+        return (
+            ONENOTE,
+            "Saved target",
+            (
+                *(
+                    (
+                        value,
+                        (
+                            (
+                                NOTEBOOK_GET,
+                                "Prepare notebook metadata",
+                                f'Read OneNote notebook metadata for notebook ID "{value}"',
+                            ),
+                        ),
+                    )
+                    for value in grant.notebooks
+                ),
+                *(
+                    (
+                        binding.section_id,
+                        (
+                            (
+                                SECTION_GET,
+                                "Prepare section metadata",
+                                f'Read OneNote section metadata for notebook ID "{binding.notebook_id}" '
+                                f'section ID "{binding.section_id}"',
+                            ),
+                            (
+                                PAGES_LIST,
+                                "Prepare 10-page metadata",
+                                f'Read OneNote pages from notebook ID "{binding.notebook_id}" '
+                                f'section ID "{binding.section_id}" limit 10',
+                            ),
+                        ),
+                    )
+                    for binding in grant.sections
+                ),
+            ),
+        )
     raise ValueError("unsupported-local-targets")
 
 
@@ -382,7 +426,8 @@ def project(session, namespace, scope, generation):
             ):
                 return None
             spec, label, choices = _choices(namespace, grant)
-            if not 1 <= len(choices) <= MAX_TARGETS:
+            limit = 2 * MAX_TARGETS if spec == ONENOTE else MAX_TARGETS
+            if not 1 <= len(choices) <= limit:
                 return None
             plan = spec.plan()
             contracts = getattr(session.pilot, spec.runtime + "_capabilities", {})

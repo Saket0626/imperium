@@ -17,8 +17,8 @@ class Element{
   setSelectionRange(start,end){this.selection=[start,end];}
   scrollIntoView(){}
 }
-const TASK='google-tasks-read',CONTACT='google-contacts-read',SHEET='google-sheets-read',OUTLOOK='outlook-mail-read',DISCORD='discord-read',DROPBOX='dropbox-read',SLIDES='google-slides-read',OUTLOOK_CALENDAR='outlook-calendar-read',LINEAR='linear-read',ASANA='asana-read',ONEDRIVE='onedrive-read',CLASSROOM='google-classroom-read';
-const entries=[TASK,CONTACT,SHEET,OUTLOOK,DISCORD,DROPBOX,SLIDES,OUTLOOK_CALENDAR,LINEAR,ASANA,ONEDRIVE,CLASSROOM].map(namespace=>({namespace,authorization:'connected'}));
+const TASK='google-tasks-read',CONTACT='google-contacts-read',SHEET='google-sheets-read',OUTLOOK='outlook-mail-read',DISCORD='discord-read',DROPBOX='dropbox-read',SLIDES='google-slides-read',OUTLOOK_CALENDAR='outlook-calendar-read',LINEAR='linear-read',ASANA='asana-read',ONEDRIVE='onedrive-read',CLASSROOM='google-classroom-read',ONENOTE='microsoft-onenote-read';
+const entries=[TASK,CONTACT,SHEET,OUTLOOK,DISCORD,DROPBOX,SLIDES,OUTLOOK_CALENDAR,LINEAR,ASANA,ONEDRIVE,CLASSROOM,ONENOTE].map(namespace=>({namespace,authorization:'connected'}));
 const taskId='fixture-task-list-abcdef',contactId='people/cFixtureContact',sheetId='fixtureSheet123456',outlookId='AAMkFixtureOpaqueFolder+/==',discordId='523456789012345678',dropboxId='id:FixtureFolderAb123456',presentationId='DeckFixture_A123',calendarId='AAMkCalendarFixture+/==',linearId='44444444-1234-4abc-8def-444444444444',asanaId='4444444444444444',oneId='0123ExactFolder',classId='1111111111111111';
 const commands={
   [TASK]:[{label:'Prepare list metadata',text:'Read Google Tasks metadata for list ID '+taskId},{label:'Prepare 10-task page',text:'Read 10 tasks from Google Tasks list ID '+taskId}],
@@ -35,7 +35,10 @@ const commands={
   [ONEDRIVE]:[{label:'Prepare item metadata',text:`Read OneDrive metadata for item ID "${oneId}"`},{label:'Prepare 10-item page',text:`Read OneDrive children from folder ID "${oneId}" limit 10`}],
 };
 const kinds={[TASK]:'List',[CONTACT]:'Contact record',[SHEET]:'Spreadsheet',[OUTLOOK]:'Folder',[DISCORD]:'Channel',[DROPBOX]:'Item',[SLIDES]:'Presentation',[OUTLOOK_CALENDAR]:'Calendar',[LINEAR]:'Project',[ASANA]:'Project',[ONEDRIVE]:'Item',[CLASSROOM]:'Course'},idsByFamily={[TASK]:taskId,[CONTACT]:contactId,[SHEET]:sheetId,[OUTLOOK]:outlookId,[DISCORD]:discordId,[DROPBOX]:dropboxId,[SLIDES]:presentationId,[OUTLOOK_CALENDAR]:calendarId,[LINEAR]:linearId,[ASANA]:asanaId,[ONEDRIVE]:oneId,[CLASSROOM]:classId};
-const page=(namespace,scope=4,generation=7)=>({namespace,scope,generation,targets:[{label:`${kinds[namespace]} 1 · …${idsByFamily[namespace].slice(-6)}`,commands:commands[namespace]}]});
+const notebookId='OneNotebook_Fixture123456',sectionId='OneSection_Fixture654321';
+const notebookCommand={label:'Prepare notebook metadata',text:`Read OneNote notebook metadata for notebook ID "${notebookId}"`};
+const sectionCommands=[{label:'Prepare section metadata',text:`Read OneNote section metadata for notebook ID "${notebookId}" section ID "${sectionId}"`},{label:'Prepare 10-page metadata',text:`Read OneNote pages from notebook ID "${notebookId}" section ID "${sectionId}" limit 10`}];
+const page=(namespace,scope=4,generation=7)=>({namespace,scope,generation,targets:namespace===ONENOTE?[{label:'Saved target 1 · …'+notebookId.slice(-6),commands:[notebookCommand]},{label:'Saved target 2 · …'+sectionId.slice(-6),commands:sectionCommands}]:[{label:`${kinds[namespace]} 1 · …${idsByFamily[namespace].slice(-6)}`,commands:commands[namespace]}]});
 function fixture(source){
   const ids={};for(const id of ['studio-room','studio-read-connections','send','text','studio-read-targets','studio-read-target-title','studio-read-target-status','studio-read-target-list'])ids[id]=new Element();
   ids['studio-read-targets'].hidden=true;
@@ -128,6 +131,15 @@ export function run(source,voice,html,css){
   check(view.readTargetProjection(page(CLASSROOM),classroomBinding)?.[0].commands.length===2,'exact Classroom chooser missing');
   const badClass=structuredClone(page(CLASSROOM));badClass.targets[0].commands[1].text=badClass.targets[0].commands[1].text.replace(classId,'2222222222222222');check(view.readTargetProjection(badClass,classroomBinding)===null,'mixed course admitted');
   const badClassLimit=structuredClone(page(CLASSROOM));badClassLimit.targets[0].commands[1].text=badClassLimit.targets[0].commands[1].text.replace('limit 10','limit 25');check(view.readTargetProjection(badClassLimit,classroomBinding)===null,'forged course limit admitted');
+  const noteBinding={namespace:ONENOTE,scope:4,generation:7};
+  check(view.readTargetProjection(page(ONENOTE),noteBinding)?.length===2,'OneNote exact notebook/section rows missing');
+  const mixed=structuredClone(page(ONENOTE));mixed.targets[1].commands[1].text=mixed.targets[1].commands[1].text.replace(notebookId,'ForeignNotebook');check(view.readTargetProjection(mixed,noteBinding)===null,'mixed pair admitted');
+  const mixedSection=structuredClone(page(ONENOTE));mixedSection.targets[1].commands[1].text=mixedSection.targets[1].commands[1].text.replace(sectionId,'WrongSection');check(view.readTargetProjection(mixedSection,noteBinding)===null,'mixed section admitted');
+  const wrongMask=structuredClone(page(ONENOTE));wrongMask.targets[1].label='Saved target 2 · …'+notebookId.slice(-6);check(view.readTargetProjection(wrongMask,noteBinding)===null,'masked wrong target');
+  const compound=structuredClone(page(ONENOTE));compound.targets[0].commands.push(sectionCommands[0]);check(view.readTargetProjection(compound,noteBinding)===null,'mixed notebook/section row admitted');
+  const longPair=structuredClone(page(ONENOTE));longPair.targets[1].commands=sectionCommands.map(c=>({...c,text:c.text.replace(notebookId,'a'.repeat(500)).replace(sectionId,'b'.repeat(401))}));longPair.targets[1].label='Saved target 2 · …bbbbbb';check(view.readTargetProjection(longPair,noteBinding)===null,'oversize pair admitted');
+  const aliases=structuredClone(page(ONENOTE));aliases.targets[0]={label:'Saved target 1 · …•••',commands:[{label:'Prepare notebook metadata',text:'Read OneNote notebook metadata for notebook ID "root"'}]};check(view.readTargetProjection(aliases,noteBinding)===null,'alias admitted');
+  const noteMaximum={...page(ONENOTE),targets:[]};for(let i=0;i<20;i++){const n='Notebook_'+String(i).padStart(6,'0'),t='Section_'+String(i).padStart(6,'0');noteMaximum.targets.push({label:'Saved target '+(i+1)+' · …'+n.slice(-6),commands:[{label:'Prepare notebook metadata',text:`Read OneNote notebook metadata for notebook ID "${n}"`}]});noteMaximum.targets.push({label:'Saved target '+(i+21)+' · …'+t.slice(-6),commands:[{label:'Prepare section metadata',text:`Read OneNote section metadata for notebook ID "${n}" section ID "${t}"`}]});}check(view.readTargetProjection(noteMaximum,noteBinding)?.length===40,'closed 20+20 noteMaximum rejected');noteMaximum.targets[1]={label:'Saved target 21 · …extra1',commands:[{label:'Prepare notebook metadata',text:'Read OneNote notebook metadata for notebook ID "Notebook_extra1"'}]};check(view.readTargetProjection(noteMaximum,noteBinding)===null,'over 20 notebooks admitted');
   view.openReadTargets(entries[0]);const first=view.requests[0];
   check(first.namespace===TASK&&first.scope===4&&first.generation===7&&first.request.length===24&&!ids['studio-read-targets'].hidden,'exact local request not sent');
   const response={type:'studio-read-targets',...first,page:page(TASK)};
@@ -170,6 +182,7 @@ export function run(source,voice,html,css){
   check(transport.request({...good,namespace:ASANA})&&transport.wire[7].namespace===ASANA,'Asana controller namespace missing');
   check(transport.request({...good,namespace:ONEDRIVE})&&transport.wire[8].namespace===ONEDRIVE,'OneDrive controller namespace missing');
   check(transport.request({...good,namespace:CLASSROOM})&&transport.wire[9].namespace===CLASSROOM,'Classroom controller namespace missing');
+  check(transport.request({...good,namespace:ONENOTE})&&transport.wire[10].namespace===ONENOTE,'OneNote controller namespace missing');
   for(const wrong of [{...good,namespace:'github-read'},{...good,scope:5},{...good,generation:8},{...good,request:'x'}])check(transport.request(wrong)===false,'wrong wire binding admitted');
   for(const state of [{offline:true},{company:true},{pending:true},{muted:true},{transcript:'review'},{closed:true}]){
     const f=transportFixture(voice);f.api.state(state);check(f.binding()===null&&f.request(good)===false&&f.wire.length===0,'blocked wire state admitted');
@@ -177,7 +190,7 @@ export function run(source,voice,html,css){
   check(section(voice,'function submitText(','function loadVoices(').includes('clearReadTargets')&&section(voice,'function stopSpeaking(','function speak(').includes('clearReadTargets')&&section(voice,'function clearPrivateMedia(','function requestPriorityMute(').includes('clearReadTargets'),'actual lifecycle did not clear chooser');
   check(source.includes("else if(value.type==='studio-read-targets'){readTargetResponse(value);}")&&voice.includes("if(value.type==='studio-read-targets')"),'response route missing');
   check(html.includes('id="studio-read-targets"')&&html.includes('Choose an operation to fill the empty message field')&&css.includes('.read-target-operation { min-height:44px; }'),'visible guidance or mobile touch boundary missing');
-  return {only_twelve_connected_families:true,closed_exact_commands:true,masked_ids:true,slides_exact_parent_and_distinct_page:true,calendar_exact_non_alias:true,linear_exact_uuid_and_limit:true,asana_exact_gid_and_limit:true,onedrive_exact_item_and_folder:true,classroom_exact_course_and_limit:true,no_auto_send:true,empty_composer_only:true,nonce_scope_generation:true,stale_revoked_private_offline_mute:true,actual_controller_wire:true,lifecycle_and_mobile_source:true,evidence:'production JS deterministic DOM + transport; not actual browser'};
+  return {only_thirteen_connected_families:true,closed_exact_commands:true,masked_ids:true,slides_exact_parent_and_distinct_page:true,calendar_exact_non_alias:true,linear_exact_uuid_and_limit:true,asana_exact_gid_and_limit:true,onedrive_exact_item_and_folder:true,classroom_exact_course_and_limit:true,onenote_exact_pair_and_40_targets:true,no_auto_send:true,empty_composer_only:true,nonce_scope_generation:true,stale_revoked_private_offline_mute:true,actual_controller_wire:true,lifecycle_and_mobile_source:true,evidence:'production JS deterministic DOM + transport; not actual browser'};
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
   const source=name=>readFileSync(new URL('../prototype/imperium/pilot/voice_lab/'+name,import.meta.url),'utf8');

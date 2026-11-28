@@ -28,6 +28,7 @@ from .read_providers import (
     ASANA,
     ONEDRIVE,
     CLASSROOM,
+    ONENOTE,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -398,6 +399,10 @@ def configured_classroom_capabilities(config):
     return configured_read_capabilities(config, CLASSROOM)
 
 
+def configured_onenote_capabilities(config):
+    return configured_read_capabilities(config, ONENOTE)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -508,6 +513,10 @@ def build_onedrive_services(config, store):
 
 def build_classroom_services(config, store):
     return build_read_services(config, store, CLASSROOM)
+
+
+def build_onenote_services(config, store):
+    return build_read_services(config, store, ONENOTE)
 
 
 def build(config, *, with_reasoning=True, rbm_role=None):

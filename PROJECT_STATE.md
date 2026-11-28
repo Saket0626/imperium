@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Microsoft OneNote transient-only integrated metadata
+
+- Twentieth implemented family (fixtures, live setup disabled), independent
+  delegated `Notes.Read/User.Read` finite scoped grant, exact subject/tenant,
+  owned unshared notebook and exact admitted parent/section pair. Fixed
+  Graph 4/6 notebook, 6/8 section or7/9 page metadata GETs; no body,
+  preview, links, resources, inventory traversal, shared notebook or writes.
+  23 focused source5.288s and 79 Microsoft peer Python/copied-Windows
+  setup regression78.412s, 92 distinct. Separate signed Desktop PKCE/OIDC
+  fixture and peer app/key independence; real app/tenant/consent/terms and
+  v1.0 endpoint nested projection remain live gates.
+- Same strict transient-only host policy and separately closed browser schema,
+  one-use local-only display, generic audit, no model, carrier, replay or
+  raw durable result; exact 20 notebook/20 section masked chooser, both IDs
+  ≤900 together, no auto-send; 26 exact owner operations,13 chooser families.
+  3 focused host tests5.875s. Actual authenticated Chromium 6 stages,
+  23 fixed synthetic Graph GETs after review, 0 model/spend, no provider
+  literal persisted in SQL, temporary panel visually checked desktop/390px,
+  private entry and end/rejoin, active grant revoke/no replay and peer intact.
+  Strict Chrome job11→0. `.vance/onenote-transient-browser-20261128/report.json`.
+  Combined194 source cases initially had two launcher fixture failures:
+  disposable DPAPI writer omitted the new key from its synthetic allowlist.
+  Corrected fixture only, focused three key checks all passed3.279s;
+  exact package regression follows. No production permission broadening.
+  [Provider record](docs/microsoft-onenote-portable-read.md).
+
 ## Narrow normal Studio self-correction enabled after actual product gate
 
 - Same pinned Qwen3 matched 20-call v1 hint failed original repair (2/5→3/5),

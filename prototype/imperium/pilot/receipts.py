@@ -730,13 +730,17 @@ def render_receipt(
         from .onedrive_provider import render_onedrive_receipt
 
         return render_onedrive_receipt(capability, args, evidence, profile=profile) or fallback
-    if capability in {"classroom.course.get", "classroom.coursework.list"}:
+    if capability in {
+        "classroom.course.get", "classroom.coursework.list",
+        "onenote.notebook.get", "onenote.section.get", "onenote.pages.list",
+    }:
         from .transient_read import audit_receipt_matches
 
-        # Never render count-bearing full Classroom Evidence via a durable
+        # Never render count-bearing full transient Evidence via a durable
         # receipt/history/status path. Only the closed audit is admissible.
-        if audit_receipt_matches(evidence, "google-classroom", capability):
-            return "I verified the Classroom read. Its temporary result was not saved."
+        provider, label = ("google-classroom", "Classroom") if capability.startswith("classroom.") else ("microsoft-onenote", "OneNote")
+        if audit_receipt_matches(evidence, provider, capability):
+            return f"I verified the {label} read. Its temporary result was not saved."
         return fallback
     try:
         if type(evidence) is dict:

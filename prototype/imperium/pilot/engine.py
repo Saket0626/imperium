@@ -76,6 +76,9 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "onedrive.folder.list",
         "classroom.course.get",
         "classroom.coursework.list",
+        "onenote.notebook.get",
+        "onenote.section.get",
+        "onenote.pages.list",
     }
 )
 
@@ -218,6 +221,9 @@ class Pilot:
         google_classroom_manager=None,
         google_classroom_connector=None,
         google_classroom_capabilities=None,
+        microsoft_onenote_manager=None,
+        microsoft_onenote_connector=None,
+        microsoft_onenote_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -277,6 +283,11 @@ class Pilot:
             google_classroom_connector,
         )
         self.google_classroom_capabilities = dict(google_classroom_capabilities or {})
+        self.microsoft_onenote_manager, self.microsoft_onenote_connector = (
+            microsoft_onenote_manager,
+            microsoft_onenote_connector,
+        )
+        self.microsoft_onenote_capabilities = dict(microsoft_onenote_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None

@@ -258,7 +258,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -803,10 +803,10 @@
             details.append(node('p','note',`${stateLabel(value.state)} · Read-only saved activity`));
             details.append(node('p','note','This is not a fresh review or provider check. No action is authorized here.'));
             details.append(exactPayload(value.arguments));
-            if(value.receipt&&!classroomOperation(value.operation))details.append(node('p','activity-receipt',value.receipt));
+            if(value.receipt&&!transientOperation(value.operation))details.append(node('p','activity-receipt',value.receipt));
             if(value.error)details.append(node('p','note',`Recorded error: ${value.error}`));
             if(value.structured_result_withheld)details.append(node('p','note','Structured result withheld because it exceeds this view’s size limit.'));
-            if(classroomOperation(value.operation)){if(value.state==='verified'&&classroomAudit(value.result,value.operation))details.append(node('p','note','Read verified. Returned metadata was not retained; a new reviewed read is required to view it.'));}
+            if(transientOperation(value.operation)){if(value.state==='verified'&&transientAudit(value.result,value.operation))details.append(node('p','note','Read verified. Returned metadata was not retained; a new reviewed read is required to view it.'));}
             else if(value.result!==null&&value.result!==undefined){
               if(value.state==='verified'){const preview=providerReadPreview(value.result,value.operation);if(preview)details.append(preview);}
               const output=node('details','action-result');output.append(node('summary','','Structured result'),node('pre','',JSON.stringify(value.result,null,2)));details.append(output);
@@ -824,7 +824,7 @@
     const payload=value.detail;
     detailSelection.pending=false;
     detailSelection.value=payload&&payload.read_only===true&&payload.action_id===value.action_id&&payload.scope===value.scope&&typeof payload.digest==='string'?payload:null;
-    if(detailSelection.value&&classroomOperation(detailSelection.value.operation)){const v=detailSelection.value;detailSelection.value={...v,receipt:null,result:classroomAudit(v.result,v.operation)?v.result:null};}
+    if(detailSelection.value&&transientOperation(detailSelection.value.operation)){const v=detailSelection.value;detailSelection.value={...v,receipt:null,result:transientAudit(v.result,v.operation)?v.result:null};}
     renderTasks();
   }
   function scheduleRefresh(){
@@ -912,39 +912,73 @@
   button('studio-pronunciation-reset',()=>pronunciationCommand('reset'));
 
   // Transient-only Classroom presentation. The generic durable audit is not
-  // a result and cannot reconstruct this literal separate view.
+  // a result and cannot reconstruct this literal separate view. The closed
+  // operation registry below selects a separate renderer for each provider.
   const classroomOperation=operation=>['classroom.course.get','classroom.coursework.list'].includes(operation);
-  const classroomKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===keys;
-  const classroomStamp=value=>typeof value==='string'&&value.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|\+00:00)$/.test(value)&&Number.isFinite(Date.parse(value));
-  function classroomAudit(value,operation){return classroomOperation(operation)&&classroomKeys(value,'operation,provider,provider_metadata_persisted,retrieved_at,verified')&&value.provider==='google-classroom'&&value.operation===operation&&value.verified===true&&value.provider_metadata_persisted===false&&classroomStamp(value.retrieved_at);}
-  function classroomLabel(value,maximum){return classroomKeys(value,'characters,text,truncated')&&typeof value.text==='string'&&Number.isSafeInteger(value.characters)&&value.characters>0&&value.characters<=maximum&&Array.from(value.text).length===Math.min(value.characters,512)&&value.truncated===(value.characters>512);}
+  const onenoteOperation=operation=>['onenote.notebook.get','onenote.section.get','onenote.pages.list'].includes(operation);
+  const classroomTransient=Object.freeze({provider:'google-classroom',namespace:'google-classroom-read',title:'Google Classroom'});
+  const onenoteTransient=Object.freeze({provider:'microsoft-onenote',namespace:'microsoft-onenote-read',title:'Microsoft OneNote'});
+  const transientProfile=operation=>classroomOperation(operation)?classroomTransient:onenoteOperation(operation)?onenoteTransient:null;
+  const transientOperation=operation=>transientProfile(operation)!==null;
+  const transientKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===keys;
+  const transientUtcStamp=value=>typeof value==='string'&&value.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|\+00:00)$/.test(value)&&Number.isFinite(Date.parse(value));
+  function transientAudit(value,operation){const profile=transientProfile(operation);return !!profile&&transientKeys(value,'operation,provider,provider_metadata_persisted,retrieved_at,verified')&&value.provider===profile.provider&&value.operation===operation&&value.verified===true&&value.provider_metadata_persisted===false&&transientUtcStamp(value.retrieved_at);}
+  function classroomLabel(value,maximum){return transientKeys(value,'characters,text,truncated')&&typeof value.text==='string'&&Number.isSafeInteger(value.characters)&&value.characters>0&&value.characters<=maximum&&Array.from(value.text).length===Math.min(value.characters,512)&&value.truncated===(value.characters>512);}
   function classroomProjection(value,operation){
     const list=operation==='classroom.coursework.list';
-    if(!classroomOperation(operation)||!classroomKeys(value,list?'complete,course,coursework,coursework_count,coursework_retrieved,coverage,max_results,metadata_retention,partial_reason':'course,coursework_retrieved,metadata_retention')||value.metadata_retention!=='transient-only'||value.coursework_retrieved!==list||!classroomKeys(value.course,'name,state,updated_at')||!classroomLabel(value.course.name,750)||value.course.state!=='ACTIVE'||!classroomStamp(value.course.updated_at))return null;
+    if(!classroomOperation(operation)||!transientKeys(value,list?'complete,course,coursework,coursework_count,coursework_retrieved,coverage,max_results,metadata_retention,partial_reason':'course,coursework_retrieved,metadata_retention')||value.metadata_retention!=='transient-only'||value.coursework_retrieved!==list||!transientKeys(value.course,'name,state,updated_at')||!classroomLabel(value.course.name,750)||value.course.state!=='ACTIVE'||!transientUtcStamp(value.course.updated_at))return null;
     if(!list)return value;
     const rows=value.coursework,c=value.coverage;
-    if(!Array.isArray(rows)||!Number.isSafeInteger(value.max_results)||value.max_results<1||value.max_results>25||rows.length>value.max_results||value.coursework_count!==rows.length||value.complete!==false||!classroomKeys(c,'atomic_snapshot,completion_status_verified,continuation_reported,includes_answers,includes_descriptions,includes_grades,includes_materials,includes_roster,includes_submissions,order,pages,requested_order,scope,total_coursework_verified')||c.scope!=='visible-published-coursework-metadata-for-enrolled-student'||c.pages!==1||typeof c.continuation_reported!=='boolean'||c.order!=='provider-returned'||c.requested_order!=='updateTime desc'||[c.atomic_snapshot,c.completion_status_verified,c.includes_answers,c.includes_descriptions,c.includes_grades,c.includes_materials,c.includes_roster,c.includes_submissions,c.total_coursework_verified].some(x=>x!==false)||value.partial_reason!==(c.continuation_reported?'additional-page-reported':'bounded-metadata-only'))return null;
-    for(const row of rows){if(!classroomKeys(row,'due_date_utc,due_time_utc,state,title,updated_at,work_type')||!classroomLabel(row.title,3000)||row.state!=='PUBLISHED'||!['ASSIGNMENT','SHORT_ANSWER_QUESTION','MULTIPLE_CHOICE_QUESTION'].includes(row.work_type)||!classroomStamp(row.updated_at)||!(row.due_date_utc===null||typeof row.due_date_utc==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(row.due_date_utc)&&Number.isFinite(Date.parse(row.due_date_utc))&&new Date(row.due_date_utc).toISOString().slice(0,10)===row.due_date_utc)||!(row.due_time_utc===null||row.due_date_utc!==null&&typeof row.due_time_utc==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{9})?Z$/.test(row.due_time_utc)))return null;}
+    if(!Array.isArray(rows)||!Number.isSafeInteger(value.max_results)||value.max_results<1||value.max_results>25||rows.length>value.max_results||value.coursework_count!==rows.length||value.complete!==false||!transientKeys(c,'atomic_snapshot,completion_status_verified,continuation_reported,includes_answers,includes_descriptions,includes_grades,includes_materials,includes_roster,includes_submissions,order,pages,requested_order,scope,total_coursework_verified')||c.scope!=='visible-published-coursework-metadata-for-enrolled-student'||c.pages!==1||typeof c.continuation_reported!=='boolean'||c.order!=='provider-returned'||c.requested_order!=='updateTime desc'||[c.atomic_snapshot,c.completion_status_verified,c.includes_answers,c.includes_descriptions,c.includes_grades,c.includes_materials,c.includes_roster,c.includes_submissions,c.total_coursework_verified].some(x=>x!==false)||value.partial_reason!==(c.continuation_reported?'additional-page-reported':'bounded-metadata-only'))return null;
+    for(const row of rows){if(!transientKeys(row,'due_date_utc,due_time_utc,state,title,updated_at,work_type')||!classroomLabel(row.title,3000)||row.state!=='PUBLISHED'||!['ASSIGNMENT','SHORT_ANSWER_QUESTION','MULTIPLE_CHOICE_QUESTION'].includes(row.work_type)||!transientUtcStamp(row.updated_at)||!(row.due_date_utc===null||typeof row.due_date_utc==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(row.due_date_utc)&&Number.isFinite(Date.parse(row.due_date_utc))&&new Date(row.due_date_utc).toISOString().slice(0,10)===row.due_date_utc)||!(row.due_time_utc===null||row.due_date_utc!==null&&typeof row.due_time_utc==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{9})?Z$/.test(row.due_time_utc)))return null;}
     return value;
+  }
+  const onenoteStamp=value=>typeof value==='string'&&value.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&Number.isFinite(Date.parse(value));
+  function onenoteLabel(value){return transientKeys(value,'characters,text,truncated')&&typeof value.text==='string'&&Number.isSafeInteger(value.characters)&&value.characters>=0&&value.characters<=4096&&Array.from(value.text).length===Math.min(value.characters,512)&&value.truncated===(value.characters>512);}
+  function onenoteProjection(value,operation){
+    const pages=operation==='onenote.pages.list',section=operation!=='onenote.notebook.get';
+    const keys=pages?'complete,coverage,max_results,metadata_retention,notebook,page_count,page_metadata,pages_retrieved,partial_reason,section':section?'metadata_retention,notebook,pages_retrieved,section':'metadata_retention,notebook,pages_retrieved';
+    if(!onenoteOperation(operation)||!transientKeys(value,keys)||value.metadata_retention!=='transient-only'||value.pages_retrieved!==pages||!transientKeys(value.notebook,'is_shared,modified_at,name,user_role')||!onenoteLabel(value.notebook.name)||value.notebook.user_role!=='owner'||value.notebook.is_shared!==false||!onenoteStamp(value.notebook.modified_at))return null;
+    if(section&&(!transientKeys(value.section,'modified_at,name')||!onenoteLabel(value.section.name)||!onenoteStamp(value.section.modified_at)))return null;
+    if(!pages)return value;
+    const rows=value.page_metadata,c=value.coverage;
+    if(!Array.isArray(rows)||!Number.isSafeInteger(value.max_results)||value.max_results<1||value.max_results>25||rows.length>value.max_results||value.page_count!==rows.length||value.complete!==false||!transientKeys(c,'atomic_snapshot,continuation_reported,includes_content,includes_links,includes_previews,order,pages,scope,total_verified')||c.scope!=='one-bounded-first-page-within-exact-section'||c.pages!==1||c.order!=='provider-returned'||typeof c.continuation_reported!=='boolean'||[c.atomic_snapshot,c.includes_content,c.includes_links,c.includes_previews,c.total_verified].some(x=>x!==false)||value.partial_reason!==(c.continuation_reported?'additional-page-reported':'bounded-first-page-only'))return null;
+    if(rows.some(row=>!transientKeys(row,'modified_at,title')||!onenoteLabel(row.title)||!onenoteStamp(row.modified_at)))return null;
+    return value;
+  }
+  function renderOneNoteTransient(content,data){
+    content.append(node('h4','',data.notebook.name.text||'(Untitled notebook)'),node('p','task-meta','Owned, unshared notebook · Modified '+data.notebook.modified_at));
+    if(data.notebook.name.truncated)content.append(node('p','note','Notebook name shortened for display.'));
+    if(data.section){content.append(node('h4','',data.section.name.text||'(Untitled section)'),node('p','task-meta','Exact admitted section · Modified '+data.section.modified_at));if(data.section.name.truncated)content.append(node('p','note','Section name shortened for display.'));}
+    if(data.pages_retrieved){
+      const count=data.page_count;content.append(node('p','note',`${count} page title${count===1?'':'s'} shown from one bounded first page. ${data.coverage.continuation_reported?'Another page reported.':'No further page reported.'} This is not a complete inventory.`));
+      const list=node('ul');for(const row of data.page_metadata){const item=node('li');item.append(node('strong','',row.title.text||'(Untitled page)'),node('p','task-meta','Modified '+row.modified_at));if(row.title.truncated)item.append(node('p','note','Page title shortened for display.'));list.append(item);}if(list.children.length)content.append(list);
+    }else content.append(node('p','note','Metadata only. Page titles were not retrieved.'));
+    content.append(node('p','note','No page content, previews, links or resources. Not an atomic snapshot.'));
   }
   function clearTransientRead(notify=true){
     const prior=transientBinding;transientBinding=null;clearTimeout(transientTimer);transientTimer=null;
-    $('studio-transient-read').hidden=true;$('studio-transient-content').replaceChildren();
+    $('studio-transient-read').hidden=true;$('studio-transient-content').replaceChildren();$('studio-transient-title').textContent='Temporary read';
     if(prior&&notify&&typeof transientRetire==='function')transientRetire();
   }
-  function transientEligible(){return ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&localReview&&directoryVisibility==='normal'&&directoryEntries.some(entry=>entry.namespace==='google-classroom-read'&&entry.authorization==='connected');}
+  function transientEligible(operation){const profile=transientProfile(operation);return !!profile&&ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&localReview&&directoryVisibility==='normal'&&directoryEntries.some(entry=>entry.namespace===profile.namespace&&entry.authorization==='connected');}
   function beginTransientRead(review){
-    clearTransientRead();if(!transientEligible()||!classroomOperation(review.operation)||typeof review.action_id!=='string'||!/^[a-f0-9]{32}$/.test(review.action_id)||review.action_id.length!==32||typeof review.digest!=='string'||!/^[a-f0-9]{64}$/.test(review.digest)||review.digest.length!==64||!Number.isSafeInteger(latestScope)||latestScope<0||!Number.isSafeInteger(latestTurnGeneration)||latestTurnGeneration<0)return;
+    clearTransientRead();if(!transientEligible(review.operation)||!transientOperation(review.operation)||typeof review.action_id!=='string'||!/^[a-f0-9]{32}$/.test(review.action_id)||review.action_id.length!==32||typeof review.digest!=='string'||!/^[a-f0-9]{64}$/.test(review.digest)||review.digest.length!==64||!Number.isSafeInteger(latestScope)||latestScope<0||!Number.isSafeInteger(latestTurnGeneration)||latestTurnGeneration<0)return;
     const b={scope:latestScope,generation:latestTurnGeneration,action_id:review.action_id,digest:review.digest,operation:review.operation,seen:false};transientBinding=b;
     transientTimer=setTimeout(()=>{if(transientBinding===b)clearTransientRead();},60000);
   }
   function readTransientFrame(frame){
-    const b=transientBinding;if(!b||!transientEligible()||b.scope!==latestScope||b.generation!==latestTurnGeneration||frame.scope!==b.scope||frame.generation!==b.generation||frame.action_id!==b.action_id||frame.digest!==b.digest)return;
-    if(frame.type==='studio-transient-retired'){if(classroomKeys(frame,'action_id,digest,generation,scope,type'))clearTransientRead(false);return;}
-    if(!classroomKeys(frame,'action_id,digest,generation,operation,projection,scope,ttl_ms,type')||frame.type!=='studio-transient-read')return;
-    if(b.seen||frame.operation!==b.operation||!Number.isSafeInteger(frame.ttl_ms)||frame.ttl_ms<1||frame.ttl_ms>60000||currentReview?.action_id!==b.action_id||currentReview.digest!==b.digest||currentReview.state!=='verified'||currentReview.verified!==true||!classroomAudit(currentReview.result,b.operation))return;
-    const data=classroomProjection(frame.projection,b.operation);if(!data){clearTransientRead();return;}
-    b.seen=true;clearTimeout(transientTimer);const content=$('studio-transient-content');content.replaceChildren();
+    const b=transientBinding;if(!b||!transientEligible(b.operation)||b.scope!==latestScope||b.generation!==latestTurnGeneration||frame.scope!==b.scope||frame.generation!==b.generation||frame.action_id!==b.action_id||frame.digest!==b.digest)return;
+    if(frame.type==='studio-transient-retired'){if(transientKeys(frame,'action_id,digest,generation,scope,type'))clearTransientRead(false);return;}
+    if(!transientKeys(frame,'action_id,digest,generation,operation,projection,scope,ttl_ms,type')||frame.type!=='studio-transient-read')return;
+    if(b.seen||frame.operation!==b.operation||!Number.isSafeInteger(frame.ttl_ms)||frame.ttl_ms<1||frame.ttl_ms>60000||currentReview?.action_id!==b.action_id||currentReview.digest!==b.digest||currentReview.state!=='verified'||currentReview.verified!==true||!transientAudit(currentReview.result,b.operation))return;
+    const profile=transientProfile(b.operation),data=classroomOperation(b.operation)?classroomProjection(frame.projection,b.operation):onenoteProjection(frame.projection,b.operation);if(!data){clearTransientRead();return;}
+    b.seen=true;clearTimeout(transientTimer);const content=$('studio-transient-content');content.replaceChildren();$('studio-transient-title').textContent=profile.title;
+    if(onenoteOperation(b.operation))renderOneNoteTransient(content,data);
+    else renderClassroomTransient(content,data);
+    $('studio-transient-read').hidden=false;transientTimer=setTimeout(()=>{if(transientBinding===b)clearTransientRead();},frame.ttl_ms);
+  }
+  function renderClassroomTransient(content,data){
     content.append(node('h4','',data.course.name.text),node('p','task-meta','Active course · Updated '+data.course.updated_at));
     if(data.course.name.truncated)content.append(node('p','note','Course name shortened for display.'));
     if(data.coursework_retrieved){
@@ -952,7 +986,6 @@
       const list=node('ul');for(const row of data.coursework){const item=node('li');const kind={ASSIGNMENT:'Assignment',SHORT_ANSWER_QUESTION:'Short-answer question',MULTIPLE_CHOICE_QUESTION:'Multiple-choice question'}[row.work_type];item.append(node('strong','',row.title.text),node('p','task-meta',`${kind} · Published · Updated ${row.updated_at}`),node('p','task-meta',row.due_date_utc?`Due date ${row.due_date_utc}${row.due_time_utc?' '+row.due_time_utc+' (UTC)':' (no due time reported)'}`:'No due date reported'));if(row.title.truncated)item.append(node('p','note','Title shortened for display.'));list.append(item);}if(list.children.length)content.append(list);
       content.append(node('p','note','No grades, submissions, roster, descriptions, materials, or answers. Not an atomic snapshot.'));
     }else content.append(node('p','note','Course metadata only. Coursework was not retrieved.'));
-    $('studio-transient-read').hidden=false;transientTimer=setTimeout(()=>{if(transientBinding===b)clearTransientRead();},frame.ttl_ms);
   }
   button('studio-transient-close',()=>clearTransientRead());
   for(const event of ['copy','cut','dragstart'])$('studio-transient-read').addEventListener(event,value=>value.preventDefault());
@@ -998,13 +1031,13 @@
     region.append(detail);
     if(review.digest)region.append(node('code','task-id',`Payload digest: ${review.digest}`));
     if(review.error)region.append(node('p','note',`Recorded error: ${String(review.error)}`));
-    if(classroomOperation(review.operation)&&review.state==='verified'&&classroomAudit(review.result,review.operation))region.append(node('p','note','Read verified. Returned metadata is not retained.'));
-    if(!classroomOperation(review.operation)&&review.receipt!==undefined&&review.receipt!==null){
+    if(transientOperation(review.operation)&&review.state==='verified'&&transientAudit(review.result,review.operation))region.append(node('p','note','Read verified. Returned metadata is not retained.'));
+    if(!transientOperation(review.operation)&&review.receipt!==undefined&&review.receipt!==null){
       const output=node('section','action-result');
       output.append(node('h4','',review.verified===true?(review.operation==='reminder.create'?'Saved local schedule':'Verified receipt'):'Recorded receipt'));
       output.append(typeof review.receipt==='string'?node('p','',review.receipt):node('pre','',JSON.stringify(review.receipt,null,2)));region.append(output);
     }
-    if(!classroomOperation(review.operation)&&review.result!==undefined&&review.result!==null){
+    if(!transientOperation(review.operation)&&review.result!==undefined&&review.result!==null){
       const output=node('details','action-result');
       output.append(node('summary','','Structured result'));
       output.append(node('pre','',JSON.stringify(review.result,null,2)));region.append(output);
@@ -1018,9 +1051,9 @@
         // captured when its payload was rendered, not a later chat message.
         if((operation==='approve'||operation==='cancel')&&(!proposed||expires(review)))return;
         reviewPending=true;renderReview();
-        if(operation==='approve'&&classroomOperation(review.operation))beginTransientRead(review);
+        if(operation==='approve'&&transientOperation(review.operation))beginTransientRead(review);
         if(reviewRequest({operation,action_id:review.action_id,digest:review.digest})===false){
-          if(classroomOperation(review.operation))clearTransientRead();
+          if(transientOperation(review.operation))clearTransientRead();
           reviewPending=false;currentReview={...review,status:'Review unavailable in this session.'};renderReview();
         }
       };
@@ -1049,7 +1082,7 @@
     let activity=value.activity;
     const unavailable=value.status==='temporary-view-unavailable';
     if(unavailable)clearTransientRead();
-    if(classroomOperation(currentReview.operation)&&activity){activity={...activity,receipt:null,result:classroomAudit(activity.result,currentReview.operation)?activity.result:null};if(activity.state!=='verified'&&!['waiting','running','proposed'].includes(activity.state))clearTransientRead();}
+    if(transientOperation(currentReview.operation)&&activity){activity={...activity,receipt:null,result:transientAudit(activity.result,currentReview.operation)?activity.result:null};if(activity.state!=='verified'&&!['waiting','running','proposed'].includes(activity.state))clearTransientRead();}
     // Activity data is host-supplied; without it retain the recorded state
     // and never imply a verified outcome from a generic status string.
     if(activity&&activity.action_id===currentReview.action_id&&activity.digest===currentReview.digest){
@@ -1283,6 +1316,7 @@
       command:'.\\ops\\vance-google-slides-setup.ps1 -Config <local-config> -Account <owner-id> -ExpectedEmail <Google-email> -PresentationId <presentation-id> -PickPages',
       note:'Use -MetadataOnly for presentation metadata or -PageId for exact IDs you already know. No Drive discovery, editing, image reading, notes, tables or refresh. Read docs/google-slides-portable-read.md.',
     },
+    'microsoft-onenote':{title:'Microsoft OneNote · restricted read',intro:'OneNote support is a temporary metadata view; live access is not enabled here.',steps:['Verify Microsoft OneNote API terms, the account and the intended use before any live access.','Separate delegated User.Read and Notes.Read and an exact owned, unshared notebook are required. Sections must be explicitly admitted within that notebook.','Each read needs an exact local owner Studio review. Only notebook/section names and bounded page titles or modification times are shown temporarily; no bodies, previews, links, resources or writes.'],command:null,note:'There is no runnable live setup command. Provider access, consent, policy and retention review remain separate prerequisites.'},
     'google-classroom':{title:'Google Classroom · restricted read',intro:'Classroom support is a fixture-verified, temporary metadata view; live access is not enabled here.',steps:['Verify the applicable Google Workspace/Classroom API policies and school authorization before using any live data.','A separate student-only delegated identity and exact admitted active course are required. No roster, grades, submissions, descriptions, or materials are used.','Each read must be explicitly reviewed in the normal private local owner Studio. Results are temporary and cannot be recovered from history.'],command:null,note:'There is no runnable live setup command. Consent, policy review and registered app access remain separate prerequisites.'},
     'onedrive':{
       title:'Connect OneDrive',
@@ -1353,6 +1387,7 @@
     add('outlook-calendar-read','work','Outlook Calendar','Exact calendar metadata and bounded event window','OC',studio.outlook_calendar,[['outlook-calendar','Outlook Calendar']]);
     add('linear-read','work','Linear','Exact project and bounded issue metadata','L',studio.linear,[['linear','Linear']]);
     add('asana-read','work','Asana','Exact project and bounded task metadata','A',studio.asana,[['asana','Asana']]);
+    add('microsoft-onenote-read','work','Microsoft OneNote','Owned notebook and section metadata; temporary page titles','ON',studio.microsoft_onenote,[['onenote','Microsoft OneNote']]);
     add('google-classroom-read','school','Google Classroom','Exact student course and temporary coursework metadata','CL',studio.google_classroom,[['classroom','Google Classroom']]);
     add('onedrive-read','work','OneDrive','Exact owned file/folder metadata and bounded folder page','OD',studio.onedrive,[['onedrive','OneDrive']]);
     add('discord-read','school','Discord','Exact public-to-members text channel reads','D',studio.discord,[['discord','Discord']]);
@@ -1376,7 +1411,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':raw.namespace==='microsoft-onenote-read'&&raw.setup_guide==='microsoft-onenote'?'microsoft-onenote':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup});
     }
     return {visibility:'normal',entries,groups};
@@ -1505,12 +1540,12 @@
     }else if(guideSelection&&!meta.entries.some(item=>item.namespace===guideSelection&&item.setup_guide))closeConnectionGuide();
     const signature=JSON.stringify([meta,entries]);
     if(readTargetSelection&&(signature!==directorySignature||meta.visibility!=='normal'||!meta.entries.some(entry=>entry.namespace===readTargetSelection.namespace&&entry.authorization==='connected')))clearReadTargets();
-    if(transientBinding&&(meta.visibility!=='normal'||!meta.entries.some(entry=>entry.namespace==='google-classroom-read'&&entry.authorization==='connected')))clearTransientRead();
+    if(transientBinding&&(meta.visibility!=='normal'||!meta.entries.some(entry=>entry.namespace===transientProfile(transientBinding.operation)?.namespace&&entry.authorization==='connected')))clearTransientRead();
     directoryVisibility=meta.visibility;directoryEntries=meta.entries;directoryGroups=meta.groups;connectionEntries=entries;
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides,studio.outlook_calendar,studio.linear,studio.asana,studio.onedrive,studio.google_classroom].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides,studio.outlook_calendar,studio.linear,studio.asana,studio.onedrive,studio.google_classroom,studio.microsoft_onenote].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
@@ -1599,6 +1634,11 @@
       {label:'Prepare course metadata',pattern:/^Read Google Classroom metadata for course ID ([1-9][0-9]{0,63})$/},
       {label:'Prepare coursework metadata',pattern:/^Read Google Classroom coursework from course ID ([1-9][0-9]{0,63}) limit 10$/},
     ]},
+    'microsoft-onenote-read':{title:'Microsoft OneNote',kind:'Saved target',maxTargets:40,pair:true,validId:value=>!['me','root','notebooks','sections','pages','content','preview','resources','recent','default','sectiongroups'].includes(value.toLowerCase()),commands:[
+      {label:'Prepare notebook metadata',pattern:/^Read OneNote notebook metadata for notebook ID "([A-Za-z0-9_!-]{1,512})"$/},
+      {label:'Prepare section metadata',pattern:/^Read OneNote section metadata for notebook ID "([A-Za-z0-9_!-]{1,512})" section ID "([A-Za-z0-9_!-]{1,512})"$/,sectionPair:true},
+      {label:'Prepare 10-page metadata',pattern:/^Read OneNote pages from notebook ID "([A-Za-z0-9_!-]{1,512})" section ID "([A-Za-z0-9_!-]{1,512})" limit 10$/,sectionPair:true},
+    ]},
     'onedrive-read':{title:'OneDrive',kind:'Item',validId:value=>!['root','me','drive','items','children','special','content','sharedwithme','recent'].includes(value.toLowerCase()),commands:[
       {label:'Prepare item metadata',pattern:/^Read OneDrive metadata for item ID "([A-Za-z0-9_!-]{1,512})"$/},
       {label:'Prepare 10-item page',pattern:/^Read OneDrive children from folder ID "([A-Za-z0-9_!-]{1,512})" limit 10$/},
@@ -1619,7 +1659,8 @@
   }
   function readTargetProjection(page,selection){
     const spec=readTargetSpecs[selection.namespace];
-    if(!spec||!page||Object.keys(page).sort().join(',')!=='generation,namespace,scope,targets'||page.namespace!==selection.namespace||page.scope!==selection.scope||page.generation!==selection.generation||!Array.isArray(page.targets)||page.targets.length<1||page.targets.length>20)return null;
+    if(!spec||!page||Object.keys(page).sort().join(',')!=='generation,namespace,scope,targets'||page.namespace!==selection.namespace||page.scope!==selection.scope||page.generation!==selection.generation||!Array.isArray(page.targets)||page.targets.length<1||page.targets.length>(spec.maxTargets||20))return null;
+    if(spec.pair)return oneNoteTargetProjection(page,spec);
     const rows=[],seenIds=new Set(),seenNumbers=new Set();
     for(const raw of page.targets){
       if(!raw||Object.keys(raw).sort().join(',')!=='commands,label'||typeof raw.label!=='string'||!Array.isArray(raw.commands)||raw.commands.length<1||raw.commands.length>spec.commands.length)return null;
@@ -1635,6 +1676,29 @@
       }
       if(!identifier||seenIds.has(identifier)||labelMatch[2]!== (identifier.length>6?identifier.slice(-6):'•••'))return null;
       seenNumbers.add(labelMatch[1]);seenIds.add(identifier);rows.push({label:raw.label,commands});
+    }
+    return rows;
+  }
+  // OneNote's independent notebook and exact notebook/section admissions
+  // cannot be treated as one-ID rows or as unrelated secondary pages.
+  function oneNoteTargetProjection(page,spec){
+    const rows=[],seenTargets=new Set(),seenNumbers=new Set(),counts={notebook:0,section:0};
+    for(const raw of page.targets){
+      if(!raw||Object.keys(raw).sort().join(',')!=='commands,label'||typeof raw.label!=='string'||!Array.isArray(raw.commands)||raw.commands.length<1||raw.commands.length>2)return null;
+      const label=/^Saved target ([1-9]|[1-3][0-9]|40) · …(.{1,6})$/.exec(raw.label);
+      if(!label||label[0]!==raw.label||seenNumbers.has(label[1]))return null;
+      const commands=[],seen=new Set();let notebook=null,section=null,kind=null;
+      for(const item of raw.commands){
+        if(!item||Object.keys(item).sort().join(',')!=='label,text'||typeof item.label!=='string'||typeof item.text!=='string'||seen.has(item.label))return null;
+        const op=spec.commands.find(command=>command.label===item.label),match=op?.pattern.exec(item.text),isSection=op?.sectionPair===true;
+        if(!match||match[0]!==item.text||!spec.validId(match[1])||(isSection&&(!match[2]||!spec.validId(match[2])||match[1].length+match[2].length>900)))return null;
+        const nextKind=isSection?'section':'notebook',nextSection=isSection?match[2]:null;
+        if(kind!==null&&(kind!==nextKind||notebook!==match[1]||section!==nextSection))return null;
+        kind=nextKind;notebook=match[1];section=nextSection;seen.add(item.label);commands.push({label:item.label,text:item.text});
+      }
+      const identifier=section||notebook,key=kind+':'+identifier;
+      if(!identifier||seenTargets.has(key)||++counts[kind]>20||label[2]!== (identifier.length>6?identifier.slice(-6):'•••'))return null;
+      seenNumbers.add(label[1]);seenTargets.add(key);rows.push({label:raw.label,commands});
     }
     return rows;
   }

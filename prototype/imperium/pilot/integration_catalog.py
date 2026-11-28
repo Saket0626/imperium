@@ -539,6 +539,8 @@ def default_catalog(
     include_onedrive=False,
     classroom_enabled=False,
     include_classroom=False,
+    onenote_enabled=False,
+    include_onenote=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1603,6 +1605,72 @@ def default_catalog(
                     ),
                     aliases,
                     implementation="pilot" if classroom_enabled is True else "candidate",
+                )
+                for name, aliases, fields in contracts
+            ),
+        )
+    if onenote_enabled is True or include_onenote is True:
+        from .microsoft_onenote_provider import (
+            CAPABILITIES as ONENOTE_CAPABILITIES,
+            NOTEBOOK_GET,
+            SECTION_GET,
+            PAGES_LIST,
+        )
+
+        app = AppContract("onenote", "microsoft-onenote", "Microsoft OneNote", ("onenote", "microsoft onenote"))
+        apps = (*apps, app)
+        common = (
+            "notebook_id",
+            "notebook",
+            "notebook_before_response",
+            "notebook_after_response",
+            "pages_retrieved",
+            "account_id",
+            "microsoft_subject",
+            "microsoft_tenant_id",
+            "tenant_verification",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "source",
+            "untrusted_content",
+            "metadata_retention",
+            "identity_before",
+            "identity_after",
+            "content_retrieved",
+            "previews_retrieved",
+            "links_retrieved",
+            "resources_retrieved",
+            "recipient_authorized",
+            "auto_import",
+        )
+        section = (*common, "section_id", "section", "section_before_response", "section_after_response")
+        contracts = (
+            (NOTEBOOK_GET, ("notebook metadata", "notebook metadata for notebook"), common),
+            (SECTION_GET, ("section metadata", "section metadata for notebook"), section),
+            (
+                PAGES_LIST,
+                ("pages from", "page metadata"),
+                (*section, "page_metadata", "page_count", "coverage", "complete",
+                 "partial_reason", "max_results", "pages_response"),
+            ),
+        )
+        operations = (
+            *operations,
+            *(
+                OperationContract.from_capability(
+                    name,
+                    app,
+                    ONENOTE_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact independently admitted owned unshared notebook and section ancestry in memory; local transient-only metadata display, generic audit, no page contents or writes.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if onenote_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),

@@ -33,6 +33,7 @@ from . import microsoft_todo_provider as todo
 from . import outlook_mail_provider as outlook
 from . import outlook_calendar_provider as calendar
 from . import onedrive_provider as onedrive
+from . import microsoft_onenote_provider as onenote
 from .microsoft_todo_connection import MicrosoftTodoConnectionStore
 
 LOGIN = "https://login.microsoftonline.com"
@@ -75,6 +76,12 @@ _PROFILES = MappingProxyType(
             "onedrive",
             "/vance-onedrive",
             tuple(sorted(onedrive.SCOPES)),
+        ),
+        "onenote": (
+            "microsoft-onenote",
+            "microsoft_onenote",
+            "/vance-microsoft-onenote",
+            tuple(sorted(onenote.SCOPES)),
         ),
     }
 )

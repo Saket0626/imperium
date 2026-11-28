@@ -52,12 +52,11 @@ daily briefing. **Review stop → Stop future briefings** disables an exact
 saved schedule and cancels pending not-yet-issuing work only; anything already
 issuing or accepted is not retracted. **Keep schedule** changes nothing.
 
-Google Classroom is a separate restricted, local-only connector under
-fixture verification, not a live account connection. Its temporary result
-panel cannot be reopened from Activity; closing it or changing session
-context discards the returned material. Do not try a live setup: the launcher
-is deliberately disabled pending registration, account-policy and consent
-verification.
+Google Classroom and Microsoft OneNote are separate restricted, local-only
+connectors demonstrated with fixtures, not live account connections. Their
+temporary result panels cannot be reopened from Activity; closing them or
+changing session context discards the returned material. Live setup is
+deliberately disabled pending registration, applicable policy and consent.
 
 ## What is verified, and what is not
 

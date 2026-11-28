@@ -116,7 +116,7 @@ _APP = (
     r"(?:github(?:\s+(?:repo(?:sitory)?|issue|pull request|pr))?|canvas\s+(?:course|courses|assignment|assignments|grades)|"
     r"google drive|drive\s+(?:file|files|metadata|for)|google docs(?:\s+document)?|google sheets(?:\s+(?:metadata|spreadsheet|range))?|google slides(?:\s+(?:metadata|presentation|slide|text|page))?|google contacts?(?:\s+resource)?|google tasks(?:\s+(?:metadata|list|tasks))?|tasks from (?:my )?google tasks|notion\s+(?:page|pages)|"
     r"microsoft\s+to\s*do(?:\s+(?:task|tasks|list|lists))?|ms\s+to\s*do(?:\s+(?:task|tasks|list|lists))?|"
-    r"slack\s+(?:channel|message|messages)|outlook\s+mail(?:\s+(?:folder|metadata|message|messages))?|outlook\s+calendar(?:\s+(?:calendar|metadata|event|events))?|discord\s+(?:channel|metadata|message|messages|recent\s+messages)|dropbox\s+(?:metadata|folder|item|items|entries|file|files)|linear\s+(?:metadata|project|issues?)|asana\s+(?:metadata|project|tasks?)|onedrive(?:\s+(?:metadata|item|items|children|files?|folder))?|google classroom(?:\s+(?:metadata|course|coursework))?)"
+    r"slack\s+(?:channel|message|messages)|outlook\s+mail(?:\s+(?:folder|metadata|message|messages))?|outlook\s+calendar(?:\s+(?:calendar|metadata|event|events))?|discord\s+(?:channel|metadata|message|messages|recent\s+messages)|dropbox\s+(?:metadata|folder|item|items|entries|file|files)|linear\s+(?:metadata|project|issues?)|asana\s+(?:metadata|project|tasks?)|onedrive(?:\s+(?:metadata|item|items|children|files?|folder))?|google classroom(?:\s+(?:metadata|course|coursework))?|(?:microsoft\s+)?onenote(?:\s+(?:metadata|notebook|section|pages?))?)"
 )
 _APP_READ_DIRECT = re.compile(
     rf"^{_READ_VERB}\s+(?:me\s+)?(?:my\s+|the\s+)?(?:(?:last|latest|most recent)\s+)?"
@@ -150,6 +150,8 @@ def _direct_app_id(app):
         ("asana ", "asana"),
         ("onedrive", "onedrive"),
         ("google classroom", "classroom"),
+        ("microsoft onenote", "onenote"),
+        ("onenote", "onenote"),
     ):
         if app.startswith(prefix):
             return app_id

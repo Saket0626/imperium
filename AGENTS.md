@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- OneNote transient-only exact owned and unshared notebook metadata, exact
+  separately admitted section pair, or bounded page-title metadata. Independent
+  delegated `Notes.Read/User.Read`, exact principal/tenant and parent checks,
+  no bodies, previews, links, resources, traversal or writes. Combined pair
+  length ≤900, at most 20 notebooks/20 sections; chooser masks selected
+  targets, no automatic dispatch. Shared temporary view and generic audit
+  only; setup hard-disabled pending real consent, retention and API behavior.
+
 - Transient-only reads (initially Google Classroom) are strictly normal,
   authenticated, exact local Studio reviews. The full provider receipt stays
   in memory; durable publication is only the closed generic audit, with no

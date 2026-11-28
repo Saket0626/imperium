@@ -111,6 +111,9 @@ class ExactOwnerReadsTests(unittest.TestCase):
                 "onedrive.folder.list",
                 "classroom.course.get",
                 "classroom.coursework.list",
+                "onenote.notebook.get",
+                "onenote.section.get",
+                "onenote.pages.list",
             },
             EXACT_OWNER_READ_OPERATIONS,
         )

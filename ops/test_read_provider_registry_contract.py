@@ -44,6 +44,7 @@ CATALOG_FLAGS = {
     "asana-read": "asana",
     "onedrive-read": "onedrive",
     "google-classroom-read": "classroom",
+    "microsoft-onenote-read": "onenote",
 }
 
 

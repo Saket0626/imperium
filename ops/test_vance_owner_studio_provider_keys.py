@@ -29,6 +29,7 @@ REFS = {
     "asana": "VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "onedrive": "VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_classroom": "VANCE_GOOGLE_CLASSROOM_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "microsoft_onenote": "VANCE_MICROSOFT_ONENOTE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google": "VANCE_GOOGLE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "canvas": "VANCE_CANVAS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_workspace": "VANCE_WORKSPACE_STUDIO_FIXTURE_ENCRYPTION_KEY",
@@ -66,6 +67,8 @@ EXTRAS = {
     "VANCE_ONEDRIVE_CLIENT_SECRET": "synthetic-onedrive-client-secret",
     "VANCE_GOOGLE_CLASSROOM_ACCESS_TOKEN": "synthetic-classroom-token",
     "VANCE_GOOGLE_CLASSROOM_CLIENT_SECRET": "synthetic-classroom-client-secret",
+    "VANCE_MICROSOFT_ONENOTE_ACCESS_TOKEN": "synthetic-onenote-token",
+    "VANCE_MICROSOFT_ONENOTE_CLIENT_SECRET": "synthetic-onenote-client-secret",
     "VANCE_NOTION_ACCESS_TOKEN": "synthetic-notion-access-token",
     "VANCE_TWILIO_AUTH_TOKEN": "synthetic-carrier-token",
     "VANCE_LOCAL_MODEL_KEY": "synthetic-model-key",
@@ -92,7 +95,7 @@ OS_ENV = (
 )
 PROTECT = r"""
 $ErrorActionPreference='Stop'
-foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CLASSROOM_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
+foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CLASSROOM_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_ONENOTE_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
   $value=[Environment]::GetEnvironmentVariable($name,'Process')
   if(-not $value){continue}
   $raw=[Text.Encoding]::UTF8.GetBytes($value)
@@ -156,7 +159,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         config = {"version": 1, "state_directory": "state"}
         for provider in providers:
             config[provider] = {"enabled": True, "encryption_key_env": REFS[provider]}
-            if provider == "google_classroom":
+            if provider in {"google_classroom", "microsoft_onenote"}:
                 config[provider]["metadata_retention"] = "transient-only"
         if extra:
             config.update(extra)
@@ -207,7 +210,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def recorded(self):
         return json.loads(self.result.read_text(encoding="utf-8"))
 
-    def test_existing_dpapi_fifteen_and_other_provider_process_keys_preserved_no_oauth(self):
+    def test_existing_dpapi_sixteen_and_other_provider_process_keys_preserved_no_oauth(self):
         self.write_config(*REFS)
         self.save_keys(
             "notion",
@@ -225,6 +228,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
             "asana",
             "onedrive",
             "google_classroom",
+            "microsoft_onenote",
         )
         others = {
             REFS[name]: KEYS[REFS[name]]
@@ -246,6 +250,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
                 "asana",
                 "onedrive",
                 "google_classroom",
+                "microsoft_onenote",
             }
         }
         result = self.launch("-WarmModel", "-Device", "vulkan", "-OpenBrowser", process_keys=others)
@@ -479,6 +484,28 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def test_classroom_missing_transient_policy_refuses_before_key_or_worker(self):
         self.write_config("google_classroom", extra={"google_classroom": {"enabled": True, "encryption_key_env": REFS["google_classroom"]}})
         self.save_keys("google_classroom")
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.result.exists())
+
+    def test_onenote_only_protected_key_not_setup_client_or_token(self):
+        self.write_config("microsoft_onenote")
+        missing = self.launch()
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("existing-protected-onenote-key-unavailable", missing.stderr)
+        self.assertFalse(self.result.exists())
+        self.save_keys("microsoft_onenote")
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["microsoft_onenote"]])
+        (self.secrets / (REFS["microsoft_onenote"].lower() + ".dpapi")).write_bytes(b"fixture-not-dpapi")
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["microsoft_onenote"]])
+
+    def test_onenote_missing_transient_policy_refuses_before_key_or_worker(self):
+        self.write_config("microsoft_onenote", extra={"microsoft_onenote": {"enabled": True, "encryption_key_env": REFS["microsoft_onenote"]}})
+        self.save_keys("microsoft_onenote")
         result = self.launch()
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.result.exists())

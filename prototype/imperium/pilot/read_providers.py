@@ -409,6 +409,28 @@ CLASSROOM = ReadProvider(
     catalog_flag="classroom",
     metadata_retention="transient-only",
 )
+ONENOTE = ReadProvider(
+    "microsoft-onenote-read",
+    "microsoft-onenote",
+    "microsoft_onenote",
+    "microsoft_onenote",
+    "microsoft_onenote_provider",
+    "OneNoteConnector",
+    "microsoft_onenote_connection",
+    "OneNoteConnectionStore",
+    frozenset({"onenote.notebook.get", "onenote.section.get", "onenote.pages.list"}),
+    (("onenote", "Microsoft OneNote"),),
+    "Connected Microsoft OneNote account",
+    ("onenote account", "microsoft onenote account"),
+    "onenote",
+    "microsoft_subject",
+    ("onenote", "microsoft-onenote", "microsoft-onenote-read"),
+    ("onenote:%", "microsoft-onenote:%", "microsoft-onenote-read:%"),
+    "microsoft_onenote_plan",
+    ("subject", "tenant_id"),
+    catalog_flag="onenote",
+    metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -428,6 +450,7 @@ READ_PROVIDERS = (
     ASANA,
     ONEDRIVE,
     CLASSROOM,
+    ONENOTE,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

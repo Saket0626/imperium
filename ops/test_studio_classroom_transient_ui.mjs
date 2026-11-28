@@ -19,19 +19,19 @@ const audit={provider:'google-classroom',operation,verified:true,retrieved_at:'2
 const review={action_id,digest,operation,state:'verified',verified:true,result:audit};
 const frame={type:'studio-transient-read',scope,generation,action_id,digest,operation,ttl_ms:25000,projection};
 function fixture(source){
-  const ids={};for(const id of ['studio-room','studio-transient-read','studio-transient-content','studio-transient-close'])ids[id]=new Element();ids['studio-transient-read'].hidden=true;
+  const ids={};for(const id of ['studio-room','studio-transient-read','studio-transient-content','studio-transient-close','studio-transient-title'])ids[id]=new Element();ids['studio-transient-read'].hidden=true;
   const document={hidden:false,createElement:tag=>new Element(tag)},block=section(source,'  // Transient-only Classroom presentation.','  function clearReview()'),node=section(source,'  const node =','  function stopMicCheck()');
   const api=new Function('document','ids','review',`const $=id=>ids[id],button=(id,fn)=>$(id).addEventListener('click',fn);${node}
     let transientBinding=null,transientTimer=null,retired=0,timer=null,ready=true,ended=false,muted=false,localReview=true,directoryVisibility='normal',directoryEntries=[{namespace:'google-classroom-read',authorization:'connected'}],latestScope=3,latestTurnGeneration=6,currentReview=review;const transientRetire=()=>retired++,clearTimeout=()=>{timer=null},setTimeout=fn=>{timer=fn;return 1;};
-    ${block} return {beginTransientRead,readTransientFrame,clearTransientRead,classroomProjection,classroomAudit,expired(){timer?.();},retired:()=>retired,state(v){if(Object.hasOwn(v,'muted'))muted=v.muted;if(Object.hasOwn(v,'visibility'))directoryVisibility=v.visibility;if(Object.hasOwn(v,'hidden'))document.hidden=v.hidden;if(Object.hasOwn(v,'generation'))latestTurnGeneration=v.generation;if(Object.hasOwn(v,'review'))currentReview=v.review;}};`)(document,ids,review);
+    ${block} return {beginTransientRead,readTransientFrame,clearTransientRead,classroomProjection,transientAudit,expired(){timer?.();},retired:()=>retired,state(v){if(Object.hasOwn(v,'muted'))muted=v.muted;if(Object.hasOwn(v,'visibility'))directoryVisibility=v.visibility;if(Object.hasOwn(v,'hidden'))document.hidden=v.hidden;if(Object.hasOwn(v,'generation'))latestTurnGeneration=v.generation;if(Object.hasOwn(v,'review'))currentReview=v.review;}};`)(document,ids,review);
   return {api,panel:ids['studio-transient-read'],content:ids['studio-transient-content'],close:ids['studio-transient-close']};
 }
 export function run(source,voice,html,css){
   const f=fixture(source),{api,panel,content}=f;
-  check(api.classroomProjection(projection,operation)===projection&&api.classroomAudit(audit,operation),'valid exact projection/audit rejected');
+  check(api.classroomProjection(projection,operation)===projection&&api.transientAudit(audit,operation),'valid exact projection/audit rejected');
   for(const bad of [{...projection,course:{...course,course_id:'private'}},{...projection,coursework:[{...row,work_id:'private'}]},{...projection,coursework:[{...row,due_date_utc:'2026-02-31'}]},{...projection,coursework_count:2},{...projection,coverage:{...coverage,includes_grades:true}},{...projection,complete:true},{...projection,partial_reason:null},{...projection,provider_id:'private'},{...projection,course:{...course,name:{...course.name,characters:100}}}])check(api.classroomProjection(bad,operation)===null,'invalid projection admitted');
   check(api.classroomProjection({metadata_retention:'transient-only',course,coursework_retrieved:false},'classroom.course.get'),'course-only result rejected');
-  check(!api.classroomAudit({...audit,count:1},operation)&&!api.classroomAudit({...audit,provider_metadata_persisted:true},operation),'non-generic audit accepted');
+  check(!api.transientAudit({...audit,count:1},operation)&&!api.transientAudit({...audit,provider_metadata_persisted:true},operation),'non-generic audit accepted');
   api.readTransientFrame(frame);check(panel.hidden,'unapproved read displayed');api.beginTransientRead(review);api.readTransientFrame({...frame,digest:'f'.repeat(64)});check(panel.hidden,'wrong exact binding displayed');
   api.state({review:{...review,state:'running',verified:false}});api.readTransientFrame(frame);check(panel.hidden,'pre-commit view shown');api.state({review});api.readTransientFrame(frame);
   check(!panel.hidden&&content.textContent.includes(row.title.text)&&content.textContent.includes(course.name.text)&&content.textContent.includes('Another page reported')&&content.textContent.includes('not a complete inventory'),'literal result/coverage missing');

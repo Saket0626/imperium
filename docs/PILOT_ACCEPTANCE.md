@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+[Microsoft OneNote](microsoft-onenote-portable-read.md) extends the transient
+local exact review to owned unshared notebook, exact admitted section and
+bounded page-title metadata. Checked synthetic Graph responses through the
+actual browser and generic-only Activity; no automatic persistence, speech,
+carrier, model or write. Separate real app/consent/retention and exact v1.0
+behavior remain unverified; live setup is hard-disabled.
+
 [Same-turn correction](same-turn-repair-study.md): the original actual
 shared Studio failure was repaired in a separate measured normal owner-local
 candidate. Both strict raw native model studies remain formally rejected for

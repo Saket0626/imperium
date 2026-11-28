@@ -37,7 +37,7 @@ function runScopeMessages(source,result,detail,task) {
     let guideSelection=null,lastDirectory=null,connectionClears=0,refreshes=0,reviewRequests=0;
     // Unrelated first-turn and saved-target controls have their own DOM/wire fixtures.
     let starterContext=null;const retireStarters=()=>{starterContext=null;},admitStarters=()=>{},clearReadTargets=()=>{};
-    let leadQueueAvailable=false,directoryVisibility='unavailable';const clearLeadQueue=()=>{},syncLeadQueueControls=()=>{};let briefingAvailable=false;const clearBriefingControls=()=>{},syncBriefingControls=()=>{};const clearTransientRead=()=>{},classroomOperation=()=>false,beginTransientRead=()=>{},readTransientFrame=()=>{};
+    let leadQueueAvailable=false,directoryVisibility='unavailable';const clearLeadQueue=()=>{},syncLeadQueueControls=()=>{};let briefingAvailable=false;const clearBriefingControls=()=>{},syncBriefingControls=()=>{};const clearTransientRead=()=>{},transientOperation=()=>false,beginTransientRead=()=>{},readTransientFrame=()=>{};
     const clearMemory=()=>{},renderMemoryControls=()=>{},clearReminders=()=>{},clearConnectionReview=()=>{},stopChecks=()=>{},syncControls=()=>{},requestReminderList=()=>{},queueMicrotask=callback=>callback();
     const clearConnectionControls=()=>{guideSelection=null;lastDirectory=null;connectionClears++;};
     const setConnectionDirectory=studio=>{lastDirectory=directoryProjection(studio);directoryVisibility=lastDirectory.visibility;};
@@ -118,7 +118,7 @@ export function run(studioSource) {
     let activityTasks=[],detailSelection=null,ready=true,muted=false,ended=false,localReview=true,latestScope=0,detailRequest=()=>true;
     let latestTurnGeneration=0,reviewGenerationFloor=-1,memoryContextReady=true,lastProfile='friend',lastSpeed=1,currentReview={},reviewPending=false;
     let memoryClears=0,connectionClears=0;const clearMemory=()=>memoryClears++,clearConnectionControls=()=>connectionClears++;
-    let leadQueueAvailable=false;const clearLeadQueue=()=>{},syncLeadQueueControls=()=>{};let briefingAvailable=false;const clearBriefingControls=()=>{},syncBriefingControls=()=>{};const clearTransientRead=()=>{},classroomOperation=()=>false,beginTransientRead=()=>{},readTransientFrame=()=>{};
+    let leadQueueAvailable=false;const clearLeadQueue=()=>{},syncLeadQueueControls=()=>{};let briefingAvailable=false;const clearBriefingControls=()=>{},syncBriefingControls=()=>{};const clearTransientRead=()=>{},transientOperation=()=>false,beginTransientRead=()=>{},readTransientFrame=()=>{};
     ${activityCode}
     ${clearSummaryCode}
     ${clearReviewCode}
