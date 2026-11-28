@@ -1,5 +1,26 @@
 # VANCE project state
 
+## Exact packaged Asana, lead journal and expressive output recovery
+
+- Offline archive of remote `76ef8dc4f5f2847a941970aae17e8d00a7276564`;
+  wheel 2,188,596 bytes SHA256
+  `9b7f79dd01a3fe08e38b5488cc4d6c9a7dd91c8895f34b354fe139efc60707e4`,
+  all 268 runtime paths byte-identical and direct wheel import verified.
+  166 exact packaged tests104.002s including Asana setup/provider/workflow,
+  DPAPI, registry peer nonpromotion, lead journal/state, voice locale/Repeat,
+  capability truth and original 156-claim corpus. Fourteen archived Studio
+  V8 suites, Copy28/mic15/Repeat3/locale8, complete PCM stream/worklet plus
+  five output-context gates passed. No live provider/microphone/model/spend.
+  Evidence `.vance/package-asana-lead-output-20261128/tests.txt` and wheel.
+- Rejected native leading low-energy trim study `75ec689`: same two actual
+  LFM3 final outputs, exact-zero trim0ms both. Research500ms cut preserved
+  suffix exactly and Vosk0/9 words both, but removed11896/11936 nonzero
+  samples, risking intended quiet breath/onset. No promotion or runtime
+  change. Four offline decode outputs4.49s, five sample-domain tests, exact
+  source pins unchanged. Existing planned queue headroom34.3/63.7ms no
+  obvious scheduler stall; next sample-range arrival/scheduled attribution.
+  [Record](docs/native-leading-silence-study.md).
+
 ## Actual matched audio-native conversation quality study
 
 - One existing signed LFM3 native CPU-only process, exact cached model/
