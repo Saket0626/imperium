@@ -42,3 +42,30 @@ HTTP fixture) passed1.152s, test process1.813s. No simultaneous Chrome
 or native inference. Report `.vance/package-audit-game-smoke-20261128/report.json`.
 This small smoke verifies the reusable tool and package subset; broader
 exact packaged regression remains a separate coherent gate.
+
+## Current broad package (November 28)
+
+Exact independently verified remote `139dfd9b7df36fe5091cd12e361cc34a8594cf26`:
+default archived fixture suite completed exit0. Wheel2,369,053 bytes,
+SHA-256 `d8280a60a07d1732760fb34474eed366ea07d35ef7908d5763f4a731c345b57c`;
+all306 expected runtime file coverage/bytes match, direct exact wheel
+runtime import. 309 archived Python tests passed187.463s, fixture process
+189.047s, build2.156s. Report
+`.vance/package-audit-local-pilot-20261128/report.json`. Local authoritative
+fixture modules cover recent provider exact transients, local lead lifecycle
+and draft, reply evidence, offline reads/game and wait plus operating labs;
+no real external act or live audio. The package includes both new panel JS
+assets and the exact same HTML/CSS/runtime bytes.
+
+Thirty-three archived Studio/voice/reference/game deterministic source
+contract suites also passed in V8 with equivalent assertion/structuredClone
+and VM fixture shims (Node not present on PATH). Current voice chunk bounds
+and speech-stream/worklet tests separately pass, total35 groups. This includes
+the Copy28, Repeat3, microphone15 and locale8 cases; the previously rejected
+post-drain candidate gate explicitly skips without its isolated patch and is
+not counted. Early prior-game archive deterministic run29/32 found three
+old fixture assumptions: mic/Repeat needed game/wait dependency stubs and
+Copy expected uninterrupted source-text adjacency. Their corrected source
+fixtures additionally check game/wait retirement call counts and the complete
+actual interrupt-handling boundary. They passed against the same earlier
+production JS and the final exact archive, without changing runtime behavior.

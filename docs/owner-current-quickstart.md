@@ -21,8 +21,9 @@ On the configured Windows owner machine use the Start Menu:
   required by the launcher. This is owner-initiated consent, not an automatic
   renewal, and restoring the saved grant does not prove an external action.
 - **VANCE Studio - Offline** — standard cold local launch. The latest actual
-  headless readiness probe measured about 41 seconds before the private
-  browser was usable, with all four pinned local voices available. A warm
+  headless readiness probe on November 28 measured about 41.5 seconds before
+  the private URL was available, with authenticated ready and recognition
+  ready, all four pinned local voices and exact clean shutdown. A warm
   model may improve startup only when the matching verified host already runs.
 
 Use the setup screens to check microphone permission and preview voice. In

@@ -2,6 +2,14 @@
 
 ## Active acceptance gates
 
+Current exact committed `139dfd9` package matches all306 runtime paths;
+309 archived Python fixture tests and35 extracted JS/wire/worklet contract
+groups passed. The same current installed standard Offline shortcut recipe
+completed actual native readiness (local recognizer and all four stock voices)
+and strict owned shutdown. No user utterance, physical listener, live carrier,
+connected Google action or Hume access. [Package](exact-archive-wheel-audit.md)
+· [Readiness](studio-shutdown-verification.md).
+
 [Exact local follow-up draft](studio-lead-queue.md) has actual normal
 owner-local authenticated browser fixture with exact current recipient/
 literal owner draft, one-use copy and denied manual fallback, no Google

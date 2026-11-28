@@ -1,5 +1,31 @@
 # VANCE project state
 
+## Current exact local product package and installed standard readiness
+
+- Independent verified `139dfd9b7df36fe5091cd12e361cc34a8594cf26` exact
+  archive broad audit: selected existing local build exits0, wheel2,369,053B
+  SHA-256 `d8280a60a07d1732760fb34474eed366ea07d35ef7908d5763f4a731c345b57c`,
+  bidirectional expected runtime coverage and all306 bytes matched, direct
+  wheel import, **309 fixture tests pass**187.463s (process189.047s).
+  `.vance/package-audit-local-pilot-20261128/report.json`. Archived V8 exact
+  33 Studio/voice/reference/game suites, plus current word-boundary and
+  stream/worklet for35 groups; Copy28/Repeat3/mic15/locale8 included.
+  Three older source fixtures needed dependency/adjacency repairs after game
+  and wait (first archival attempts preserved as findings); corrected fixtures
+  pass unchanged earlier archive and current exact archive. Rejected
+  post-drain candidate is explicitly skipped, not counted. No live provider,
+  native model, physical audio or spending in the package check.
+- Actual installed standard Offline recipe rechecked current committed
+  runtime (no competing native/browser): private URL41.485s, authenticated
+  ready46ms, recognition ready477.282ms, all four stock voices and verified
+  native 24k29,760-frame readiness clip in485ms; local review/reminders and
+  streaming available. Exact supervisor cold-owned40.719s, provider workers0/
+  external execution false, three listener roles closed, all owned children
+  reaped, no forced job termination, root exit0 and transient launch files
+  removed. No actual owner utterance/browser/microphone or action. Private
+  `.vance/owner-standard-headless-current-20261128/readiness-redacted.json`,
+  [record](docs/studio-shutdown-verification.md).
+
 ## Reviewed local follow-up draft manual copy
 
 - Existing eligible qualified never-linked Studio-format owner lead in active

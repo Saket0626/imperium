@@ -26,6 +26,24 @@ not killed or expected to close as an owned Studio listener.
 
 ## Actual evidence
 
+- November 28 current exact runtime `139dfd9`: existing standard installed
+  Offline shortcut recipe, real cold-owned local model and default Pocket,
+  no competing native/browser job. Start→private URL41.485s, authenticated
+  ready46ms, recognition preparing→ready477.282ms, all four exact stock
+  voices, 24k native readiness speech29,760 frames in485ms. Supervisor
+  ready40.719s; local reviews/reminders/expressive stream available,
+  provider workers0 and carrier/external execution disabled. Actual Stop
+  closes/reaps all three owned listener roles, no forced job termination,
+  root wait/exit0, URL and stop files removed. No owner utterance, physical
+  microphone/browser, provider/account action or spend. Private sanitized
+  `.vance/owner-standard-headless-current-20261128/readiness-redacted.json`.
+- Reproduction with current existing environment:
+
+  ```powershell
+  $env:PYTHONPATH='prototype;prototype/tests;ops'
+  .\.vance\activity-env\Scripts\python.exe ops/probe_owner_quantized_readiness.py --speech-mode standard --out .vance/NEW-current-offline-ready
+  ```
+
 - Original `.vance/studio-offline-owner-check-20261127-resume/report.json`:
   ready, 116.2s under concurrent regression load, all children reaped but
   closure unverified. Old report lacked per-role evidence; preserve it.
