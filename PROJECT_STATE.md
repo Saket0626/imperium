@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Exact packaged OneDrive and daily briefing stop; duplicate-intake research
+
+- Archive exact remote `875896701a5131111067ba30ac568cc5d61956fc`, offline
+  wheel 2,212,504 bytes SHA256
+  `81e1200c4a391a14317e8d97bcd998b5ade73d93312797be01144cc04b924f38`.
+  All 273 runtime paths independently byte-identical and direct wheel import.
+  172 exact package tests114.776s including independent provider/setup/
+  DPAPI/registry, exact chooser/owner read, daily briefing confirmation,
+  lead/state, voice locale/Repeat and original156-claim corpus. Sixteen
+  archived Studio V8 suites, Copy28/mic15/Repeat3/locale8 groups pass.
+  No actual provider/mic/model/carrier/spend. Evidence
+  `.vance/package-onedrive-briefing-20261128/tests.txt` and wheel.
+- Twilio committed-duplicate read-snapshot candidate isolated matched
+  40×7/8 threads actual local DB benchmark: both all280 exact receipts,
+  invalid input cases, ordered context and synthetic submissions, no live
+  effects. Baseline vs candidate accepted median3.204/5.639ms,p95
+  57.372/75.652,max1532.391/968.571; intake wall1.620/1.345s. Integrity
+  true, predeclared timing false (median+76%,p95+32%), no runtime change or
+  repeat. Four exact source tests0.807s. [Study](docs/twilio-duplicate-read-study.md).
+
 ## OneDrive, exact daily briefing stop and upper-bound queue rehearsal
 
 - Eighteenth implemented family OneDrive exact pre-existing owned drive/item
