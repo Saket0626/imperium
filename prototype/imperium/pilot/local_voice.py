@@ -4135,6 +4135,8 @@ def main(argv=None):
             readiness = model_readiness_guard({"state_directory": args.model_readiness_state}, key)
             if readiness is None:
                 parser.error("Managed model readiness requires the supervisor instance")
+        from .literal_composition import admitted_studio_recipe
+
         reasoner = ChatReasoner(
             reasoning["endpoint"],
             reasoning["model"],
@@ -4145,6 +4147,7 @@ def main(argv=None):
             local_thinking=reasoning.get("local_thinking"),
             readiness=readiness,
             _compact_local_clock=True,
+            _literal_topic_body=args.owner_local_review and admitted_studio_recipe(reasoning, key=key),
         )
     store = Store(Path(config["state_directory"]) / "pilot.sqlite3")
     if args.crew_timezone:

@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Grounded local model-driven topic draft lane
+
+- A host-admitted exact 4B owner Studio recipe now narrows simple standalone
+  named-recipient/topic drafts to a null-action generative body request.
+  Host adds only literal heading/greeting; validated model wording unchanged.
+  Ordinary chat, facts, corrections and explicit reviewed work retain their
+  existing routes. No alternate model, send, save, or extra retry.
+- Actual five-turn production probe 4/5: two neutral drafts and exact fact/
+  correction passed; a valid schedule question was conservatively rejected.
+  Narrow anchored question exception passed 67 source tests including exact
+  rejected raw replay and negative claims. Follow-up actual two-turn trial
+  passed both neutral drafts (median 6.321s/p95 7.531s); neither invoked the
+  schedule-word exception, so the stricter retest gate remained false.
+  Preserve both reports, exact source/artifact and child/port closure proof.
+  Admit observed generic body/fact behavior only, not native schedule proof.
+  Compact Company/smaller model candidate rejected. No live sends/spend.
+  [Production contract](docs/local-literal-topic-composition.md) ·
+  [Structural experiment](docs/structural-model-quality-experiment.md).
+
 ## Google Tasks independent exact read and private setup
 
 - Tenth implemented connection family, not a tenth live account. Separately

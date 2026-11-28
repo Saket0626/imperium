@@ -363,6 +363,7 @@ class ChatReasoner:
         local_thinking=None,
         _startup_probe=False,
         _compact_local_clock=False,
+        _literal_topic_body=False,
     ):
         if type(endpoint) is not str or not endpoint.isascii() or any(ord(char) <= 32 for char in endpoint):
             raise ValueError("reasoning-endpoint-requires-https-or-loopback")
@@ -409,6 +410,20 @@ class ChatReasoner:
             or (local_thinking is not None and type(local_thinking) is not bool)
             or (local_thinking is not None and parts.scheme != "http")
             or type(_compact_local_clock) is not bool
+            or type(_literal_topic_body) is not bool
+            or _literal_topic_body
+            and (
+                parts.scheme != "http"
+                or parts.hostname != "127.0.0.1"
+                or parts.port is None
+                or parts.path != "/v1/chat/completions"
+                or session is not None
+                or not api_key
+                or model != "vance-local"
+                or local_thinking is True
+                or system_message_mode != "separate"
+                or _startup_probe
+            )
             or _startup_probe
             and _compact_local_clock
             or (
@@ -433,6 +448,7 @@ class ChatReasoner:
         # Only a trusted local Studio launcher can select the measured clock.
         # Managed startup, provider tool scopes and other callers keep the full prompt.
         self._compact_local_clock = _compact_local_clock
+        self._literal_topic_body = _literal_topic_body
         if readiness is not None and not callable(readiness):
             raise ValueError("invalid-reasoning-readiness")
         self.readiness = readiness
@@ -528,6 +544,8 @@ class ChatReasoner:
                 and calendar_reference is None
                 and _standalone_composition(history, capabilities)
             )
+            topic_body = None
+            topic_request = None
             if composition:
                 # A self-contained wording request needs no provider catalog,
                 # prior unrelated facts, or action schema. Explicit references
@@ -539,6 +557,11 @@ class ChatReasoner:
                     for row in history[-24:]
                 ):
                     raise ValueError()
+                if self._literal_topic_body:
+                    from . import literal_composition
+
+                    topic_request = history[-1]["content"]
+                    topic_body = literal_composition.topic_envelope(topic_request)
                 capabilities, catalog, scope = {}, {}, None
                 history, memories = [history[-1]], []
             local_clock = bool(
@@ -565,6 +588,8 @@ class ChatReasoner:
             prompt = (
                 _ACKNOWLEDGMENT
                 if acknowledgment
+                else literal_composition.INSTRUCTION + "\nInstruction version: " + literal_composition.VERSION
+                if topic_body is not None
                 else _COMPOSITION + "\nInstruction version: " + COMPOSITION_INSTRUCTION_VERSION
                 if composition
                 else SYSTEM + "\nInstruction version: " + INSTRUCTION_VERSION
@@ -607,6 +632,12 @@ class ChatReasoner:
             # prefix. Keep the clock in its own host instruction, never in owner
             # content or a saved memory. The current owner turn remains last.
             latest = retained.pop() if retained and retained[-1]["role"] == "user" else None
+            if topic_body is not None:
+                if latest is None or latest["content"] != topic_request or retained or memories or capabilities:
+                    raise ValueError()
+                # Envelope is request data only; the actual owner turn in
+                # the conversation journal remains untouched.
+                latest = {"role": "user", "content": topic_body.message()}
             if reply_only and latest is None:
                 raise ValueError()
             history_start = len(messages)
@@ -707,7 +738,7 @@ class ChatReasoner:
                 try:
                     response = _stream_local(self.endpoint, request, headers, timeout, signal, budget=budget)
                 except ProviderError as error:
-                    if error.code != "reasoning-context-limit" or latest is None or context_reduced:
+                    if error.code != "reasoning-context-limit" or latest is None or context_reduced or topic_body is not None:
                         raise
                     reduced = _reduced_messages(messages, history_start, retained, memories, latest)
                     if reduced is None:
@@ -793,6 +824,18 @@ class ChatReasoner:
                 raise ProviderError("reasoning-not-ready", retryable=True)
             _record_model_metrics(data, metrics)
             budget.mark("complete_ms")
+            if topic_body is not None:
+                # The closed schema and original plan parser already reject
+                # every action in this lane. Transform only the validated
+                # raw body; do not save raw rejected prose in personal logs.
+                valid = literal_composition.body_valid(topic_body, value["reply"], topic_request)
+                value["reply"] = (
+                    literal_composition.render(topic_body, value["reply"])
+                    if valid
+                    else literal_composition.rejected_reply(wording_profile)
+                )
+                if metrics is not None:
+                    metrics["literal_topic_body"] = "rendered" if valid else "rejected"
             if context_reduced:
                 value["host_context_reduced"] = True
             return value, observed
