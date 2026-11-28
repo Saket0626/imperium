@@ -335,6 +335,7 @@ function submitText(text,review=null){
   if(!crewContactCurrent())return;
   if(/^(priority mute|human channel)[.! ]*$/i.test(text)){requestPriorityMute(review);return;}
   if(!connected||!text||browserMute||priorityPending!==null)return;
+  window.VanceStudio?.retireStarters?.();
   stopStockPreview();
   studioMessage({type:'studio-memory-reset'});
   prepareNeuralStream();
@@ -734,7 +735,7 @@ async function shutdownMic(){
   const saved=submittedRequest,waiting=awaitingTranscript;submittedRequest=null;cancelCapture();submittedRequest=saved;awaitingTranscript=waiting;
   transcribing=false;node?.disconnect();node=null;stream?.getTracks().forEach(t=>t.stop());stream=null;
   const old=audio;audio=null;if(old){try{await old.close();}catch{}}
-  if(epoch===micEpoch){preroll=[];el('mic').textContent='Start microphone';el('finish').disabled=true;}
+  if(epoch===micEpoch){preroll=[];el('mic').textContent='Start microphone';el('finish').disabled=true;window.VanceStudio?.syncStarterAvailability?.();}
 }
 async function microphone(){
   if(!crewContactCurrent()||!connected||!recognitionAvailable||companyMuted)return;
@@ -743,7 +744,7 @@ async function microphone(){
   if(micStarting){await shutdownMic();return;}
   if(stream){if(transcribing)releaseCapture(true);else if(!finishing)await shutdownMic();return;}
   if(pending||replyIsPlaying()||speechSynthesis.speaking)stopSpeaking(true,false,{nextTurn:true});
-  const epoch=++micEpoch;micStarting=true;
+  const epoch=++micEpoch;micStarting=true;window.VanceStudio?.syncStarterAvailability?.();
   try{
     const ownedStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:false},video:false});
     if(epoch!==micEpoch||!connected||!crewContactCurrent()){ownedStream.getTracks().forEach(track=>track.stop());return;}
@@ -846,7 +847,9 @@ window.VanceStudio?.setConnectionRequest?.(value=>{
   send({type:'studio-read-connection-'+value.operation,namespace:value.namespace,scope:value.scope,request:value.request,...(value.operation==='confirm'?{digest:value.digest}:{})});return true;
 });
 window.VanceStudio?.setMediaIdle?.(()=>!pending&&!stream&&!micStarting&&!transcribing&&!finishing&&!awaitingTranscript&&!replyIsPlaying());
+window.VanceStudio?.setStarterIdle?.(()=>connected&&!closed&&ws.readyState===WebSocket.OPEN&&!browserMute&&!companyMuted&&priorityPending===null&&!pending&&!stream&&!micStarting&&!transcribing&&!finishing&&!awaitingTranscript&&transcriptReview===null&&!replyIsPlaying());
 function clearPrivateMedia(notify=false){
+  window.VanceStudio?.retireStarters?.();
   stopSpeaking(notify);shutdownMic();clearActivity();suspendSpeech();clearTranscriptReview();
   heard=0;reply='';presentedReply=null;el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
 }

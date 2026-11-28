@@ -94,7 +94,16 @@
             <button id="priority" type="button" class="outline-danger">Human channel · mute</button>
           </div>
           <p id="company-availability" class="availability" role="status" hidden></p>
-          <div id="thread" role="log" aria-label="This session’s conversation" aria-live="polite" tabindex="0"></div>
+          <div class="conversation-stage">
+            <div id="thread" role="log" aria-label="This session’s conversation" aria-live="polite" tabindex="0"></div>
+            <section id="studio-starters" class="starter-panel" aria-label="Conversation starters" hidden>
+              <div class="starter-inner">
+                <div class="starter-heading"><span class="starter-rule" aria-hidden="true"></span><h2>Something to start with</h2></div>
+                <p class="starter-instruction">Choose a prompt to edit, then send it when you're ready.</p>
+                <div id="studio-starter-list" class="starter-list"></div>
+              </div>
+            </section>
+          </div>
           <div class="conversation-foot">
             <p id="work-progress" role="status" class="work-progress" hidden></p>
             <section id="studio-action-region" class="action-region" aria-label="Action review" hidden></section>

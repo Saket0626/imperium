@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Editable Studio first-turn examples
+
+- Replaced the empty conversation pseudo-text with a small, scope-admitted
+  starter panel using the existing art/typographic identity. Normal/offline
+  examples are open conversation, wording-only draft and host-available local
+  reminder or clock; initial private Company has separate static examples.
+  Click/keyboard only fills an empty editable composer, never sends. Retire
+  after first turn, context/mute/end; no provider claims or account content.
+- V8 deterministic 11 gates passed. Actual authenticated Chromium desktop,
+  mobile 390×844/reduced-motion and fresh private/offline joins passed after
+  correcting a keyboard CDP fixture-only activation timeout. Native Enter
+  trace click→composer focus, zero model/journal changes before explicit
+  Send. Edited send exactly one scripted-model turn and no new work;
+  context/mute/exit and stale click fenced, no provider calls. Strict owned
+  process closure 0 remaining; five screenshots. No live model/audio claim.
+  [First-turn examples](docs/studio-first-turn-starters.md).
+
 ## Exact integrated runtime package verification
 
 - Archive exact pushed `0ade0df23d2327e66beb26be4589fe832419d846`;

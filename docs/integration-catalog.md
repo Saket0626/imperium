@@ -1,11 +1,37 @@
 # Expanding the VANCE integration catalog
 
 The [Studio connection directory](studio-connection-directory.md) now groups
-and searches the six actual implemented connection families, with honest
+and searches the ten implemented connection families, with honest
 saved/needs-setup/unavailable states, exact local removal and inert guided
 setup. Actual desktop/mobile Chromium passed. A directory listing is not
 a live connection or a blanket operation grant; current scope controls
 what appears and provider reachability is not automatically checked.
+
+## Current coverage — November 28
+
+Implemented families are not independent owner-connected accounts. Gmail and
+Calendar share one Google action family; Google Drive and Docs share the
+separate Workspace read family. The remaining eight independent read families
+have closed contracts, explicit review, provider-shaped loopback reads,
+local protected admission and scope/revocation evidence.
+
+| Family | Verified implemented workflow | Evidence level |
+|---|---|---|
+| Google Gmail / Calendar | Gmail find/draft/send and Calendar availability/events, reviewed | Earlier separate live connector checks, fixture cross-channel workflow; handset blocked |
+| Canvas LMS | Courses and assignments | Fixture |
+| Workspace (Drive / Docs) | Search, exact file metadata, exact document read | Fixture |
+| GitHub | Exact admitted repository, issue and pull metadata | Fixture |
+| Notion | Exact admitted page text | Fixture |
+| Microsoft To Do | Admitted lists and bounded task page | Fixture |
+| Slack | Exact admitted public member channel metadata and bounded text page | Fixture |
+| Google Sheets | Exact file metadata and bounded entered-value GRID range | Fixture |
+| Google Contacts | Exact admitted CONTACT resource | Fixture; no recipient binding |
+| Google Tasks | Exact admitted list metadata or bounded visible task page | Fixture; no local import or mutation |
+
+The latter nine read families require separately admitted configuration and
+actual owner access for live use; the same scoped operation review applies
+before any provider read. The expansion remains far from 100+ proven apps.
+Do not count catalog placeholders, provider logos, or OAuth guides as support.
 
 November 27 continuation: [Notion](notion-portable-read.md) and [Microsoft To Do](microsoft-todo-portable-read.md)
 join the closed independent read-provider registry with reusable exact-plan

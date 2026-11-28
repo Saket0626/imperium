@@ -8,7 +8,14 @@ provider credentials. **VANCE Studio - Quick start** uses the separately
 configured owner authorization for reviewed work. Both are optional entries;
 the existing launch paths remain unchanged. See [installation and launch](docs/studio-model-preference.md).
 
-- Choose the microphone and expressive stock voice in Audio setup. Text input
+If the stock voice pauses or stutters, try the explicitly optional
+**VANCE Studio - Quantized voice trial (Offline)**. It used the same stock
+voices in local software comparisons and reduced measured underflow, but
+still has timing variability. Close it and return to the regular Offline
+shortcut to compare; your voice preferences are not changed. See the
+[voice measurements and limitations](docs/pocket-speech-smoothness-study.md).
+
+- Check the microphone and preview the selected expressive voice in Audio setup. Choose a different stock voice from the workspace preferences. Text input
   remains available if microphone preparation is still underway or unavailable.
 - Try an ordinary question, correct a detail, ask for a local reminder, or say
   “repeat that” after a fully completed conversational reply. The model drives

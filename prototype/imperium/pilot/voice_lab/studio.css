@@ -266,6 +266,20 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .danger-text { color: #963b20 !important; }
 #thread { display: flex; flex-direction: column; gap: 14px; min-height: 250px; height: clamp(250px,36vh,460px); max-height: unset; padding: 24px 22px; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; scrollbar-color: #c4beb3 transparent; }
 #thread:empty::before { content: "Start with a message or turn on your microphone."; color: #80796f; font-size: 15px; max-width: 265px; margin: auto; text-align: center; }
+.conversation-stage { position: relative; }
+.conversation-stage:has(#studio-starters:not([hidden])) #thread:empty::before { content: none; }
+.starter-panel { position: absolute; inset: 0; display: grid; align-items: center; padding: 18px 22px; overflow: auto; }
+.starter-inner { width: 100%; max-width: 560px; margin: auto; }
+.starter-heading { display: flex; align-items: center; gap: 8px; }
+.starter-rule { width: 19px; height: 2px; background: var(--accent); flex: 0 0 auto; }
+.starter-heading h2 { margin: 0; font-size: 17px; line-height: 1.2; font-weight: 600; letter-spacing: -.025em; }
+.starter-instruction { margin: 5px 0 12px; font-size: 12px; line-height: 1.4; }
+.starter-list { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+.starter-card { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 2px 5px; min-width: 0; min-height: 58px; border-color: #d9d1c2; background: #f5f2eb; padding: 8px 10px; text-align: left; white-space: normal; }
+.starter-card strong { font-size: 13px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.starter-card small { grid-column: 1 / -1; font-size: 11px; font-weight: 400; color: #6f695e; line-height: 1.2; }
+.starter-card .starter-arrow { color: #876a50; font-size: 14px; justify-self: end; }
+.starter-card:not(:disabled):hover { background: #eee7da; border-color: #ac9d89; }
 #thread .entry { max-width: 91%; align-self: flex-start; color: var(--ink); border: 1px solid #e1ddd4; background: #f3f1eb; border-radius: 4px 12px 12px 12px; padding: 12px 14px; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
 #thread .entry.owner { background: #2b2924; color: #fff; align-self: flex-end; border-color: #2b2924; border-radius: 12px 4px 12px 12px; }
 .availability { margin: 12px 22px 0; padding: 10px 12px; background: #f1eee5; border-left: 3px solid #827b6d; font-size: 13px; }
@@ -449,6 +463,7 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
   .side-panel { padding-inline: 15px; }
   .conversation-head, .conversation-foot { padding-inline: 16px; }
   #thread { padding-inline: 16px; }
+  .starter-panel { padding-inline: 16px; }
 }
 @media(max-width:790px) {
   .room-grid { grid-template-columns: minmax(0,1fr); }
@@ -470,6 +485,7 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
   .task-state { white-space: normal; }
 }
 @media(prefers-reduced-motion:reduce) { .workspace * { scroll-behavior:auto !important; } }
+@media(prefers-reduced-motion:reduce) { .starter-card { transition: none; } }
 /* On a phone the first view should expose both message and voice controls,
    instead of spending the entire viewport on an empty conversation. */
 @media(max-width:550px) {
@@ -480,5 +496,12 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
   .conversation-head .outline-danger { min-height: 36px; }
   #thread { min-height: 180px; height: clamp(180px,28vh,250px); }
   #thread:empty { min-height: 148px; height: min(180px,24vh); }
+  .starter-panel { padding: 10px 14px; }
+  .starter-heading h2 { font-size: 15px; }
+  .starter-instruction { margin: 3px 0 8px; font-size: 11px; }
+  .starter-list { gap: 4px; }
+  .starter-card { padding: 6px; min-height: 55px; }
+  .starter-card strong { font-size: 12px; }
+  .starter-card small { font-size: 10px; line-height: 1.15; }
   .conversation-foot { padding-block: 12px; }
 }
