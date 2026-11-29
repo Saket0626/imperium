@@ -2,6 +2,18 @@
 
 ## Active acceptance gates
 
+Explicit normal Studio “No, I meant Friday December 4, 2026, same time”
+(and Wait/I meant variant), positive current origin and immediate linked
+Calendar work, exact absolute date, unchanged time/attendee, original raw
+journal preserved. Existing cancellation/reconciliation and fresh review,
+no carrier grammar change. Eight focused2.224s,154 related288.736s, actual
+Chrome4 gates old proposed retired, stale UI detached, fresh approval one
+fixture exact POST/readback and Friday receipt, strict11→0/relay closure,
+one initial model fixture and no extra correction call. Issuing accepted
+fixture reconciles instead of cancel claim, no duplicate effect, newer Drop
+retires replacement. No actual ASR, provider or phone/$0.
+[Evidence](studio-explicit-date-repair.md).
+
 Current named lane now visible beside Session with direct reviewed selector,
 verified final snapshot, busy disabled but visible, private/mute/peer/epoch
 and stale serial fences. 12 related source tests13.530s, 16 V8 groups,

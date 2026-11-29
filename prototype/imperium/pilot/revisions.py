@@ -10,6 +10,7 @@ import re
 from datetime import datetime, date, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from . import studio_date_repair
 from .contracts import ProviderError
 from .policy import (
     mail_recipient_change,
@@ -485,6 +486,19 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         if not same_focus(db, account_id, event_id, row["event_id"]):
             previous = previous[:index]
             break
+    # This extra self-correction cue is narrower than the general repair
+    # grammar: marked local Studio, exact owner literal, immediate same-focus
+    # Calendar work, full absolute date and an explicit unchanged clock time.
+    # Only the derived clause reaches the existing interpretation in memory.
+    studio_date = (
+        studio_date_repair.admit(
+            db, account_id, account["epoch"], event_id, previous[0]["event_id"], text, store.clock()
+        )
+        if channel == "voice" and not explicit and not repair and previous
+        else None
+    )
+    if studio_date is not None:
+        repair = REPAIR.fullmatch(studio_date.canonical)
     if not explicit and not repair:
         if re.match(r"(?i)^new request\s*:", text.strip()):
             clear_focus()
@@ -514,7 +528,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
     targets = []
     private_boundary = False
     cue_text = re.sub(r'"(?:[^"\\]|\\.)*"', '""', repair_text)
-    cue_repair = REPAIR.fullmatch(cue_text.strip())
+    cue_repair = repair if studio_date is not None else REPAIR.fullmatch(cue_text.strip())
     unclear_repair = bool(repair and (not cue_repair or not MATERIAL.search(cue_repair[1])))
     if repair and not explicit and not unclear_repair and previous:
         source_event = previous[0]["event_id"]
@@ -749,6 +763,12 @@ def for_turn(store, account_id, event_id):
             from .calendar_plan import source_turn
 
             result["date_source"] = source_turn(db, account_id, event_id)
+            if row["event_id"] == event_id and result["date_source"] is not None:
+                clause = studio_date_repair.persisted_clause(
+                    db, account_id, row["epoch"], event_id, result["date_source"]["content"]
+                )
+                if clause is not None:
+                    result["studio_date_clause"] = clause
     result["original"] = store.task(result["target_id"]) if result["target_id"] else None
     return result
 
@@ -977,12 +997,19 @@ def date_only_plan(revision, text, *, exact=False):
     command = EXPLICIT.fullmatch(text.strip())
     repair = REPAIR.fullmatch(text.strip())
     repair_words = command[2] if command else repair[1] if repair else None
+    derived = False
+    date_source = revision.get("date_source")
+    if repair_words is None and date_source is not None and date_source["content"] == text:
+        candidate = studio_date_repair.parse(text)
+        if candidate is not None and revision.get("studio_date_clause") == candidate.clause:
+            repair_words = candidate.clause
+            derived = True
     if exact and repair_words is None:
         return None
     same_week = _SAME_WEEK_DATE.fullmatch(repair_words) if repair_words is not None else None
     intake_week = _INTAKE_WEEK_DATE.fullmatch(repair_words or text.strip())
     source_text = text
-    if exact and repair_words is not None:
+    if (exact or derived) and repair_words is not None:
         text = repair_words
     if not re.search(r"(?i)\bsame time\b|\bkeep (?:the )?time\b|\bonly (?:the )?date\b", text):
         return None
@@ -1412,6 +1439,9 @@ def _finish_reconciliation(pilot, db, job, original, *, result, reply, current_e
                     "state": source["state"],
                     "current_event": current_event,
                     "date_source": source_turn(db, account_id, source["event_id"]),
+                    "studio_date_clause": studio_date_repair.persisted_clause(
+                        db, account_id, job["epoch"], source["event_id"], source["content"]
+                    ),
                 },
                 source["content"],
                 exact=True,
