@@ -325,9 +325,10 @@ def respond(
     local_profile = account.get("sms_provider") == "local"
     local_review = local_review is True and not carrier_provider and not local_profile
     normalized = revisions.control_name(text)
+    closing = is_ending(text) or normalized in {"thanks", "thank you"}
     if timings is not None:
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
-        if normalized in _QUIET_CONTROLS or is_ending(text):
+        if normalized in _QUIET_CONTROLS or closing:
             timings["suppress_work_progress"] = True
     if getattr(pilot, "owner_offline", False):
         from .offline_owner import respond as offline_respond
@@ -474,7 +475,7 @@ def respond(
         return render_event("wait_for_change", preferences=preferences, channel="voice"), None
     if normalized in {"hold on", "give me a second", "just listen"}:
         return "I'll wait.", None
-    if is_ending(text):
+    if closing:
         return render_event("ending", preferences=preferences, channel="voice"), None
     if normalized in revisions.DROP_CONTROLS:
         return "I'll leave it there. Pending work hasn't been cancelled.", None

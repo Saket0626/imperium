@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Exact recovery package and natural gratitude endings
+
+- `d28bfbc560f1b10d48d0d4f56d925681789ba22a` pushed, remote exactly matched
+  (includes recovery `c09a31d` and offline drop). Archive-only wheel
+  2,451,047 bytes SHA256 `766e8bb194a560ff8bf60f8d26eac452942a02e6335a6432de9f77ad2540bb4f`,
+  324 runtime byte matches, exact wheel import,88 archived tests45.168s
+  (wall46.266s), build2.172s. `.vance/archive-tasks-recovery-20261129/report.json`.
+  Actual onboarding regression26 views/six sizes/all12 mobile initial
+  artwork+Continue visible at scroll0, 320px mic/keyboard/safe-area, exact
+  no-write admission control hidden. `.vance/studio-onboarding-after-tasks-recovery-20261129/report.json`.
+- Connected-capable normal Studio exact standalone "Thanks"/"Thank you"
+  previously invoked model/follow-up question; shared closing control now
+  matches offline/SMS behavior and suppresses work-progress speech. Actual
+  disposable sessions both modes all3 presets x3 endings distinct exact
+  response, no model/new action, raw history preserved, mixed request still
+  model/unchanged pending local reminder. 26 focused tests11.728s, no new
+  native audio/human hearing. $0.
+
 ## Offline topic-ending parity
 
 Actual disposable normal offline owner tests found standalone corrected

@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+Exact `d28bfbc` archive includes accepted-ID recovery and offline drop:
+324 runtime path byte matches, 88 tests45.168s; remote main matched.
+Actual onboarding26 views and all12 mobile arrivals verified. Standalone
+voice gratitude now ends naturally across both normal/offline and all
+three presets without model/follow-up; mixed requests unchanged,26 tests.
+
 Offline exact "let's drop it" now shares the normal topic-ending command;
 actual disposable sessions cover corrected/backchannel phrasing, listen-only
 exit, ordinary mixed requests and unchanged real local reminder/approval.
