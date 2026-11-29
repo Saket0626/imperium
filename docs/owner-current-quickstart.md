@@ -7,6 +7,15 @@ an external provider, or a human listening test.
 
 ## Open the assistant
 
+To start over conversationally, open **Privacy → Review fresh start**, then
+choose **Start fresh conversation**. VANCE stops implicitly recalling the
+previous ordinary thread without deleting saved dialogue, independently
+saved facts, or reviewed work. Inspect old eligible dialogue under **Recent
+dialogue**. An unsent draft is preserved. Finish the current reply/work or
+close other active owner sessions if the review is unavailable. This is
+separate from Company/private sessions and **Delete latest exchange**.
+
+
 With a separately admitted Microsoft To Do write grant, Activity can show
 **New To Do task**: choose a masked list, enter the title and optional exact
 UTC due timestamp, preview, prepare, then Send and review. A verified receipt

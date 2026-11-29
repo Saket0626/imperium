@@ -2208,6 +2208,7 @@ class BrowserVoiceLab:
             "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
             "/calendar-entry.js": ("calendar-entry.js", "text/javascript; charset=utf-8"),
             "/recent-dialogue-panel.js": ("recent-dialogue-panel.js", "text/javascript; charset=utf-8"),
+            "/conversation-focus-panel.js": ("conversation-focus-panel.js", "text/javascript; charset=utf-8"),
             "/tasks-create-entry-panel.js": ("tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-activity-panel.js": (
                 "conversation-activity-panel.js",
@@ -2271,6 +2272,7 @@ class BrowserVoiceLab:
         lead_lifecycle_review = None
         lead_followup_review = None
         dialogue_erase_review = None
+        conversation_focus_review = None
         public_forecast: PublicForecastPanel | None = None
         word_game = None
         next_word_game_poll = 0.0
@@ -2312,6 +2314,10 @@ class BrowserVoiceLab:
         def retire_dialogue_erase():
             nonlocal dialogue_erase_review
             dialogue_erase_review = None
+
+        def retire_conversation_focus():
+            nonlocal conversation_focus_review
+            conversation_focus_review = None
 
         def retire_transient():
             nonlocal active_transient, transient_displayed
@@ -2643,6 +2649,7 @@ class BrowserVoiceLab:
         def publish_context_changed(voice_session: LocalVoiceSession, **extra):
             nonlocal last_context_scope
             retire_dialogue_erase()
+            retire_conversation_focus()
             retire_transient()
             retire_word_game()
             retire_shadow()
@@ -3546,6 +3553,7 @@ class BrowserVoiceLab:
                 studio_conversation_activity,
                 studio_recent_dialogue,
                 studio_dialogue_erase,
+                studio_conversation_focus,
                 studio_briefing_controls,
                 studio_lead_intake,
                 studio_lead_followup,
@@ -3715,6 +3723,7 @@ class BrowserVoiceLab:
                             "studio_conversation_activity": not session.crew_profile,
                             "studio_recent_dialogue": not session.crew_profile,
                             "studio_dialogue_erasure": not session.crew_profile,
+                            "studio_conversation_focus": not session.crew_profile,
                             "studio_nws_public_forecast": public_forecast is not None,
                             "studio_word_game": session.studio_word_game_enabled,
                             "studio_memory_edit": not session.crew_profile,
@@ -3901,6 +3910,11 @@ class BrowserVoiceLab:
                     and session.store.clock() >= dialogue_erase_review[1].expires
                 ):
                     retire_dialogue_erase()
+                if (
+                    conversation_focus_review is not None
+                    and session.store.clock() >= conversation_focus_review[1].expires
+                ):
+                    retire_conversation_focus()
                 poll_transient()
                 poll_word_game()
                 if message is None:
@@ -3947,6 +3961,15 @@ class BrowserVoiceLab:
                     "studio-conversation-activity",
                 ):
                     retire_dialogue_erase()
+                if kind not in (
+                    "studio-conversation-focus-preview",
+                    "studio-conversation-focus-confirm",
+                    "studio-conversation-focus-cancel",
+                    "studio-state",
+                    "studio-recent-dialogue",
+                    "studio-conversation-activity",
+                ):
+                    retire_conversation_focus()
                 if type(kind) is str and kind.startswith("nws-public-forecast-"):
                     if public_forecast is not None:
                         from .studio_nws_public import PREVIEW, CONFIRM, RETIRE
@@ -4486,6 +4509,87 @@ class BrowserVoiceLab:
                                 **base,
                                 "review": selected[1] if selected is not None else None,
                             }
+                    send(response)
+                elif (
+                    kind
+                    in {
+                        "studio-conversation-focus-preview",
+                        "studio-conversation-focus-confirm",
+                        "studio-conversation-focus-cancel",
+                    }
+                    and studio
+                    and not session.crew_profile
+                ):
+                    prior, conversation_focus_review = conversation_focus_review, None
+                    request_id, scope, focus_generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    fields = {"type", "request", "scope", "generation"}
+                    confirming = kind == "studio-conversation-focus-confirm"
+                    if confirming:
+                        fields |= {"token", "confirmed"}
+                    if (
+                        set(value) != fields
+                        or type(request_id) is not str
+                        or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(focus_generation) is not int
+                        or focus_generation < 0
+                    ):
+                        continue
+                    if kind == "studio-conversation-focus-cancel":
+                        continue
+                    base = {"request": request_id, "scope": scope, "generation": focus_generation}
+                    with work_lock:
+                        idle = (
+                            pending_text is None
+                            and not worker_busy
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        )
+                        if confirming:
+                            result = {"status": "unavailable"}
+                            if idle and prior is not None and request_id != prior[0]:
+                                result = studio_conversation_focus.confirm(
+                                    session,
+                                    prior[1],
+                                    scope=scope,
+                                    generation=focus_generation,
+                                    token=value["token"],
+                                    confirmed=value["confirmed"],
+                                )
+                            if result["status"] == "started":
+                                # No turn/cancellation/permission change. Retire
+                                # only preceding conversational RAM, not work.
+                                with session.lock:
+                                    session.event_id = session.request_id = None
+                                    session._studio_presentation_turn = None
+                                    session._tasks_draft_preview = None
+                                    session._tasks_draft_question = None
+                                    session._tasks_draft_answer = None
+                                    session._tasks_draft_lane_generation = None
+                                    session._tasks_draft_retired_generation = None
+                                    session._home_status_focus = None
+                                    session._reply_wait.clear()
+                                    session._reply_wait_origin = None
+                                    session.status_intake = None
+                                    session.browser_status = None
+                                    session.reply_aliases = ()
+                                    echo_reply = presentation = work_echo = None
+                            response = {"type": "studio-conversation-focus-result", **base, "result": result}
+                        else:
+                            selected = (
+                                studio_conversation_focus.preview(session, scope, focus_generation)
+                                if idle
+                                else None
+                            )
+                            if selected is not None:
+                                conversation_focus_review = (request_id, selected[0])
+                            response = {"type": kind, **base, "review": selected[1] if selected else None}
                     send(response)
                 elif (
                     kind in {"studio-conversation-activity", "studio-recent-dialogue"}
@@ -5955,6 +6059,7 @@ class BrowserVoiceLab:
                 pass
         finally:
             retire_dialogue_erase()
+            retire_conversation_focus()
             retire_transient()
             retire_lead_review()
             retire_lead_lifecycle()

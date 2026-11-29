@@ -142,10 +142,16 @@ def bind_turn(store, db, account_id, event_id, text):
         )
         bind_recall(db, account_id, event_id, state["context"])
     else:
-        db.execute(
-            "INSERT INTO normal_turns VALUES(?,?,?)",
-            (account_id, event_id, state["generation"] if state else 0),
+        inserted = (
+            db.execute(
+                "INSERT INTO normal_turns VALUES(?,?,?)",
+                (account_id, event_id, state["generation"] if state else 0),
+            ).rowcount
+            == 1
         )
+        from .studio_conversation_focus import bind_new_turn
+
+        bind_new_turn(db, account_id, event_id, inserted=inserted)
     return None
 
 
@@ -247,6 +253,7 @@ def _scoped_input(session, event_id):
     """One read snapshot, current offline session and current company scope."""
     from .company_controls import settings_db
     from .presence import current_db
+    from .studio_conversation_focus import reasoning_serial
 
     account = session.account_id
     with session.store.read_db() as db:
@@ -274,13 +281,16 @@ def _scoped_input(session, event_id):
             if context
             else "JOIN normal_turns c ON c.account_id=m.account_id AND c.event_id=m.event_id"
         )
-        params = ([context] if context else []) + [session.id, account, scope, source[0]]
+        serial = 0 if context else reasoning_serial(db, account, event_id)
+        params = ([context] if context else []) + [session.id, account, scope, source[0], serial, serial]
         rows = db.execute(
             "SELECT m.role,m.content,m.created,m.journal_reply,m.event_id FROM messages m JOIN local_voice_turns t "
             "ON t.account_id=m.account_id AND t.event_id=m.event_id "
             + join
             + " WHERE t.session_id=? AND m.account_id=? AND c.generation=? AND m.id<=? "
             "AND NOT EXISTS(SELECT 1 FROM privacy_items p WHERE p.account_id=m.account_id AND p.item_id=m.event_id) "
+            "AND (?=0 OR EXISTS(SELECT 1 FROM normal_conversation_focus_turns f "
+            "WHERE f.account_id=m.account_id AND f.event_id=m.event_id AND f.serial=?)) "
             "ORDER BY m.id DESC LIMIT 48",
             params,
         ).fetchall()

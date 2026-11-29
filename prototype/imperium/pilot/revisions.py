@@ -273,6 +273,10 @@ def pending_request(store, db, account_id, epoch, source_event):
 
 def _prepare_unproposed_correction(store, db, account_id, epoch, previous_event, event_id, text):
     """Retire the bound connected-work request while it still has no proposal."""
+    from .studio_conversation_focus import same_focus
+
+    if not same_focus(db, account_id, event_id, previous_event):
+        return None
     source = pending_request(store, db, account_id, epoch, previous_event)
     if source is None:
         return None
@@ -314,6 +318,7 @@ def _prepare_unproposed_correction(store, db, account_id, epoch, previous_event,
 def preproposal_source(db, account_id, event_id, text):
     """Resolve the earlier owner request explicitly retired by this correction."""
     from .presence import current_db
+    from .studio_conversation_focus import same_focus
 
     rows = db.execute(
         "SELECT h.task_id,m.event_id,m.content,m.created,m.intake_timezone,"
@@ -337,6 +342,7 @@ def preproposal_source(db, account_id, event_id, text):
         or not current_db(db, account_id, row["task_id"])
         or not current_db(db, account_id, row["event_id"])
         or not current_db(db, account_id, event_id)
+        or not same_focus(db, account_id, event_id, row["event_id"])
     ):
         return None
     return row
@@ -397,6 +403,15 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         boundary = current["id"] - 1  # Historical rows retain their existing journal order.
 
     def clear_focus():
+        # A new ordinary topic must not remove the saved pointer of a
+        # previous recall focus; exact old work remains independently inspectable.
+        focused = db.execute(
+            "SELECT r.event_id FROM revision_focus f JOIN action_revisions r ON r.id=f.revision_id "
+            "WHERE f.account_id=?",
+            (account_id,),
+        ).fetchone()
+        if focused and not same_focus(db, account_id, event_id, focused[0]):
+            return
         db.execute(
             "DELETE FROM revision_focus WHERE account_id=? AND EXISTS("
             "SELECT 1 FROM action_revisions r JOIN messages m ON m.account_id=r.account_id AND m.event_id=r.event_id "
@@ -418,6 +433,7 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
     if not account["provisioned"] and not local_voice:
         return None
     from .presence import bind_turn
+    from .studio_conversation_focus import same_focus
 
     if (
         bind_turn(store, db, account_id, event_id, text, channel=channel, messages_binding=messages_binding)
@@ -463,6 +479,12 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         "ORDER BY id DESC LIMIT 6",
         (account_id, boundary, current["created"] - 900),
     ).fetchall()
+    # Keep the contiguous eligible tail only. Do not leap across a private,
+    # unbound or older-focus turn to infer work the owner no longer references.
+    for index, row in enumerate(previous):
+        if not same_focus(db, account_id, event_id, row["event_id"]):
+            previous = previous[:index]
+            break
     if not explicit and not repair:
         if re.match(r"(?i)^new request\s*:", text.strip()):
             clear_focus()
@@ -471,12 +493,16 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         # memories and model output never enter this authenticated intake path.
         if previous:
             focus = db.execute(
-                "SELECT r.id,r.target_id,r.state FROM revision_focus f JOIN action_revisions r ON r.id=f.revision_id "
+                "SELECT r.id,r.target_id,r.state,r.event_id FROM revision_focus f JOIN action_revisions r ON r.id=f.revision_id "
                 "WHERE f.account_id=? AND r.epoch=? AND r.state IN ('ready','awaiting-details','effect-verified','reconcile-required') "
                 "AND EXISTS(SELECT 1 FROM messages m WHERE m.account_id=r.account_id AND m.event_id=r.event_id AND m.role='user' AND m.id<=?)",
                 (account_id, account["epoch"], boundary),
             ).fetchone()
-            if focus and not private_action(db, account_id, focus["target_id"]):
+            if (
+                focus
+                and same_focus(db, account_id, event_id, focus["event_id"])
+                and not private_action(db, account_id, focus["target_id"])
+            ):
                 if focus["state"] == "effect-verified" and re.match(
                     r"(?i)^(?:yes[,\s]+)?(?:draft|prepare)\s+(?:a\s+)?follow[ -]?up", text.strip()
                 ):
@@ -534,11 +560,13 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
             ).fetchone()
         )
         focus = db.execute(
-            "SELECT r.target_id FROM revision_focus f JOIN action_revisions r ON r.id=f.revision_id "
+            "SELECT r.target_id,r.event_id FROM revision_focus f JOIN action_revisions r ON r.id=f.revision_id "
             "WHERE f.account_id=? AND r.epoch=? AND r.state IN ('ready','awaiting-details','effect-verified','reconcile-required') "
             "AND EXISTS(SELECT 1 FROM messages m WHERE m.account_id=r.account_id AND m.event_id=r.event_id AND m.role='user' AND m.id<=?)",
             (account_id, account["epoch"], boundary),
         ).fetchone()
+        if focus and not same_focus(db, account_id, event_id, focus["event_id"]):
+            focus = None
         if (
             focus
             and focus[0]

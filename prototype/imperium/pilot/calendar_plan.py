@@ -1067,10 +1067,7 @@ def _date_followup(db, account_id, event_id, owner_timezone):
     answer = _DATE_ANSWER.fullmatch(source["content"].strip().casefold()) if source else None
     if answer is None:
         return None
-    previous = db.execute(
-        _TURN_SOURCE + " AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT 1",
-        (account_id, source["prior_message_id"], source["id"]),
-    ).fetchone()
+    previous = _prior_owner_turn(db, account_id, source)
     if not previous or previous["provider_time"] is None:
         return None
     text = previous["content"].strip()
@@ -1424,19 +1421,32 @@ def record_calendar_question(store, account, event_id, action, error, *, channel
 
 
 def _prior_owner_turn(db, account_id, source):
-    return db.execute(
+    from .studio_conversation_focus import same_focus
+
+    previous = db.execute(
         _TURN_SOURCE + " AND m.id<=? AND m.id<? ORDER BY m.id DESC LIMIT 1",
         (account_id, source["prior_message_id"], source["id"]),
     ).fetchone()
+    # Never skip a different/unbound intervening turn to recover an older
+    # question. The ordinary focus is separate from work's current_db fence.
+    return (
+        previous
+        if previous and same_focus(db, account_id, source["event_id"], previous["event_id"])
+        else None
+    )
 
 
 def _clock_sources(db, account_id, source, question):
+    from .studio_conversation_focus import same_focus
+
     previous = _prior_owner_turn(db, account_id, source)
     recent = db.execute(
         "SELECT task_id,detail,created FROM activity WHERE account_id=? AND event=? AND created BETWEEN ? AND ? "
         "ORDER BY id DESC LIMIT 1",
         (account_id, question, source["created"] - 900, source["created"]),
     ).fetchone()
+    if recent and not same_focus(db, account_id, source["event_id"], recent["task_id"]):
+        recent = None
     if previous and recent and previous["event_id"] != recent["task_id"] and _answer_uses_delivery(source):
         original = source_turn(db, account_id, recent["task_id"])
         if original and _can_retry_from(db, account_id, previous, original):
@@ -1453,6 +1463,10 @@ class ClockAnswerBeforeDelivery(ProviderError):
 def _can_retry_from(db, account_id, previous, question, *, handoff_task_id=None):
     from .presence import current_db
     from .store import identity
+    from .studio_conversation_focus import same_focus
+
+    if not same_focus(db, account_id, previous["event_id"], question["event_id"]):
+        return False
 
     response = identity(account_id, "conversation", previous["event_id"])
     proof = db.execute(
@@ -1516,8 +1530,14 @@ def _question_observed_at(db, account_id, source, shown, conversation, epoch, re
 def _question_proof(db, account_id, source, previous, recent, reply, *, detail=None):
     from .presence import current_db
     from .store import identity
+    from .studio_conversation_focus import same_focus
 
-    if not previous or not recent or recent["task_id"] != previous["event_id"]:
+    if (
+        not previous
+        or not recent
+        or recent["task_id"] != previous["event_id"]
+        or not same_focus(db, account_id, source["event_id"], previous["event_id"])
+    ):
         return None
     source_digest = hashlib.sha256(previous["content"].encode()).hexdigest()
     question_event = previous["event_id"]
@@ -1733,6 +1753,7 @@ def _handoff_proof(db, account_id, original, recent, question):
 def calendar_handoff_draft(db, account_id, event_id):
     """Find the question on the preceding owner turn or its explicit handoff."""
     from .store import Store
+    from .studio_conversation_focus import same_focus
 
     source = source_turn(db, account_id, event_id)
     if source is None:
@@ -1745,7 +1766,11 @@ def calendar_handoff_draft(db, account_id, event_id):
     if handoff is not None:
         expected = json.loads(handoff["calendar_handoff"])
         previous = source_turn(db, account_id, expected["event_id"])
-    if not previous or not 0 <= source["created"] - previous["created"] < _HANDOFF_QUESTION_SECONDS:
+    if (
+        not previous
+        or not same_focus(db, account_id, source["event_id"], previous["event_id"])
+        or not 0 <= source["created"] - previous["created"] < _HANDOFF_QUESTION_SECONDS
+    ):
         return None
     recent = db.execute(
         "SELECT task_id,event,detail FROM activity WHERE account_id=? AND task_id=? "
@@ -1785,6 +1810,7 @@ def clear_handoff_questions(db, account_id):
 
 def _question_context(db, account_id, source, question):
     from .store import Store, identity
+    from .studio_conversation_focus import same_focus
 
     previous, recent = _clock_sources(db, account_id, source, question)
     if not previous:
@@ -1815,17 +1841,21 @@ def _question_context(db, account_id, source, question):
     if not inbound or inbound["binding"] != handoff["binding"]:
         raise ProviderError(_HANDOFF_UNAVAILABLE[question])
     original = source_turn(db, account_id, saved["event_id"])
+    if not original or not same_focus(db, account_id, source["event_id"], original["event_id"]):
+        return None, None, None
     return original, recent, handoff
 
 
 def _delivered_handoff_proof(db, account_id, source, original, recent, handoff, question):
     from .presence import current_db
     from .provider_time import parse_provider_time
+    from .studio_conversation_focus import same_focus
 
     error = _HANDOFF_UNAVAILABLE[question]
     proof = _handoff_proof(db, account_id, original, recent, question)
     if (
         not proof
+        or not same_focus(db, account_id, source["event_id"], original["event_id"])
         or json.loads(handoff["calendar_handoff"]) != proof
         or not 0 <= source["created"] - original["created"] < _HANDOFF_QUESTION_SECONDS
         or not current_db(db, account_id, source["event_id"])
@@ -1997,11 +2027,7 @@ def pending_clock_context(store, db, account_id, epoch, owner_timezone, question
         ).fetchone()
     ):
         return None
-    previous = db.execute(
-        "SELECT event_id FROM messages WHERE account_id=? AND role='user' AND id<=? AND id<? "
-        "ORDER BY id DESC LIMIT 1",
-        (account_id, question["prior_message_id"], question["id"]),
-    ).fetchone()
+    previous = _prior_owner_turn(db, account_id, question)
     if previous is None:
         return None
     source = pending_request(store, db, account_id, epoch, previous["event_id"])

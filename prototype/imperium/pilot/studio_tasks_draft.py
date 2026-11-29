@@ -46,6 +46,16 @@ def _source(session, account, text, event_id):
         return utc(row["created"]), scope, row["created"]
 
 
+def _current_date_focus(db, owner, source):
+    # The local intake transaction has not yet bound the current normal turn
+    # when this narrowly scoped draft lane is selected. Its prior question
+    # must nevertheless have exact positive provenance in the active focus.
+    from .studio_conversation_focus import current_serial, event_serial
+
+    serial = current_serial(db, owner)
+    return serial == 0 or event_serial(db, owner, source) == serial
+
+
 def resolve_at_intake(session, db, pending, previous_event, previous_request, request_id, text, scope):
     """Exact prior presented question and current owner answer, no network."""
     from .presence import current_db
@@ -83,6 +93,7 @@ def resolve_at_intake(session, db, pending, previous_event, previous_request, re
         or after["intake_timezone"] != account[0]
         or blocked(db, owner, pending.event_id)
         or not current_db(db, owner, pending.event_id)
+        or not _current_date_focus(db, owner, pending.event_id)
     ):
         return None
     grant = studio_tasks_create.grant_current(session.pilot, owner)
@@ -123,7 +134,9 @@ def date_answer_lane(session, db, pending, text):
     if not tasks_draft_followup.matches_answer(text):
         return False
     if pending is not None:
-        return True
+        return isinstance(pending, tasks_draft_followup.Pending) and _current_date_focus(
+            db, session.account_id, pending.event_id
+        )
     before = db.execute(
         "SELECT prior.event_id,source.content,source.created,source.intake_timezone "
         "FROM messages answer JOIN messages prior ON prior.account_id=answer.account_id "
@@ -135,9 +148,13 @@ def date_answer_lane(session, db, pending, text):
         "AND turn.session_id=?",
         (session.account_id, session.event_id, session.id),
     ).fetchone()
-    if before is None or blocked(db, session.account_id, before["event_id"]) or not current_db(
-        db, session.account_id, before["event_id"]
+    if (
+        before is None
+        or blocked(db, session.account_id, before["event_id"])
+        or not current_db(db, session.account_id, before["event_id"])
     ):
+        return False
+    if not _current_date_focus(db, session.account_id, before["event_id"]):
         return False
     return tasks_draft.select(
         before["content"], now=utc(before["created"]), timezone=before["intake_timezone"]

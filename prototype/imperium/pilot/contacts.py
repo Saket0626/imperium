@@ -381,6 +381,7 @@ def _voice_question(db, account_id, event_id):
 
 def mail_handoff_event(db, account_id, event_id):
     from .calendar_plan import _prior_owner_turn, source_turn
+    from .studio_conversation_focus import same_focus
 
     source = source_turn(db, account_id, event_id)
     previous = _prior_owner_turn(db, account_id, source) if source else None
@@ -388,8 +389,17 @@ def mail_handoff_event(db, account_id, event_id):
         return None
     prior = Store.mail_handoff_task(db, account_id, previous["event_id"])
     if prior is not None:
-        return json.loads(prior["mail_handoff"])["event_id"]
-    return previous["event_id"] if _voice_question(db, account_id, previous["event_id"]) else None
+        question_event = json.loads(prior["mail_handoff"])["event_id"]
+        if not same_focus(db, account_id, event_id, prior["id"]):
+            return None
+    else:
+        question_event = previous["event_id"]
+    asked = _voice_question(db, account_id, question_event)
+    if asked is None or not same_focus(db, account_id, event_id, question_event):
+        return None
+    options = asked["options"]
+    sources = (*options.get("handoff_sources", ()), options.get("original_event") or question_event)
+    return question_event if all(same_focus(db, account_id, event_id, source) for source in sources) else None
 
 
 def _mail_handoff_source(db, account_id, event_id, now):
@@ -543,6 +553,7 @@ def _delivered_question(db, account_id, question, reply, answer_at, epoch, provi
 def _answer(db, account, event_id, text, binding, now, *, spoken=False):
     from .calendar_plan import _prior_owner_turn, source_turn
     from .presence import current_db
+    from .studio_conversation_focus import same_focus
 
     text = text.strip().rstrip(".!?").rstrip()
     text, cue = _ANSWER_INTRO.subn("", text, count=1)
@@ -571,6 +582,11 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
     voice = None
     if handoff is not None:
         proof = json.loads(handoff["mail_handoff"])
+        if not all(
+            same_focus(db, account_id, event_id, source_event)
+            for source_event in (handoff_event, handoff["id"], proof["event_id"])
+        ):
+            raise ProviderError(ANSWER_UNAVAILABLE)
         asked = _voice_question(db, account_id, proof["event_id"])
         if asked is None:
             raise ProviderError(ANSWER_UNAVAILABLE)
@@ -581,6 +597,8 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
             return None
         options, epoch, question_binding = voice["options"], voice["epoch"], None
     else:
+        if not same_focus(db, account_id, event_id, question):
+            raise ProviderError(ANSWER_UNAVAILABLE)
         result = json.loads(row["result"])
         options, epoch, question_binding = (
             result["presentation"]["mail_recipient_question"],
@@ -608,6 +626,7 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
             or original["id"] >= previous["id"]
             or hashlib.sha256(original["content"].encode()).hexdigest() != options.get("original_digest")
             or not current_db(db, account_id, original_event)
+            or not same_focus(db, account_id, event_id, original_event)
         ):
             raise ProviderError(ANSWER_UNAVAILABLE)
         original_binding = question_binding if handoff is not None else options.get("original_binding")
@@ -623,7 +642,10 @@ def _answer(db, account, event_id, text, binding, now, *, spoken=False):
     provider_time = source["provider_time"]
     answer_at = source["created"] if provider_time is None else min(source["created"], provider_time)
     handoff_sources = tuple(options.get("handoff_sources", ()))
-    if any(not current_db(db, account_id, event) for event in handoff_sources):
+    if any(
+        not current_db(db, account_id, event) or not same_focus(db, account_id, event_id, event)
+        for event in handoff_sources
+    ):
         raise ProviderError(ANSWER_UNAVAILABLE)
     if handoff is not None:
         if (

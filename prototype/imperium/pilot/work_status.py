@@ -517,7 +517,7 @@ def _owner_turn(db, account, event_id, *, include_company=False):
     from .presence import current_db
 
     current = db.execute(
-        "SELECT m.id,m.created,m.prior_message_id,m.content,c.context AS company_context FROM messages m "
+        "SELECT m.id,m.created,m.prior_message_id,m.content,m.event_id,c.context AS company_context FROM messages m "
         "JOIN accounts a ON a.id=m.account_id "
         "LEFT JOIN company_turns c ON c.account_id=m.account_id AND c.event_id=m.event_id "
         "WHERE m.account_id=? AND m.event_id=? AND m.role='user' AND a.enabled=1 AND a.epoch=? "
@@ -666,7 +666,9 @@ def _prior_boundary(current):
 
 
 def _recent_action_links(db, account_id, current):
-    return db.execute(
+    from .studio_conversation_focus import same_focus
+
+    rows = db.execute(
         "SELECT l.action_id,m.event_id FROM messages m JOIN owner_action_links l "
         "ON l.account_id=m.account_id AND l.event_id=m.event_id "
         "WHERE m.account_id=? AND m.role='user' AND m.id<=? AND m.created>=? "
@@ -674,6 +676,7 @@ def _recent_action_links(db, account_id, current):
         "ORDER BY m.id DESC LIMIT 6",
         (account_id, _prior_boundary(current), current["created"] - _RECENT_WORK_SECONDS),
     ).fetchall()
+    return [row for row in rows if same_focus(db, account_id, current["event_id"], row["event_id"])]
 
 
 def _owner_ids(current):
@@ -736,6 +739,7 @@ def voice_handoff_focus(store, db, account, event_id, now):
     """Record one action from the preceding turn in this authenticated voice session."""
     from .calendar_plan import _prior_owner_turn, source_turn
     from .presence import current_db
+    from .studio_conversation_focus import same_focus
 
     account_id = account["id"]
     turn = source_turn(db, account_id, event_id)
@@ -752,7 +756,8 @@ def voice_handoff_focus(store, db, account, event_id, now):
     source = previous["event_id"]
     original, _ = store._voice_handoff_for_event(db, account_id, source)
     if original is not None and original["current"] and original["status_handoff"]:
-        return json.loads(original["status_handoff"])
+        saved = json.loads(original["status_handoff"])
+        return saved if same_focus(db, account_id, event_id, saved["source_event"]) else None
     links = db.execute(
         "SELECT action_id FROM owner_action_links WHERE account_id=? AND event_id=? LIMIT 2",
         (account_id, source),
@@ -763,16 +768,30 @@ def voice_handoff_focus(store, db, account, event_id, now):
 
 
 def _prior_work_turn(db, account_id, current):
-    return db.execute(
+    from .studio_conversation_focus import same_focus
+
+    row = db.execute(
         "SELECT event_id,created,content FROM messages WHERE account_id=? AND role='user' AND id<=? "
         "ORDER BY id DESC LIMIT 1",
         (account_id, _prior_boundary(current)),
     ).fetchone()
+    # Company home follow-ups have their own existing exact private context
+    # boundary; this normal conversational focus cannot alter that contract.
+    return (
+        row
+        if row
+        and (
+            current["company_context"] is not None
+            or same_focus(db, account_id, current["event_id"], row["event_id"])
+        )
+        else None
+    )
 
 
 def _text_handoff_focus(store, db, account, current, previous, provider_time, binding):
     from .presence import current_db
     from .revisions import latest_target
+    from .studio_conversation_focus import same_focus
 
     if previous is None or not previous["event_id"].startswith(("local-voice:", "voice:")):
         return None, None
@@ -796,6 +815,8 @@ def _text_handoff_focus(store, db, account, current, previous, provider_time, bi
         return None, "handoff-unconfirmed"
     focus = json.loads(handoff["status_handoff"])
     target, source = focus["action_id"], focus["source_event"]
+    if not same_focus(db, account_id, current["event_id"], source):
+        return None, "selection-changed"
     link = db.execute(
         "SELECT 1 FROM owner_action_links l JOIN messages m ON m.account_id=l.account_id "
         "AND m.event_id=l.event_id AND m.role='user' WHERE l.account_id=? AND l.event_id=? AND l.action_id=? "

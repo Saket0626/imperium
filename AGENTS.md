@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- Fresh conversation focus is an explicit reviewed normal/offline Studio
+  recall boundary, not deletion/Company change or work cancellation. Exact
+  one-use 90s current owner preview/confirm, idle and no other live owner
+  context; monotonic serial + same-transaction positive normal intake/aliases.
+  Unknown or stale events cannot enter active focus; reasoning filter before
+  LIMIT; prior implicit calendar/revision/contact/status/task-draft/handoff
+  reference must be same-focus. Separate saved facts/eligible journal/manual
+  exact action IDs and already authorized dispatch retain existing policy.
+
+
 - Microsoft To Do create is separate from read. Only positive authenticated
   marked normal Studio owner exact list/title/optional UTC command and
   separate digest-bound review; private owned unshared regular/default list.

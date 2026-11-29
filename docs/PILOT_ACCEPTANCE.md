@@ -2,6 +2,18 @@
 
 ## Active acceptance gates
 
+[Fresh conversation](studio-conversation-focus.md) separate normal/offline
+owner review with current one-use 90s confirmation, monotonic reasoning
+boundary and exact intake/alias provenance; old implicit references refused,
+explicit journal/saved facts/authorized work unchanged. Actual Chromium4
+stages normal/Offline/cancel/replay/reasoning/retained composer+work/390px,
+strict closed and15 exact source hashes unchanged;6 V8/22 initial targeted
+integration/80 earlier broad presence-offline/10 final carrier-handoff checks. No real user data
+changed, live provider or spending.
+
+
+Exact `b6255f90` archive: 355 matching runtime paths, 70 tests159.406s; wheel SHA256 `888becaaa3d4e27969ae3ced8a6ed31271b230ff01554cccfe325c9b55a9af09`.
+
 [Microsoft To Do create](microsoft-todo-create.md) normal marked owner-only
 explicit separate review, private admitted list/optional exact UTC, separate
 read/write grant and secure durable issuing, one POST with no retry. Chrome

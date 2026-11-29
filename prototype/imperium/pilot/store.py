@@ -457,6 +457,9 @@ class Store:
             from .company_controls import repair_checkin_routes
 
             db.executescript(COMPANY_CONTROLS_SCHEMA)
+            from .studio_conversation_focus import SCHEMA as FOCUS_SCHEMA
+
+            db.executescript(FOCUS_SCHEMA)
             # Serialize additive migrations across independently starting roles.
             db.execute("BEGIN IMMEDIATE")
             for table, name, declaration in (
@@ -1182,7 +1185,7 @@ class Store:
 
             return exact_arguments(content, "outlook-contacts.contact.get") is not None
 
-        with self.db() as db:
+        with self.read_db() as db:
             current = (
                 db.execute(
                     "SELECT m.id,m.role,m.content,m.created,m.prior_message_id,c.context FROM messages m LEFT JOIN company_turns c "
@@ -1194,6 +1197,15 @@ class Store:
                 if event_id
                 else None
             )
+            from .studio_conversation_focus import reasoning_serial
+
+            serial = (
+                reasoning_serial(db, account_id, event_id)
+                if for_reasoning and not (current and current["context"])
+                else 0
+            )
+            if not current and serial != 0:
+                serial = None
             rows = db.execute(
                 "SELECT m.role,CASE WHEN ? AND m.role='assistant' AND (m.journal_reply=1 "
                 # Older voice turns lack a marker. The saved-receipt formatter used
@@ -1218,6 +1230,9 @@ class Store:
                 "AND COALESCE(c.context,'')=? AND NOT EXISTS(SELECT 1 FROM company_recall_exclusions x "
                 "WHERE x.account_id=m.account_id AND x.event_id=m.event_id) "
                 "AND NOT EXISTS(SELECT 1 FROM privacy_items p WHERE p.account_id=m.account_id AND p.item_id=m.event_id) "
+                "AND (?=0 OR EXISTS(SELECT 1 FROM normal_conversation_focus_turns f JOIN normal_turns n "
+                "ON n.account_id=f.account_id AND n.event_id=f.event_id WHERE f.account_id=m.account_id "
+                "AND f.event_id=m.event_id AND f.serial=?)) "
                 "AND (m.id<? OR (?='' AND m.role!='user')) "
                 "AND (? IS NULL OR m.id<=? OR (m.role='assistant' AND EXISTS("
                 "SELECT 1 FROM messages source WHERE source.account_id=m.account_id "
@@ -1234,6 +1249,8 @@ class Store:
                     for_reasoning,
                     account_id,
                     (current["context"] or "") if current else "",
+                    serial,
+                    serial,
                     current["id"] if current else 2**63 - 1,
                     (current["context"] or "") if current else "",
                     current["prior_message_id"] if current else None,
@@ -2231,6 +2248,7 @@ class Store:
         from .presence import alias, current_db
         from .profiles import render_event
         from .revisions import control_name, control_text
+        from .studio_conversation_focus import same_focus
         from .work_status import voice_handoff_focus
 
         key = VOICE_HANDOFF_KEY + event_id
@@ -2287,7 +2305,9 @@ class Store:
                     original["stage"] == "issuing" or original["expires"] > now
                 )
                 if (pending or state in {"submitted", "uncertain", "delivered"}) and (
-                    original["current"] and current_db(db, account_id, original_id)
+                    original["current"]
+                    and current_db(db, account_id, original_id)
+                    and same_focus(db, account_id, event_id, original_id)
                 ):
                     if (
                         json.loads(original["calendar_handoff"] or "null") != question
@@ -2332,6 +2352,8 @@ class Store:
 
     @staticmethod
     def _earlier_voice_handoff_events(db, account_id, event_id, *, question_event=None):
+        from .studio_conversation_focus import same_focus
+
         if event_id.startswith("local-voice:"):
             table, scope, order = "local_voice_turns", "session_id", "generation"
         elif event_id.startswith("voice:"):
@@ -2341,13 +2363,14 @@ class Store:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
             return ()
         match = "AND p.event_id=?" if question_event else "AND m.content LIKE '%text me instead%'"
-        return db.execute(
+        rows = db.execute(
             f"SELECT p.event_id FROM {table} t JOIN {table} p ON p.account_id=t.account_id "
             f"AND p.{scope}=t.{scope} AND p.{order}<t.{order} "
             "JOIN messages m ON m.account_id=p.account_id AND m.event_id=p.event_id AND m.role='user' "
             f"WHERE t.account_id=? AND t.event_id=? {match} ORDER BY p.{order} DESC",
             (account_id, event_id, question_event) if question_event else (account_id, event_id),
         )
+        return [row for row in rows if same_focus(db, account_id, event_id, row[0])]
 
     def voice_handoff_state(self, account_id, event_id, *, messages_current=None, timeout=None):
         with self.read_db(timeout=timeout) as db:

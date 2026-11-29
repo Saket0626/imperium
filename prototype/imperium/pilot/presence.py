@@ -6,6 +6,7 @@ authorize work. Reconnection has no executor or retry loop.
 """
 
 import json
+import math
 import re
 import sqlite3
 import time
@@ -613,10 +614,20 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
             if requested_at is not None and link_boundary is not None and requested_at <= link_boundary:
                 command = "home-review-superseded"
     else:
-        db.execute(
-            "INSERT OR IGNORE INTO normal_turns VALUES(?,?,?)",
-            (account_id, event_id, state["generation"] if state else 0),
+        inserted = (
+            db.execute(
+                "INSERT OR IGNORE INTO normal_turns VALUES(?,?,?)",
+                (account_id, event_id, state["generation"] if state else 0),
+            ).rowcount
+            == 1
         )
+        from .studio_conversation_focus import bind_new_turn
+
+        focus = db.execute(
+            "SELECT updated FROM normal_conversation_focus WHERE account_id=?", (account_id,)
+        ).fetchone()
+        if focus is None or _after_focus_boundary(db, account_id, event_id, channel, focus[0]):
+            bind_new_turn(db, account_id, event_id, inserted=inserted)
         return None
     if command == "mute" or (command == "on" and context == "drycrew"):
         expire_carrier_sessions(db, account_id)
@@ -652,12 +663,69 @@ def bind_turn(store, db, account_id, event_id, text, *, channel="sms", messages_
     )
 
 
-def alias(db, account_id, source, target):
-    db.execute(
-        "INSERT OR IGNORE INTO normal_turns SELECT account_id,?,generation FROM normal_turns "
-        "WHERE account_id=? AND event_id=?",
-        (target, account_id, source),
+def _after_focus_boundary(db, account_id, event_id, channel, boundary):
+    # Local VoiceSession creates the exact turn in this intake transaction;
+    # unlike carrier voice, its provenance is not an earlier signed note.
+    if channel == "voice" and event_id.startswith("local-voice:"):
+        return bool(
+            db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='local_voice_turns' AND type='table'"
+            ).fetchone()
+            and db.execute(
+                "SELECT 1 FROM local_voice_turns WHERE account_id=? AND event_id=? AND state='generating'",
+                (account_id, event_id),
+            ).fetchone()
+        )
+    if channel == "voice":
+        if not (
+            event_id.startswith("voice:")
+            and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='voice_events' AND type='table'"
+            ).fetchone()
+        ):
+            return False
+        sent = db.execute(
+            "SELECT MIN(m.created,v.created,COALESCE(v.provider_time,v.created)) FROM voice_events v "
+            "JOIN messages m ON m.account_id=v.account_id AND m.event_id=v.event_id AND m.role='user' "
+            "WHERE v.account_id=? AND v.event_id=? AND m.created=v.created",
+            (account_id, event_id),
+        ).fetchone()
+    else:
+        # Text receipt arrival alone cannot establish its actual send time.
+        sent = db.execute(
+            "SELECT MIN(created,COALESCE(bandwidth_created_at,rcs_sent_at,imessage_sent_at,telegram_sent_at)) "
+            "FROM receipts WHERE account_id=? AND event_id=? AND "
+            "COALESCE(bandwidth_created_at,rcs_sent_at,imessage_sent_at,telegram_sent_at) IS NOT NULL",
+            (account_id, event_id),
+        ).fetchone()
+    return bool(
+        sent is not None
+        and type(sent[0]) in (int, float)
+        and math.isfinite(sent[0])
+        and type(boundary) in (int, float)
+        and math.isfinite(boundary)
+        and sent[0] > boundary
     )
+
+
+def alias(db, account_id, source, target):
+    inserted = (
+        db.execute(
+            "INSERT OR IGNORE INTO normal_turns SELECT account_id,?,generation FROM normal_turns "
+            "WHERE account_id=? AND event_id=?",
+            (target, account_id, source),
+        ).rowcount
+        == 1
+    )
+    from .studio_conversation_focus import bind_alias, event_serial
+
+    # Existing unbound events must never gain provenance from a later alias.
+    if inserted:
+        bind_alias(db, account_id, source, target)
+    else:
+        original, existing = event_serial(db, account_id, source), event_serial(db, account_id, target)
+        if original is not None and existing is not None and original != existing:
+            raise ValueError("conversation-focus-alias-conflict")
     db.execute(
         "INSERT OR IGNORE INTO company_turns SELECT account_id,?,context,generation,command "
         "FROM company_turns WHERE account_id=? AND event_id=?",

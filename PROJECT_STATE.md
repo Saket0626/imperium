@@ -1,6 +1,30 @@
 # VANCE project state
 
+## Fresh conversation focus — normal and Offline
+
+New optional Privacy review/confirm restricts ordinary recall to the new
+independent monotonic focus. Prior saved dialogue and independently saved
+facts remain inspectable/available, unsent draft and existing work unchanged;
+no Company/account change or deletion. Provenance begins at exact normal
+intake; same-source aliases inherit it, unknown/delayed authenticated text
+cannot enter new focus. Reasoning history projection before LIMIT and
+implicit calendar/revision/contact/work-status/draft/link references fenced.
+Actual Chromium4 stages with disposable owner and fixture model, normal two
+new turns and earlier journal inspection, Offline mobile and strict closure.
+6 deterministic panel checks and 22 initial targeted integration checks passed;
+80 broader presence/offline and10 final signed carrier/handoff checks passed.
+Final Chrome 15 exact source hashes unchanged.
+Showcase 03 published locally: 28 actual screenshots/26 connection surfaces/
+4 recorded WAV samples, six actual browser gates, 320/390px, strict closure;
+SHA256 cc3d911cfe6c65d9b99a0c1eaf7f5ef37bdd1554597b3be6bf4edb753ade2e13.
+
+all tests local, no real owner deletion, provider/carrier or spend. See
+[design and verification](docs/studio-conversation-focus.md).
+
+
 ## Microsoft To Do — independently reviewed create and recovery
+
+Exact `b6255f90` archive: 355 matching runtime paths, 70 tests159.406s; wheel SHA256 `888becaaa3d4e27969ae3ced8a6ed31271b230ff01554cccfe325c9b55a9af09`.
 
 Normal authenticated Studio now offers Activity → New To Do task, using
 only separately write-admitted masked list choices. Prepare puts an exact

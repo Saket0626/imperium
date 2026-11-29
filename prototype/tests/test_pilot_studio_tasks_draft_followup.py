@@ -97,6 +97,31 @@ class TaskDateFollowupWorkflow(unittest.TestCase):
                 0,
             )
 
+    def test_prior_date_question_does_not_follow_fresh_conversation_focus(self):
+        self.turn(QUESTION, display=True)
+        pending = self.session._tasks_draft_question
+        self.assertIsNotNone(pending)
+        # Synthetic focus marker isolates this narrow intake helper; full
+        # explicit owner confirmation is exercised by the Studio browser.
+        with self.f.store.db() as db:
+            db.execute(
+                "INSERT INTO normal_conversation_focus VALUES(?,?,?,?)",
+                (ACCOUNT, 1, self.session.epoch, self.f.now),
+            )
+        generation, event, token = self.session.begin("Actually, use tomorrow.", browser_request="f" * 24)
+        self.assertIsNone(self.session._tasks_draft_lane_generation)
+        self.assertIsNone(self.session._tasks_draft_answer)
+        with self.f.store.read_db() as db:
+            self.assertFalse(
+                studio_tasks_draft.date_answer_lane(self.session, db, pending, "Actually, use tomorrow.")
+            )
+            self.assertFalse(
+                studio_tasks_draft.date_answer_lane(self.session, db, None, "Actually, use tomorrow.")
+            )
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+        self.assertEqual(self.f.provider.calls, [])
+        self.session.interrupt()
+
     def test_explicit_no_due_date(self):
         self.turn(QUESTION, display=True)
         with patch(
@@ -108,10 +133,14 @@ class TaskDateFollowupWorkflow(unittest.TestCase):
     def test_stale_date_answer_never_cancels_unrelated_reminder(self):
         for condition in ("expired", "unpresented", "stop", "hidden", "invalid-date"):
             with self.subTest(condition=condition):
-                due = (datetime.fromtimestamp(self.f.now, timezone.utc) + timedelta(days=1)).replace(
-                    second=0, microsecond=0
-                ).isoformat()
-                reminder = self.turn('Create local reminder at ' + due + ' in UTC with exact text "Earlier reminder"')
+                due = (
+                    (datetime.fromtimestamp(self.f.now, timezone.utc) + timedelta(days=1))
+                    .replace(second=0, microsecond=0)
+                    .isoformat()
+                )
+                reminder = self.turn(
+                    "Create local reminder at " + due + ' in UTC with exact text "Earlier reminder"'
+                )
                 action = reminder["action_id"]
                 self.assertIsNotNone(action)
                 prior = self.f.store.task(action)
@@ -123,14 +152,21 @@ class TaskDateFollowupWorkflow(unittest.TestCase):
                 elif condition == "hidden":
                     self.session._tasks_draft_question = None
                     self.session._tasks_draft_retired_generation = self.session.generation
-                answer = "Actually, use 2027-02-30." if condition == "invalid-date" else "Actually, use tomorrow."
+                answer = (
+                    "Actually, use 2027-02-30." if condition == "invalid-date" else "Actually, use tomorrow."
+                )
                 with patch("imperium.pilot.reasoning._stream_local", side_effect=AssertionError("no model")):
                     reply = self.turn(answer)
                 self.assertEqual(reply["text"], studio_tasks_draft.STALE_DATE_QUESTION)
                 self.assertIsNone(reply["action_id"])
                 self.assertEqual(self.f.store.task(action), prior)
                 with self.f.store.read_db() as db:
-                    self.assertEqual(db.execute("SELECT count(*) FROM revision_holds WHERE target_id=?", (action,)).fetchone()[0], 0)
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT count(*) FROM revision_holds WHERE target_id=?", (action,)
+                        ).fetchone()[0],
+                        0,
+                    )
         self.assertEqual(self.f.provider.calls, [])
 
     def test_unpresented_stop_unrelated_or_expired_answer_cannot_reuse(self):
@@ -186,7 +222,9 @@ class TaskDateFollowupWorkflow(unittest.TestCase):
         self.assertIsNotNone(self.session._tasks_draft_answer)
         self.session._tasks_draft_answer = None
         self.session._tasks_draft_retired_generation = g
-        with patch("imperium.pilot.reasoning._stream_local", side_effect=AssertionError("generic model invoked")):
+        with patch(
+            "imperium.pilot.reasoning._stream_local", side_effect=AssertionError("generic model invoked")
+        ):
             reply = self.session.generate(text, g, e, t)
         self.assertEqual(reply["text"], studio_tasks_draft.STALE_DATE_QUESTION)
         self.assertIsNone(reply["action_id"])

@@ -10,6 +10,7 @@
   <script src="/calendar-entry.js" defer></script>
   <script src="/conversation-activity-panel.js" defer></script>
   <script src="/recent-dialogue-panel.js" defer></script>
+  <script src="/conversation-focus-panel.js" defer></script>
   <script src="/nws-public-forecast-panel.js" defer></script>
   <script src="/tasks-create-entry-panel.js" defer></script>
   <script src="/buffered-stock-gain.js" defer></script>
@@ -385,6 +386,7 @@
                 <div class="controls"><button id="studio-recent-dialogue-refresh" type="button">Refresh</button><button id="studio-recent-dialogue-close" type="button">Close</button></div>
               </div>
             </section>
+            <section id="studio-conversation-focus" class="recent-dialogue" hidden></section>
             <section id="studio-dialogue-erase" class="recent-dialogue" hidden aria-labelledby="studio-dialogue-erase-title">
               <h3 id="studio-dialogue-erase-title">Delete latest exchange</h3>
               <p class="note">Eligible ordinary dialogue from this Studio session only. Earlier, private and work-linked exchanges are not available for this control.</p>
