@@ -1,5 +1,14 @@
 # VANCE project state
 
+## Offline topic-ending parity
+
+Actual disposable normal offline owner tests found standalone corrected
+"let's drop it" incorrectly invoked the model, including after listen-only.
+Now uses existing exact normal voice control, leaves topic without cancelling
+approved/pending local work, preserves raw owner turn, no model/provider.
+Four new actual session tests +11 existing offline owner pass15/15,
+mixed/quoted requests still model-driven. No real audio/human hearing.
+
 ## Explicit owner accepted-ID read-only recovery
 
 - Existing uncertain create with durable accepted ID and current exact owner,

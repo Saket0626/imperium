@@ -336,6 +336,7 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
         render_event,
     )
     from .reply_guard import present
+    from .revisions import DROP_CONTROLS, control_name
     from .voice_conversation import _propose_review, control_reply
     from .engine import validate_arguments
     from .work_status import explicit_task_id, home_recheck_id, is_followup, is_overview, is_recheck_followup
@@ -424,6 +425,10 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
         return render_event(
             "wait_for_change" if normalized == "wait" else "pause", preferences=prefs, channel="voice"
         ), None
+    if control_name(text) in DROP_CONTROLS:
+        # Match the normal voice control. The owner is leaving this topic,
+        # not retracting, approving or cancelling any local reminder/work.
+        return "I'll leave it there. Pending work hasn't been cancelled.", None
     presentation = parse_preference_command(text, prefs, channel="voice")
     if presentation is not None:
         if presentation["kind"] == "update":

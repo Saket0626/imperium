@@ -2,6 +2,11 @@
 
 ## Active acceptance gates
 
+Offline exact "let's drop it" now shares the normal topic-ending command;
+actual disposable sessions cover corrected/backchannel phrasing, listen-only
+exit, ordinary mixed requests and unchanged real local reminder/approval.
+15/15 focused, no model call for exact control or external effect.
+
 Explicit current-owner [accepted-ID recovery](google-tasks-create-contract.md)
 passed actual authenticated Chrome5 stages: original accepted mismatch,
 rejoin with expired write approval, close retires one-use detail, stale
