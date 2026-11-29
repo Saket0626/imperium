@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Explicit whole-turn voice speed aliases (slower/faster/normal, polite
+  and correction prefixes) canonicalize before work revision, raw owner
+  text preserved. Relative tenth clamped 0.5–2, normal explicit1; no
+  model or authority, no rewrite mixed/quoted/material requests. Profiled
+  precise saved-rate acknowledgment with audio-provider caveat; local
+  non-default stock buffered actual HTML playback rate, default stream.
+
 - Microsoft Teams is an independent exact temporary standard-channel read,
   work/school tenant only, separate User.Read + Channel.ReadBasic.All grant.
   Known exact admitted team GUID/case-sensitive standard channel ID pair,

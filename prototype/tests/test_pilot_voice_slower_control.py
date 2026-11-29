@@ -3,7 +3,12 @@
 import unittest
 
 from imperium.pilot import revisions
-from imperium.pilot.profiles import parse_preference_command, validate_communication, voice_slow_request
+from imperium.pilot.profiles import (
+    parse_preference_command,
+    validate_communication,
+    voice_slow_request,
+    voice_speed_request,
+)
 import test_pilot_revisions as existing_revision_fixture
 import test_pilot_voice_gratitude_control as owner_fixture
 
@@ -51,6 +56,60 @@ class VoiceSlowerControlTests(unittest.TestCase):
         self.assertIsNone(parse_preference_command("please talk slower", {}, channel="sms"))
         self.assertIsNotNone(parse_preference_command("talk slower", {}, channel="sms"))
 
+    def test_faster_and_normal_are_closed_whole_turn_controls(self):
+        for text, command, expected in (
+            ("Talk faster.", "talk faster", 1.1),
+            ("Could you talk a little faster?", "talk faster", 1.1),
+            ("Would you speak more quickly, please?", "talk faster", 1.1),
+            ("Speak at normal speed again.", "normal speaking speed", 1.0),
+            ("Could you speak normally again?", "normal speaking speed", 1.0),
+            ("Talk at your usual speed, please.", "normal speaking speed", 1.0),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(voice_speed_request(text), command)
+                self.assertEqual(revisions.control_text(text, channel="voice"), command)
+                parsed = parse_preference_command(text, {}, channel="voice")
+                self.assertEqual(parsed["preferences"]["communication"]["voice"]["speed"], expected)
+                self.assertFalse(parsed["external_work_authority"])
+                correction = "Actually, " + text
+                self.assertFalse(revisions.spoken_correction(correction))
+                self.assertEqual(revisions.control_text(correction, channel="voice"), command)
+        for text in (
+            'What does "talk faster" mean?',
+            "Talk faster and change the appointment to Friday.",
+            'Actually, write "talk faster" in the message.',
+            "Speak normally again about the meeting.",
+            "Friday at 2 PM.",
+        ):
+            self.assertIsNone(voice_speed_request(text))
+            self.assertIsNone(parse_preference_command(text, {}, channel="voice"))
+        self.assertTrue(revisions.spoken_correction("Actually, talk faster and move it to Friday."))
+        self.assertIsNone(parse_preference_command("could you talk faster?", {}, channel="sms"))
+        for current, text, expected in (
+            (1.97, "talk faster", 2.0),
+            (0.53, "talk slower", 0.5),
+            (1.8, "normal speaking speed", 1.0),
+        ):
+            preferences = {"communication": {"voice": {"speed": current}, "wording_profile": "butler"}}
+            result = parse_preference_command(text, preferences, channel="voice")
+            self.assertEqual(result["preferences"]["communication"]["voice"]["speed"], expected)
+            self.assertEqual(result["preferences"]["communication"]["wording_profile"], "butler")
+
+    def test_speed_acknowledgment_preserves_profile_and_exact_saved_value(self):
+        replies = set()
+        for profile in ("butler", "robotic", "friend"):
+            result = parse_preference_command(
+                "Could you talk a little faster?",
+                {"communication": {"wording_profile": profile}},
+                channel="voice",
+            )
+            self.assertEqual(result["preferences"]["communication"]["wording_profile"], profile)
+            self.assertEqual(result["preferences"]["communication"]["voice"]["speed"], 1.1)
+            self.assertIn("1.1 times normal", result["reply"])
+            self.assertIn("support", result["reply"])
+            replies.add(result["reply"])
+        self.assertEqual(len(replies), 3)
+
     def test_pending_calendar_proposal_no_hold_cancellation_or_new_model(self):
         fixture = existing_revision_fixture.RevisionTests()
         fixture.setUp()
@@ -65,6 +124,9 @@ class VoiceSlowerControlTests(unittest.TestCase):
             ("Actually, could you speak more slowly?", 0.9),
             ("Mm, actually, please talk slower.", 0.8),
             ("Speak slower, please.", 0.7),
+            ("Actually, could you talk a little faster?", 0.8),
+            ("Mm, actually, speak normally again.", 1.0),
+            ("Could you speak more quickly?", 1.1),
         ):
             reply = fixture.turn(text)
             self.assertIsNone(reply["action_id"])
@@ -98,6 +160,8 @@ class VoiceSlowerControlTests(unittest.TestCase):
                 for text, expected in (
                     ("Could you please speak more slowly?", 0.9),
                     ("Actually, talk more slowly.", 0.8),
+                    ("Could you talk a little faster?", 0.9),
+                    ("Actually, speak at your normal speed again.", 1.0),
                 ):
                     generation, event_id, token = session.begin(text)
                     reply = session.generate(text, generation, event_id, token)
@@ -116,7 +180,7 @@ class VoiceSlowerControlTests(unittest.TestCase):
                 generation, event_id, token = session.begin(mixed)
                 reply = session.generate(mixed, generation, event_id, token)
                 self.assertEqual(reasoner.calls[-1][-1]["content"], mixed)
-                self.assertEqual(reply["voice"]["speed"], 0.8)
+                self.assertEqual(reply["voice"]["speed"], 1.0)
                 self.assertIsNone(reply["action_id"])
 
 

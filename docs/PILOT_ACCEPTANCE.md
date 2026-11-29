@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+Natural speed controls final actual Chrome fixture: polite slower/faster and
+normal reset 0.9→1.0→1.1→1.0, exact buffered media rate/ended and
+restored streamed PCM at1, no revised/held Calendar action, raw journal,
+zero control-model/provider calls, strict12→0, exact source continuity.
+71 related source tests, 15 focused final; profile-specific factual
+acknowledgment. No physical hearing or native inference. $0.
+
 [Microsoft Teams](microsoft-teams-portable-read.md): exact independently
 admitted standard channel metadata only, work/school tenant and separate
 protected limited scopes, no member/recipient/import/write authority. Actual
@@ -11,6 +18,7 @@ generic SQL audit, rejoin/private/revoke/offline/peer/mobile, strict8→0.
 14 registry/related workflow and16 capability/offline tests. No eligible
 live tenant/app/owner consent verified, no real provider or spend. Directory25
 surfaces/24 read families/46 operations, not live connections.
+Exact `2f8ebf0b` archive342 runtime matches/119 tests315.407s.
 
 [Recent dialogue](studio-recent-dialogue.md) actual authenticated Chrome
 five stages: previous positive Studio rejoin and disposable authenticated

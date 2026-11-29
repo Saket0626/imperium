@@ -44,6 +44,11 @@ a local reminder. Copy reply explicitly copies only a fully displayed ordinary
 answer/draft. Shift+Enter adds lines on desktop; Return adds lines on mobile
 and the Send button submits. Stop speaking stops local playback, not external
 work. The human-channel priority mute is separate.
+Say “could you speak more slowly?”, “talk a little faster” or “speak at
+your normal speed again” to change only saved speaking speed. The actual
+local stock voice uses buffered playback at non-default speed and
+streaming at normal speed where available; an explicit speed preference
+is not a change in the wording profile or permission to revise pending work.
 
 Under **Privacy → Company & memory → Recent conversation activity**, choose
 **Inspect recent activity** for a limited view of recorded delivery or current
@@ -169,7 +174,7 @@ metadata reads through independent owner-local setup; no contact destination
 or channel membership authority. Teams requires an eligible work/school
 tenant, an existing independent public app and an exact selected standard
 team/channel pair. Neither is a live owner connection by default. Start in
-Connections for the relevant setup guide. **Recent dialogue** in Activity
+Connections for the relevant setup guide. **Recent dialogue** under Privacy → Company & memory
 can display an explicit bounded slice of eligible current-scope saved
 ordinary Studio or authenticated text replies; it is not a complete
 transcript or proof of physical hearing/handset read. The reply-mode control

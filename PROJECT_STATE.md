@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Natural faster/slower and normal-speed voice controls
+
+Explicit whole-turn polite speech-speed commands, including bounded relative
+speed up and return to normal; recognized before work revision, raw owner
+text preserved. Clamp0.5–2.0, normal explicit1.0; ordinary mixed/quoted or
+material correction not rewritten. Saved wording profile separate; critical
+ack states exact speed and selected-voice support in three distinct profiles.
+Actual authenticated Chrome on disposable local PCM
+.vance/studio-speed-control-20261129-profiled/report.json: 0.9 and1.1
+actual HTMLMedia playbackRate/ended, 1.0 restored streaming worklet, four
+controlled turns with no extra model or provider, prior reviewed Calendar
+action unchanged, exact raw journal and no held/revised action, renderer
+and source hashes verified, Chrome12→0 and relay closed. Initial generic
+wording run passed, final profiled wording rerun passed. 71 related
+source tests98.319s; 15 focused final speed/profile tests. No physical
+hearing, native inference, actual provider or charge. Non-default
+speed uses existing buffered stock path, so low-latency streaming applies
+at normal rate; no intelligibility claim.
+
 ## Independent Microsoft Teams exact temporary standard-channel read
 
 Normal connected owner Studio directory, masked exact team/channel pair
@@ -24,6 +43,12 @@ directory surfaces including grouped Gmail/Calendar, not live accounts.
 Separate pre-existing eligible registered public app, work/school tenant,
 consent and reviewed exact standard channel pairs still required. $0.
 [Contract](docs/microsoft-teams-portable-read.md) · [Setup](docs/microsoft-teams-setup.md).
+Exact remote `2f8ebf0b2623fce49690967420951f18fa92191e`, archive342
+runtime file byte matches,119 fixture tests315.407s, isolated wheel2,525,494
+bytes SHA256 `d75527eecbcf8ddd1b128b70712649e0b1226cefd22393b295cd6d80663d9092`.
+`.vance/archive-microsoft-teams-20261129/report.json`. Concurrent regression
+test activity increased wall time; no live access/spend.
+
 
 ## Explicit recent dialogue across authenticated channels and Studio joins
 

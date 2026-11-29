@@ -111,6 +111,8 @@ CONTROLS = DROP_CONTROLS | {
     "give me a second",
     "just listen",
     "talk slower",
+    "talk faster",
+    "normal speaking speed",
     "text me instead",
 }
 MATERIAL = re.compile(
@@ -151,10 +153,10 @@ _VOICE_TEXT_HANDOFF_REQUEST = re.compile(
 
 
 def _voice_presentation_control(wording):
-    from .profiles import voice_slow_request
+    from .profiles import voice_speed_request
 
-    if voice_slow_request(wording):
-        return "talk slower"
+    if speed := voice_speed_request(wording):
+        return speed
     phrase = wording.strip().casefold().rstrip(".!?。！？ ")
     # Retain the existing canonical direct/repair controls. Only admit
     # explicit whole-turn polite variants of a reversible speech pause.

@@ -192,7 +192,9 @@ def update_preferences(preferences, patch):
                 if key == "voice" and "speed" in value:
                     communication[key]["speed_explicit"] = value.get("speed_explicit", True)
                 if key == "voice" and "language" in value:
-                    communication[key]["language_explicit"] = value.get("language_explicit", bool(value["language"]))
+                    communication[key]["language_explicit"] = value.get(
+                        "language_explicit", bool(value["language"])
+                    )
             else:
                 communication[key] = value
         result["communication"] = validate_communication(communication)
@@ -218,19 +220,43 @@ def _preference_text(text, channel):
     return text.rstrip(".!?。！？ ") if channel == "voice" else text
 
 
-_SLOW_SPEECH = re.compile(
-    r"(?:(?:please )|(?:(?:could|can|would) you(?: please)? ))?"
-    r"(?:talk|speak) (?:slower|more slowly)(?:,? please)?"
+_VOICE_SPEED_PREFIX = r"(?:(?:please )|(?:(?:could|can|would) you(?: please)? ))?"
+_VOICE_SPEED_SUFFIX = r"(?:,? please)?"
+VOICE_SPEED_CONTROLS = frozenset({"talk slower", "talk faster", "normal speaking speed"})
+_VOICE_SPEED_PATTERNS = (
+    (
+        "talk slower",
+        re.compile(_VOICE_SPEED_PREFIX + r"(?:talk|speak) (?:slower|more slowly)" + _VOICE_SPEED_SUFFIX),
+    ),
+    (
+        "talk faster",
+        re.compile(
+            _VOICE_SPEED_PREFIX
+            + r"(?:talk|speak) (?:a little )?(?:faster|more quickly)"
+            + _VOICE_SPEED_SUFFIX
+        ),
+    ),
+    (
+        "normal speaking speed",
+        re.compile(
+            _VOICE_SPEED_PREFIX
+            + r"(?:(?:talk|speak) (?:at (?:your |the )?)?(?:normal|usual) speed(?: again)?|"
+            r"(?:talk|speak) normally again|normal speaking speed)" + _VOICE_SPEED_SUFFIX
+        ),
+    ),
 )
 
 
-def voice_slow_request(text):
+def voice_speed_request(text):
     """Closed whole-turn spoken preference, never a work correction."""
-    return (
-        type(text) is str
-        and len(text) <= 96
-        and _SLOW_SPEECH.fullmatch(_preference_text(text, "voice").casefold()) is not None
-    )
+    if type(text) is not str or len(text) > 96:
+        return None
+    value = _preference_text(text, "voice").casefold()
+    return next((name for name, pattern in _VOICE_SPEED_PATTERNS if pattern.fullmatch(value)), None)
+
+
+def voice_slow_request(text):
+    return voice_speed_request(text) == "talk slower"
 
 
 def is_style_preview_reply(request, reply):
@@ -691,8 +717,8 @@ def parse_preference_command(text, preferences, channel="sms"):
         return None
     text = _preference_text(text, channel)
     command = text.lower()
-    if channel == "voice" and voice_slow_request(text):
-        command = "talk slower"
+    if channel == "voice" and (speed_control := voice_speed_request(text)):
+        command = speed_control
     result = validate_preferences(preferences)
     if command == "voice pronunciation" or command.startswith("voice pronunciation "):
         return _pronunciation_command(text, result, channel)
@@ -740,7 +766,9 @@ def parse_preference_command(text, preferences, channel="sms"):
         # intact until an explicit valid update/reset.
         match = re.fullmatch(r"([a-z]{2,3})(?:-([a-z]{4}))?-([a-z]{2}|[0-9]{3})", accent or "", re.I)
         if language is not None:
-            language_match = re.fullmatch(r"([a-z]{2,3})(?:-[a-z]{4})?(?:-(?:[a-z]{2}|[0-9]{3}))?", language, re.I)
+            language_match = re.fullmatch(
+                r"([a-z]{2,3})(?:-[a-z]{4})?(?:-(?:[a-z]{2}|[0-9]{3}))?", language, re.I
+            )
             valid = valid and language_match is not None
             if language_match is not None:
                 language = language_match[1].lower()
@@ -748,8 +776,23 @@ def parse_preference_command(text, preferences, channel="sms"):
             valid = valid and match is not None and (language is None or match[1].lower() == language)
         if valid:
             if match:
-                accent = "-".join(part for part in (match[1].lower(), match[2].title() if match[2] else None, match[3].upper()) if part)
-            result = update_preferences(result, {"communication": {"voice": {"language": language, "language_explicit": language is not None, "accent": accent}}})
+                accent = "-".join(
+                    part
+                    for part in (match[1].lower(), match[2].title() if match[2] else None, match[3].upper())
+                    if part
+                )
+            result = update_preferences(
+                result,
+                {
+                    "communication": {
+                        "voice": {
+                            "language": language,
+                            "language_explicit": language is not None,
+                            "accent": accent,
+                        }
+                    }
+                },
+            )
             kind = "update"
             reply = f"Speaking locale saved: {language or 'automatic language'}, {accent or 'automatic region'}. Local playback uses a matching installed voice where available."
         else:
@@ -790,11 +833,25 @@ def parse_preference_command(text, preferences, channel="sms"):
                 if patience is None
                 else f"I'll wait at least {patience / 1000:g} seconds of quiet before ending a voice turn."
             )
-    elif command == "talk slower" or re.fullmatch(r"voice speed [0-9]+(?:\.[0-9]+)?", command):
+    elif command in VOICE_SPEED_CONTROLS or re.fullmatch(r"voice speed [0-9]+(?:\.[0-9]+)?", command):
         current = validate_communication(result.get("communication", {}))["voice"]["speed"]
-        speed = max(0.5, round(current - 0.1, 2)) if command == "talk slower" else float(command.split()[-1])
+        if command == "talk slower":
+            speed = max(0.5, round(current - 0.1, 2))
+        elif command == "talk faster":
+            speed = min(2.0, round(current + 0.1, 2))
+        elif command == "normal speaking speed":
+            speed = 1.0
+        else:
+            speed = float(command.split()[-1])
         result = update_preferences(result, {"communication": {"voice": {"speed": speed}}})
-        reply = f"Voice speed preference set to {speed:g}. Playback support depends on the voice provider."
+        rate = f"{speed:g} times normal"
+        if speed == 1.0:
+            rate = "normal speed (1×)"
+        reply = {
+            "butler": f"I've saved your speaking speed at {rate}. It applies where the voice supports it.",
+            "robotic": f"Speed saved: {rate}. Voice support varies.",
+            "friend": f"I've set it to {rate}. It'll apply if your voice supports it.",
+        }[effective_profile(result, channel)]
     else:
         return None
     return {"kind": kind, "preferences": result, "reply": reply, "external_work_authority": False}

@@ -289,7 +289,10 @@ def _external_voice_review(
 
 
 _REVIEW_ROUTE_UNAVAILABLE = "I couldn't queue a review on your text thread."
-_QUIET_CONTROLS = (revisions.CONTROLS - {"talk slower"}) | {"priority mute", "human channel"}
+_QUIET_CONTROLS = (revisions.CONTROLS - {"talk slower", "talk faster", "normal speaking speed"}) | {
+    "priority mute",
+    "human channel",
+}
 
 
 def respond(
