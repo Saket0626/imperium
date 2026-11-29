@@ -135,6 +135,23 @@ tail handling and tampered partial rejection, explicit stop. These are not
 native speech evidence. The current task's progress can be monitored while
 other independent build work continues.
 
+**Terminal update:** the bounded acquisition ended `range-blocked` after
+2,174.95 s with 103,809,024 bytes (99 exact 1 MiB chunks) checkpointed in
+the TTS global weights file. All 99 saved chunk hashes were rechecked
+against the actual partial file after the owned process closed. Three
+consecutive `curl-28` timeouts at the next offset exhausted the planned
+retry bound. The owned acquisition wrapper/child are absent. No retry or
+native run was started. Independent initial full-response partial files
+also remain (11,534,336 and 12,582,912 bytes); unlike the 99 checked chunks,
+these are **not** range-checkpointed or final-hash verified and must not
+be promoted. Preserve all exact partial evidence. The authoritative
+`progress.json` SHA-256 is
+`4984b6eb3836c1e48f5cd82729940d469326a2f775c29871d03f41e9fb47773a`;
+`range-checkpoint.json` SHA-256 is
+`e664d6b00d8ee402b3487c2e18ab167296c4b43902dca71a52127bcd6aeAd7d7`
+(hex case immaterial). This is a real distribution-path limitation, not
+a measured model quality or performance failure.
+
 ## Predeclared actual direct probe after acquisition
 
 Only after `acquisition.json` is complete and the acquisition lock is free,

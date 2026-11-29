@@ -116,8 +116,19 @@ four 12-hour periods. Check and separately confirm the exact public request
 to the U.S. National Weather Service. No account or private location is
 used; nothing is sent during the local preview. The forecast is temporary
 and not a live observation or warning. This path passed disposable HTTP/
-browser fixtures; live API response validation remains open. Offline has
-no public lookup.
+browser fixtures and one distinct live public example read (both fixed NWS
+endpoints returned HTTP 200). A historical success is not a guarantee of
+current reachability or operational weather accuracy. Offline has no public
+lookup.
+
+The scheduled briefing worker has also passed one independent actual public
+Federal Reserve news read and one actual FRED Treasury-yields read, each
+with a reviewed synthetic schedule and captured synthetic SMS submission.
+It gives source coverage, retrieval time and (when present) the actual
+publication or observation date, and explicitly says when a category is
+unavailable. Real owner scheduling/dependent provider authorization and
+handset delivery still have their separate gates; these checks do not send
+anything to your phone.
 
 Use **Activity → Reminders → New reminder** when you want to choose the
 exact date, local time and text without a model interpreting them. Check

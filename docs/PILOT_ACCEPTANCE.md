@@ -2,6 +2,11 @@
 
 ## Active acceptance gates
 
+[Microsoft Learn MCP](microsoft-learn-mcp-feasibility.md) isolated official
+client feasibility only: real public initialize HTTP200, pre-list failure;
+no discovery, actual selected tool request or result. Five local SDK and
+projection tests pass; no live retry, not a product integration/count.
+
 [Scheduled Fed public briefing](public-briefing-live-fed.md): one real
 credential-free HTTP200 public RSS read via actual due scheduler and worker,
 synthetic signed owner approval and clock advance, exact last48h coverage,

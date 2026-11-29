@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Public Microsoft Learn MCP feasibility (not admitted)
+
+Exact official SDK1.30.0 and 22 public dependency wheels,11,104,863 bytes,
+hash-verified isolated target. Actual one public protocol attempt HTTP200
+initialize negotiated2025-06-18/tools advertised, pre-list ExceptionGroup;
+no discovery/search crossed local transport or retrieved result. Exact
+original report preserved. Fixture-only actual SDK reproduced equivalent
+pre-list failure with anonymous cookie; real failure cause remains unknown.
+Local corrected transport discards Set-Cookie without echo and preserves
+no-auth/cookie/redirect/schema and one-call fences: five tests pass,0.468s.
+No app count/model/action/credentials/spend or blind live retry. Further
+public attempt requires separate concrete admission, not broad access.
+[Research](docs/microsoft-learn-mcp-feasibility.md).
+
 ## Actual scheduled public-source briefing
 
 One actual Fed public RSS GET through production scheduler/worker, synthetic
