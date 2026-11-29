@@ -1,5 +1,29 @@
 # VANCE project state
 
+Prepared an independent Google Tasks date-correction contract at `83b5bdbb`
+(previous real Studio UX checkpoint `64995359`, both origin/main verified).
+Exact existing VANCE-created task proof + separately admitted same-scope app,
+read-only current ETag preview, fresh owner approval, mandatory central CAS
+callback, one conditional date-only PATCH with durable issuing; known-ID GET
+only recovery differentiates accepted verified effect from observed desired
+state after unknown dispatch. It has no general dispatch/Studio registry route
+yet. 28/28 final source provider/setup fixtures9.743s (earlier independent
+29 including create OAuth); actual copied Windows PlanOnly/no-secret and normal
+setup gated before config. Live conditional PATCH/ETag, recurrence and related
+effect semantics unverified, no consent or provider calls. Do not count as a
+new supported live workload. [Contract](docs/google-tasks-reschedule-contract.md)
+· [Setup](docs/google-tasks-reschedule-setup.md). Next: central independent
+admission/source CAS/broker/Studio exact preview/approval/recovery fixture while
+keeping live gate off pending approved provider evidence.
+Exact combined `83b5bdbb` source-only archive 396 runtime byte matches,65/65
+tests13.549s SHA256 `55922d3109292dda53814c763938299fc50253a2e54f5f4eaaa764f3f9869dfb`.
+Showcase03 refreshed: 50 actual UI screenshots,27 connection surfaces,4 pinned
+WAVs; actual owned Chrome6 gates including 320/390 and reduced motion, direct
+WAV and exclusive playback; physical hearing not established. $0. Real handset
+403 and original uncertain send unchanged; Google reconnect, Hume live and
+physical user evaluation still open.
+
+
 Verified saved Calendar open times and exact review deadline + listening state.
 Saved complete availability receipt complements merged clipped busy time across
 only selected calendars, normal scope; chronological exact windows, observation
