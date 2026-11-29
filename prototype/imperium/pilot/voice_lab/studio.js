@@ -22,6 +22,7 @@
   let remindersEnabled=false, reminderRequest=null, reminderScope=-1, reminderAvailable=false;
   let reminderEntryPanel=null,reminderEntryBinding=null;
   let tasksCreateEntryPanel=null,tasksCreateEntryBinding=null;
+  let tasksCreateDraftCandidate=null,tasksCreateDraftBinding=null;
   let dueReminders=[], savedReminders=[], manageReminders=false, reminderOffset=0, reminderListPending=null, reminderMutation=null;
   let memoryEnabled=false, memoryRequest=null, memoryOpen=false, memoryPending=null, memoryOffset=0, memoryMore=false, memoryContextReady=false;
   let memoryEditEnabled=false, memoryWrite=null, memoryWritable=false, memoryEditor=null, memoryMutation=null;
@@ -1297,14 +1298,38 @@
     const button=$('studio-reminder-new');button.disabled=!b;button.setAttribute('aria-expanded',String(!!reminderEntryPanel?.active()));
   }
   function tasksCreateEntryLive(){return tasksCreateEntryPanel&&ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&typeof tasksCreateEntryBinding==='function'?tasksCreateEntryBinding():null;}
-  function clearTasksCreateEntry(){tasksCreateEntryPanel?.retire();text('studio-tasks-create-status','');$('studio-tasks-create-open').setAttribute('aria-expanded','false');}
+  function tasksCreateDraftLive(){return tasksCreateEntryPanel&&ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&typeof tasksCreateDraftBinding==='function'?tasksCreateDraftBinding():null;}
+  function clearTasksCreateDraft(){tasksCreateDraftCandidate=null;const root=$('studio-tasks-create-draft');if(root){root.replaceChildren();root.hidden=true;}}
+  function syncTasksCreateDraft(){
+    if(!tasksCreateDraftCandidate)return;
+    const live=tasksCreateDraftLive(),draft=tasksCreateDraftCandidate;
+    if(!live||live.scope!==draft.scope||live.generation!==draft.generation){clearTasksCreateDraft();return;}
+    const edit=$('studio-tasks-create-draft-edit'),b=tasksCreateEntryLive();if(edit)edit.disabled=!b||b.scope!==draft.scope||b.generation!==draft.generation;
+  }
+  function offerTasksCreateDraft(value){
+    clearTasksCreateDraft();const b=tasksCreateDraftLive(),root=$('studio-tasks-create-draft');
+    const draft=window.VanceTasksCreateEntryPanel?.suggestion(value,b);if(!draft||!root)return;
+    tasksCreateDraftCandidate=draft;
+    const edit=node('button','primary','Edit task draft');edit.id='studio-tasks-create-draft-edit';edit.type='button';
+    const dismiss=node('button','text-button','Dismiss');dismiss.type='button';dismiss.onclick=()=>{if(tasksCreateDraftCandidate===draft&&dismiss.isConnected)clearTasksCreateDraft();};
+    edit.onclick=()=>{
+      const current=tasksCreateEntryLive();if(tasksCreateDraftCandidate!==draft||!edit.isConnected||!current||current.scope!==draft.scope||current.generation!==draft.generation)return;
+      clearTasksCreateDraft();text('studio-tasks-create-status','');
+      if(tasksCreateEntryPanel.open(current,draft))workspaceNavigation?.buttons.find(item=>item.key==='activity')?.item.click();
+      syncTasksCreateEntry();
+    };
+    const controls=node('div','controls');controls.append(edit,dismiss);
+    root.replaceChildren(node('p','eyebrow','SUGGESTED TASK'),node('h3','','Google Tasks draft'),node('p','reminder-entry-text',draft.title),node('p','task-meta',draft.due_date===null?'No due date suggested':`Suggested due date: ${draft.due_date} (date only)`),node('p','note','Nothing has been created. Edit the wording or date, choose an admitted list, and request a separate exact review.'),controls);root.hidden=false;syncTasksCreateDraft();
+  }
+  function clearTasksCreateEntry(){clearTasksCreateDraft();tasksCreateEntryPanel?.retire();text('studio-tasks-create-status','');$('studio-tasks-create-open').setAttribute('aria-expanded','false');}
   function syncTasksCreateEntry(){
     const b=tasksCreateEntryLive();$('studio-tasks-create-control').hidden=!b;$('studio-tasks-create-open').disabled=!b;
     if(!b&&tasksCreateEntryPanel?.active())clearTasksCreateEntry();else tasksCreateEntryPanel?.sync();
+    syncTasksCreateDraft();
   }
   button('studio-tasks-create-open',()=>{
     const b=tasksCreateEntryLive();if(!b)return;
-    if(tasksCreateEntryPanel.active())clearTasksCreateEntry();else{text('studio-tasks-create-status',b.previousUncertain?'The previous task outcome is uncertain. Start a distinct task only; use Check status for the previous task.':'');tasksCreateEntryPanel.open(b);}
+    if(tasksCreateEntryPanel.active())clearTasksCreateEntry();else{clearTasksCreateDraft();text('studio-tasks-create-status',b.previousUncertain?'The previous task outcome is uncertain. Start a distinct task only; use Check status for the previous task.':'');tasksCreateEntryPanel.open(b);}
     syncTasksCreateEntry();
   });
   button('studio-reminder-new',()=>{
@@ -2545,6 +2570,9 @@
       syncTasksCreateEntry();
     },
     clearTasksCreateEntry,
+    setTasksCreateDraftBinding(binding){clearTasksCreateDraft();tasksCreateDraftBinding=binding;},
+    offerTasksCreateDraft,
+    clearTasksCreateDraft,
     tasksCreateNotice(value){text('studio-tasks-create-status',value);},
     setMemory(callback){memoryRequest=callback;renderMemoryControls();},
     setConversationActivity(send,binding){conversationActivityPanel=window.VanceConversationActivity?.create({document,send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce})||null;conversationActivityPanel?.sync();},

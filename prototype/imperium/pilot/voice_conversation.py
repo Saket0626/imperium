@@ -489,6 +489,14 @@ def respond(
             timings["planning_path"] = "pending-calendar-clock-question"
         return reply, None
     revision = revisions.for_turn(pilot.store, account_id, event_id)
+    if revision is None and local_review and local_session is not None:
+        from .studio_tasks_draft import respond as respond_task_draft
+
+        draft = respond_task_draft(
+            local_session, account, text, event_id, current, cancellation=cancellation, timings=timings
+        )
+        if draft is not None:
+            return draft
     if (
         revision is None
         and not local_profile

@@ -1,5 +1,32 @@
 # VANCE project state
 
+## Native model-assisted Google Tasks wording and exact erasure archive
+
+- `a6db7787d2b3c743764d76cd0c28d7d4c86ecf01` pushed and remote matched;
+  archive-only wheel2,456,701 bytes SHA256
+  `6d23089b0a7f94d55f38d0aa15b2520a30f9ff6f1a35393a1b93d91c5fc3ea23`,
+  all325 runtime byte matches,29 archived tests18.538s, exact wheel import.
+  `.vance/archive-receipt-erase-20261129/report.json`.
+- Normal connected owner explicit natural Google Tasks request now obtains
+  inert model title-only suggestion with host exact date, temporary private
+  browser card; Edit opens existing exact literal form, no preselected list,
+  correctable title/date, unsent composer retained, genuine separate review.
+  Model receives only current request + wording, no action/provider/list/
+  memory or raw durable draft. No automatic work.
+- Actual pinned native Qwen3-4B Vulkan6/4096 + Chrome + disposable service
+  final8 stages: real model 4.922s (Send→card5.125s), owner edited title,
+  chose list, exact approval, one model call/one POST/five GETs/one task,
+  no carrier. Direct native title-only probe3.312s and two holdouts2.812/
+  2.610s exact content/host due. Native title may redundantly contain timing
+  phrase; editable, date independently fixed. Earlier v1 actual returned
+  title in reply/null draft; strict v2 title-only removed free model prose,
+  passed actual rerun. Original failures preserved; no human audio/live
+  Google effect. Strict native child/port and Chrome11→0. Report
+  `.vance/studio-tasks-draft-native-20261129-3/report.json`.
+- Source151 tests33.236s;14 focused new, V8 draft8/entry23 and related
+  regressions. [Contract](docs/google-tasks-model-draft.md). Exact archive
+  pending. Next bounded same-session clarification follow-up and live gate.
+
 ## Protected receipt erasure and exact gratitude archive
 
 - `42a87bda552170a8e31f2cf9b3bea627241f7e4a` pushed/remote matched.

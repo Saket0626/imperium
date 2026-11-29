@@ -419,8 +419,16 @@ class ChatReasoner:
             or type(_same_turn_repair_rewrite) is not bool
             or type(_same_turn_repair_offline) is not bool
             or type(_offline_geography) is not bool
-            or sum((_same_turn_repair, _same_turn_repair_rewrite, _same_turn_repair_offline, _offline_geography)) > 1
-            or (_same_turn_repair or _same_turn_repair_rewrite or _same_turn_repair_offline or _offline_geography)
+            or sum(
+                (_same_turn_repair, _same_turn_repair_rewrite, _same_turn_repair_offline, _offline_geography)
+            )
+            > 1
+            or (
+                _same_turn_repair
+                or _same_turn_repair_rewrite
+                or _same_turn_repair_offline
+                or _offline_geography
+            )
             and (
                 parts.scheme != "http"
                 or parts.hostname != "127.0.0.1"
@@ -536,6 +544,8 @@ class ChatReasoner:
         local = urlsplit(self.endpoint).scheme == "http"
         local_context = local and (self.owns_session or cancellation is not None)
         acknowledgment = conversation_mode == "acknowledgment"
+        drafting = conversation_mode == "tasks-draft"
+        draft_intent = None
         timeout = min(10, self.timeout) if acknowledgment else self.timeout
         context_reduced = False
         try:
@@ -550,7 +560,7 @@ class ChatReasoner:
                 raise ValueError()
             if channel not in {"sms", "voice"}:
                 raise ValueError()
-            if conversation_mode not in {"assistant", "company", "acknowledgment"}:
+            if conversation_mode not in {"assistant", "company", "acknowledgment", "tasks-draft"}:
                 raise ValueError()
             if acknowledgment and (
                 not local
@@ -561,6 +571,24 @@ class ChatReasoner:
                 or calendar_reference is not None
             ):
                 raise ValueError()
+            if drafting:
+                from . import tasks_draft
+
+                if (
+                    not local
+                    or channel != "voice"
+                    or capabilities
+                    or memories
+                    or len(history) != 1
+                    or catalog_capabilities is not None
+                    or calendar_reference is not None
+                    or type(history[0]) is not dict
+                    or history[0].get("role") != "user"
+                ):
+                    raise ValueError()
+                draft_intent = tasks_draft.select(history[0].get("content"), now=now, timezone=timezone)
+                if draft_intent is None:
+                    raise ValueError()
             if metrics is not None and type(metrics) is not dict:
                 raise ValueError()
             catalog, scope = _catalog_context(capabilities, catalog_capabilities)
@@ -614,7 +642,9 @@ class ChatReasoner:
                 # and parser admit no action from this opening.
                 capabilities, scope = {}, None
             prompt = (
-                _ACKNOWLEDGMENT
+                tasks_draft.instruction(draft_intent) + "\nInstruction version: " + tasks_draft.VERSION
+                if drafting
+                else _ACKNOWLEDGMENT
                 if acknowledgment
                 else literal_composition.INSTRUCTION + "\nInstruction version: " + literal_composition.VERSION
                 if topic_body is not None
@@ -661,7 +691,13 @@ class ChatReasoner:
             # content or a saved memory. The current owner turn remains last.
             latest = retained.pop() if retained and retained[-1]["role"] == "user" else None
             if topic_body is not None:
-                if latest is None or latest["content"] != topic_request or retained or memories or capabilities:
+                if (
+                    latest is None
+                    or latest["content"] != topic_request
+                    or retained
+                    or memories
+                    or capabilities
+                ):
                     raise ValueError()
                 # Envelope is request data only; the actual owner turn in
                 # the conversation journal remains untouched.
@@ -678,7 +714,7 @@ class ChatReasoner:
                         + json.dumps(scope, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
                     }
                 )
-            if not acknowledgment and not composition:
+            if not acknowledgment and not composition and not drafting:
                 clock = (
                     _compact_late_clock(now, timezone, conversation=latest is not None and not greeting)
                     if local_clock
@@ -731,7 +767,11 @@ class ChatReasoner:
                         messages.append({"role": "system", "content": selection.message()})
                         offline_reference = (VERSION, selection.status, len(selection.facts))
                 if (
-                    (self._same_turn_repair or self._same_turn_repair_rewrite or self._same_turn_repair_offline)
+                    (
+                        self._same_turn_repair
+                        or self._same_turn_repair_rewrite
+                        or self._same_turn_repair_offline
+                    )
                     and channel == "voice"
                     and conversation_mode == "assistant"
                     and not composition
@@ -772,15 +812,17 @@ class ChatReasoner:
                 "max_tokens": min(self.max_tokens, 96)
                 if reply_only
                 else min(self.max_tokens, 256)
-                if composition
+                if composition or drafting
                 else self.max_tokens,
                 "temperature": 0.4,
                 "response_format": {
                     "type": "json_schema",
                     "json_schema": {
-                        "name": "vance_plan",
+                        "name": "vance_tasks_draft" if drafting else "vance_plan",
                         "strict": True,
-                        "schema": _plan_schema(capabilities),
+                        "schema": tasks_draft.response_schema(draft_intent)
+                        if drafting
+                        else _plan_schema(capabilities),
                     },
                 },
             }
@@ -808,7 +850,11 @@ class ChatReasoner:
         if metrics is not None and repair_version is not None:
             metrics["same_turn_repair_version"] = repair_version
         if metrics is not None and offline_reference is not None:
-            metrics["offline_geography_version"], metrics["offline_geography_status"], metrics["offline_geography_fact_count"] = offline_reference
+            (
+                metrics["offline_geography_version"],
+                metrics["offline_geography_status"],
+                metrics["offline_geography_fact_count"],
+            ) = offline_reference
         try:
             # Owned local requests share the same bounded SSE transport on both
             # channels. Explicit injected sessions retain their test/provider contract.
@@ -817,7 +863,13 @@ class ChatReasoner:
                 try:
                     response = _stream_local(self.endpoint, request, headers, timeout, signal, budget=budget)
                 except ProviderError as error:
-                    if error.code != "reasoning-context-limit" or latest is None or context_reduced or topic_body is not None:
+                    if (
+                        error.code != "reasoning-context-limit"
+                        or latest is None
+                        or context_reduced
+                        or topic_body is not None
+                        or drafting
+                    ):
                         raise
                     reduced = _reduced_messages(messages, history_start, retained, memories, latest)
                     if reduced is None:
@@ -868,7 +920,12 @@ class ChatReasoner:
             ):
                 raise ValueError()
             value = _strict_json(choices[0]["message"]["content"])
-            if not isinstance(value, dict) or set(value) != {"reply", "action"}:
+            if drafting:
+                composed = tasks_draft.validate(draft_intent, value)
+                # The model has only a literal wording output. This internal
+                # marker is never used for user-facing completion language.
+                value = {"reply": "Editable task wording.", "action": None, "tasks_draft": composed}
+            elif not isinstance(value, dict) or set(value) != {"reply", "action"}:
                 raise ValueError()
             action = value["action"]
             if (

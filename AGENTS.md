@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- Explicit self-contained Google Tasks wording requests in normal connected
+  owner Studio enter a local model title-only `{title:string|null}` contract,
+  no action/list/reply/date field, only current raw owner request and profile,
+  host-proven ISO/today/tomorrow intake date or focused clarification. No
+  provider data/memories, model completion prose, durable structured draft,
+  or second model call. Ephemeral current owner/grant/zone/source/generation
+  browser suggestion; explicit Edit selects list (never default), corrects
+  literal title/date and requests existing genuine owner review. No shortcut
+  from model to provider. Retire on scope/hidden/Stop/new turn/end/revoke.
+
 - An uncertain Tasks create with exact durable accepted ID may be checked
   only from current normal owner Activity with explicit short-lived one-use
   detail nonce/review bound action/digest/scope/generation/token, no write

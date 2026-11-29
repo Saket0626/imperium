@@ -23,6 +23,10 @@
     return {tasklist_id:list,title:content,...(date!==''?{due_date:date}:{})};
   }
   function same(a,b){return !!a&&!!b&&a.tasklist_id===b.tasklist_id&&a.title===b.title&&a.due_date===b.due_date;}
+  function suggestion(value,binding){
+    if(!keys(value,'due_date,generation,scope,title')||!binding||!bound(value.scope)||!bound(value.generation)||value.scope!==binding.scope||value.generation!==binding.generation||!title(value.title)||(value.due_date!==null&&!due(value.due_date)))return null;
+    return {title:value.title,due_date:value.due_date,scope:value.scope,generation:value.generation};
+  }
 
   function create({document:doc,root,requestLists,submit,nonce,notice=()=>{},onState=()=>{},current,setTimer=setTimeout,clearTimer=clearTimeout}){
     let active=null,timer=null;
@@ -33,16 +37,17 @@
     function stopTimer(){clearTimer(timer);timer=null;}
     function retire(message=''){
       const s=active;active=null;stopTimer();
-      if(s){s.request=null;s.ids=[];s.reviewed=null;if(s.list){s.list.value='';s.list.replaceChildren();}if(s.title)s.title.value='';if(s.date)s.date.value='';}
+      if(s){s.request=null;s.ids=[];s.reviewed=null;s.suggested=null;if(s.list){s.list.value='';s.list.replaceChildren();}if(s.title)s.title.value='';if(s.date)s.date.value='';}
       root.replaceChildren();root.hidden=true;onState(false);if(message)notice(message);
     }
     function unavailable(s){
       if(!live(s)){retire();return;}stopTimer();s.request=null;s.phase='unavailable';s.status.textContent='No exact write-admitted task list could be confirmed in this session. Nothing was submitted.';
     }
-    function open(binding){
+    function open(binding,draft=null){
       retire();if(!binding||!bound(binding.scope)||!bound(binding.generation)||!root.isConnected||doc.hidden||doc.visibilityState==='hidden')return false;
+      const suggested=draft===null?null:suggestion(draft,binding);if(draft!==null&&!suggested)return false;
       const request=nonce();if(!nonceValue(request))return false;
-      const status=node('p','note','Reading saved, separately write-admitted list IDs…'),s={scope:binding.scope,generation:binding.generation,phase:'loading',request,ids:[],reviewed:null,status,list:null,title:null,date:null};
+      const status=node('p','note','Reading saved, separately write-admitted list IDs…'),s={scope:binding.scope,generation:binding.generation,phase:'loading',request,ids:[],reviewed:null,suggested,status,list:null,title:null,date:null};
       status.setAttribute('role','status');active=s;root.hidden=false;root.append(node('h3','','New Google task'),node('p','note','Choose an exact saved write-admitted list ID. This does not discover lists from Google. Title and optional date stay literal; creating a task requires a separate exact review and approval.'),status,button('Close','text-button',()=>retire()));
       if(!live(s)){retire();return false;}
       onState(true);
@@ -62,6 +67,7 @@
       choose.value='';choose.disabled=true;choose.selected=true;list.append(choose);list.value='';
       for(const listId of ids){const option=node('option','',listId);option.value=listId;list.append(option);}
       list.value='';name.rows=3;name.maxLength=400;name.autocomplete='off';name.spellcheck=false;date.type='date';date.min='0001-01-01';date.max='9999-12-31';date.autocomplete='off';
+      if(s.suggested){name.value=s.suggested.title;date.value=s.suggested.due_date??'';s.suggested=null;}
       s.list=list;s.title=name;s.date=date;s.entry=node('div','tasks-create-entry-fields');s.result=node('div','reminder-entry-result');s.result.setAttribute('aria-live','polite');
       const controls=node('div','controls');s.preview=button('Preview exact task','primary',()=>preview(s));controls.append(s.preview,button('Cancel','text-button',()=>retire()));
       const detail=node('p','note','Due date is optional and date-only. No time, notes, parent task, reminder or notification is added.');
@@ -98,5 +104,5 @@
     }
     return Object.freeze({open,receive,retire,sync(){if(active&&!live(active))retire();},active(){return !!active;}});
   }
-  window.VanceTasksCreateEntryPanel=Object.freeze({create});
+  window.VanceTasksCreateEntryPanel=Object.freeze({create,suggestion});
 })();

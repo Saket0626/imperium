@@ -226,6 +226,7 @@ class LocalVoiceSession:
         self._reply_wait = ReplyWait()
         self._reply_wait_origin = None
         self.local_review_enabled = False
+        self._tasks_draft_preview = None
         self.local_reminders_enabled = False
         self.studio_word_game_enabled = False
         self.owner_offline = getattr(self.pilot, "owner_offline", False) is True
@@ -357,6 +358,7 @@ class LocalVoiceSession:
 
     def interrupt(self, *, preserve_repeat=False):
         with self.lock:
+            self._tasks_draft_preview = None
             self._reply_wait.clear()
             self._reply_wait_origin = None
             # Only a next-turn teardown of an already complete source can
@@ -904,6 +906,13 @@ class LocalVoiceSession:
                         **timings,
                     },
                 }
+                preview, self._tasks_draft_preview = self._tasks_draft_preview, None
+                if preview is not None and action_id is None:
+                    from .studio_tasks_draft import preview_current
+
+                    task_draft = preview_current(self, event_id, generation, preview)
+                    if task_draft is not None:
+                        value["tasks_create_draft"] = task_draft
                 status = timings.get("work_status", {})
                 target = status.get("status_target", status.get("home_draft_id", status.get("task_id")))
                 if defer_status_playback and target is not None:
@@ -928,6 +937,7 @@ class LocalVoiceSession:
                 self._remember_home_status(event_id, status)
                 return value | {"text": reply}
         except Exception:
+            self._tasks_draft_preview = None
             self.reply = None
             self.reply_aliases = ()
             try:
@@ -1308,6 +1318,7 @@ class LocalVoiceSession:
 
     def close(self):
         with self.lock:
+            self._tasks_draft_preview = None
             self._reply_wait.clear()
             self._reply_wait_origin = None
             # The live fence and private RAM cleanup cannot depend on a writer lock.

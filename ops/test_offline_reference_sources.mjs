@@ -62,5 +62,8 @@ showOfflineReference(frame);panel.open=true;clearOfflineReference();assert.equal
 `,context);
 assert(source.includes('retireReplyCopy();\n  clearOfflineReference();'));
 assert(source.includes('if(oldScope!==companyScope||studioCompanyActive!==false||companyMuted)clearOfflineReference();'));
-assert(source.includes("clearPendingReply();clearOfflineReference();window.VanceStudio?.clearTransientRead?.();"));
+const visibilityStart=source.indexOf("document.addEventListener('visibilitychange',()=>{if(document.hidden)"),visibilityEnd=source.indexOf('});',visibilityStart);
+assert(visibilityStart>=0&&visibilityEnd>visibilityStart);
+const visibility=source.slice(visibilityStart,visibilityEnd);
+assert(visibility.includes('clearPendingReply()')&&visibility.includes('clearOfflineReference()')&&visibility.includes('retireTasksCreateDraftRequest()')&&visibility.includes('window.VanceStudio?.clearTransientRead?.()'));
 console.log('Offline reference source contract passed.');

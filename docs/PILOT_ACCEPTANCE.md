@@ -2,6 +2,14 @@
 
 ## Active acceptance gates
 
+[Local model task draft](google-tasks-model-draft.md) now has actual pinned
+Qwen + authenticated Chrome + disposable Tasks HTTP evidence: real title
+suggestion, independently fixed date, explicit owner Edit/list/correction,
+standard approval, one model call and one POST/five GETs/one exact effect.
+Browser model4.922s, two direct holdouts2.812/2.610s, no live account/audio.
+Earlier model contract failed; title-only v2 corrected and actual rerun passed.
+Exact prior erasure `a6db778` archive325 runtime paths/29 tests, remote matched.
+
 Exact gratitude checkpoint `42a87bd` archived31 tests7.333s and324
 runtime byte matches, remote independently verified. Explicit protected
 [Tasks receipt erasure](google-tasks-create-receipt-erasure.md) verified
