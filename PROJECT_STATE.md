@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Exact current Tasks create package and negative voice timing study
+
+- `1f628ec2ffcdc968f12bd71946f4e6ab5379bc6f` pushed and independently
+  matched remote main. Archive-only wheel2,443,132 bytes SHA256
+  `21134480df6b04902258e48816f287499aafcfda456a15dd02f99302e28a11de`;
+  323 runtime byte matches, exact wheel import,119 focused archived
+  tests49.379s (wall50.594s), build2.157s. Report
+  `.vance/archive-tasks-create-20261129/report.json`. No live account effect.
+- Actual archived native Pocket 24/24 clips contain exactly200ms trailing
+  digital zeros. Eight held-out actual clips ×5 controlled replay schedules,
+  120 production/candidate worklet V8 executions;40/40 integrity/first-signal/
+  underrun and8/8 negative controls pass. Fast122.67ms and steady98.67ms
+  median inter-range drain gain (predeclared100ms threshold missed), slow
+  18.67ms, late terminal0. Rejected; no production change, no native new
+  speech or physical hearing. Strict Chrome11→0. [Study](docs/pocket-zero-tail-replay-study.md).
+  $0. Next explicit accepted-ID recovery and voice quality improvement.
+
 ## Reviewed Google Tasks create-only workflow (fixture verified)
 
 - Independent broad-scope disclosure, dedicated OAuth client/key and exact

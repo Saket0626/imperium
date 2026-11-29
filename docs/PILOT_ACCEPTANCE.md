@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+Exact `1f628ec` archived wheel matched323 runtime paths and passed119
+focused archived checks49.379s (new write broker, read peer, setup, local
+review/voice/offline and audit); remote main independently matched. Separate
+[fixed-tail replay study](pocket-zero-tail-replay-study.md) rejected on
+steady-arrival gain98.67ms below100ms; no runtime or quality claim.
+
 [Google Tasks create-only](google-tasks-create-contract.md) now exercises the
 normal owner explicit form → standard exact review → durable dispatch →
 single synthetic provider insert → independently verified exact task ID and
