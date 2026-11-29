@@ -45,6 +45,7 @@ FILES = {
     "/reminder-entry-panel.js": (UI / "reminder-entry-panel.js", "text/javascript; charset=utf-8"),
     "/calendar-entry.js": (UI / "calendar-entry.js", "text/javascript; charset=utf-8"),
     "/conversation-activity-panel.js": (UI / "conversation-activity-panel.js", "text/javascript; charset=utf-8"),
+    "/recent-dialogue-panel.js": (UI / "recent-dialogue-panel.js", "text/javascript; charset=utf-8"),
     "/nws-public-forecast-panel.js": (UI / "nws-public-forecast-panel.js", "text/javascript; charset=utf-8"),
     "/tasks-create-entry-panel.js": (UI / "tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
     "/buffered-stock-gain.js": (UI / "buffered-stock-gain.js", "text/javascript; charset=utf-8"),

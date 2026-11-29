@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Recent dialogue is explicit normal owner current-scope/epoch idle read
+  of existing ordinary message pairs only; no duplicate transcript or
+  model/provider/worker/action. Future authenticated Studio origin marker
+  records only session mode, no historic inference; exact displayed/played
+  or saved interrupted prefix. Authenticated text requires exact original
+  intake/task/reply content and positive route proof; delivery status
+  truthful, no handset read or hearing claim. Exclude work/receipts/private/
+  erased/stale/legacy, offline only exact current marked offline session.
+  Bounded8/80/7d/2000/12000, exact nonce/current scope/gen, literal DOM,
+  explicit open/refresh and hidden/turn/mute/End retirement; no extra copy.
+
 - Outlook Contacts is one independent transient-only exact immutable-ID
   metadata read: User.Read+Contacts.Read, normal owner Studio exact admitted
   ID and reviewed operation, fixed `Prefer: IdType="ImmutableId"` and

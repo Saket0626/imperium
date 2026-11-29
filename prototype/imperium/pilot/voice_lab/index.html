@@ -9,6 +9,7 @@
   <script src="/reminder-entry-panel.js" defer></script>
   <script src="/calendar-entry.js" defer></script>
   <script src="/conversation-activity-panel.js" defer></script>
+  <script src="/recent-dialogue-panel.js" defer></script>
   <script src="/nws-public-forecast-panel.js" defer></script>
   <script src="/tasks-create-entry-panel.js" defer></script>
   <script src="/buffered-stock-gain.js" defer></script>
@@ -346,6 +347,17 @@
                 <ul id="studio-conversation-activity-rows" class="conversation-activity-rows"></ul>
                 <p class="note">Delivery and playback acknowledgments do not prove that a person read or heard the response. This is a limited local view, not a complete history.</p>
                 <div class="controls"><button id="studio-conversation-activity-refresh" type="button">Refresh</button><button id="studio-conversation-activity-close" type="button">Close</button></div>
+              </div>
+            </section>
+            <section id="studio-recent-dialogue" class="recent-dialogue" hidden aria-labelledby="studio-recent-dialogue-title">
+              <h3 id="studio-recent-dialogue-title">Recent dialogue</h3>
+              <p class="note">Open a limited view of eligible saved messages and replies across your channels. Message contents appear only when you choose to inspect them.</p>
+              <button id="studio-recent-dialogue-open" type="button" aria-expanded="false" aria-controls="studio-recent-dialogue-body" disabled>Inspect recent dialogue</button>
+              <div id="studio-recent-dialogue-body" hidden>
+                <p id="studio-recent-dialogue-coverage" class="note"></p>
+                <p id="studio-recent-dialogue-status" class="note" role="status" aria-live="polite"></p>
+                <ul id="studio-recent-dialogue-rows" class="recent-dialogue-rows"></ul>
+                <div class="controls"><button id="studio-recent-dialogue-refresh" type="button">Refresh</button><button id="studio-recent-dialogue-close" type="button">Close</button></div>
               </div>
             </section>
             <section id="studio-memory-panel" hidden aria-labelledby="studio-memory-title">

@@ -510,6 +510,19 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .conversation-activity-rows strong { font-size:13px; }
 .conversation-activity-rows time { font-size:11px; color:var(--muted); }
 .conversation-activity-rows li p { margin:4px 0 0; }
+.recent-dialogue { margin:16px 0 0; padding-top:12px; border-top:1px solid var(--line); }
+.recent-dialogue h3 { font-size:13px; margin:0; }
+.recent-dialogue-rows { list-style:none; padding:0; margin:10px 0; }
+.recent-dialogue-row { padding:12px 0 10px; border-top:1px solid var(--line); min-width:0; }
+.recent-dialogue-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 10px; }
+.recent-dialogue-heading strong { font-size:13px; }.recent-dialogue-heading .task-meta { margin:0; }
+.recent-dialogue-times { display:flex; flex-wrap:wrap; gap:2px 12px; margin:4px 0; color:var(--muted); font-size:10px; overflow-wrap:anywhere; }
+.recent-dialogue-row > .note { margin:4px 0 8px; }
+.recent-dialogue-pair { border:1px solid var(--line); padding:8px 9px; margin:5px 0; background:#f4f1eb; min-width:0; }
+.recent-dialogue-reply { background:#fbf8f2; }
+.recent-dialogue-pair .eyebrow { margin:0 0 4px; font-size:9px; }
+.recent-dialogue-text { margin:0; font-size:12px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+.recent-dialogue .controls button { min-height:44px; }
 .pronunciation-panel { margin: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 10px 0; }
 .pronunciation-panel summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 .pronunciation-panel input { width: 100%; min-width: 0; }

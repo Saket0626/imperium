@@ -92,6 +92,10 @@ CREATE TABLE IF NOT EXISTS local_voice_turns (
  state TEXT NOT NULL, reply TEXT, heard INTEGER NOT NULL DEFAULT 0, action_id TEXT,
  created REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS studio_session_origins (
+ session_id TEXT PRIMARY KEY REFERENCES local_voice_sessions(id),
+ mode TEXT NOT NULL CHECK(mode IN ('normal','offline'))
+);
 """
 
 
@@ -188,7 +192,9 @@ class _HomeStatusFocus:
 class LocalVoiceSession:
     """One owner, one active generation; bounded and independently cancellable."""
 
-    def __init__(self, pilot, account_id, *, lifetime=900, carrier_live=None, browser_live=None):
+    def __init__(
+        self, pilot, account_id, *, lifetime=900, carrier_live=None, browser_live=None, studio_origin=False
+    ):
         if type(lifetime) is not int or not 1 <= lifetime <= 1800:
             raise ValueError("local-voice-lifetime")
         self.pilot, self.store, self.account_id = pilot, pilot.store, account_id
@@ -249,6 +255,8 @@ class LocalVoiceSession:
             or (carrier_live is not None and (self.crew_profile or not carrier_live()))
         ):
             raise ValueError("local-voice-owner-route-not-verified")
+        if studio_origin is True and (carrier_live is not None or not callable(browser_live)):
+            raise ValueError("studio-origin-requires-authenticated-browser")
         self.epoch = account["epoch"]
         self.started_at = self.store.clock()
         self.expires = self.started_at + lifetime
@@ -263,6 +271,13 @@ class LocalVoiceSession:
                 "INSERT INTO local_voice_sessions VALUES(?,?,?,?)",
                 (self.id, account_id, self.epoch, self.expires),
             )
+            if studio_origin is True and not self.crew_profile:
+                # A new positive origin marker; never infer it for older turns
+                # or carrier/legacy sessions lacking this authenticated proof.
+                db.execute(
+                    "INSERT INTO studio_session_origins VALUES(?,?)",
+                    (self.id, "offline" if self.owner_offline else "normal"),
+                )
             if self.owner_offline:
                 from .offline_owner import mark_session
 
@@ -2191,6 +2206,7 @@ class BrowserVoiceLab:
             "/lead-followup-panel.js": ("lead-followup-panel.js", "text/javascript; charset=utf-8"),
             "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
             "/calendar-entry.js": ("calendar-entry.js", "text/javascript; charset=utf-8"),
+            "/recent-dialogue-panel.js": ("recent-dialogue-panel.js", "text/javascript; charset=utf-8"),
             "/tasks-create-entry-panel.js": ("tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-activity-panel.js": (
                 "conversation-activity-panel.js",
@@ -3483,6 +3499,7 @@ class BrowserVoiceLab:
                 self.account_id,
                 lifetime=self.lifetime,
                 browser_live=lambda: connection.state is State.OPEN,
+                studio_origin=studio,
             )
             session.local_review_enabled = bool(studio and self.local_reviews and not session.crew_profile)
             session.studio_presentation_enabled = bool(studio and not session.crew_profile)
@@ -3520,6 +3537,7 @@ class BrowserVoiceLab:
             from . import (
                 studio_connections,
                 studio_conversation_activity,
+                studio_recent_dialogue,
                 studio_briefing_controls,
                 studio_lead_intake,
                 studio_lead_followup,
@@ -3684,6 +3702,7 @@ class BrowserVoiceLab:
                             "local_reminders": session.local_reminders_enabled,
                             "studio_memory": True,
                             "studio_conversation_activity": not session.crew_profile,
+                            "studio_recent_dialogue": not session.crew_profile,
                             "studio_nws_public_forecast": public_forecast is not None,
                             "studio_word_game": session.studio_word_game_enabled,
                             "studio_memory_edit": not session.crew_profile,
@@ -4357,7 +4376,11 @@ class BrowserVoiceLab:
                                 "page": page,
                             }
                     send(response)
-                elif kind == "studio-conversation-activity" and studio and not session.crew_profile:
+                elif (
+                    kind in {"studio-conversation-activity", "studio-recent-dialogue"}
+                    and studio
+                    and not session.crew_profile
+                ):
                     request_id, scope, generation = (
                         value.get("request"),
                         value.get("scope"),
@@ -4375,7 +4398,11 @@ class BrowserVoiceLab:
                         continue
                     with work_lock:
                         page = (
-                            studio_conversation_activity.read(session, scope, generation)
+                            (
+                                studio_recent_dialogue
+                                if kind == "studio-recent-dialogue"
+                                else studio_conversation_activity
+                            ).read(session, scope, generation)
                             if pending_text is None
                             and not listening
                             and finishing_capture is None
@@ -4388,7 +4415,7 @@ class BrowserVoiceLab:
                             "request": request_id,
                             "scope": scope,
                             "generation": generation,
-                            "page": page,
+                            ("view" if kind == "studio-recent-dialogue" else "page"): page,
                         }
                     )
                 elif kind == "studio-lead-queue" and studio:

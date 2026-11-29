@@ -2,6 +2,14 @@
 
 ## Active acceptance gates
 
+[Recent dialogue](studio-recent-dialogue.md) actual authenticated Chrome
+five stages: previous positive Studio rejoin and disposable authenticated
+Telegram text/recorded vs delivery evidence, literal content/refresh/no
+provider/model/task, unsent composer, private/scope/offline/rejoin and mobile.
+Eight host tests across all four synthetic text routes, interrupted prefix,
+legacy/erasure/current epoch/content integrity;7 V8, strict browser closure.
+Not a full transcript or actual handset/human read/hearing claim. $0.
+
 [Company lexical grounding](company-lexical-grounding-research.md) actual
 native negative: both reflection0/4, controls6/6, candidate more mechanical
 and slower, strict source continuity failed due concurrent unrelated host

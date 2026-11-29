@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Explicit recent dialogue across authenticated channels and Studio joins
+
+New positive future Studio origin marker (normal/offline; no old-session
+inference) plus separate Recent dialogue panel reads bounded exact existing
+ordinary owner/reply pairs in current account epoch/scope, earlier marked
+Studio/displayed/played/interrupted prefix and authenticated Telegram,
+RCS/iMessage/Bandwidth saved reply with distinct delivery evidence. No
+handset read/hearing claim, provider/model/action/new transcript. Legacy/
+work/receipt/private/erased/stale/unpresented omitted; offline exact current
+only. Exact source content pinned to received text task. Actual Chrome five
+stages `.vance/studio-recent-dialogue-20261129/report.json`: actual synthetic
+Telegram recorded/verified, current/earlier marked Studio across rejoin,
+literal DOM, no model/provider/task on inspect/Refresh, unsent draft intact,
+390px mobile, stale/private/new scope/offline rejoin and peer preserved,
+strict11→0. Eight host tests covering all four synthetic text channels,
+54 related local/metadata checks,7 V8 + prior metadata10/Contacts/reminder9.
+No live handset/audio/Google. [Contract](docs/studio-recent-dialogue.md).
+
 ## Rejected native Company reflection lexical constraint
 
 The isolated real pinned Qwen3-4B study applied only a bounded owner-focus
