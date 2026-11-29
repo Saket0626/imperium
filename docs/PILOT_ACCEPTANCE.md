@@ -2,6 +2,16 @@
 
 ## Active acceptance gates
 
+Bare explicit correction openers “I meant”, “Wait, I meant”, “No, I meant”,
+“Make that” now receive existing +800ms unfinished-phrase advisory hold
+default1900ms/cap3s rather than premature1100ms cutoff. Complete/lexical
+holdouts, explicit patience, manual Finish and stale revision unchanged.
+32 endpoint tests13.228s incl actual authenticated loopback paced synthetic
+PCM one capture to full Friday referent, manual review exact no model/history;
+initial test-only burst rejected by real media budget, paced fixture passed.
+No physical microphone/actual ASR accuracy/human ratings/$0.
+[Evidence](studio-explicit-date-repair.md).
+
 Exact `5d54a9e3` packaged public source integration:379 runtime paths,
 30 tests6.674s, exact wheel import, SHA256
 `829f79bd06070969a39fe35e1d62363b414620745b0efd568761436d69ed4000`.

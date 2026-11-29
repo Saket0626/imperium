@@ -92,3 +92,10 @@ $env:PYTHONPATH='prototype;prototype/tests'
 $env:PYTHONPATH='prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe ops/test_voice_studio_date_repair.py --output .vance/<new-disposable-output>
 ```
+
+
+## Wait for the date to arrive
+
+At the default 1100ms silence boundary, the prior endpoint policy cut off bare “I meant”, “Wait, I meant”, “No, I meant”, and “Make that” before their referent. The exact whole-utterance repair opener now receives the existing bounded +800ms unfinished-phrase allowance (1900ms default, capped at 3s overall). A full correction or completed lexical phrase such as “That is what I meant” uses its original endpoint behavior. Explicit saved patience and manual Finish are unchanged; a stale advisory check cannot terminate a capture after a new referent arrives. This rule controls only endpoint timing, never selects or authorizes an action.
+
+Actual authenticated loopback ASR fixture with paced synthetic PCM preserved one capture across the bare opener and full Friday target, plus manual early Finish returning the exact reviewed transcript without model/history. The initial fixture burst exceeded the existing ±1s media timing budget; test-only pacing corrected it without changing production media admission. All 32 endpoint tests passed (13.228s), including seven openers, six lexical/complete holdouts, explicit patience and cap, stale revision and actual transport. No physical microphone, native ASR accuracy or human comfort claim; no external effect/spend.

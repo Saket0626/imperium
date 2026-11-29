@@ -34,6 +34,10 @@ TRAILING = {
 PAUSING = ("let me think", "i was thinking", "i was uh thinking", "i mean")
 _CLAUSE_TRAILING = {"if", "whether", "unless", "although", "until"}
 _OPEN_POLITE_REQUEST = re.compile(r"(?:(?:uh|um|er) )?(?:could|would|can|will) you please\Z")
+_OPEN_REPAIR_PREFIX = re.compile(
+    r"(?:(?:mm|mmm|mhm|mm hm|mm him|uh|um|er) )?"
+    r"(?:(?:no|wait|hold on) )?(?:actually )?(?:i meant|make that)\Z"
+)
 
 
 class EndpointPolicy:
@@ -137,11 +141,15 @@ class EndpointPolicy:
         # a longer/action-specific lock. A finished "send it please" is not
         # a bare request. Quoting a word is a common complete lexical phrase.
         open_clause = bool(tokens) and tokens[-1] in _CLAUSE_TRAILING and tokens[-3:-1] != ["word", "is"]
+        # A bare explicit repair opener also needs its referent. Match the
+        # whole unfinished utterance, not "that is what I meant". This
+        # suggests the existing bounded wait, never a correction target.
         incomplete = bool(tokens) and (
             tokens[-1] in TRAILING
             or open_clause
             or normalized.endswith(PAUSING)
             or _OPEN_POLITE_REQUEST.fullmatch(normalized) is not None
+            or _OPEN_REPAIR_PREFIX.fullmatch(normalized) is not None
         )
         required = min(3000, patience_ms + (0 if explicit else extra_ms + (800 if incomplete else 0)))
         missing: float = required - silence_ms

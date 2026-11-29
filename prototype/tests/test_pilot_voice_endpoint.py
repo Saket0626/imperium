@@ -205,6 +205,60 @@ class EndpointTests(unittest.TestCase):
                 self.assertTrue(decision["finish"])
                 self.assertEqual(decision["required_silence_ms"], 1100)
 
+    def test_bare_repair_opening_receives_bounded_patience_not_completed_phrase(self):
+        for prefix in (
+            "I meant",
+            "Wait, I meant",
+            "No, I meant",
+            "Hold on, actually, I meant",
+            "Mm-hm, wait, I meant",
+            "Make that",
+            "Actually, make that",
+        ):
+            with self.subTest(prefix=prefix):
+                policy = EndpointPolicy()
+                policy.observe(prefix, 16000)
+                policy.observe(prefix, 33600)
+                deferred = policy.check("a" * 24, 33600, 1100, 1100, False, 0)
+                self.assertFalse(deferred["finish"])
+                self.assertEqual(deferred["required_silence_ms"], 1900)
+                self.assertEqual(deferred["reason"], "unfinished-phrase")
+                explicit = policy.check("b" * 24, 33600, 1100, 1100, True, 0)
+                self.assertTrue(explicit["finish"])
+                self.assertEqual(explicit["required_silence_ms"], 1100)
+                policy.observe(prefix, 46400)
+                self.assertTrue(policy.check("c" * 24, 46400, 1900, 1100, False, 0)["finish"])
+                self.assertEqual(
+                    policy.check("d" * 24, 46400, 1900, 2500, False, 200)["required_silence_ms"], 3000
+                )
+        for complete in (
+            "That is what I meant.",
+            "I meant Friday.",
+            "No, I meant Friday December 4, 2026, same time.",
+            "The phrase is make that.",
+            "Wait, I meant it.",
+            "Make that Friday.",
+        ):
+            with self.subTest(complete=complete):
+                policy = EndpointPolicy()
+                policy.observe(complete, 16000)
+                policy.observe(complete, 33600)
+                decision = policy.check("a" * 24, 33600, 1100, 1100, False, 0)
+                self.assertTrue(decision["finish"])
+                self.assertEqual(decision["required_silence_ms"], 1100)
+
+    def test_repair_target_revision_retires_prior_pause_decision(self):
+        self.policy.observe("Wait I meant", 16000)
+        original = ("a" * 24, 33600, 1100, 1100, False, 0)
+        self.policy.observe("Wait I meant", 33600)
+        self.assertFalse(self.policy.check(*original)["finish"])
+        self.policy.observe("Wait I meant Friday December 4 2026 same time", 48000)
+        self.assertEqual(self.policy.check(*original)["reason"], "stale-check")
+        self.policy.observe("Wait I meant Friday December 4 2026 same time", 65600)
+        finished = self.check(65600, 1100)
+        self.assertTrue(finished["finish"])
+        self.assertEqual(finished["required_silence_ms"], 1100)
+
     def test_cursor_behind_changed_text_cannot_finish_even_with_explicit_patience(self):
         self.policy.observe("what time is it", 16000)
         self.policy.observe("what time is it in chicago", 48000)
@@ -246,6 +300,69 @@ class EndpointTransportTests(unittest.TestCase):
             self.assertEqual(lab.endpoint_stats["checks"], 1)
             self.send(ws, {"type": "mic-finish"})
             self.until(ws, "reply")
+
+    def test_bare_repair_pauses_same_actual_capture_before_target_and_manual_finish_wins(self):
+        prefix = "Wait I meant"
+        full = "Wait I meant Friday December 4 2026 same time"
+
+        class RepairRecognizer(fixtures.Recognizer):
+            def feed(self, pcm):
+                self.frames += 1
+                return False, prefix if self.frames <= 12 else full
+
+            def flush(self):
+                return prefix if self.frames <= 12 else full
+
+        for finish_early in (False, True):
+            with self.subTest(finish_early=finish_early):
+                with patch.object(fixtures, "Recognizer", RepairRecognizer), self.lab(None) as (_, ws):
+                    self.send(ws, {"type": "mic-start", "auto": False})
+
+                    def frames():
+                        # Each synthetic frame advances 100ms of source audio;
+                        # preserve the real host's ±1s ingress timing budget.
+                        for _ in range(12):
+                            self.audio(ws, bytes(3200))
+                            time.sleep(0.1)
+
+                    frames()
+                    self.assertEqual(self.until(ws, "transcript")["text"], prefix)
+                    first = {"cursor": 19200, "silence_ms": 1100, "patience_ms": 1100, "explicit": False}
+                    self.end_check(ws, **first)
+                    decision = self.until(ws, "end-decision")
+                    self.assertFalse(decision["finish"])
+                    self.assertEqual(decision["required_silence_ms"], 1900)
+                    self.assertEqual(self.store.history("owner"), [])
+                    if not finish_early:
+                        frames()
+                        for _ in range(25):
+                            if self.until(ws, "transcript")["text"] == full:
+                                break
+                        else:
+                            self.fail("replacement referent never arrived")
+                        self.end_check(ws, **first)
+                        self.assertEqual(self.until(ws, "end-decision")["reason"], "stale-check")
+                        self.end_check(
+                            ws,
+                            check="b" * 24,
+                            cursor=38400,
+                            silence_ms=1100,
+                            patience_ms=1100,
+                            explicit=False,
+                        )
+                        completed = self.until(ws, "end-decision")
+                        self.assertTrue(completed["finish"])
+                        self.assertEqual(completed["required_silence_ms"], 1100)
+                    self.send(ws, {"type": "mic-finish"})
+                    for _ in range(25):
+                        final = self.until(ws, "transcript")
+                        if final["final"]:
+                            break
+                    self.assertTrue(final["final"])
+                    self.assertTrue(final["review_required"])
+                    self.assertEqual(final["text"], prefix if finish_early else full)
+                    self.assertEqual(self.store.history("owner"), [])
+                    self.assertEqual(self.fixture_model.calls, [])
 
     def test_invalid_end_check_keeps_authenticated_text_available(self):
         with self.lab(None) as (_, ws):
