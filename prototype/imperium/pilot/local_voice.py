@@ -43,6 +43,7 @@ from .local_speech import (
 )
 from .studio_state import PROTOCOL as STUDIO_PROTOCOL, snapshot as studio_snapshot
 from .studio_nws_public import PublicForecastPanel
+from .studio_crossref_public import PublicDoiPanel
 from .model_readiness import available, guard as model_readiness_guard
 from .presence import _COMPANY_ON, _conversation_reasoner, bind_turn
 from .profiles import effective_profile, render_event, validate_communication
@@ -1692,6 +1693,7 @@ class BrowserVoiceLab:
         local_reviews=False,
         transcript_shadow_decoder=None,
         nws_public_user_agent="VANCE-Pilot/1.0",
+        crossref_public_user_agent="VANCE-Pilot/1.0",
     ):
         self.pilot, self.account_id, self.port, self.lifetime = pilot, account_id, port, lifetime
         self.model, self.clock = model, clock
@@ -1755,6 +1757,19 @@ class BrowserVoiceLab:
 
             self.nws_public_user_agent = validate_user_agent(nws_public_user_agent)
             self.nws_public_rate_gate = NwsRateGate()
+        self.crossref_public_user_agent = None
+        self.crossref_public_rate_gate = None
+        if (
+            local_reviews
+            and not getattr(pilot, "owner_offline", False)
+            and pilot.store.account(account_id)["sms_provider"] != "local"
+            and crossref_public_user_agent is not None
+        ):
+            from .crossref_public_provider import validate_user_agent as validate_doi_agent
+            from .studio_crossref_public import PROCESS_RATE_GATE
+
+            self.crossref_public_user_agent = validate_doi_agent(crossref_public_user_agent)
+            self.crossref_public_rate_gate = PROCESS_RATE_GATE
         if self.local_reminders:
             from . import studio_reminders
 
@@ -2220,6 +2235,10 @@ class BrowserVoiceLab:
                 "nws-public-forecast-panel.js",
                 "text/javascript; charset=utf-8",
             ),
+            "/crossref-public-doi-panel.js": (
+                "crossref-public-doi-panel.js",
+                "text/javascript; charset=utf-8",
+            ),
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
             "/buffered-stock-gain.js": ("buffered-stock-gain.js", "text/javascript; charset=utf-8"),
@@ -2279,6 +2298,7 @@ class BrowserVoiceLab:
         reference_extract_claim = None
         reference_extract_lock = threading.Lock()
         public_forecast: PublicForecastPanel | None = None
+        public_doi: PublicDoiPanel | None = None
         word_game = None
         next_word_game_poll = 0.0
         next_lead_poll = 0.0
@@ -2344,6 +2364,8 @@ class BrowserVoiceLab:
                 slot.close()
             if public_forecast is not None:
                 public_forecast.retire()
+            if public_doi is not None:
+                public_doi.retire()
 
         def retire_lead_review():
             nonlocal lead_review
@@ -2619,6 +2641,47 @@ class BrowserVoiceLab:
                                     return
                                 db.execute(
                                     "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'public-forecast-verified',?,?)",
+                                    (
+                                        session.account_id,
+                                        json.dumps(audit, ensure_ascii=True),
+                                        session.store.clock(),
+                                    ),
+                                )
+                    except (sqlite3.Error, ProviderError, ValueError, TypeError, KeyError, OverflowError):
+                        frame.update(status="unavailable", view=None, display_ms=0)
+                if panel.current(review):
+                    try:
+                        send(frame)
+                    except ConnectionClosed:
+                        pass
+
+        def publish_public_doi(panel: PublicDoiPanel, review, frame, audit):
+            # Same narrow normal-owner gate as the public forecast, but an
+            # independent source and rate gate. Never persist the DOI/result.
+            with work_lock:
+                if panel is not public_doi or not panel.current(review) or session is None:
+                    return
+                if audit is not None:
+                    try:
+                        from datetime import datetime
+                        from .transient_read import audit_receipt_matches
+
+                        if not audit_receipt_matches(audit, "crossref-public", "crossref.doi.get"):
+                            return
+                        expiry = datetime.fromisoformat(frame["view"]["display_until"]).timestamp()
+                        remaining = min(frame["display_ms"], int((expiry - time.time()) * 1000))
+                        if remaining < 1:
+                            frame.update(status="unavailable", view=None, display_ms=0)
+                        else:
+                            frame["display_ms"] = remaining
+                            with session.lock, session.store.db() as db:
+                                if (
+                                    session._active_session(db) is None
+                                    or session.generation != review.generation
+                                ):
+                                    return
+                                db.execute(
+                                    "INSERT INTO activity(account_id,event,detail,created) VALUES(?,'public-doi-verified',?,?)",
                                     (
                                         session.account_id,
                                         json.dumps(audit, ensure_ascii=True),
@@ -3548,6 +3611,18 @@ class BrowserVoiceLab:
                     current_public_forecast,
                     publish_public_forecast,
                 )
+            if (
+                session.local_review_enabled
+                and not session.owner_offline
+                and self.crossref_public_user_agent is not None
+            ):
+                public_doi = PublicDoiPanel(
+                    session.id,
+                    self.crossref_public_user_agent,
+                    self.crossref_public_rate_gate,
+                    current_public_forecast,
+                    publish_public_doi,
+                )
             session.studio_word_game_enabled = bool(
                 studio and session.owner_offline and not session.crew_profile
             )
@@ -3754,6 +3829,7 @@ class BrowserVoiceLab:
                                 and reference_extract.local_endpoint(self.pilot.reasoner.endpoint)
                             ),
                             "studio_nws_public_forecast": public_forecast is not None,
+                            "studio_crossref_public_doi": public_doi is not None,
                             "studio_word_game": session.studio_word_game_enabled,
                             "studio_memory_edit": not session.crew_profile,
                             "studio_read_connection_controls": not session.crew_profile
@@ -4026,11 +4102,30 @@ class BrowserVoiceLab:
                         with work_lock:
                             response = None
                             if kind == PREVIEW:
+                                if public_doi is not None:
+                                    public_doi.retire()
                                 response = public_forecast.preview(value)
                             elif kind == CONFIRM:
                                 response = public_forecast.confirm(value)
                             elif kind == RETIRE:
                                 public_forecast.retire(value)
+                            if response is not None:
+                                send(response)
+                    continue
+                if type(kind) is str and kind.startswith("crossref-public-doi-"):
+                    if public_doi is not None:
+                        from .studio_crossref_public import PREVIEW, CONFIRM, RETIRE
+
+                        with work_lock:
+                            response = None
+                            if kind == PREVIEW:
+                                if public_forecast is not None:
+                                    public_forecast.retire()
+                                response = public_doi.preview(value)
+                            elif kind == CONFIRM:
+                                response = public_doi.confirm(value)
+                            elif kind == RETIRE:
+                                public_doi.retire(value)
                             if response is not None:
                                 send(response)
                     continue
@@ -4040,6 +4135,12 @@ class BrowserVoiceLab:
                     "studio-read-connection-confirm",
                 }:
                     public_forecast.retire()
+                if public_doi is not None and kind in {
+                    "local-review-prepare",
+                    "local-review-approve",
+                    "studio-read-connection-confirm",
+                }:
+                    public_doi.retire()
                 if kind in {
                     "text",
                     "interrupt",
@@ -6452,6 +6553,8 @@ class BrowserVoiceLab:
 
             if public_forecast is not None:
                 cleanup("public_forecast", public_forecast.close)
+            if public_doi is not None:
+                cleanup("public_doi", public_doi.close)
 
             if session:
                 if owns_session:

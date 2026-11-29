@@ -14,6 +14,7 @@
   <script src="/reference-shelf-panel.js" defer></script>
   <script src="/saved-briefing-panel.js" defer></script>
   <script src="/nws-public-forecast-panel.js" defer></script>
+  <script src="/crossref-public-doi-panel.js" defer></script>
   <script src="/tasks-create-entry-panel.js" defer></script>
   <script src="/buffered-stock-gain.js" defer></script>
   <script src="/studio.js" defer></script>
@@ -217,6 +218,13 @@
               <button id="studio-nws-public-forecast-open" type="button" aria-expanded="false" aria-controls="studio-nws-public-forecast-panel" disabled>Public weather forecast</button>
               <p id="studio-nws-public-forecast-status" class="note" role="status"></p>
               <section id="studio-nws-public-forecast-panel" class="nws-forecast-panel" aria-label="Public forecast review" hidden></section>
+            </section>
+            <section id="studio-crossref-public-doi" class="public-forecast-section" hidden aria-labelledby="studio-crossref-public-doi-heading">
+              <h3 id="studio-crossref-public-doi-heading">Public research</h3>
+              <p class="note">Look up deposited bibliographic metadata for an exact public DOI. No paper content, account connection or live research claim.</p>
+              <button id="studio-crossref-public-doi-open" type="button" aria-expanded="false" aria-controls="studio-crossref-public-doi-panel" disabled>Public DOI metadata</button>
+              <p id="studio-crossref-public-doi-status" class="note" role="status"></p>
+              <section id="studio-crossref-public-doi-panel" class="nws-forecast-panel" aria-label="Public DOI review" hidden></section>
             </section>
           </section>
           <section class="side-panel" aria-labelledby="studio-work-heading">

@@ -32,6 +32,7 @@
   let conversationActivityPanel=null;
   let recentDialoguePanel=null,dialogueErasurePanel=null,conversationFocusPanel=null,referenceShelfPanel=null;
   let nwsPublicForecastPanel=null,nwsPublicForecastBinding=null;
+  let crossrefPublicDoiPanel=null,crossrefPublicDoiBinding=null;
   let connectionControlsEnabled=false, connectionRequest=null, connectionEntries=[], connectionSelection=null, connectionTimer=null;
   let readTargetRequest=null, readTargetBinding=null, readTargetSelection=null, readTargetTimer=null;
   let leadQueueAvailable=false,leadQueueRequest=null,leadQueueBinding=null,leadQueueSelection=null,leadQueueTimer=null;
@@ -91,7 +92,7 @@
   function stage(index, focus=true) {
     if(index<0||index>=steps.length)return;
     conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();referenceShelfPanel?.clear();
-    clearNwsPublicForecast();
+    clearNwsPublicForecast();clearCrossrefPublicDoi();
     clearTasksCreateEntry();
     clearTasksCreateRecovery();
     clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();
@@ -288,7 +289,7 @@
   });
   window.addEventListener('pagehide',stopChecks);
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();referenceShelfPanel?.clear();clearNwsPublicForecast();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();clearCalendarOutcomeCheck();}syncReminderEntry();conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();referenceShelfPanel?.sync();syncNwsPublicForecast();syncTasksCreateEntry();syncCalendarEntry();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();referenceShelfPanel?.clear();clearNwsPublicForecast();clearCrossrefPublicDoi();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();clearCalendarOutcomeCheck();}syncReminderEntry();conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();referenceShelfPanel?.sync();syncNwsPublicForecast();syncCrossrefPublicDoi();syncTasksCreateEntry();syncCalendarEntry();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -1429,8 +1430,19 @@
   }
   button('studio-nws-public-forecast-open',()=>{
     if(!nwsPublicForecastLive())return;
-    if(nwsPublicForecastPanel.active())clearNwsPublicForecast();else{ text('studio-nws-public-forecast-status','');nwsPublicForecastPanel.open(); }
-    syncNwsPublicForecast();
+    if(nwsPublicForecastPanel.active())clearNwsPublicForecast();else{ clearCrossrefPublicDoi();text('studio-nws-public-forecast-status','');nwsPublicForecastPanel.open(); }
+    syncNwsPublicForecast();syncCrossrefPublicDoi();
+  });
+  function crossrefPublicDoiLive(){return crossrefPublicDoiPanel&&ready&&!ended&&!muted&&typeof crossrefPublicDoiBinding==='function'&&!document.hidden&&!$('studio-room').hidden?crossrefPublicDoiBinding():null;}
+  function clearCrossrefPublicDoi(){crossrefPublicDoiPanel?.retire();text('studio-crossref-public-doi-status','');}
+  function syncCrossrefPublicDoi(){
+    const b=crossrefPublicDoiLive();$('studio-crossref-public-doi').hidden=!b;$('studio-crossref-public-doi-open').disabled=!b;
+    if(!b&&crossrefPublicDoiPanel?.active())clearCrossrefPublicDoi();else crossrefPublicDoiPanel?.sync();
+  }
+  button('studio-crossref-public-doi-open',()=>{
+    if(!crossrefPublicDoiLive())return;
+    if(crossrefPublicDoiPanel.active())clearCrossrefPublicDoi();else{clearNwsPublicForecast();text('studio-crossref-public-doi-status','');crossrefPublicDoiPanel.open();}
+    syncCrossrefPublicDoi();
   });
   function syncReminderEntry(){
     const b=reminderEntryLive();if(!b&&reminderEntryPanel?.active())clearReminderEntry();else reminderEntryPanel?.sync();
@@ -2751,7 +2763,7 @@
     syncWorkspaceNavigation();syncLeadQueueControls();syncBriefingControls();
     syncReminderEntry();
     conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();referenceShelfPanel?.sync();
-    syncNwsPublicForecast();
+    syncNwsPublicForecast();syncCrossrefPublicDoi();
     syncTasksCreateEntry();
     syncTodoCreateEntry();
     syncTasksCreateRecovery();
@@ -2825,9 +2837,15 @@
     setNwsPublicForecast(send,binding){
       nwsPublicForecastPanel?.retire();nwsPublicForecastBinding=binding;
       nwsPublicForecastPanel=window.VanceNwsPublicForecastPanel?.create({document,send,binding:nwsPublicForecastLive,nonce:connectionNonce,notice:value=>text('studio-nws-public-forecast-status',value),onState:open=>$('studio-nws-public-forecast-open').setAttribute('aria-expanded',String(open))})||null;
-      syncNwsPublicForecast();
+      syncNwsPublicForecast();syncCrossrefPublicDoi();
     },
     clearNwsPublicForecast,
+    setCrossrefPublicDoi(send,binding){
+      crossrefPublicDoiPanel?.retire();crossrefPublicDoiBinding=binding;
+      crossrefPublicDoiPanel=window.VanceCrossrefPublicDoiPanel?.create({document,send,binding:crossrefPublicDoiLive,nonce:connectionNonce,notice:value=>text('studio-crossref-public-doi-status',value),onState:open=>$('studio-crossref-public-doi-open').setAttribute('aria-expanded',String(open))})||null;
+      syncCrossrefPublicDoi();
+    },
+    clearCrossrefPublicDoi,
     setMemoryMutation(callback){memoryWrite=callback;renderMemoryControls();},
     setConnectionRequest(callback){connectionRequest=callback;renderConnectionControls();},
     setReadTargets(request,binding){readTargetRequest=request;readTargetBinding=binding;renderConnectionControls();},
@@ -2880,7 +2898,7 @@
         }
         retireStarters();
         conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();referenceShelfPanel?.clear();
-        clearNwsPublicForecast();
+        clearNwsPublicForecast();clearCrossrefPublicDoi();
         clearTasksCreateEntry();
         clearTasksCreateRecovery();
         clearCalendarOutcomeCheck();
@@ -2908,6 +2926,7 @@
       else if(value.type==='studio-conversation-focus-preview'||value.type==='studio-conversation-focus-result'){conversationFocusPanel?.receive(value);}
       else if(['studio-reference-shelf-browse','studio-reference-shelf-get','studio-reference-shelf-preview','studio-reference-shelf-result','studio-reference-shelf-extract'].includes(value.type)){referenceShelfPanel?.receive(value);}
       else if(value.type==='nws-public-forecast-preview'||value.type==='nws-public-forecast-result'){nwsPublicForecastPanel?.receive(value);}
+      else if(value.type==='crossref-public-doi-preview'||value.type==='crossref-public-doi-result'){crossrefPublicDoiPanel?.receive(value);}
       else if(value.type==='studio-memory-result'){memoryResult(value);}
       else if(value.type==='studio-read-connection-review'){readConnectionReview(value);}
       else if(value.type==='studio-read-connection-result'){connectionResult(value);}

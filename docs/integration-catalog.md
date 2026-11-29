@@ -19,6 +19,10 @@ completed one genuine explicitly reviewed live public-source read against the
 official documented example location. This is not an account connection or
 additional supported app count; two actual HTTPS200 and freshness/coverage
 verification, zero model/spend, bounded ephemeral result.
+The separate [Crossref public DOI](crossref-public-doi.md) lane retrieves
+bounded deposited bibliographic metadata after exact local review; one real
+public example lookup matched publisher title, year and three authors. No
+paper content, account, model, durable DOI or added app count.
 
 ## Current coverage — November 29
 

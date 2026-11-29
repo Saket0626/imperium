@@ -126,6 +126,13 @@ endpoints returned HTTP 200). A historical success is not a guarantee of
 current reachability or operational weather accuracy. Offline has no public
 lookup.
 
+Normal Studio **Connections → Public research → Public DOI metadata**
+can review an exact public paper DOI and temporarily retrieve its deposited
+title, publication source/year and up to eight authors from Crossref.
+Review first, then explicitly confirm the public request; no account or
+paper/abstract retrieval, no automatic model use or durable DOI storage.
+One historical live example is verified, not general current availability.
+
 The scheduled briefing worker has also passed one independent actual public
 Federal Reserve news read and one actual FRED Treasury-yields read, each
 with a reviewed synthetic schedule and captured synthetic SMS submission.

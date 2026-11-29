@@ -2,6 +2,16 @@
 
 ## Active acceptance gates
 
+[Crossref public DOI metadata](crossref-public-doi.md) exact local review,
+one-use digest, bounded fixed selected GET, temporary literal metadata only.
+28 related Python and17 product panel V8, actual Chrome fixture and one
+distinct live 200 JSON812ms three authors/1935/title matched independent
+publisher record. Zero pre-confirm HTTP, no paper, raw durable DOI, model,
+account, work or spend, strict closure. No app-count or continuous claim.
+
+Exact combined saved-briefing/week archive `61fc597c`:362 runtime matches,
+57 tests349.069s, SHA256 `22dda3d69f123cd83ab714aceab7ae89a1f4c13aead907af5bff28f58a0be4de`.
+
 [Local week/rolling agenda](local-reminder-agenda.md): explicit inclusive
 saved local dates, Monday–Sunday/rolling today+6, deduplicated original and
 snooze entries, no model/provider/external action. Six targeted/31 related

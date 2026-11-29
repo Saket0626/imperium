@@ -1,5 +1,24 @@
 # VANCE project state
 
+## Reviewed public Crossref DOI research (actual live)
+
+Normal owner Connections public research exact bare DOI local review +
+one-use digest/consent, fixed selected-field Crossref URL, process gate1
+in flight/5s, temporary literal title/source/year/up to8 authors, no paper,
+abstract, model, raw DOI/log, account or authority. Actual Chrome fixture
+five gates 8/10 authors and literal markup mobile390, zero pre-confirmation
+HTTP; 12 focused and28 cross-provider tests2.369s,17 panel V8 +16 NWS,
+5 saved briefing/7 schedule controls. One distinct actual public APS
+historical article DOI retrieved HTTP200 JSON812ms, exact title/year1935/
+three authors matched publisher record, retrieval19:09:42 UTC November29,
+60s temporary, generic audit only, no raw saved/other work/spend. Both
+strict Chrome closed and8 hashes unchanged. Not additional app/continuous
+provider guarantee. [Source/contract](docs/crossref-public-doi.md).
+
+Exact combined saved-briefing and weekly archive `61fc597c`: 362 runtime
+matches,57 tests349.069s, wheel SHA256
+`22dda3d69f123cd83ab714aceab7ae89a1f4c13aead907af5bff28f58a0be4de`.
+
 ## Local reminder week/rolling agenda and next voice candidate limit
 
 Normal/Offline explicit this/next week Monday–Sunday and rolling seven
