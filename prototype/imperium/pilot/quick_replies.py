@@ -7,13 +7,15 @@ through to the shared reasoning/approval path. No source content is interpreted.
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from fractions import Fraction
+import math
 import re
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .profiles import effective_profile, timezone_label
 
 
 VERSION = "vance-quick-replies-v2"
+CLOCK_VERSION = "vance-host-clock-v3"
 _UNSIGNED_NUMBER = r"(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?"
 _NUMBER = rf"-?{_UNSIGNED_NUMBER}"
 _MATH = re.compile(
@@ -64,6 +66,25 @@ _DURATION_CONVERSION = re.compile(
     rf"how many ({_UNIT}) (?:are in|in|is) ({_DURATION}))"
 )
 _DURATION_EXPLANATION = re.compile(r"\? (?:explain|tell me why) in (?:one|a) (?:short )?sentence$")
+_CLOCK_PREFIX = r"(?:(?:please )|(?:(?:can|could|would) you(?: please)? ))?"
+_CLOCK_SUFFIX = r"(?:,? please)?"
+_CLOCK_TIME = re.compile(
+    _CLOCK_PREFIX
+    + r"(?:what time is it|what(?:'s| is) the time|tell me (?:the (?:current )?time|what time it is))"
+    + r"(?: (?:now|right now|here|locally)| in (?P<zone>utc|[a-z][a-z0-9_+/-]{0,96}(?: [a-z][a-z0-9_-]*){0,2}?)(?: (?:right now|now))?)?"
+    + _CLOCK_SUFFIX
+)
+_CLOCK_DATE = re.compile(
+    _CLOCK_PREFIX
+    + r"(?:what day is it(?: today)?|what date is it(?: today)?|what(?:'s| is) today(?:'s)? date|"
+    r"what(?:'s| is) the date today|tell me today(?:'s)? date)"
+    + r"(?: in (?P<zone>utc|[a-z][a-z0-9_+/-]{0,96}(?: [a-z][a-z0-9_-]*){0,2}))?"
+    + _CLOCK_SUFFIX
+)
+# Only exact, unambiguous supported location labels independent of spelling
+# inference: UTC, the saved IANA name, or its own last component. Other
+# named places retain the ordinary interpret/clarify lane.
+_CLOCK_SAVED_ZONE = re.compile(r"[A-Za-z][A-Za-z0-9_+/-]{0,127}\Z", re.ASCII)
 
 
 @dataclass(frozen=True)
@@ -177,6 +198,62 @@ def _duration_answer(text: str) -> QuickReply | None:
     return QuickReply(text, "duration")
 
 
+def _clock_answer(normalized, profile, now, timezone_name):
+    date_match = _CLOCK_DATE.fullmatch(normalized)
+    match = date_match or _CLOCK_TIME.fullmatch(normalized)
+    if match is None:
+        return None
+    destination = match["zone"]
+    target = timezone_name
+    if destination == "utc":
+        target = "UTC"
+    elif destination is not None:
+        # Never pick a timezone using a free-text city guess. Local aliases
+        # come only from the account's already saved exact timezone name.
+        if type(timezone_name) is not str or not _CLOCK_SAVED_ZONE.fullmatch(timezone_name):
+            return None
+        exact_name = timezone_name.casefold()
+        local_alias = timezone_name.rsplit("/", 1)[-1].replace("_", " ").casefold()
+        if destination not in {exact_name, local_alias}:
+            return None
+    try:
+        if (
+            type(now) not in (int, float)
+            or not math.isfinite(now)
+            or type(target) is not str
+            or not _CLOCK_SAVED_ZONE.fullmatch(target)
+        ):
+            raise ValueError("unavailable-clock")
+        current = datetime.fromtimestamp(now, timezone.utc)
+        local = current.astimezone(ZoneInfo(target))
+        zone = timezone_label(local, target)
+    except (ValueError, OverflowError, OSError, ZoneInfoNotFoundError):
+        return QuickReply(
+            "I couldn't verify the current date and time from the local clock.", "local-clock-unavailable"
+        )
+    source = {
+        "kind": "host-clock",
+        "timezone": target,
+        "captured_at": current.isoformat(),
+        "local_at": local.isoformat(),
+    }
+    if date_match:
+        date_value = f"{local.strftime('%A, %B')} {local.day}, {local.year}"
+        reply = {
+            "butler": f"The date is {date_value}, in {zone}.",
+            "robotic": f"{date_value}, {zone}.",
+            "friend": f"Today is {date_value} in {zone}.",
+        }[profile]
+        return QuickReply(reply, "local-date", (source,))
+    stamp = f"{local.hour % 12 or 12}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'}"
+    reply = {
+        "butler": f"The time is {stamp} {zone}.",
+        "robotic": f"It's {stamp} {zone}.",
+        "friend": f"It's {stamp} {zone}.",
+    }[profile]
+    return QuickReply(reply, "local-time", (source,))
+
+
 def answer(text, preferences, *, channel, now, timezone_name):
     if type(text) is not str or not 1 <= len(text) <= 160:
         return None
@@ -184,22 +261,9 @@ def answer(text, preferences, *, channel, now, timezone_name):
         return None
     normalized = text.strip().lower().rstrip(".!?").strip()
     profile = effective_profile(preferences, channel)
-    if normalized in {"what time is it", "what time is it now", "what's the time", "what is the time"}:
-        local = datetime.fromtimestamp(now, ZoneInfo(timezone_name))
-        stamp = f"{local.hour % 12 or 12}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'}"
-        zone = timezone_label(local, timezone_name)
-        text = {
-            "butler": f"The time is {stamp} {zone}.",
-            "robotic": f"It's {stamp} {zone}.",
-            "friend": f"It's {stamp} {zone}.",
-        }[profile]
-        source = {
-            "kind": "host-clock",
-            "timezone": timezone_name,
-            "captured_at": datetime.fromtimestamp(now, timezone.utc).isoformat(),
-            "local_at": local.isoformat(),
-        }
-        return QuickReply(text, "local-time", (source,))
+    clock = _clock_answer(normalized.replace("’", "'"), profile, now, timezone_name)
+    if clock is not None:
+        return clock
     match = _MATH.fullmatch(normalized)
     spoken_match = _SPOKEN_MATH.fullmatch(normalized) if match is None else None
     match = match or spoken_match
@@ -233,4 +297,9 @@ def answer(text, preferences, *, channel, now, timezone_name):
 
 def record_timing(timings, reply):
     if timings is not None:
-        timings.update(reply_route=f"{VERSION}:{reply.route}", fact_sources=list(reply.sources))
+        version = (
+            CLOCK_VERSION
+            if reply.route in {"local-time", "local-date", "local-clock-unavailable"}
+            else VERSION
+        )
+        timings.update(reply_route=f"{version}:{reply.route}", fact_sources=list(reply.sources))

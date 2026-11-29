@@ -39,6 +39,10 @@ without audio. The Start Menu **VANCE - Check sound** is a read-only local
 Windows diagnostic for the default output and Chrome mixer; it does not
 change your audio settings or prove hearing.
 
+For a verified fast local fact, ask “What day is it?”, “What time is it?”,
+or “What date is it in UTC?” without needing the model. Other questions
+use ordinary shared reasoning.
+
 Try asking a plain question, giving a correction, preparing a draft or setting
 a local reminder. Copy reply explicitly copies only a fully displayed ordinary
 answer/draft. Shift+Enter adds lines on desktop; Return adds lines on mobile

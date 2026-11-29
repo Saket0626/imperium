@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Versioned local clock/date lane extends existing quick exact facts
+  through whole-turn plain/polite owner local saved IANA or its own
+  exact alias / explicit UTC. Current host clock source has captured
+  UTC and offset-bearing local time/timezone, date midnight and DST;
+  no external model/provider/action, never guess arbitrary locations/
+  quoted/mixed requests or bypass action correction. Invalid clock/zone
+  truthful unavailable. Keep existing quick v2 offline reference contract
+  unchanged; clock route vance-host-clock-v3.
+
 - Google Chat exact independent `chat.space.get`: managed Workspace
   only, positive verified-email exact subject and matching hosted domain
   before/after, separate protected read grant and exact owner-selected

@@ -2,6 +2,14 @@
 
 ## Active acceptance gates
 
+[Local date/time](fast-local-clock.md) exact saved zone/own alias/UTC,
+whole-turn date or time, source timestamps and profile, no model action.
+33 related fixture checks. Actual pinned Pocket and Chromium six synthetic
+typed requests: median text reply352.65ms/p95 823.5, first native rendered
+PCM1945.9ms/p95 2712.1, complete stream, strict13→0/native/relay closed.
+No intelligibility, physical listening or microphone latency claim;
+subsecond first audio target still unmet. $0.
+
 [Google Chat](google-chat-portable-read.md) managed named-space exact temporary
 metadata only, four fixed GETs/independent identity/scope and two identical
 metadata responses; no message/member/ownership/recipient/import/write.
@@ -11,6 +19,7 @@ intermediate timeout unproven, final diagnostic run passed. 51 combined
 source,3 registry,6 V8,68 Google setup regression,2 copied launcher methods
 and4 owner key checks. Live setup hard-gated, actual account/consent not
 verified. Directory26 implemented surfaces/25 read families/47 read ops. $0.
+Exact `00a683b8` archive347 runtime matches/105 tests103.954s.
 
 [Latest dialogue deletion](studio-dialogue-erasure.md) normal/offline
 current ordinary full presented pair only, one-use exact review,

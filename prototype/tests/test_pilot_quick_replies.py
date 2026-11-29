@@ -302,6 +302,88 @@ class QuickReplyTests(unittest.TestCase):
             offsets.append(result["timing"]["fact_sources"][0]["local_at"][-6:])
         self.assertEqual(offsets, ["-05:00", "-06:00"])
 
+    def test_clock_date_resolves_saved_zone_and_explicit_utc_before_model(self):
+        self.session.close()
+        self.now = datetime(2026, 11, 18, 3, 15, tzinfo=timezone.utc).timestamp()
+        self.session = LocalVoiceSession(self.pilot, "owner")
+        self.addCleanup(self.session.close)
+        self.pilot.daily_model_calls = 0
+        for query, includes, expected_zone, expected_route in (
+            ("What day is it?", "Tuesday, November 17, 2026", "America/Chicago", "local-date"),
+            (
+                "Could you tell me today's date?",
+                "Tuesday, November 17, 2026",
+                "America/Chicago",
+                "local-date",
+            ),
+            ("What date is it in UTC?", "Wednesday, November 18, 2026", "UTC", "local-date"),
+            (
+                "Could you tell me what time it is?",
+                "9:15 PM Central Standard Time",
+                "America/Chicago",
+                "local-time",
+            ),
+            (
+                "What time is it in Chicago right now?",
+                "9:15 PM Central Standard Time",
+                "America/Chicago",
+                "local-time",
+            ),
+            ("What time is it in America/Chicago?", "9:15 PM", "America/Chicago", "local-time"),
+            ("What's the time in UTC?", "3:15 AM UTC", "UTC", "local-time"),
+        ):
+            with self.subTest(query=query):
+                voice = self.voice(query)
+                sms = self.sms(query)
+                self.assertIn(includes, voice["text"])
+                self.assertEqual(voice["text"], sms["result"]["reply"])
+                timing = voice["timing"]
+                self.assertEqual(timing["model_ms"], 0)
+                self.assertEqual(timing["reply_route"], "vance-host-clock-v3:" + expected_route)
+                self.assertEqual(timing["fact_sources"][0]["timezone"], expected_zone)
+                self.assertEqual(timing["fact_sources"][0]["captured_at"], "2026-11-18T03:15:00+00:00")
+                self.assertEqual(timing["fact_sources"], sms["result"]["presentation"]["fact_sources"])
+                self.assertIsNone(voice["action_id"])
+        self.assertEqual(self.model.contexts, [])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM tasks WHERE kind='action'").fetchone()[0], 0)
+
+    def test_clock_ambiguity_mixed_work_and_bad_clock_are_not_invented(self):
+        for text in (
+            "What time is it in Paris?",
+            "What time is it in Chicago and send it to Alex?",
+            "What date is my meeting?",
+            "What day is it tomorrow?",
+            'Quote "what day is it?"',
+            "What time was it yesterday?",
+            "What time is it in Chicago or Paris?",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(
+                    answer(text, {}, channel="voice", now=self.now, timezone_name="America/Chicago")
+                )
+        for now, zone in ((float("nan"), "America/Chicago"), (self.now, "Missing/Zone"), (True, "UTC")):
+            response = answer("What day is it?", {}, channel="voice", now=now, timezone_name=zone)
+            self.assertEqual(response.route, "local-clock-unavailable")
+            self.assertEqual(response.sources, ())
+            self.assertIn("couldn't verify", response.text)
+
+    def test_clock_works_in_actual_offline_owner_session(self):
+        from test_pilot_voice_gratitude_control import session_fixture
+
+        with session_fixture(offline=True, profile="butler") as (session, store, reasoner):
+            for text, route in (("What day is it?", "local-date"), ("What's the time in UTC?", "local-time")):
+                generation, event, token = session.begin(text)
+                result = session.generate(text, generation, event, token)
+                self.assertEqual(result["timing"]["reply_route"], "vance-host-clock-v3:" + route)
+                self.assertIsNone(result["action_id"])
+                self.assertEqual(result["timing"]["model_ms"], 0)
+                self.assertTrue(session.acknowledge(result["generation"], len(result["text"]), complete=True))
+            self.assertEqual(reasoner.calls, [])
+            with store.db() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM usage").fetchone()[0], 0)
+
     def test_fast_answers_work_with_no_model_allowance_and_do_not_dispatch(self):
         self.pilot.daily_model_calls = 0
         with self.assertRaises(ProviderError):

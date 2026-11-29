@@ -1,5 +1,33 @@
 # VANCE project state
 
+## Fast sourced local date/time — normal, text and Offline
+
+Expanded existing deterministic quick fact path (not ordinary-chat scripts)
+to plain/polite current date, saved local clock and exact saved IANA
+name/own city alias or explicit UTC. Other ambiguous locations, mixed/
+quoted/material correction remain original shared reasoning/review;
+invalid/missing clock or zone returns truthful unavailable, no invented
+facts. Versioned clock lane vance-host-clock-v3 with same exact host UTC
+captured_at/local_at/zone sources (existing arithmetic/reference route
+version unchanged), profile-specific wording and independent UTC/local
+date at midnight. Real shared Store authenticated voice/text no model
+allowance, offline owner and DST source checks; no action/provider. 33
+source quick/references regression tests51.519s.
+
+Actual pinned native Pocket+muted Chromium six synthetic text-submitted
+local clock/date turns, two timezone dates, all exact spoken stream ranges
+drained; 0 model/usage/provider and action. Median submit→reply352.65ms
+(p95 823.5); first rendered PCM signal1945.9ms (p95 2712.1);
+reply→signal1581.8ms (p95 2043); full playback7022.9ms (p95 12352.9).
+N=6, nearest-rank p95; this is actual native rendering but not microphone
+end-of-speech, intelligibility or human hearing. Subsecond first audio
+target not met; synthesis/transport/playback is now the major bottleneck
+for these exact local requests. Initial fixture startup referenced el
+before script loaded; repaired fixture only. Final
+.vance/studio-clock-native-20261130-2/report.json, source hashes unchanged,
+owned Chrome13→0, native Pocket and relay ports closed. $0.
+[Evidence](docs/fast-local-clock.md).
+
 ## Independent Google Chat exact temporary managed named-space read
 
 Named-space metadata only, separate managed Workspace positive hosted
@@ -24,6 +52,11 @@ read families/47 read operations; not connected live accounts. Requires
 existing eligible managed account and policy-approved independent app/
 consent before any live setup; no setup runner advertised. $0.
 [Contract](docs/google-chat-portable-read.md) · [Setup](docs/google-chat-setup.md).
+Exact remote `00a683b8843c978ef23a67560a544eb1349886ce`, archive347
+matching runtime files,105 tests103.954s, wheel2,548,644 bytes SHA256
+`6f376bccde48297eeb52034c16008b9501c287c53635293b3454275ea9f26741`.
+.vance/archive-google-chat-20261130/report.json.
+
 
 ## Explicit latest ordinary Studio exchange deletion
 
