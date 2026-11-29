@@ -21,7 +21,7 @@
   let tasksCreateRecoveryRequest=null,tasksCreateRecoveryBinding=null;
   let calendarOutcomeCheck=null,calendarOutcomeBinding=null;
   let remindersEnabled=false, reminderRequest=null, reminderScope=-1, reminderAvailable=false;
-  let reminderEntryPanel=null,reminderEntryBinding=null;
+  let reminderEntryPanel=null,reminderEntryBinding=null,reminderSeriesPanel=null;
   let calendarEntryPanel=null,calendarEntryBinding=null;
   let tasksCreateEntryPanel=null,tasksCreateEntryBinding=null;
   let todoCreateRequest=null,todoCreateBinding=null,todoCreatePrepare=null,todoCreateSelection=null,todoCreateTimer=null;
@@ -289,7 +289,7 @@
   });
   window.addEventListener('pagehide',stopChecks);
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();clearNwsPublicForecast();clearCrossrefPublicDoi();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();clearCalendarOutcomeCheck();}syncReminderEntry();conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();syncNwsPublicForecast();syncCrossrefPublicDoi();syncTasksCreateEntry();syncCalendarEntry();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();reminderSeriesPanel?.clear();conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();clearNwsPublicForecast();clearCrossrefPublicDoi();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();clearCalendarOutcomeCheck();}syncReminderEntry();reminderSeriesPanel?.sync();conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();syncNwsPublicForecast();syncCrossrefPublicDoi();syncTasksCreateEntry();syncCalendarEntry();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -1406,7 +1406,7 @@
       (value.snoozed_until===null||(value.state==='due'&&value.snooze_revision>0&&Number.isFinite(value.snoozed_until)&&value.snoozed_until<value.notify_until));
   }
   function clearReminders(){
-    clearReminderEntry();
+    clearReminderEntry();reminderSeriesPanel?.clear();
     reminderAvailable=false;dueReminders=[];savedReminders=[];manageReminders=false;reminderOffset=0;
     reminderListPending=null;reminderMutation=null;
     $('studio-reminders-panel').hidden=true;
@@ -1421,7 +1421,7 @@
     const zone=$('studio-zone').textContent,b=reminderEntryBinding();
     return b&&typeof zone==='string'&&/^[A-Za-z0-9_+/-]{1,128}$/.test(zone)&&zone!=='Unavailable'&&b.scope===reminderScope&&b.scope===latestScope&&Number.isSafeInteger(b.generation)&&b.generation>=0?{...b,zone}:null;
   }
-  function clearReminderEntry(){reminderEntryPanel?.retire();$('studio-reminder-new').setAttribute('aria-expanded','false');}
+  function clearReminderEntry(){reminderEntryPanel?.retire();reminderSeriesPanel?.clearReview();$('studio-reminder-new').setAttribute('aria-expanded','false');}
   function nwsPublicForecastLive(){return nwsPublicForecastPanel&&ready&&!ended&&!muted&&typeof nwsPublicForecastBinding==='function'&&!document.hidden&&!$('studio-room').hidden?nwsPublicForecastBinding():null;}
   function clearNwsPublicForecast(){nwsPublicForecastPanel?.retire();text('studio-nws-public-forecast-status','');}
   function syncNwsPublicForecast(){
@@ -1534,7 +1534,7 @@
   button('studio-reminder-new',()=>{
     const b=reminderEntryLive();if(!b)return;
     if(reminderEntryPanel.active())clearReminderEntry();else reminderEntryPanel.open(b.zone,b);
-    syncReminderEntry();
+    syncReminderEntry();reminderSeriesPanel?.sync();
   });
   function reminderItem(row){
     const item=node('li'),line=node('div','task-line'),title=node('span','task-name','Local reminder');
@@ -1581,7 +1581,7 @@
     $('studio-reminder-refresh').disabled=!reminderControlsLive()||!!reminderListPending;
     $('studio-reminder-prev').disabled=!reminderControlsLive()||!!reminderListPending||reminderOffset===0;
     $('studio-reminder-next').disabled=!reminderControlsLive()||!!reminderListPending||savedReminders.length<25||reminderOffset>=10000;
-    syncReminderEntry();
+    syncReminderEntry();reminderSeriesPanel?.sync();
   }
   function requestReminderList(offset){
     if(!manageReminders||!reminderControlsLive()||reminderListPending||!Number.isSafeInteger(offset)||offset<0||offset>10000)return;
@@ -2761,7 +2761,7 @@
     renderConnectionControls();
     syncStarters();
     syncWorkspaceNavigation();syncLeadQueueControls();syncBriefingControls();
-    syncReminderEntry();
+    syncReminderEntry();reminderSeriesPanel?.sync();
     conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();
     syncNwsPublicForecast();syncCrossrefPublicDoi();
     syncTasksCreateEntry();
@@ -2800,10 +2800,15 @@
     setCalendarOutcomeCheck(callback,binding){calendarOutcomeCheck=callback;calendarOutcomeBinding=binding;syncCalendarOutcomeCheck();},
     clearCalendarOutcomeCheck,
     setReminders(callback){reminderRequest=callback;renderReminders();},
+    setReminderSeries(request,binding,noticeBinding){
+      reminderSeriesPanel=window.VanceReminderSeries?.create({document,root:$('studio-reminder-series-control'),noticeRoot:$('studio-reminder-series-due'),request,binding:()=>ready&&!ended&&!muted?binding():null,noticeBinding:()=>ready&&!ended&&!muted?noticeBinding():null,nonce:connectionNonce})||null;
+      reminderSeriesPanel?.sync();
+    },
+    clearReminderSeries(){reminderSeriesPanel?.clear();},
     setReminderEntry(checkTime,binding,submit){
       reminderEntryPanel?.retire();reminderEntryBinding=binding;
       reminderEntryPanel=window.VanceReminderEntryPanel?.create({document,root:$('studio-reminder-entry-panel'),checkTime,submit,nonce:connectionNonce,notice:value=>text('studio-reminder-status',value),onState:expanded=>$('studio-reminder-new').setAttribute('aria-expanded',String(expanded)),current:s=>{const b=reminderEntryLive();return !!b&&b.scope===s.scope&&b.generation===s.generation&&b.zone===s.zone;}})||null;
-      syncReminderEntry();
+      syncReminderEntry();reminderSeriesPanel?.sync();
     },
     clearReminderEntry,
     setCalendarEntry(check,binding,submit){
@@ -2915,6 +2920,7 @@
       else if(value.type==='studio-action-detail'){readDetail(value);}
       else if(value.type==='studio-tasks-create-reconcile-result'){readTasksCreateRecoveryResult(value);}
       else if(value.type==='studio-reminders'){readReminderProjection(value);}
+      else if(['studio-reminder-series-browse','studio-reminder-series-preview','studio-reminder-series-result','studio-reminder-series-notices','studio-reminder-series-ack-result'].includes(value.type)){reminderSeriesPanel?.receive(value);}
       else if(value.type==='studio-reminder-list'){readReminderList(value);}
       else if(value.type==='studio-reminder-result'){reminderResult(value);}
       else if(value.type==='studio-reminder-time-check'){reminderEntryPanel?.receive(value);}

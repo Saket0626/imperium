@@ -15,7 +15,7 @@ let localeSaved=null,localeFingerprint=null;
 let stockVoiceState=null,stockPreview=null,stockSelectionPending=false;
 let mariusBalanced=false,smoothPlayback=false;
 let neuralKey=null,neuralPending=null,neuralPlayback=null,neuralStream=null,neuralStreaming=false;
-let studioLocalReview=false,studioReminderAvailable=false,studioMemoryAvailable=false,studioMemoryEditAvailable=false,studioReadConnectionControls=false,studioOwnerOffline=false,studioCompanyActive=null,studioActionId=null;
+let studioLocalReview=false,studioReminderAvailable=false,studioReminderSeriesAvailable=false,studioReminderSeriesZone=null,studioMemoryAvailable=false,studioMemoryEditAvailable=false,studioReadConnectionControls=false,studioOwnerOffline=false,studioCompanyActive=null,studioActionId=null;
 let studioLeadQueueAvailable=false;
 let studioConversationActivityAvailable=false;
 let studioRecentDialogueAvailable=false,studioDialogueErasureAvailable=false,studioConversationFocusAvailable=false,studioReferenceShelfAvailable=false,studioReferenceExtractAvailable=false,studioLocalChecklistAvailable=false;
@@ -1373,6 +1373,28 @@ function reminderEntryBinding(){
   if(!studioReminderAvailable||!studioLocalReview||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||replyIsPlaying()||document.hidden||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
   return {scope:companyScope,generation};
 }
+function reminderSeriesNoticeBinding(){
+  if(!studioReminderSeriesAvailable||document.hidden||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
+  return {scope:companyScope,generation};
+}
+function reminderSeriesBinding(){
+  const b=reminderEntryBinding();return studioReminderSeriesAvailable&&b&&studioActionId===null&&typeof studioReminderSeriesZone==='string'?{...b,zone:studioReminderSeriesZone}:null;
+}
+window.VanceStudio?.setReminderSeries?.(value=>{
+  if(!value||!studioReviewHex(value.request,24)||!Number.isSafeInteger(value.scope)||value.scope<0||!Number.isSafeInteger(value.generation)||value.generation<0)return false;
+  const shape=Object.keys(value).sort().join(',');
+  if(value.type==='studio-reminder-series-cancel'){
+    if(shape!=='generation,request,scope,type'||!connected||closed||ws.readyState!==WebSocket.OPEN||!studioReminderSeriesAvailable)return false;
+    send(value);return true;
+  }
+  const b=reminderSeriesBinding();if(!b||value.scope!==b.scope||value.generation!==b.generation)return false;
+  const accepted=(value.type==='studio-reminder-series-browse'&&shape==='generation,request,scope,type')||
+    (value.type==='studio-reminder-series-preview'&&shape==='fields,generation,operation,request,scope,type'&&['create','stop','delete'].includes(value.operation)&&value.fields&&typeof value.fields==='object'&&!Array.isArray(value.fields))||
+    (value.type==='studio-reminder-series-confirm'&&shape==='confirmed,generation,request,scope,token,type'&&value.confirmed===true&&studioReviewHex(value.token,32))||
+    (value.type==='studio-reminder-series-ack'&&shape==='digest,generation,occurrence_id,request,scope,series_id,type'&&studioReviewHex(value.digest,64)&&studioReviewHex(value.occurrence_id,32)&&studioReviewHex(value.series_id,32));
+  if(!accepted||new TextEncoder().encode(JSON.stringify(value)).byteLength>16000)return false;
+  send(value);return true;
+},reminderSeriesBinding,reminderSeriesNoticeBinding);
 window.VanceStudio?.setReminderEntry?.(value=>{
   const b=reminderEntryBinding();if(!b||!value||value.scope!==b.scope||value.generation!==b.generation||typeof value.request!=='string'||!/^[a-f0-9]{24}$/.test(value.request)||value.request.length!==24||typeof value.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value.date)||value.date.length!==10||typeof value.clock!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.clock)||value.clock.length!==5||!(value.choice===null||['first','second'].includes(value.choice)))return false;
   send({type:'studio-reminder-time-check',request:value.request,scope:value.scope,generation:value.generation,date:value.date,clock:value.clock,choice:value.choice});return true;
@@ -1838,8 +1860,14 @@ ws.onmessage=({data})=>{
   if(!crewContactCurrent())return;
   const value=JSON.parse(data);
   if(['studio-word-game-reply','studio-word-game-result','studio-word-game-retired'].includes(value.type)){companyGamePanel?.receive(value);return;}
-  if(value.type==='studio-state'){if(connected){if(Number.isSafeInteger(value.studio?.scope)&&value.studio.scope>companyScope){clearPendingReply();retireTasksCreateDraftRequest();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();studioCalendarEntryAvailable=false;studioCalendarZone=null;}if(value.studio?.scope===companyScope){if(typeof value.studio.todo_create_available==='boolean'){studioTodoCreateAvailable=value.studio.todo_create_available;if(!studioTodoCreateAvailable)window.VanceStudio?.clearTodoCreateEntry?.();}studioLeadQueueAvailable=value.studio.lead_queue_available===true;studioBriefingAvailable=value.studio.briefing_controls_available===true;if(typeof value.studio.tasks_create_available==='boolean'){studioTasksCreateAvailable=value.studio.tasks_create_available;if(!studioTasksCreateAvailable)retireTasksCreateDraftRequest();}const zone=value.studio.calendar_entry_available===true&&typeof value.studio.time_zone==='string'?value.studio.time_zone:null;if(studioCalendarZone!==zone||zone===null){window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();}studioCalendarZone=zone;studioCalendarEntryAvailable=zone!==null;}studioMessage(value);}return;}
+  if(value.type==='studio-state'){if(connected){if(Number.isSafeInteger(value.studio?.scope)&&value.studio.scope>companyScope){clearPendingReply();retireTasksCreateDraftRequest();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();studioCalendarEntryAvailable=false;studioCalendarZone=null;}if(value.studio?.scope===companyScope){if(studioReminderSeriesAvailable&&typeof value.studio.time_zone==='string'){if(studioReminderSeriesZone!==value.studio.time_zone)window.VanceStudio?.clearReminderSeries?.();studioReminderSeriesZone=value.studio.time_zone;}if(typeof value.studio.todo_create_available==='boolean'){studioTodoCreateAvailable=value.studio.todo_create_available;if(!studioTodoCreateAvailable)window.VanceStudio?.clearTodoCreateEntry?.();}studioLeadQueueAvailable=value.studio.lead_queue_available===true;studioBriefingAvailable=value.studio.briefing_controls_available===true;if(typeof value.studio.tasks_create_available==='boolean'){studioTasksCreateAvailable=value.studio.tasks_create_available;if(!studioTasksCreateAvailable)retireTasksCreateDraftRequest();}const zone=value.studio.calendar_entry_available===true&&typeof value.studio.time_zone==='string'?value.studio.time_zone:null;if(studioCalendarZone!==zone||zone===null){window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();}studioCalendarZone=zone;studioCalendarEntryAvailable=zone!==null;}studioMessage(value);}return;}
   if(value.type==='transcript-shadow'){readTranscriptShadow(value);return;}
+  if(value.type==='studio-reminder-series-notices'){
+    const b=reminderSeriesNoticeBinding();if(b&&value.scope===b.scope&&value.generation===b.generation)studioMessage(value);return;
+  }
+  if(['studio-reminder-series-browse','studio-reminder-series-preview','studio-reminder-series-result','studio-reminder-series-ack-result'].includes(value.type)){
+    const b=value.type==='studio-reminder-series-ack-result'?reminderSeriesNoticeBinding():reminderSeriesBinding();if(b&&value.scope===b.scope&&value.generation===b.generation&&studioReviewHex(value.request,24))studioMessage(value);return;
+  }
   if(['studio-reminders','studio-reminder-list','studio-reminder-result'].includes(value.type)){
     if(connected&&studioReminderAvailable&&!companyMuted&&!browserMute&&priorityPending===null&&(value.scope===null||Number.isSafeInteger(value.scope)&&value.scope>=companyScope))studioMessage(value);
     return;
@@ -1977,7 +2005,7 @@ ws.onmessage=({data})=>{
   if(value.type==='ready'){
     connected=true;
     studioLocalReview=value.local_review===true;
-    studioReminderAvailable=value.local_reminders===true;
+    studioReminderAvailable=value.local_reminders===true;studioReminderSeriesAvailable=value.studio_reminder_series===true&&studioReminderAvailable;studioReminderSeriesZone=studioReminderSeriesAvailable&&typeof value.studio?.time_zone==='string'?value.studio.time_zone:null;
     studioMemoryAvailable=value.studio_memory===true;
     studioConversationActivityAvailable=value.studio_conversation_activity===true;
     studioRecentDialogueAvailable=value.studio_recent_dialogue===true;
@@ -2181,7 +2209,7 @@ function retireSession(notify=false,message='Private session ended. Open a new p
   companyGamePanel?.end();studioWordGameAvailable=false;wordGameStopPending=null;
   closed=true;smoothPlayback=false;stopSpeaking(notify);connected=false;recognitionAvailable=false;shutdownMic();suspendSpeech();
   stockVoiceSnapshot(null);
-  studioMessage({type:'connection-ended'});studioLocalReview=false;studioReminderAvailable=false;studioMemoryAvailable=false;studioMemoryEditAvailable=false;studioConversationActivityAvailable=false;studioRecentDialogueAvailable=false;studioDialogueErasureAvailable=false;studioConversationFocusAvailable=false;studioReferenceShelfAvailable=false;studioReferenceExtractAvailable=false;studioLocalChecklistAvailable=false;studioNwsPublicForecastAvailable=false;studioCrossrefPublicDoiAvailable=false;studioTasksCreateAvailable=false;studioTodoCreateAvailable=false;studioCalendarEntryAvailable=false;studioCalendarZone=null;studioReadConnectionControls=false;studioLeadQueueAvailable=false;studioBriefingAvailable=false;studioOwnerOffline=false;transcriptShadowEnabled=false;studioActionId=null;studioActionReview=null;token='';neuralKey=null;neuralStreaming=false;stopNeuralSpeech();window.VancePcmSpeech?.shutdown();reply='';presentedReply=null;currentDialogueOwnerLine=null;heard=0;sample=null;samples=[];availability=null;clearActivity();clearTranscriptReview();metrics();companyPreference(null);
+  studioMessage({type:'connection-ended'});studioLocalReview=false;studioReminderAvailable=false;studioReminderSeriesAvailable=false;studioReminderSeriesZone=null;studioMemoryAvailable=false;studioMemoryEditAvailable=false;studioConversationActivityAvailable=false;studioRecentDialogueAvailable=false;studioDialogueErasureAvailable=false;studioConversationFocusAvailable=false;studioReferenceShelfAvailable=false;studioReferenceExtractAvailable=false;studioLocalChecklistAvailable=false;studioNwsPublicForecastAvailable=false;studioCrossrefPublicDoiAvailable=false;studioTasksCreateAvailable=false;studioTodoCreateAvailable=false;studioCalendarEntryAvailable=false;studioCalendarZone=null;studioReadConnectionControls=false;studioLeadQueueAvailable=false;studioBriefingAvailable=false;studioOwnerOffline=false;transcriptShadowEnabled=false;studioActionId=null;studioActionReview=null;token='';neuralKey=null;neuralStreaming=false;stopNeuralSpeech();window.VancePcmSpeech?.shutdown();reply='';presentedReply=null;currentDialogueOwnerLine=null;heard=0;sample=null;samples=[];availability=null;clearActivity();clearTranscriptReview();metrics();companyPreference(null);
   el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
   if(el('studio-locale-sample'))el('studio-locale-sample').value='';localeSaved=null;localeFingerprint=null;populateLocaleMenus(true);
   for(const id of ['send','mic','stop','text','voice','speak-work','export','priority','leave'])el(id).disabled=true;
@@ -2257,5 +2285,5 @@ el('stock-voice-apply').onclick=()=>applyStockVoice(el('stock-voice').value);
 el('stock-voice-reset').onclick=()=>applyStockVoice('pocket-george');
 el('leave').onclick=()=>{retireSession(true);ws.close();};
 window.addEventListener('pagehide',()=>{retireSession();ws.close();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(submittedRequest)submittedRequest.presentationRetired=true;retireHiddenTasksDraftFollowup();retireWaitClip();stopStockPreview();retireReplyCopy();clearPendingReply();clearOfflineReference();retireTasksCreateDraftRequest();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();}syncChatReplyMode();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(submittedRequest)submittedRequest.presentationRetired=true;retireHiddenTasksDraftFollowup();retireWaitClip();stopStockPreview();retireReplyCopy();clearPendingReply();clearOfflineReference();retireTasksCreateDraftRequest();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearRecentDialogue?.();window.VanceStudio?.clearLocalChecklist?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearCrossrefPublicDoi?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();window.VanceStudio?.clearReminderSeries?.();}else if(studioReminderSeriesAvailable){studioRefresh();}syncChatReplyMode();});
 el('export').onclick=()=>{const blob=new Blob([JSON.stringify({version:2,evidence:'browser-events-only; acoustic output and hearing unverified',samples,local_speech_timing:activitySamples,end_checks:endpointSamples},null,2)],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='vance-local-voice-timings.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);};

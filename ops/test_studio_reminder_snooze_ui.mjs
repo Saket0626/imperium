@@ -37,12 +37,16 @@ function fakeDOM() {
 
 export function run(studioSource, voiceSource) {
   const dom=fakeDOM();
-  const studioCode=section(studioSource,'  const reminderLabels=','  function memoryLive()');
+  // Extract the actual reminder controls, not newly interleaved independent
+  // provider/public panels whose DOM is outside this reminder-only fixture.
+  const studioCode=section(studioSource,'  const reminderLabels=','  function nwsPublicForecastLive()')+
+    section(studioSource,'  function syncReminderEntry()','  function calendarEntryLive()')+
+    section(studioSource,"  button('studio-reminder-new'",'  function memoryLive()');
   const calls=[];
   const studio=new Function('dom','calls',`
     const {$,node,text,button}=dom;
     const formatDate=value=>String(value);
-    let remindersEnabled=true,reminderRequest=value=>{calls.push({...value});return true;},reminderScope=-1,reminderAvailable=false;let reminderEntryPanel=null,reminderEntryBinding=null;
+    let remindersEnabled=true,reminderRequest=value=>{calls.push({...value});return true;},reminderScope=-1,reminderAvailable=false;let reminderEntryPanel=null,reminderEntryBinding=null,reminderSeriesPanel=null;
     let ready=true,muted=false,ended=false,latestScope=0,dueReminders=[],savedReminders=[];
     let manageReminders=false,reminderOffset=0,reminderListPending=null,reminderMutation=null;
     ${studioCode}
@@ -84,7 +88,7 @@ export function run(studioSource, voiceSource) {
   projection([{...exact,snooze_revision:-1},{...exact,snoozed_until:701}],2);
   assert.equal(studio.seen().dueReminders.length,0);
 
-  const voiceCode=section(voiceSource,'window.VanceStudio?.setReminders?.(','window.VanceStudio?.setMemory?.(');
+  const voiceCode=section(voiceSource,'window.VanceStudio?.setReminders?.(','function reminderEntryBinding()');
   const sent=[];
   const wire=new Function('sent',`
     let callback;const window={VanceStudio:{setReminders:value=>{callback=value;}}};

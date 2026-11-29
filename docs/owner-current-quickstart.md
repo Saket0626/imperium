@@ -12,6 +12,12 @@ Ask **“What local reminders do I have today?”**, **“Show my local reminder
 local agenda without connecting Google or running the model. It uses your
 saved timezone, includes only active reviewed reminders, and does not
 claim to check your external calendar or tasks.
+The existing local agenda reads one-time reminders. For recurring routines,
+open **Reminders → Manage recurring reminders**; this is a distinct visual
+reminder list available in normal and Offline Studio. Review exact daily or
+weekday occurrences for up to 31 days, including timezone and DST choices,
+before creating. Stop future notices separately from Mark read on an
+already-due notice. No automatic phone notification or spoken alert.
 For planning ahead, ask **“What local reminders do I have this week?”**,
 **“Show my local agenda next week”**, or **“Show my local reminders in the
 next seven days”**. The reply names exact inclusive local dates (named weeks

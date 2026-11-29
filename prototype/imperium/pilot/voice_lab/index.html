@@ -13,6 +13,7 @@
   <script src="/conversation-focus-panel.js" defer></script>
   <script src="/reference-shelf-panel.js" defer></script>
   <script src="/local-checklist-panel.js" defer></script>
+  <script src="/reminder-series-panel.js" defer></script>
   <script src="/saved-briefing-panel.js" defer></script>
   <script src="/nws-public-forecast-panel.js" defer></script>
   <script src="/crossref-public-doi-panel.js" defer></script>
@@ -310,6 +311,8 @@
             <p id="studio-reminder-note" class="note" role="status">Checking saved reminders…</p>
             <section id="studio-reminder-entry-panel" class="reminder-entry-panel" aria-label="New local reminder" hidden></section>
             <ul id="studio-reminder-due" class="task-list reminder-list" aria-live="polite"></ul>
+            <section id="studio-reminder-series-due" class="reminder-history" hidden></section>
+            <section id="studio-reminder-series-control" class="recent-dialogue" hidden></section>
             <section id="studio-reminder-history" class="reminder-history" aria-label="Saved reminders" hidden>
               <div class="side-heading"><h3>Saved reminders</h3><button id="studio-reminder-refresh" type="button" class="text-button">Refresh</button></div>
               <p id="studio-reminder-history-note" class="note"></p>

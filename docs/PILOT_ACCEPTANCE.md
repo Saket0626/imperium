@@ -2,6 +2,14 @@
 
 ## Active acceptance gates
 
+[Recurring local visual series](studio-reminder-series.md) explicit finite
+daily/weekday local dates, timezone/DST review, durable per-occurrence
+identity/notice window and no catch-up burst. Stop future only, exact Mark
+read, settled deletion/tombstone. Eight focused/18 related and six V8;
+actual Chrome normal/Offline five stages mobile, quiet/private, one due
+event and no carrier/model/work effects, strict closure. No OS background,
+physical outage or handset claim; separate from one-time agenda.
+
 Kitten Nano v0.2 distinct official Sherpa repack: actual 26 exact ranges,
 full publisher hash/68.4MB closure and existing runtime. Actual local
 whole-phrase PCM valid but screen only1/5 exact, variable warm 3.8–13.6s,

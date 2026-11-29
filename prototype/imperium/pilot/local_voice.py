@@ -2243,6 +2243,7 @@ class BrowserVoiceLab:
             "/conversation-focus-panel.js": ("conversation-focus-panel.js", "text/javascript; charset=utf-8"),
             "/reference-shelf-panel.js": ("reference-shelf-panel.js", "text/javascript; charset=utf-8"),
             "/local-checklist-panel.js": ("local-checklist-panel.js", "text/javascript; charset=utf-8"),
+            "/reminder-series-panel.js": ("reminder-series-panel.js", "text/javascript; charset=utf-8"),
             "/saved-briefing-panel.js": ("saved-briefing-panel.js", "text/javascript; charset=utf-8"),
             "/tasks-create-entry-panel.js": ("tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-activity-panel.js": (
@@ -2314,6 +2315,7 @@ class BrowserVoiceLab:
         conversation_focus_review = None
         reference_shelf_review = None
         local_checklist_review = None
+        reminder_series_review = None
         reference_extract_claim = None
         reference_extract_lock = threading.Lock()
         public_forecast: PublicForecastPanel | None = None
@@ -2370,6 +2372,10 @@ class BrowserVoiceLab:
         def retire_local_checklist():
             nonlocal local_checklist_review
             local_checklist_review = None
+
+        def retire_reminder_series():
+            nonlocal reminder_series_review
+            reminder_series_review = None
 
         def retire_reference_extract():
             nonlocal reference_extract_claim
@@ -2755,6 +2761,7 @@ class BrowserVoiceLab:
             retire_conversation_focus()
             retire_reference_shelf()
             retire_local_checklist()
+            retire_reminder_series()
             retire_reference_extract()
             retire_transient()
             retire_word_game()
@@ -3674,6 +3681,7 @@ class BrowserVoiceLab:
                 studio_conversation_focus,
                 studio_reference_shelf,
                 studio_local_checklist,
+                studio_reminder_series,
                 reference_extract,
                 studio_briefing_controls,
                 studio_saved_briefing,
@@ -3688,12 +3696,18 @@ class BrowserVoiceLab:
 
             next_reminder_poll = self.clock()
             last_reminder_projection = None
+            next_series_poll = self.clock()
+            last_series_projection = None
             memory_scope = None
             connection_review = None
             briefing_review = None
 
             def poll_reminders(force=False):
-                nonlocal next_reminder_poll, last_reminder_projection
+                nonlocal \
+                    next_reminder_poll, \
+                    last_reminder_projection, \
+                    next_series_poll, \
+                    last_series_projection
                 if not session.local_reminders_enabled or (not force and self.clock() < next_reminder_poll):
                     return
                 next_reminder_poll = self.clock() + 1
@@ -3711,6 +3725,38 @@ class BrowserVoiceLab:
                 if force or projection != last_reminder_projection:
                     last_reminder_projection = projection
                     send({"type": "studio-reminders", **projection})
+                # Separate bounded local visual occurrence journal; never a
+                # carrier schedule or provider worker. Capture the actual
+                # session generation with the scoped projection.
+                if force or self.clock() >= next_series_poll:
+                    next_series_poll = self.clock() + 2
+                    if session.lock.acquire(timeout=0.05):
+                        try:
+                            studio_reminder_series.tick(session)
+                            series = studio_reminder_series.projection(session)
+                            if series is None:
+                                series = {
+                                    "version": studio_reminder_series.VERSION,
+                                    "scope": last_context_scope,
+                                    "notices": None,
+                                }
+                            if (
+                                type(series["scope"]) is int
+                                and series["scope"] != last_context_scope
+                                and session.event_id is None
+                                and pending_text is None
+                            ):
+                                publish_context_changed(session)
+                            frame = {
+                                "type": "studio-reminder-series-notices",
+                                **series,
+                                "generation": session.generation,
+                            }
+                            if force or frame != last_series_projection:
+                                last_series_projection = frame
+                                send(frame)
+                        finally:
+                            session.lock.release()
 
             owns_session = True
             activity = self.activity
@@ -3848,6 +3894,7 @@ class BrowserVoiceLab:
                             "studio_conversation_focus": not session.crew_profile,
                             "studio_reference_shelf": not session.crew_profile,
                             "studio_local_checklist": not session.crew_profile,
+                            "studio_reminder_series": session.local_reminders_enabled,
                             "studio_reference_extract": bool(
                                 not session.crew_profile
                                 and isinstance(self.pilot.reasoner, ChatReasoner)
@@ -4056,6 +4103,11 @@ class BrowserVoiceLab:
                     and session.store.clock() >= local_checklist_review[1].expires
                 ):
                     retire_local_checklist()
+                if (
+                    reminder_series_review is not None
+                    and session.store.clock() >= reminder_series_review[1].expires
+                ):
+                    retire_reminder_series()
                 if reference_extract_claim is not None and time.monotonic() >= reference_extract_claim[1]:
                     retire_reference_extract()
                 poll_transient()
@@ -4130,6 +4182,15 @@ class BrowserVoiceLab:
                     "studio-state",
                 ):
                     retire_local_checklist()
+                if kind not in (
+                    "studio-reminder-series-browse",
+                    "studio-reminder-series-preview",
+                    "studio-reminder-series-confirm",
+                    "studio-reminder-series-cancel",
+                    "studio-reminder-series-ack",
+                    "studio-state",
+                ):
+                    retire_reminder_series()
                 if kind != "studio-state":
                     # Any new substantive input, including another shelf
                     # request, Stop or close, cancels a pending extraction.
@@ -5010,6 +5071,102 @@ class BrowserVoiceLab:
                             local_work_busy = False
                         send(response_fields | {"result": unavailable})
                     continue
+                elif (
+                    kind
+                    in {
+                        "studio-reminder-series-browse",
+                        "studio-reminder-series-preview",
+                        "studio-reminder-series-confirm",
+                        "studio-reminder-series-cancel",
+                        "studio-reminder-series-ack",
+                    }
+                    and studio
+                    and session.local_reminders_enabled
+                    and not session.crew_profile
+                ):
+                    prior, reminder_series_review = reminder_series_review, None
+                    request_id, scope, selected_generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    fields = {"type", "request", "scope", "generation"}
+                    extra = {
+                        "studio-reminder-series-browse": set(),
+                        "studio-reminder-series-preview": {"operation", "fields"},
+                        "studio-reminder-series-confirm": {"token", "confirmed"},
+                        "studio-reminder-series-cancel": set(),
+                        "studio-reminder-series-ack": {"series_id", "occurrence_id", "digest"},
+                    }[kind]
+                    if (
+                        set(value) != fields | extra
+                        or type(request_id) is not str
+                        or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(selected_generation) is not int
+                        or selected_generation < 0
+                    ):
+                        continue
+                    if kind == "studio-reminder-series-cancel":
+                        continue
+                    base = {"request": request_id, "scope": scope, "generation": selected_generation}
+                    with work_lock, session.lock:
+                        idle = (
+                            pending_text is None
+                            and not worker_busy
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        )
+                        if kind == "studio-reminder-series-browse":
+                            view = (
+                                studio_reminder_series.browse(session, scope, selected_generation)
+                                if idle
+                                else None
+                            )
+                            response = {"type": kind, **base, "view": view}
+                        elif kind == "studio-reminder-series-preview":
+                            selected = (
+                                studio_reminder_series.preview(
+                                    session, scope, selected_generation, value["operation"], value["fields"]
+                                )
+                                if idle
+                                else None
+                            )
+                            if selected is not None:
+                                reminder_series_review = (request_id, selected[0])
+                            response = {"type": kind, **base, "review": selected[1] if selected else None}
+                        elif kind == "studio-reminder-series-ack":
+                            target = {k: value[k] for k in ("series_id", "occurrence_id", "digest")}
+                            result = (
+                                studio_reminder_series.acknowledge(
+                                    session, scope, selected_generation, **target
+                                )
+                                if idle
+                                else "unavailable"
+                            )
+                            response = {
+                                "type": "studio-reminder-series-ack-result",
+                                **base,
+                                **target,
+                                "status": result,
+                            }
+                        else:
+                            result = {"status": "unavailable"}
+                            if idle and prior is not None and request_id != prior[0]:
+                                result = studio_reminder_series.confirm(
+                                    session,
+                                    prior[1],
+                                    scope=scope,
+                                    generation=selected_generation,
+                                    token=value["token"],
+                                    confirmed=value["confirmed"],
+                                )
+                            response = {"type": "studio-reminder-series-result", **base, "result": result}
+                        send(response)
+                    if kind in {"studio-reminder-series-confirm", "studio-reminder-series-ack"}:
+                        poll_reminders(force=True)
                 elif (
                     kind
                     in {
@@ -6650,6 +6807,7 @@ class BrowserVoiceLab:
             retire_conversation_focus()
             retire_reference_shelf()
             retire_local_checklist()
+            retire_reminder_series()
             retire_reference_extract()
             retire_transient()
             retire_lead_review()

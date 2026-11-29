@@ -466,6 +466,9 @@ class Store:
             from .studio_local_checklist import SCHEMA as LOCAL_CHECKLIST_SCHEMA
 
             db.executescript(LOCAL_CHECKLIST_SCHEMA)
+            from .studio_reminder_series import SCHEMA as REMINDER_SERIES_SCHEMA
+
+            db.executescript(REMINDER_SERIES_SCHEMA)
             # Serialize additive migrations across independently starting roles.
             db.execute("BEGIN IMMEDIATE")
             for table, name, declaration in (

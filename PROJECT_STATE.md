@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Finite recurring local visual reminders
+
+Actual normal/Offline owner daily or weekday 1–31 civil days,8 active/
+32 retained, exact reviewed timezone/offset/UTC date/DST first|second/
+missing skip, immutable plan and durable unique occurrence transitions.
+One-use90s CAS create/stop/delete settled; exact due ACK, no carrier,
+model or automatic extension, expired past no catchup, quiet/private/epoch/
+zone/peer fenced. Existing one-time journal unchanged; separate series
+list and bounded local Studio poll. 8 focused and18 related source tests
+43.688s,6 V8 + existing reminder entry/snooze contracts. Final actual
+Chrome5 stages reviewed4 dates/mobile390/cancel stale, due once and stop
+three future preserve due/ACK/delete tombstone, separate Offline multi-day
+gap older2 expired/current1 due, quiet/private hide/rejoin same ID, no
+duplicate due, unrelated tasks/facts/one-time/schedules unchanged, zero
+model/provider/$0, strict11→0/eight hashes. First harness expected region
+hidden after ACK though exact success label remains; corrected test/no
+runtime change and passed. [Series](docs/studio-reminder-series.md).
+
 ## Actual small Kitten v0.2 voice candidate — rejected
 
 Distinct official GitHub Sherpa repack26,586,708 bytes,26 exact206 ranges
