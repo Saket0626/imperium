@@ -68,6 +68,7 @@ _CARDS = {
     "google-forms-read": ("work", "Google Forms", "Exact temporary form and publication metadata", "GF"),
     "google-chat-read": ("work", "Google Chat", "Exact temporary named-space metadata", "GCH"),
     "microsoft-teams-read": ("work", "Microsoft Teams", "Exact temporary standard channel metadata", "MT"),
+    "airtable-read": ("work", "Airtable", "Exact selected scalar fields · one temporary record page", "AT"),
     "outlook-contacts-read": (
         "work",
         "Outlook Contacts",
@@ -97,6 +98,7 @@ _SETUP_GUIDES = {
     "google-chat-read": "google-chat",
     "outlook-contacts-read": "outlook-contacts",
     "microsoft-teams-read": "microsoft-teams",
+    "airtable-read": "airtable",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 _SETUP_DEPENDENCIES = {
@@ -108,6 +110,7 @@ _SETUP_DEPENDENCIES = {
     "google-chat-read": "provider-policy-and-admission",
     "outlook-contacts-read": "provider-policy-and-admission",
     "microsoft-teams-read": "provider-policy-and-admission",
+    "airtable-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",
     "slack-read": "private-https-redirect",
 }

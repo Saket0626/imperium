@@ -1199,6 +1199,13 @@ class Store:
 
             return exact_arguments(content, "microsoft-teams.channel.get") is not None
 
+        def airtable_literal(content):
+            if "airtable" not in content.casefold():
+                return False
+            from .airtable_plan import exact_arguments
+
+            return exact_arguments(content, "airtable.records.list") is not None
+
         def outlook_contact_literal(content):
             if "outlook contact" not in content.casefold():
                 return False
@@ -1341,6 +1348,8 @@ class Store:
                 content = "I asked Vance to review an exact Microsoft To Do task in Studio."
             elif for_reasoning and row["role"] == "user" and chat_literal(content):
                 content = "I asked Vance to review exact Google Chat space metadata in Studio."
+            elif for_reasoning and row["role"] == "user" and airtable_literal(content):
+                content = "I asked Vance to review an exact selected Airtable record page in Studio."
             elif for_reasoning and row["role"] == "user" and teams_literal(content):
                 content = "I asked Vance to review exact Microsoft Teams channel metadata in Studio."
             elif for_reasoning and row["role"] == "user" and outlook_contact_literal(content):
@@ -1369,6 +1378,8 @@ class Store:
                 entry["content"] = "I asked Vance to review an exact Microsoft To Do task in Studio."
             elif for_reasoning and chat_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Google Chat space metadata in Studio."
+            elif for_reasoning and airtable_literal(current["content"]):
+                entry["content"] = "I asked Vance to review an exact selected Airtable record page in Studio."
             elif for_reasoning and teams_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Microsoft Teams channel metadata in Studio."
             elif for_reasoning and outlook_contact_literal(current["content"]):

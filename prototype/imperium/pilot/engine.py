@@ -87,6 +87,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "chat.space.get",
         "outlook-contacts.contact.get",
         "microsoft-teams.channel.get",
+        "airtable.records.list",
     }
 )
 
@@ -250,6 +251,9 @@ class Pilot:
         outlook_contacts_manager=None,
         outlook_contacts_connector=None,
         outlook_contacts_capabilities=None,
+        airtable_manager=None,
+        airtable_connector=None,
+        airtable_capabilities=None,
         owner_offline=False,
     ):
         self.store, self.reasoner, self.sms_adapter = store, reasoner, sms_adapter
@@ -332,6 +336,8 @@ class Pilot:
             microsoft_teams_connector,
         )
         self.microsoft_teams_capabilities = dict(microsoft_teams_capabilities or {})
+        self.airtable_manager, self.airtable_connector = airtable_manager, airtable_connector
+        self.airtable_capabilities = dict(airtable_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None

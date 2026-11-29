@@ -557,6 +557,26 @@ TEAMS = ReadProvider(
     ("subject", "tenant_id"),
     metadata_retention="transient-only",
 )
+AIRTABLE = ReadProvider(
+    "airtable-read",
+    "airtable",
+    "airtable",
+    "airtable",
+    "airtable_provider",
+    "AirtableConnector",
+    "airtable_connection",
+    "AirtableConnectionStore",
+    frozenset({"airtable.records.list"}),
+    (("airtable", "Airtable"),),
+    "Connected Airtable account",
+    ("airtable account",),
+    "airtable",
+    "airtable_subject",
+    ("airtable", "airtable-read"),
+    ("airtable:%", "airtable-read:%"),
+    "airtable_plan",
+    metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -583,6 +603,7 @@ READ_PROVIDERS = (
     OUTLOOK_CONTACTS,
     TEAMS,
     CHAT,
+    AIRTABLE,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

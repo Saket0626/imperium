@@ -636,6 +636,8 @@ def owner_review_settings(args, state, *, inherited=None):
                 if provider == "microsoft_teams":
                     for field in ("client_id", "tenant_id", "expected_subject"):
                         selected[provider][field] = config[provider][field]
+                elif provider == "airtable":
+                    selected[provider]["expected_subject"] = config[provider]["expected_subject"]
                 elif provider == "google_chat":
                     for field in ("client_id", "account_context"):
                         selected[provider][field] = config[provider][field]

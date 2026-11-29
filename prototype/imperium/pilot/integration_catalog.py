@@ -553,6 +553,8 @@ def default_catalog(
     include_outlook_contacts=False,
     microsoft_teams_enabled=False,
     include_microsoft_teams=False,
+    airtable_enabled=False,
+    include_airtable=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -2010,6 +2012,49 @@ def default_catalog(
                 ),
                 ("channel metadata", "channel metadata for team"),
                 implementation="pilot" if microsoft_teams_enabled is True else "candidate",
+            ),
+        )
+    if airtable_enabled is True or include_airtable is True:
+        from .airtable_provider import CAPABILITIES as AIRTABLE_CAPABILITIES, RECORDS_LIST
+
+        app = AppContract("airtable", "airtable", "Airtable", ("airtable",))
+        apps = (*apps, app)
+        fields = (
+            "base_id",
+            "table_id",
+            "field_ids",
+            "max_results",
+            "page",
+            "account_id",
+            "airtable_subject",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "source",
+            "metadata_retention",
+            "untrusted_content",
+            "identity_before",
+            "identity_after",
+            "page_response",
+            "ownership_verified",
+            "recipient_authorized",
+            "auto_import",
+        )
+        operations = (
+            *operations,
+            OperationContract.from_capability(
+                RECORDS_LIST,
+                app,
+                AIRTABLE_CAPABILITIES[RECORDS_LIST],
+                ReceiptContract(
+                    fields,
+                    "Exact reviewed selected scalar fields in a bounded Airtable page; temporary display only.",
+                    True,
+                ),
+                ("airtable records for base id", "airtable records"),
+                implementation="pilot" if airtable_enabled is True else "candidate",
             ),
         )
     return IntegrationCatalog(apps, operations)

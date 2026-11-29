@@ -28,6 +28,7 @@ from .read_providers import (
     CHAT,
     OUTLOOK_CONTACTS,
     TEAMS,
+    AIRTABLE,
 )
 from .studio_connections import _current
 
@@ -53,6 +54,7 @@ SUPPORTED = frozenset(
         CHAT.namespace,
         OUTLOOK_CONTACTS.namespace,
         TEAMS.namespace,
+        AIRTABLE.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -520,6 +522,26 @@ def _choices(namespace, grant):
                     ),
                 )
                 for pair in grant.channels
+            ),
+        )
+    if namespace == AIRTABLE.namespace:
+        from .airtable_provider import RECORDS_LIST
+
+        return (
+            AIRTABLE,
+            "Table",
+            tuple(
+                (
+                    target.table_id,
+                    (
+                        (
+                            RECORDS_LIST,
+                            "Prepare 5-record page",
+                            f'Read Airtable records for base ID "{target.base_id}" table ID "{target.table_id}" field IDs "{",".join(target.field_ids)}" limit 5',
+                        ),
+                    ),
+                )
+                for target in grant.targets
             ),
         )
     if namespace == OUTLOOK_CONTACTS.namespace:

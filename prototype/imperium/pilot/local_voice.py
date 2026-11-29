@@ -2316,6 +2316,7 @@ class BrowserVoiceLab:
                 "wikipedia-public-article-panel.js",
                 "text/javascript; charset=utf-8",
             ),
+            "/airtable-transient.js": ("airtable-transient.js", "text/javascript; charset=utf-8"),
             "/public-research-intent.js": (
                 "public-research-intent.js",
                 "text/javascript; charset=utf-8",

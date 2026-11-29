@@ -1,5 +1,7 @@
 """Explicit pilot configuration. Credentials are referenced by environment name."""
 
+import base64
+import binascii
 import json
 import os
 import re
@@ -36,6 +38,7 @@ from .read_providers import (
     CHAT,
     OUTLOOK_CONTACTS,
     TEAMS,
+    AIRTABLE,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -362,6 +365,36 @@ def _configured_independent_read_capabilities(config, spec):
             raise ValueError(error) from None
         if not key_name.startswith("VANCE_MICROSOFT_TEAMS_") or not key_name.endswith("ENCRYPTION_KEY"):
             raise ValueError(error)
+    if spec == AIRTABLE:
+        from .airtable_provider import resource_id
+
+        try:
+            if (
+                resource_id(profile.get("expected_subject"), "usr") != profile.get("expected_subject")
+                or not re.fullmatch(r"VANCE_AIRTABLE_[A-Z0-9_]*ENCRYPTION_KEY", key_name)
+                or any(
+                    name in profile
+                    for name in (
+                        "access_token",
+                        "refresh_token",
+                        "token",
+                        "client_secret",
+                        "encryption_key",
+                        "personal_access_token",
+                    )
+                )
+            ):
+                raise ValueError(error)
+        except ProviderError:
+            raise ValueError(error) from None
+        for name, peer in config.items():
+            if (
+                name != spec.config_key
+                and type(peer) is dict
+                and type(peer.get("encryption_key_env")) is str
+                and peer["encryption_key_env"].casefold() == key_name.casefold()
+            ):
+                raise ValueError(error)
     if "rbm" in config:
         raise ValueError(spec.error_prefix + "-rbm-profile-not-supported")
     return {name: capabilities[name] for name in operations}
@@ -471,6 +504,10 @@ def configured_outlook_contacts_capabilities(config):
     return configured_read_capabilities(config, OUTLOOK_CONTACTS)
 
 
+def configured_airtable_capabilities(config):
+    return configured_read_capabilities(config, AIRTABLE)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -484,13 +521,21 @@ def _build_independent_read_services(config, store, spec):
         other_env = config.get(provider, {}).get("encryption_key_env")
         if other_env and os.environ.get(other_env) == key:
             raise ValueError(spec.error_prefix + "-key-not-independent")
-    if spec == CHAT:
+    if spec in (CHAT, AIRTABLE):
         for name, peer in config.items():
             if name == spec.config_key or type(peer) is not dict:
                 continue
             ref = peer.get("encryption_key_env")
-            if type(ref) is str and os.environ.get(ref) == key:
-                raise ValueError("chat-key-not-independent")
+            peer_key = os.environ.get(ref) if type(ref) is str else None
+            if peer_key == key:
+                raise ValueError(spec.error_prefix + "-key-not-independent")
+            if spec == AIRTABLE and peer_key:
+                try:
+                    equal = base64.urlsafe_b64decode(peer_key) == base64.urlsafe_b64decode(key)
+                except (ValueError, binascii.Error):
+                    equal = False
+                if equal:
+                    raise ValueError(spec.error_prefix + "-key-not-independent")
     manager = spec.connection_store()(
         state / spec.config_key.replace("_", "-"),
         key,
@@ -506,6 +551,8 @@ def _build_independent_read_services(config, store, spec):
             or grant.tenant_id != config[spec.config_key]["tenant_id"]
         ):
             raise ValueError("microsoft-teams-configured-identity-mismatch")
+        if spec == AIRTABLE and grant.subject != config[spec.config_key]["expected_subject"]:
+            raise ValueError("airtable-configured-identity-mismatch")
         return connector_class(
             account_id,
             *(getattr(grant, field) for field in spec.connector_identity_fields),
@@ -617,6 +664,10 @@ def build_forms_services(config, store):
 
 def build_microsoft_teams_services(config, store):
     return build_read_services(config, store, TEAMS)
+
+
+def build_airtable_services(config, store):
+    return build_read_services(config, store, AIRTABLE)
 
 
 def build_outlook_contacts_services(config, store):
