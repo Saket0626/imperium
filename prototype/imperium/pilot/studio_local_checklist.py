@@ -4,11 +4,16 @@ from dataclasses import dataclass, field
 from datetime import date
 from hashlib import sha256
 import hmac
+import json
 import re
 import secrets
 import threading
 
 from .store import encode, utc
+from .policy import unquoted_instructions
+from .presence import current_db
+from .profiles import effective_profile
+from .studio_dialogue_erase import _no_concurrent_owner_context
 
 # Reuse the exact established normal/Offline Studio review boundary. This
 # avoids inventing separate owner, peer-session, scope or playback rules.
@@ -43,6 +48,142 @@ CREATE TABLE IF NOT EXISTS studio_local_checklist (
 """
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z", re.ASCII)
 _FIELDS = "id,revision,title,due_date,state,created,updated,completed"
+CHECKLIST_HISTORY_REFERENCE = (
+    "Earlier local checklist status. Open Activity > Local checklist for the current exact list."
+)
+_STATUS_QUERIES = (
+    ("all", re.compile(r"(?:list|show|read)(?: me)?(?: my| the)? local checklist(?: items)?")),
+    ("open", re.compile(r"(?:list|show|read)(?: me)?(?: my| the)? open local checklist items?")),
+    ("completed", re.compile(r"(?:list|show|read)(?: me)?(?: my| the)? completed local checklist items?")),
+    ("open", re.compile(r"(?:what|which) local checklist items? are open")),
+    ("completed", re.compile(r"(?:what|which) local checklist items? are (?:completed|marked complete)")),
+    ("next", re.compile(r"what(?:'s| is) next on my local checklist")),
+)
+
+
+def status_request(text):
+    """Closed whole-turn local checklist read, not an action or general task query."""
+    if type(text) is not str or not 1 <= len(text) <= 2000 or unquoted_instructions(text) != text:
+        return None
+    wording = " ".join(text.casefold().replace("’", "'").split()).strip(" .!?")
+    wording = re.sub(r"^(?:vance[, :]+)?(?:please )?(?:(?:can|could|would) you (?:please )?)?", "", wording)
+    wording = re.sub(r"(?:,? please)$", "", wording).strip(" .!?")
+    return next((kind for kind, pattern in _STATUS_QUERIES if pattern.fullmatch(wording)), None)
+
+
+def _turn_account(session, db, scope, generation, event_id, text, now):
+    # Unlike the idle panel, this is the current generating conversation turn.
+    # A valid session is not sufficient: prove exact owner intake and scope.
+    if (
+        not _serial(scope)
+        or not _serial(generation)
+        or not _time(now)
+        or session.crew_profile
+        or getattr(session, "_carrier_live", None) is not None
+        or session._transport_live is None
+        or session._active_session(db) is None
+        or not session.busy
+        or session.reply is not None
+        or session._repeat_active
+        or session.listening_context is not None
+        or session.generation != generation
+        or session.event_id != event_id
+        or event_id != f"local-voice:{session.id}:{generation}"
+        or not current_db(db, session.account_id, event_id)
+        or not _no_concurrent_owner_context(db, session, now)
+    ):
+        return None
+    origin = db.execute(
+        "SELECT mode FROM studio_session_origins WHERE session_id=?", (session.id,)
+    ).fetchone()
+    if origin is None or origin[0] != ("offline" if session.owner_offline else "normal"):
+        return None
+    account = db.execute(
+        "SELECT preferences FROM accounts WHERE id=? AND enabled=1 AND provisioned=1 AND epoch=? AND sms_provider!='local'",
+        (session.account_id, session.epoch),
+    ).fetchone()
+    state = db.execute(
+        "SELECT enabled,muted,generation FROM company_state WHERE account_id=?", (session.account_id,)
+    ).fetchone()
+    if (
+        account is None
+        or scope != (state["generation"] if state else 0)
+        or state
+        and (state["enabled"] or state["muted"])
+    ):
+        return None
+    exact = db.execute(
+        "SELECT 1 FROM local_voice_turns t JOIN messages m ON m.account_id=t.account_id AND m.event_id=t.event_id "
+        "JOIN normal_turns n ON n.account_id=t.account_id AND n.event_id=t.event_id "
+        "WHERE t.session_id=? AND t.account_id=? AND t.event_id=? AND t.generation=? AND t.state='generating' "
+        "AND t.action_id IS NULL AND n.generation=? AND m.role='user' AND m.content=? "
+        "AND NOT EXISTS(SELECT 1 FROM company_turns c WHERE c.account_id=t.account_id AND c.event_id=t.event_id)",
+        (session.id, session.account_id, event_id, generation, scope, text),
+    ).fetchone()
+    return account if exact else None
+
+
+def _status_wording(items, kind, profile):
+    opens = sum(item["state"] == "open" for item in items)
+    completed = len(items) - opens
+    if kind == "all":
+        heading = {
+            "friend": f"Your local checklist has {opens} open and {completed} marked complete by you.",
+            "butler": f"I found {opens} open items and {completed} marked complete by you in your local checklist.",
+            "robotic": f"Local checklist: {opens} open; {completed} owner-marked complete.",
+        }[profile]
+        selected = items
+    elif kind == "completed":
+        heading = {
+            "friend": f"You've marked {completed} local checklist item{'s' if completed != 1 else ''} complete.",
+            "butler": f"You have marked {completed} local checklist item{'s' if completed != 1 else ''} complete.",
+            "robotic": f"Owner-marked complete local checklist items: {completed}.",
+        }[profile]
+        selected = [item for item in items if item["state"] == "completed"]
+    else:
+        heading = {
+            "friend": f"You've got {opens} open local checklist item{'s' if opens != 1 else ''}.",
+            "butler": f"You have {opens} open local checklist item{'s' if opens != 1 else ''}.",
+            "robotic": f"Open local checklist items: {opens}.",
+        }[profile]
+        selected = [item for item in items if item["state"] == "open"]
+    parts = [heading]
+    if kind == "next" and selected:
+        parts.append(
+            "First open item in your saved order (earliest dated first, undated afterward; this is not a priority decision):"
+        )
+    visible = selected[: 1 if kind == "next" else 3]
+    for index, item in enumerate(visible, 1):
+        label = "Open" if item["state"] == "open" else "Marked complete by you"
+        due = "No due date" if item["due_date"] is None else f"Due date: {item['due_date']} (date only)"
+        parts.append(f'{index}. {label}. "{item["title"]}". {due}.')
+    if kind != "next" and len(selected) > len(visible):
+        parts.append(f"Showing the first {len(visible)} of {len(selected)} matching items.")
+    parts.append(
+        "Open Activity, then Local checklist, for the exact saved list. Local checklist only; not reminders or connected tasks. Completion is your mark, not proof VANCE performed work."
+    )
+    return "\n".join(parts)
+
+
+def status_reply(session, scope, generation, event_id, text):
+    """Read-only exact saved checklist; None only means no such local request."""
+    kind = status_request(text)
+    if kind is None:
+        return None
+    unavailable = "I can't access the local checklist in this session. Open Activity > Local checklist in a current normal Studio session."
+    if session is None:
+        return unavailable
+    try:
+        with session.lock, session.store.read_db(timeout=0.05) as db:
+            now = session.store.clock()
+            account = _turn_account(session, db, scope, generation, event_id, text, now)
+            if account is None:
+                return unavailable
+            items = _items(db, session.account_id, now)
+            profile = effective_profile(json.loads(account["preferences"]), "voice")
+            return _status_wording(items, kind, profile)
+    except _ERRORS:
+        return unavailable
 
 
 def _due(value):

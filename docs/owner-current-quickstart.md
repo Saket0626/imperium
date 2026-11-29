@@ -24,6 +24,11 @@ owner-local item through the separate review. An optional planning date
 is only a date, not an alert or calendar event. The checklist remains separate
 from provider tasks, reminders, model memory and external work; Company does
 not expose it.
+You can also ask **“Show my local checklist”**, **“What local checklist
+items are open?”**, **“Show my completed local checklist items”** or
+**“What is next on my local checklist?”**. VANCE reads the actual saved
+local list without inference, and keeps the exact status titles out of
+durable conversational history. Use Activity for the current full list.
 
 
 Open one saved reference note, then **Find a passage with VANCE** to ask

@@ -254,6 +254,7 @@ def _scoped_input(session, event_id):
     from .company_controls import settings_db
     from .presence import current_db
     from .studio_conversation_focus import reasoning_serial
+    from .studio_local_checklist import CHECKLIST_HISTORY_REFERENCE
 
     account = session.account_id
     with session.store.read_db() as db:
@@ -311,7 +312,11 @@ def _scoped_input(session, event_id):
                 {
                     "role": row["role"],
                     "created": row["created"],
-                    "content": "Earlier local reminder update. Ask for the current local reminders."
+                    "content": (
+                        CHECKLIST_HISTORY_REFERENCE
+                        if row["content"] == CHECKLIST_HISTORY_REFERENCE
+                        else "Earlier local reminder update. Ask for the current local reminders."
+                    )
                     if row["role"] == "assistant" and row["journal_reply"]
                     else row["content"],
                 }

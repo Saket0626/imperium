@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Natural local checklist status without durable literal copies
+
+Exact explicit all/open/completed/next normal/Offline owner text/voice
+read, positive generating event/scope/epoch/peer fences, up to3 titles,
+date-only and owner-completion mark, no model/tool/authority. Actual
+displayed/played counters original, generic journal marker only on full
+or heard prefix (no raw copied title/date, repeat/copy/model history).
+9 focused status/CRUD tests9.735s; actual Chrome7 stages through reviewed
+CRUD and request-bound local status, inert literal text, generic saved
+marker vs exact displayed turn, private denied, Offline, 390px, unchanged
+work/facts/peer/reminders/schedules, zero model/provider/spend and strict
+closed nine hashes. [Checklist](docs/studio-local-checklist.md).
+Final related source regression76 tests181.756s passed.
+
 ## Pocket prebuffer frontier — no new runtime knob
 
 Exact existing 16 actual arrival traces (12 direct,4 wire), hindsight

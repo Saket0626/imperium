@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+Exact natural local checklist all/open/completed/next current owner status,
+bounded literal presentation-only, actual display/played counters retained
+but generic journal marker (no copied titles/date, model/Repeat/copy
+recall). 9 focused status+CRUD tests, actual Chrome7 stages normal/Offline
+exact inert display, private refusal and generic history, no work/model/
+provider/$0. No actual physical voice hearing or carrier path claim.
+
 [Pocket prebuffer frontier](pocket-prebuffer-frontier.md) 16 archived real
 arrival traces and four deterministic tests; even perfect hindsight fails
 ≤1s added-onset gap objective on 2/3 slow wire traces. No adaptive strategy,

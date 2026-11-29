@@ -24,6 +24,28 @@ import, action, notification, provider, carrier or external work. Deletion
 removes the exact active local checklist record, not backups or external
 copies. This is local data, not a Google Tasks/Microsoft To Do connection.
 
+## Ask by text or voice
+
+In normal or Offline Studio, ask **“Show my local checklist”**, **“What
+local checklist items are open?”**, **“Show my completed local checklist
+items”**, or **“What is next on my local checklist?”**. These exact local
+status questions read the actual owner list without a model or provider.
+The reply names up to three matching items, exact saved planning dates and
+owner completion marks; “next” is the first open item in the saved date
+ordering, not an inferred priority or promised task. The full current list
+and editing controls remain in Activity. Mixed requests, quotes, general
+connected tasks and work mutations are not this status operation.
+
+The current literal status is presentation-only. A successful display or
+actual played prefix records exact turn state and original heard character
+count, but the durable assistant journal contains only a generic earlier
+checklist status marker, not copied titles or dates. A partial playback
+does not claim completion. The marker does not become a repeat/copy source;
+later model context cannot automatically retrieve the literal checklist.
+The owner can still read the current exact list explicitly; deleting or
+editing the active checklist item does not leave a new literal status copy
+in the conversation journal.
+
 ## Actual verification
 
 Five focused host tests and 14 related checklist/reference/focus tests
@@ -48,6 +70,21 @@ Exact source-only combined checklist/voice release `32499dd83f81f833170e8b459aca
 368 runtime byte matches, 73 related tests 143.816s, exact wheel import;
 SHA256 `5b9892fc82a0dc2ef03b34d2cf2681b639475bfcea24e81c205e4e6651d09dcb`.
 Report `.vance/archive-checklist-voice-20261130/report.json`.
+
+Natural-status extension: 9 combined focused status/CRUD tests 9.735s,
+including actual normal/Offline model-history tests, full displayed/played
+and partial interrupted redaction with original character counters,
+private/crew/carrier/unmarked/peer/wrong scope and exact event denials.
+Final actual Chrome `.vance/studio-local-checklist-status-20261130/report.json`
+passed seven stages through the actual reviewed create/edit/complete/reopen
+and delete flow, exact request-correlated natural open/completed/Offline
+queries and private refusal. The visible literal title was inert, the saved
+assistant row was only the generic journal marker and the actual displayed
+state was exact, no durable title copies or model/provider/work mutation,
+390px and strict owned closure with nine runtime hashes unchanged. This is
+actual digital presentation, not acoustic comprehension or real owner data.
+Final related source regression (status/CRUD, local voice, Offline owner,
+conversation focus and reference shelf): 76 tests passed in 181.756s.
 
 ```powershell
 $env:PYTHONPATH='prototype;prototype/tests;ops'

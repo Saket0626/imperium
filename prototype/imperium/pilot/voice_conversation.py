@@ -320,6 +320,29 @@ def respond(
     """
     if not current():
         raise ProviderError("voice-turn-interrupted")
+    from .studio_local_checklist import status_request as checklist_request, status_reply as checklist_reply
+
+    if checklist_request(text) is not None:
+        began = time.perf_counter()
+        session = local_session if not carrier_provider else None
+        reply = checklist_reply(
+            session,
+            session.context_generation() if session is not None else None,
+            session.generation if session is not None else None,
+            event_id,
+            text,
+        )
+        if not current():
+            raise ProviderError("voice-turn-interrupted")
+        if timings is not None:
+            timings.update(
+                model_ms=0.0,
+                proposal_ms=0.0,
+                local_checklist_status=True,
+                tool_state="saved-local-checklist-status",
+                tool_ms=(time.perf_counter() - began) * 1000,
+            )
+        return reply, None
     pilot.sync_google_disconnect(account_id)
     if not current():
         raise ProviderError("voice-turn-interrupted")

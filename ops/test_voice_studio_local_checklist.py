@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from imperium.pilot.store import Store
 from imperium.pilot.studio_owner import build_owner_pilot
-from imperium.pilot import studio_reminders
+from imperium.pilot import studio_reminders, studio_local_checklist
 from test_pilot_local_voice import Model
 from test_voice_studio_reminders import room
 from test_voice_studio_ui import until
@@ -32,6 +32,8 @@ SOURCES = [
         "voice_lab/studio.js",
         "voice_lab/voice.js",
         "voice_lab/local-checklist-panel.js",
+        "voice_conversation.py",
+        "offline_owner.py",
     )
 ]
 
@@ -130,7 +132,9 @@ def run(chrome, output):
                     if js("!el('studio-onboarding').hidden"):
                         click("#setup-skip")
                     js("""el('speak').checked=false;el('speak').dispatchEvent(new Event('change'));
-                        window.checklistFrames=[];ws.addEventListener('message',e=>{try{const v=JSON.parse(e.data);if(v.type?.startsWith('studio-local-checklist-'))checklistFrames.push(v);}catch{}});
+                        window.checklistFrames=[];window.statusRequests=[];window.statusReplies=[];
+                        ws.addEventListener('message',e=>{try{const v=JSON.parse(e.data);if(v.type?.startsWith('studio-local-checklist-'))checklistFrames.push(v);if(v.type==='reply')statusReplies.push(v);}catch{}});
+                        const old=WebSocket.prototype.send;WebSocket.prototype.send=function(raw){try{const v=JSON.parse(raw);if(v.type==='text')statusRequests.push(v);}catch{}return old.call(this,raw);};
                         const section=el('studio-local-checklist').closest('details');if(section)section.open=true;true""")
                     until(
                         lambda: js(
@@ -197,6 +201,50 @@ def run(chrome, output):
                     click("#leave")
                     until(lambda: js("el('studio-header-state').textContent==='Session ended'"), seconds=12)
 
+                def generic_markers():
+                    return read(
+                        "SELECT event_id,journal_reply FROM messages WHERE account_id='owner' AND role='assistant' AND content=? ORDER BY id",
+                        (studio_local_checklist.CHECKLIST_HISTORY_REFERENCE,),
+                    )
+
+                def status(query, *, expected=None, absent=()):
+                    before = js("statusRequests.length")
+                    markers = len(generic_markers())
+                    unchanged = rows()
+                    js(
+                        f"el('text').value={json.dumps(query)};el('text').dispatchEvent(new Event('input',{{bubbles:true}}));true"
+                    )
+                    click("#send")
+                    until(lambda: js(f"statusRequests.length>{before}"), seconds=10)
+                    request = js("statusRequests.at(-1).request")
+                    until(
+                        lambda: js(
+                            f"statusReplies.some(v=>v.request==={json.dumps(request)})&&!el('send').disabled"
+                        ),
+                        seconds=15,
+                    )
+                    frame = js(f"statusReplies.find(v=>v.request==={json.dumps(request)})")
+                    reply = frame["text"]
+                    assert frame["timing"]["tool_state"] == "saved-local-checklist-status"
+                    assert frame["timing"]["model_ms"] == 0 and frame["action_id"] is None
+                    if expected is not None:
+                        assert expected in reply, reply
+                        assert js(
+                            f"el('thread').textContent.includes({json.dumps(expected)})&&!el('thread').querySelector('img,script')"
+                        )
+                    assert all(v not in reply for v in absent)
+                    until(lambda: len(generic_markers()) > markers, seconds=10)
+                    event, journal = generic_markers()[-1]
+                    assert journal == 1 and read(
+                        "SELECT state,heard,reply FROM local_voice_turns WHERE event_id=?", (event,)
+                    ) == [("displayed", 0, None)]
+                    assert not any(
+                        TITLE in item[0] or EDITED in item[0]
+                        for item in read("SELECT content FROM messages WHERE role='assistant'")
+                    )
+                    assert rows() == unchanged and untouched() == baseline and len(model.contexts) == 0
+                    return reply
+
                 with room(normal) as lab:
                     enter(lab)
                     js("el('text').value='Unsent independent draft';true")
@@ -218,6 +266,10 @@ def run(chrome, output):
                     assert untouched() == baseline and len(model.contexts) == 0
                     assert js("el('text').value==='Unsent independent draft'")
                     mark("exact-reviewed-create-cancel-replay-no-work-mutation")
+                    first = status("What local checklist items are open?", expected=TITLE)
+                    assert (
+                        DATE in first and "date only" in first and "not reminders or connected tasks" in first
+                    )
 
                     view = show()
                     item = view["items"][0]
@@ -248,6 +300,13 @@ def run(chrome, output):
                     preview("complete")
                     confirm("completed")
                     assert rows()[0][1:] == (3, EDITED, None, "completed")
+                    completed = status(
+                        "Show my completed local checklist items", expected=EDITED, absent=(TITLE,)
+                    )
+                    assert (
+                        "Marked complete by you" in completed
+                        and "not proof VANCE performed work" in completed
+                    )
                     show()
                     choose("Review reopen")
                     preview("reopen")
@@ -255,6 +314,7 @@ def run(chrome, output):
                     assert rows()[0][1:] == (4, EDITED, None, "open")
                     assert untouched() == baseline and len(model.contexts) == 0
                     mark("literal-edit-complete-reopen-exact-revision-mobile")
+                    mark("natural-status-exact-display-redacted-durable-marker")
 
                     show()
                     choose("Review delete")
@@ -271,6 +331,8 @@ def run(chrome, output):
                     )
                     stale(deletion, "c" * 24)
                     assert rows()[0][1:] == (4, EDITED, None, "open")
+                    private = status("Show my local checklist", absent=(TITLE, EDITED))
+                    assert "unavailable" in private.lower() or "can't access" in private.lower()
                     js(
                         "el('text').value='Company off';el('text').dispatchEvent(new Event('input',{bubbles:true}));true"
                     )
@@ -290,10 +352,17 @@ def run(chrome, output):
                     assert view["open_count"] == 1 and view["completed_count"] == 0
                     assert view["items"][0]["title"] == EDITED
                     shot("03-offline-checklist")
+                    offline_reply = status("Show my local checklist", expected=EDITED, absent=(TITLE,))
+                    assert "1 open" in offline_reply
+                    show()
                     choose("Review delete")
                     preview("delete")
                     confirm("deleted")
                     assert not rows()
+                    assert not any(
+                        TITLE in item[0] or EDITED in item[0]
+                        for item in read("SELECT content FROM messages WHERE role='assistant'")
+                    )
                     assert untouched() == baseline and len(model.contexts) == 0 and not outbound.call_count
                     leave()
                     mark("offline-rejoin-and-exact-reviewed-delete")

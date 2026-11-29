@@ -44,6 +44,7 @@ from .local_speech import (
 from .studio_state import PROTOCOL as STUDIO_PROTOCOL, snapshot as studio_snapshot
 from .studio_nws_public import PublicForecastPanel
 from .studio_crossref_public import PublicDoiPanel
+from .studio_local_checklist import CHECKLIST_HISTORY_REFERENCE as _CHECKLIST_HISTORY_MARKER
 from .model_readiness import available, guard as model_readiness_guard
 from .presence import _COMPANY_ON, _conversation_reasoner, bind_turn
 from .profiles import effective_profile, render_event, validate_communication
@@ -180,6 +181,7 @@ class _PlayedPrefix:
     event_id: str
     content: str
     journal_reply: bool
+    redacted: bool = False
 
 
 @dataclass
@@ -215,6 +217,7 @@ class LocalVoiceSession:
         self.reply_aliases: tuple[Alias, ...] = ()
         self.browser_pronunciations = False
         self.reply_uses_journal = False
+        self.reply_private_checklist = False
         self._repeat_candidate: RepeatSource | None = None
         self._repeat_source: RepeatSource | None = None
         self._repeat_active = False
@@ -403,6 +406,7 @@ class LocalVoiceSession:
             self._repeat_heard = self._repeat_media_end = 0
             self.reply = None
             self.reply_aliases = ()
+            self.reply_private_checklist = False
             self.playback_offer = None
             self.browser_status = None
             self.status_intake = None
@@ -513,6 +517,7 @@ class LocalVoiceSession:
             self._repeat_source = source
             self._repeat_active = True
             self.reply_uses_journal = False
+            self.reply_private_checklist = False
             try:
                 value = {
                     "type": "reply",
@@ -1008,7 +1013,12 @@ class LocalVoiceSession:
                     if not _sqlite_busy(error):
                         raise
                     raise ProviderError("voice-journal-busy", retryable=True) from None
-                self.reply_uses_journal = "work_status" in timings or "local_reminder_status" in timings
+                self.reply_private_checklist = timings.get("local_checklist_status") is True
+                self.reply_uses_journal = (
+                    "work_status" in timings
+                    or "local_reminder_status" in timings
+                    or self.reply_private_checklist
+                )
                 repeat_eligible = timings.pop("_repeat_eligible", False) is True
                 communication = validate_communication(
                     self.store.account(self.account_id)["preferences"].get("communication", {})
@@ -1309,7 +1319,10 @@ class LocalVoiceSession:
             )
 
     def _save_prefix(self, db, prefix):
-        self._save_reply_text(db, prefix.event_id, prefix.content, prefix.journal_reply)
+        # Keep the original prefix and its actual length in RAM for ACK
+        # and crash recovery; do not copy a checklist title into the journal.
+        content = _CHECKLIST_HISTORY_MARKER if prefix.redacted and prefix.content else prefix.content
+        self._save_reply_text(db, prefix.event_id, content, prefix.journal_reply or prefix.redacted)
 
     def acknowledge_displayed(self, generation, request, characters):
         """Save exact action-free browser text, never an audible or approval receipt."""
@@ -1353,7 +1366,8 @@ class LocalVoiceSession:
                     ).fetchone()
                     if row is None or row["state"] != "ready" or row["heard"] or row["action_id"] is not None:
                         return False
-                    self._save_reply_text(db, self.event_id, self.reply, self.reply_uses_journal)
+                    content = _CHECKLIST_HISTORY_MARKER if self.reply_private_checklist else self.reply
+                    self._save_reply_text(db, self.event_id, content, self.reply_uses_journal)
                     db.execute(
                         "UPDATE local_voice_turns SET state='displayed',reply=NULL WHERE event_id=?",
                         (self.event_id,),
@@ -1425,7 +1439,9 @@ class LocalVoiceSession:
                 if complete:
                     self._finish_repeat()
                 return True
-            prefix = _PlayedPrefix(self.event_id, self.reply[:heard], self.reply_uses_journal)
+            prefix = _PlayedPrefix(
+                self.event_id, self.reply[:heard], self.reply_uses_journal, self.reply_private_checklist
+            )
             try:
                 with self.store.db(timeout=CONTROL_WRITE_TIMEOUT) as db:
                     db.execute("BEGIN IMMEDIATE")
@@ -1487,6 +1503,7 @@ class LocalVoiceSession:
             self.listening_context = None
             self.reply = None
             self.reply_aliases = ()
+            self.reply_private_checklist = False
             self.playback_offer = None
             self.browser_status = None
             self._home_status_focus = None
