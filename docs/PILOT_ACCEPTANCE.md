@@ -2,6 +2,18 @@
 
 ## Active acceptance gates
 
+Weak final aligned ASR confidence on confirmed interruption or explicit
+repair now routes exact decoded text to existing manual review, not auto
+work or guessed correction. Archived synthetic phone misrecognition and
+exact word scores reproduced actual pre-fix WS auto path; actual final
+WS preserves raw weak review, owner edit only, ordinary low-score/high-
+score correction auto unchanged, score alignment/reset/threshold controls.
+5 focused,105 related63.776s, no raw score/audio persistence, model or
+provider from review, no actual acoustic/human claim, $0.
+[Evidence](studio-transcript-confidence-review.md).
+Exact preceding `2c2dd713` source-only archive381 runtime paths/54 tests16.675s,
+SHA256 `15588c617b75f6f1edda2837580d0c48131e9e66363251cba65e846da763ce77`.
+
 Explicit typed public research in ordinary composer opens exact local
 DOI/Wikipedia/NWS review (literal canonical args, unchanged original draft
 until successful open); no model/journal/provider before separate consent.

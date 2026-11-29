@@ -79,6 +79,7 @@ from .crew_mute import publish_request, read_request, request_path
 from .voice_analysis import CaptureAnalysis, FIXTURES
 from .voice_capture import CAPTURE_ID, PROTOCOL, CaptureError, CaptureStream
 from .voice_interruption import InterruptionGate, VERSION as INTERRUPTION_VERSION
+from .studio_transcript_confidence import AlignedFinalScores
 from .voice_activity import SpeechActivity, SileroActivity, VERSION as ACTIVITY_VERSION
 from .voice_endpoint import EndpointPolicy, VERSION as ENDPOINT_VERSION
 from .work_status import ForegroundWorkResult, capture_spoken_status
@@ -2398,6 +2399,7 @@ class BrowserVoiceLab:
         captures: set[str] = set()
         listening, auto = False, False
         fragments: list[str] = []
+        capture_scores = AlignedFinalScores()
         watch: InterruptionGate | None = None
         watch_generation = None
         confirmed_capture = None
@@ -3250,7 +3252,7 @@ class BrowserVoiceLab:
                             }
                         )
 
-        def decoded(source_end_sample, final, text):
+        def decoded(source_end_sample, final, text, word_confidences=()):
             nonlocal watch, confirmed_capture, auto, fragments
             if session is None:
                 return False
@@ -3284,6 +3286,7 @@ class BrowserVoiceLab:
                 auto = auto and not decision["review_required"]
                 if final and text:
                     fragments.append(text)
+                    capture_scores.append(text, word_confidences)
                 endpoint.observe(text, source_end_sample)
                 send(
                     {
@@ -3299,6 +3302,8 @@ class BrowserVoiceLab:
                 fragments.append(text)
                 if len(fragments) > 64 or sum(map(len, fragments)) > 2000:
                     raise CaptureError("capture-transcript-bounds")
+            if final:
+                capture_scores.append(text, word_confidences)
             combined = " ".join(fragments + ([] if final else [text]))[:2000]
             endpoint.observe(combined, source_end_sample)
             if text:
@@ -3337,7 +3342,9 @@ class BrowserVoiceLab:
                             audio_error(CaptureError(result.error))
                             continue
                         if result.kind == "feed":
-                            reset_segment = decoded(result.source_end_sample, result.final, result.text)
+                            reset_segment = decoded(
+                                result.source_end_sample, result.final, result.text, result.word_confidences
+                            )
                         elif result.kind == "flush" and finishing_capture == media.capture:
                             if watch is not None:
                                 capture = media.capture
@@ -3351,7 +3358,14 @@ class BrowserVoiceLab:
                             if len(text) > 2000 or "\x00" in text:
                                 audio_error(CaptureError("capture-transcript-bounds"))
                                 continue
-                            if text and not auto:
+                            capture_scores.append(result.text, result.word_confidences)
+                            submit_auto = auto and not capture_scores.review_required(
+                                text,
+                                automatic=auto,
+                                confirmed_interruption=confirmed_capture == media.capture,
+                            )
+                            capture_scores.clear()
+                            if text and not submit_auto:
                                 reviewed_capture = _TranscriptReview(
                                     media.capture, text, media.binding, capture_context
                                 )
@@ -3361,18 +3375,18 @@ class BrowserVoiceLab:
                                     "capture": media.capture,
                                     "text": text,
                                     "final": True,
-                                    "review_required": not auto,
+                                    "review_required": not submit_auto,
                                     "timing": result.timing,
                                 }
                             )
                             if shadow is not None and shadow_scope is not None:
-                                if text and not auto and shadow_finished_at is not None:
+                                if text and not submit_auto and shadow_finished_at is not None:
                                     shadow.finish(shadow_scope, text, completed_at=shadow_finished_at)
                                 else:
                                     retire_shadow()
                             intake, capture_finish_intake = capture_finish_intake, None
                             finishing_capture = None
-                            if text and auto:
+                            if text and submit_auto:
                                 send({"type": "mic-stop"})
                                 turn(text, analysis.binding, media.capture, intake=intake)
                     except (CaptureError, RecognitionError) as error:
@@ -3393,6 +3407,7 @@ class BrowserVoiceLab:
             reviewed_capture = None
             finishing_capture = capture_finish_intake = capture_context = None
             fragments = []
+            capture_scores.clear()
             if activity is not None:
                 activity.close()
                 self.activity_stats = activity.snapshot()
