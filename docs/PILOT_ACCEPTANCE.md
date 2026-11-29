@@ -2,6 +2,14 @@
 
 ## Active acceptance gates
 
+[Local reference shelf](studio-reference-shelf.md) exact owner-provided
+unverified source/title/body, explicit normal/Offline review/save/replace/
+delete, title-only or exact substring and selected revision read. 5 host,
+7 V8,36 related source; actual Chrome5 stages including stale Company,
+no automatic ordinary model context, peer/facts/work/composer intact,
+390px and strict closed/source unchanged. No real owner data or spend.
+
+
 Exact `4d33e277` archive:357 matching runtime paths,31 tests41.735s;
 wheel SHA256 `14db823e10c196fb50ffc02cb45dc91ec0b570837b6a321d2019e153a85ff758`.
 

@@ -460,6 +460,9 @@ class Store:
             from .studio_conversation_focus import SCHEMA as FOCUS_SCHEMA
 
             db.executescript(FOCUS_SCHEMA)
+            from .studio_reference_shelf import SCHEMA as REFERENCE_SHELF_SCHEMA
+
+            db.executescript(REFERENCE_SHELF_SCHEMA)
             # Serialize additive migrations across independently starting roles.
             db.execute("BEGIN IMMEDIATE")
             for table, name, declaration in (

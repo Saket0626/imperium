@@ -707,3 +707,8 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 #studio-word-game-reply { margin: .75rem 0; line-height: 1.5; overflow-wrap: anywhere; }
 #studio-word-game-form { display: grid; gap: .5rem; min-width: 0; }
 #studio-word-game-input { width: 100%; min-width: 0; }
+
+/* Literal local references must stay within the responsive privacy panel. */
+#studio-reference-shelf{min-width:0;overflow-wrap:anywhere;}
+#studio-reference-shelf .recent-dialogue-pair{min-width:0;overflow-wrap:anywhere;}
+#studio-reference-shelf input,#studio-reference-shelf textarea{min-width:0;max-width:100%;}

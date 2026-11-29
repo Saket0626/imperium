@@ -7,6 +7,13 @@ an external provider, or a human listening test.
 
 ## Open the assistant
 
+In **Privacy → Open reference shelf**, save your own title, source label
+and note for explicit future reading, search, update or delete. Review
+then confirm each saved change. It works in normal and Offline Studio;
+reference content is not independently verified and is not automatically
+recalled by the model or sent outside the local shelf.
+
+
 If local expressive speech sounds choppy, try **Voice → Smooth playback**
 inside the current normal/Offline session. It waits for each complete
 phrase. Expect significantly slower first audio on this host; the recent

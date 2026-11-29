@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Owner-provided local reference shelf — normal and Offline
+
+Privacy → Open reference shelf: bounded literal owner note/title/source,
+UTC/revision/digest and exact title-only browse, substring search, selected
+full read; separate expiring exact create/edit/delete. No independent
+verification, automatic model/history/facts/provider/worker transfer, no
+scope, work or composer change. 5 local host,7 V8 groups,36 related
+source checks47.961s. Actual disposable Chrome 5 gates normal/Offline,
+review/cancel/replay, literal HTML and Unicode, stale Company delete,
+model context excludes both notes, long mobile390 replacement, peer/fact/
+work preserved, strict closure and9 monitored hashes unchanged. Earlier
+fixture JSON cancellation serialization corrected, no runtime relaxation.
+No actual owner data, provider, carrier or spend. [Reference shelf](docs/studio-reference-shelf.md).
+
+
 ## Explicit smoother phrase playback — keep default streaming
 
 Exact `4d33e277` archive:357 matching runtime paths,31 tests41.735s;

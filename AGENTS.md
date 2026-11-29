@@ -1,5 +1,13 @@
 # VANCE working agreement
 
+- Reference shelf is distinct owner-authored normal/Offline local knowledge.
+  Exact marked scope/idle/epoch, title-only browse or literal query, explicit
+  selected revision read, separately reviewed one-use90s create/replace/delete
+  with atomic CAS. No automatic model/history/fact/provider/worker use; no
+  raw routine activity/logs. Exact UTF8 bounds and unchanged 16KiB incoming
+  transport, explicit active local deletion only; private/Company fenced.
+
+
 - Smooth playback is explicit session-only owner normal/Offline compatible
   local expressive preference; default stream unchanged. Capture per reply/
   work narration, existing exact full buffered media ranges; no model/

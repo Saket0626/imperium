@@ -2209,6 +2209,7 @@ class BrowserVoiceLab:
             "/calendar-entry.js": ("calendar-entry.js", "text/javascript; charset=utf-8"),
             "/recent-dialogue-panel.js": ("recent-dialogue-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-focus-panel.js": ("conversation-focus-panel.js", "text/javascript; charset=utf-8"),
+            "/reference-shelf-panel.js": ("reference-shelf-panel.js", "text/javascript; charset=utf-8"),
             "/tasks-create-entry-panel.js": ("tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-activity-panel.js": (
                 "conversation-activity-panel.js",
@@ -2273,6 +2274,7 @@ class BrowserVoiceLab:
         lead_followup_review = None
         dialogue_erase_review = None
         conversation_focus_review = None
+        reference_shelf_review = None
         public_forecast: PublicForecastPanel | None = None
         word_game = None
         next_word_game_poll = 0.0
@@ -2318,6 +2320,10 @@ class BrowserVoiceLab:
         def retire_conversation_focus():
             nonlocal conversation_focus_review
             conversation_focus_review = None
+
+        def retire_reference_shelf():
+            nonlocal reference_shelf_review
+            reference_shelf_review = None
 
         def retire_transient():
             nonlocal active_transient, transient_displayed
@@ -2650,6 +2656,7 @@ class BrowserVoiceLab:
             nonlocal last_context_scope
             retire_dialogue_erase()
             retire_conversation_focus()
+            retire_reference_shelf()
             retire_transient()
             retire_word_game()
             retire_shadow()
@@ -3554,6 +3561,7 @@ class BrowserVoiceLab:
                 studio_recent_dialogue,
                 studio_dialogue_erase,
                 studio_conversation_focus,
+                studio_reference_shelf,
                 studio_briefing_controls,
                 studio_lead_intake,
                 studio_lead_followup,
@@ -3724,6 +3732,7 @@ class BrowserVoiceLab:
                             "studio_recent_dialogue": not session.crew_profile,
                             "studio_dialogue_erasure": not session.crew_profile,
                             "studio_conversation_focus": not session.crew_profile,
+                            "studio_reference_shelf": not session.crew_profile,
                             "studio_nws_public_forecast": public_forecast is not None,
                             "studio_word_game": session.studio_word_game_enabled,
                             "studio_memory_edit": not session.crew_profile,
@@ -3915,6 +3924,11 @@ class BrowserVoiceLab:
                     and session.store.clock() >= conversation_focus_review[1].expires
                 ):
                     retire_conversation_focus()
+                if (
+                    reference_shelf_review is not None
+                    and session.store.clock() >= reference_shelf_review[1].expires
+                ):
+                    retire_reference_shelf()
                 poll_transient()
                 poll_word_game()
                 if message is None:
@@ -3970,6 +3984,15 @@ class BrowserVoiceLab:
                     "studio-conversation-activity",
                 ):
                     retire_conversation_focus()
+                if kind not in (
+                    "studio-reference-shelf-browse",
+                    "studio-reference-shelf-get",
+                    "studio-reference-shelf-preview",
+                    "studio-reference-shelf-confirm",
+                    "studio-reference-shelf-cancel",
+                    "studio-state",
+                ):
+                    retire_reference_shelf()
                 if type(kind) is str and kind.startswith("nws-public-forecast-"):
                     if public_forecast is not None:
                         from .studio_nws_public import PREVIEW, CONFIRM, RETIRE
@@ -4590,6 +4613,97 @@ class BrowserVoiceLab:
                             if selected is not None:
                                 conversation_focus_review = (request_id, selected[0])
                             response = {"type": kind, **base, "review": selected[1] if selected else None}
+                    send(response)
+                elif (
+                    kind
+                    in {
+                        "studio-reference-shelf-browse",
+                        "studio-reference-shelf-get",
+                        "studio-reference-shelf-preview",
+                        "studio-reference-shelf-confirm",
+                        "studio-reference-shelf-cancel",
+                    }
+                    and studio
+                    and not session.crew_profile
+                ):
+                    # A new operation consumes any earlier offer. Reference
+                    # content never becomes a transcript, message or model input.
+                    prior, reference_shelf_review = reference_shelf_review, None
+                    request_id, scope, shelf_generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    fields = {"type", "request", "scope", "generation"}
+                    extra = {
+                        "studio-reference-shelf-browse": {"query"},
+                        "studio-reference-shelf-get": {"id", "digest"},
+                        "studio-reference-shelf-preview": {"operation", "fields"},
+                        "studio-reference-shelf-confirm": {"token", "confirmed"},
+                        "studio-reference-shelf-cancel": set(),
+                    }[kind]
+                    if (
+                        set(value) != fields | extra
+                        or type(request_id) is not str
+                        or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(shelf_generation) is not int
+                        or shelf_generation < 0
+                    ):
+                        continue
+                    if kind == "studio-reference-shelf-cancel":
+                        continue
+                    base = {"request": request_id, "scope": scope, "generation": shelf_generation}
+                    with work_lock:
+                        idle = (
+                            pending_text is None
+                            and not worker_busy
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        )
+                        if kind == "studio-reference-shelf-browse":
+                            view = (
+                                studio_reference_shelf.browse(
+                                    session, scope, shelf_generation, value["query"]
+                                )
+                                if idle
+                                else None
+                            )
+                            response = {"type": kind, **base, "view": view}
+                        elif kind == "studio-reference-shelf-get":
+                            view = (
+                                studio_reference_shelf.get(
+                                    session, scope, shelf_generation, value["id"], value["digest"]
+                                )
+                                if idle
+                                else None
+                            )
+                            response = {"type": kind, **base, "view": view}
+                        elif kind == "studio-reference-shelf-preview":
+                            selected = (
+                                studio_reference_shelf.preview(
+                                    session, scope, shelf_generation, value["operation"], value["fields"]
+                                )
+                                if idle
+                                else None
+                            )
+                            if selected is not None:
+                                reference_shelf_review = (request_id, selected[0])
+                            response = {"type": kind, **base, "review": selected[1] if selected else None}
+                        else:
+                            result = {"status": "unavailable"}
+                            if idle and prior is not None and request_id != prior[0]:
+                                result = studio_reference_shelf.confirm(
+                                    session,
+                                    prior[1],
+                                    scope=scope,
+                                    generation=shelf_generation,
+                                    token=value["token"],
+                                    confirmed=value["confirmed"],
+                                )
+                            response = {"type": "studio-reference-shelf-result", **base, "result": result}
                     send(response)
                 elif (
                     kind in {"studio-conversation-activity", "studio-recent-dialogue"}
@@ -6060,6 +6174,7 @@ class BrowserVoiceLab:
         finally:
             retire_dialogue_erase()
             retire_conversation_focus()
+            retire_reference_shelf()
             retire_transient()
             retire_lead_review()
             retire_lead_lifecycle()
