@@ -53,6 +53,10 @@ $env:PYTHONPATH='prototype;prototype/tests;ops'
 
 ## Actual pinned native probe (2026-11-30)
 
+Exact `d6cd8e16` archive:357 matching runtime paths,14 tests7.081s,
+wheel SHA256 `ad9f23a2b402839260cd710099a0ecb82e7339d5dd7525bcdc79b8e3d2789f5d`.
+Separate broader source regression63 tests51.066s passed.
+
 One existing pinned float32 Pocket process; real selected Alba stock voice;
 a synthetic long utterance cancelled after its first frame; the original
 transport then exited, but the test deliberately held only its Python

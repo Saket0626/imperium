@@ -1,6 +1,25 @@
 # VANCE project state
 
+## Attribute real Studio audio delays before tuning
+
+Four matched actual pinned George clock/date turns (no model) measured
+browser submission→first rendered threshold median1894.95ms/p95 2452.8;
+reply→first wire PCM1002.90/1048ms, header→first PCM877.30/927ms,
+independent adapter initial bytes811.31/896.13ms, first PCM→significant
+packet481.65/672.3ms, significant packet→worklet signal59/69ms; ready
+preroll→playing3.25/9.7ms. All four after-signal underruns1.856–4.693s
+with2.60–4.60s PCM and adapter elapsed/PCM2.03–2.26. This local small
+sample identifies producer pacing, not worklet startup, as dominant.
+Strict Chrome14→0, Pocket/relay/thread closed, source hashes unchanged,
+zero model calls/provider/raw PCM/listener/spend. Lab harness option only;
+no default tuning. [Timing attribution](docs/pocket-studio-latency-attribution.md).
+
+
 ## Keep the selected expressive voice through a rapid correction
+
+Exact `d6cd8e16` archive:357 matching runtime paths,14 tests7.081s,
+wheel SHA256 `ad9f23a2b402839260cd710099a0ecb82e7339d5dd7525bcdc79b8e3d2789f5d`.
+Separate broader source regression63 tests51.066s passed.
 
 The exact local renderer formerly refused immediately while a cancelled
 reader was still releasing its only slot. Now a current new request waits
@@ -38,7 +57,10 @@ new turns and earlier journal inspection, Offline mobile and strict closure.
 Final Chrome 15 exact source hashes unchanged.
 Showcase 03 published locally: 28 actual screenshots/26 connection surfaces/
 4 recorded WAV samples, six actual browser gates, 320/390px, strict closure;
-SHA256 cc3d911cfe6c65d9b99a0c1eaf7f5ef37bdd1554597b3be6bf4edb753ade2e13.
+Initial SHA256 cc3d911cfe6c65d9b99a0c1eaf7f5ef37bdd1554597b3be6bf4edb753ade2e13.
+Final metadata refresh includes exact releases b6255f90/74007add/d6cd8e16;
+new 6-gate browser report preview-release-refresh, final SHA256
+db303de3042ad8a34c99ae74f1849b42240c28f11b4801f2769b0f4d24825862.
 
 All tests local, no real owner deletion, provider/carrier or spend. See
 [design and verification](docs/studio-conversation-focus.md).

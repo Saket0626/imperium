@@ -2,6 +2,18 @@
 
 ## Active acceptance gates
 
+[Actual Pocket Studio timing attribution](pocket-studio-latency-attribution.md):
+four matched native typed turns, browser reply→first PCM1002.90ms median,
+header→first PCM877.30ms, first significant packet→rendered59ms, true
+post-signal underruns1.856–4.693s/adapter elapsed-to-audio2.03–2.26.
+Submit→signal1894.95ms median/p95 2452.8; subsecond unachieved. Owned
+process/ports closed, hashes unchanged. No default tuning, physical
+listening, microphone or spend.
+
+Exact `d6cd8e16` archive:357 matching runtime paths,14 tests7.081s,
+wheel SHA256 `ad9f23a2b402839260cd710099a0ecb82e7339d5dd7525bcdc79b8e3d2789f5d`.
+Separate broader source regression63 tests51.066s passed.
+
 [Retired Pocket reader handoff](pocket-reader-handoff.md) fixes immediate
 busy after positively cancelled renderer cleanup; max150ms only retired,
 active fail-fast and stale/timeout no dispatch. 11 local fixture passes;
