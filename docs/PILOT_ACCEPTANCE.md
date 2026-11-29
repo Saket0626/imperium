@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+[Sound-check recovery](studio-sound-check.md) now distinguishes browser
+tone completion from a listener's own report. Actual muted Chromium five
+stages and26 responsive views passed; separate [Windows diagnostic](windows-audio-diagnostics.md)
+verified read-only selected-browser mixer inspection and installed shortcut.
+No physical hearing or automatic unmute claim.
+
 Exact current `bc2aa35` archive wheel matched all315 runtime paths and
 92 focused archived tests, with new public lookup and unchanged local
 voice/privacy boundaries. Previous full `b3b5483` integrated suite remains

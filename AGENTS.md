@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Audio setup distinguishes browser-generated/completed tone from explicit
+  user hearing report. No automatic hearing claim, OS mute/volume mutation,
+  persistent report or required audio; replay/No sound recovery and optional
+  Continue/Skip remain. Windows read-only diagnostic sees only default output
+  and selected browser sessions on it, never device identity/other apps or
+  proof of audibility. No auto unmute.
+
 - Public NWS forecast is separate from protected account connections and
   model/broker authority. Explicit normal owner Studio public landmark
   coordinates (≤4 decimal places) and1–4 periods, local preview, separate

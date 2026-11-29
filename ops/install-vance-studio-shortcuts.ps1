@@ -47,6 +47,11 @@ foreach ($vanceAction in $vanceActions) {
     $vanceAction.Script=$vanceLauncher
     $vanceAction.WindowStyle=7
 }
+$vanceAudioCheck=Join-Path $vanceRepo 'ops\vance-audio-diagnostics.ps1'
+if (Test-Path -LiteralPath $vanceAudioCheck -PathType Leaf) {
+    if ($vanceAudioCheck.Contains('"')) { throw 'Unsupported sound check path' }
+    $vanceActions+=@{Name='VANCE - Check sound'; Target=$vancePowerShell; Script=$vanceAudioCheck; Arguments=('-NoProfile -File "'+$vanceAudioCheck+'" -Window'); WindowStyle=7; Description='Inspect default Windows output and Chrome mixer mute/volume without changing settings or recording audio.'}
+}
 $vanceMonitor=Join-Path $vanceRepo 'ops\vance-local-reminder-monitor.py'
 $vanceMonitorPython=Join-Path $vanceRepo '.vance\activity-env\Scripts\pythonw.exe'
 if ((Test-Path -LiteralPath $vanceMonitor -PathType Leaf) -and (Test-Path -LiteralPath $vanceMonitorPython -PathType Leaf)) {

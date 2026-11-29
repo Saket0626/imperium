@@ -66,6 +66,17 @@
           <div class="device-card speaker-card">
             <div class="device-head"><span class="device-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 010 6m3-9a8 8 0 010 12"/></svg></span><div><h3>Speakers</h3><p>Check your sound output.</p></div><button id="speaker-check" type="button">Play test sound</button></div>
             <p id="speaker-check-status" role="status"></p>
+            <div id="speaker-check-feedback" class="sound-check-feedback" hidden aria-label="Confirm whether you heard the test sound">
+              <button id="speaker-heard" type="button">I heard it</button><button id="speaker-no-sound" type="button">No sound</button>
+            </div>
+            <div id="speaker-recovery" class="sound-check-recovery" hidden>
+              <h4>Check your audio output</h4>
+              <ol>
+                <li>Windows: Settings → System → Sound → Volume mixer. Under Apps, check Chrome’s mute and volume.</li>
+                <li>Check your selected speakers or headphones, and make sure the browser tab or site isn’t muted.</li>
+                <li>Replay the test at a comfortable volume. You can continue setup without sound.</li>
+              </ol>
+            </div>
             <div id="setup-stock-voice" class="setup-voice-sample" hidden><div><h3>VANCE's voice</h3><p id="setup-stock-voice-status" role="status">Hear the currently selected expressive voice.</p></div><button id="setup-stock-preview" type="button">Hear VANCE</button></div>
           </div>
           <p class="note">The microphone test measures local signal level only. It makes no recording, transcript or upload, and stops when you leave this step.</p>

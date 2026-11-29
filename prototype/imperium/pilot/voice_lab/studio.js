@@ -34,7 +34,7 @@
   let briefingAvailable=false,briefingRequest=null,briefingBinding=null,briefingSelection=null,briefingTimer=null;
   let directoryVisibility='unavailable', directoryEntries=[], directoryGroups=[], directorySignature='', directoryFilter='all', guideSelection=null;
   let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
-  let speakerContext = null, speakerEpoch = 0;
+  let speakerContext = null, speakerEpoch = 0, speakerTimer = null, speakerPhase = 'idle';
   let lastProfile = null, latestScope = -1, lastSpeed = null;
   let latestTurnGeneration=-1, reviewGenerationFloor=-1;
   let starterIdle=null, starterContext=null, startersRetired=false;
@@ -58,14 +58,28 @@
     text('mic-check','Test microphone');
     $('mic-check').disabled=ended||muted;
   }
-  function stopSpeakerCheck() {
+  function speakerPhaseView(phase){
+    speakerPhase=phase;
+    const status={idle:'',playing:'Playing test sound…',awaiting:'Browser playback finished. Did you hear the test sound?',heard:'You reported hearing the test sound.',silent:'You reported no audible sound. Check your audio output, then replay.',unavailable:'The browser could not complete the test sound. Check audio output, then replay.'};
+    text('speaker-check-status',status[phase]);
+    text('speaker-check',phase==='idle'||phase==='playing'?'Play test sound':'Replay test sound');
+    $('speaker-check').disabled=ended||muted||phase==='playing';
+    $('speaker-check-feedback').hidden=phase!=='awaiting';
+    $('speaker-heard').disabled=phase!=='awaiting'||ended||muted;
+    $('speaker-no-sound').disabled=phase!=='awaiting'||ended||muted;
+    $('speaker-recovery').hidden=!['silent','unavailable'].includes(phase);
+  }
+  function stopSpeakerCheck({preserveOutcome=false}={}) {
     speakerEpoch++;
+    clearTimeout(speakerTimer);speakerTimer=null;
     if(speakerContext)speakerContext.close().catch(()=>{});
     speakerContext=null;
-    $('speaker-check').disabled=ended||muted;
+    // A separate voice sample can stop an active tone without claiming that
+    // its playback changes the listener's already explicit report.
+    speakerPhaseView(preserveOutcome&&['heard','silent','unavailable'].includes(speakerPhase)?speakerPhase:'idle');
   }
-  function stopChecks(){stopMicCheck();stopSpeakerCheck();window.vanceStopStockPreview?.();}
-  window.vanceStopSetupChecks=stopChecks;
+  function stopChecks({preserveSpeakerOutcome=false}={}){stopMicCheck();stopSpeakerCheck({preserveOutcome:preserveSpeakerOutcome});window.vanceStopStockPreview?.();}
+  window.vanceStopSetupChecks=()=>stopChecks({preserveSpeakerOutcome:true});
   function stage(index, focus=true) {
     if(index<0||index>=steps.length)return;
     conversationActivityPanel?.clear();
@@ -227,29 +241,39 @@
     }
   }
   button('mic-check',testMic);
+  function reportSpeakerOutcome(heard){
+    if(speakerPhase!=='awaiting'||ended||muted||document.hidden||document.body.dataset.stage!=='audio')return;
+    speakerPhaseView(heard?'heard':'silent');
+    // The report is session-local and user-authored, not a measurement of
+    // the physical output or a confirmation of the separate voice sample.
+    $('speaker-check').focus({preventScroll:true});
+  }
+  button('speaker-heard',()=>reportSpeakerOutcome(true));
+  button('speaker-no-sound',()=>reportSpeakerOutcome(false));
   button('speaker-check',async()=>{
-    if(ended||muted)return;
+    if(ended||muted||document.hidden||document.body.dataset.stage!=='audio')return;
     stopSpeakerCheck();window.vanceStopStockPreview?.();
     const epoch=++speakerEpoch;
-    $('speaker-check').disabled=true;
+    speakerPhaseView('playing');
+    speakerTimer=setTimeout(()=>{if(epoch===speakerEpoch){stopSpeakerCheck();speakerPhaseView('unavailable');}},2500);
     let context;
     try{
       context=speakerContext=new AudioContext();
       await context.resume();
       if(epoch!==speakerEpoch)return;
+      if(context.state!=='running')throw new Error('audio-context-not-running');
       const tone=context.createOscillator(),gain=context.createGain(),now=context.currentTime;
       tone.type='sine';tone.frequency.setValueAtTime(440,now);tone.frequency.setValueAtTime(660,now+.16);
       gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.09,now+.04);
       gain.gain.exponentialRampToValueAtTime(.0001,now+.38);
       tone.connect(gain).connect(context.destination);
-      text('speaker-check-status','Playing test sound…');
-      await new Promise(resolve=>{tone.onended=resolve;context.addEventListener('statechange',()=>{if(context.state==='closed')resolve();});tone.start(now);tone.stop(now+.4);});
-      if(epoch===speakerEpoch)text('speaker-check-status','Test sound generated. Adjust your device output if you could not hear it.');
+      const finished=await new Promise(resolve=>{tone.onended=()=>resolve(true);context.addEventListener('statechange',()=>{if(context.state==='closed')resolve(false);});tone.start(now);tone.stop(now+.4);});
+      if(epoch===speakerEpoch)speakerPhaseView(finished?'awaiting':'unavailable');
     }catch{
-      if(epoch===speakerEpoch)text('speaker-check-status','Speaker test unavailable. Check your browser audio settings.');
+      if(epoch===speakerEpoch)speakerPhaseView('unavailable');
     }finally{
       if(context)context.close().catch(()=>{});
-      if(epoch===speakerEpoch){speakerContext=null;$('speaker-check').disabled=ended||muted;}
+      if(epoch===speakerEpoch){clearTimeout(speakerTimer);speakerTimer=null;speakerContext=null;}
     }
   });
   window.addEventListener('pagehide',stopChecks);

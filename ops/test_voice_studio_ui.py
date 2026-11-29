@@ -175,7 +175,7 @@ def run(chrome: Path, output: Path):
                 click("speaker-check")
                 until(
                     lambda: js(
-                        "document.getElementById('speaker-check-status').textContent.includes('generated')"
+                        "document.getElementById('speaker-check-status').textContent.includes('Browser playback finished')&&!document.getElementById('speaker-check-feedback').hidden"
                     )
                 )
                 screenshot("sound")

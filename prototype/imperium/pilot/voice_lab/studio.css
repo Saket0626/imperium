@@ -96,6 +96,12 @@ meter::-webkit-meter-optimum-value { background: #d44d20; border-radius: 0; }
 .device-action button, .speaker-card button { flex-shrink: 0; white-space: nowrap; }
 .speaker-card button { margin-left: auto; }
 #speaker-check-status:empty { display: none; }
+.sound-check-feedback:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 4px; }
+.sound-check-feedback button { margin:0; flex:1 1 100px; min-width:0; min-height:44px; }
+.sound-check-recovery:not([hidden]) { margin:10px 0 4px; padding:12px 14px; background:#eeeae2; border-left:2px solid var(--accent); }
+.sound-check-recovery h4 { font-size:13px; margin:0 0 6px; font-weight:600; }
+.sound-check-recovery ol { font-size:12px; line-height:1.5; color:var(--muted); padding-left:18px; margin:0; }
+.sound-check-recovery li+li { margin-top:5px; }
 .setup-voice-sample:not([hidden]) { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0 0; margin-top:12px; border-top:1px solid var(--line); }
 .setup-voice-sample h3 { font-size:13px; font-weight:600; margin:0 0 3px; }
 .setup-voice-sample p { font-size:12px; line-height:1.4; margin:0; color:var(--muted); }

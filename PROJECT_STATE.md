@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Owner-reported audio recovery and honest setup
+
+- Actual owner report of inaudible showcase voices traced to Windows Chrome
+  app mixer mute, not silent recordings. Earlier interactive owner-requested
+  unmute verified; new read-only `VANCE - Check sound` Start Menu helper
+  reports default output and selected browser only (no device/PID/account,
+  no settings changes). Actual Chrome/Edge JSON reads, two focused tests,
+  no-account PlanOnly and exact installed shortcut verified not opened.
+  [Record](docs/windows-audio-diagnostics.md).
+- Real Audio setup now asks I heard it / No sound after browser completion;
+  explicit RAM-only listener report, safe replay, concise mixer/output/tab
+  recovery, separate stock preview and optional Continue/Skip. Actual muted
+  Chrome five stages7.666s, no physical hearing/stock audio/settings change;
+  initial320px art124px + Continue visible; full26 responsive views/all12
+  mobile arrivals, strict owned browser12→0 and11→0; original artwork
+  preserved. [Record](docs/studio-sound-check.md),
+  `.vance/studio-sound-check-browser-20261129/report.json`.
+
 ## Exact public forecast checkpoint package
 
 - `bc2aa35ef2b8a91d7afc70934ba2657b603fc187` archive-only wheel
