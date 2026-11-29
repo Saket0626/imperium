@@ -18,6 +18,7 @@
   let refreshTimer = null, currentReview = null, reviewPending = false, localReview = false;
   let transientBinding=null,transientTimer=null,transientRetire=null;
   let activityTasks = [], detailSelection = null;
+  let tasksCreateRecoveryRequest=null,tasksCreateRecoveryBinding=null;
   let remindersEnabled=false, reminderRequest=null, reminderScope=-1, reminderAvailable=false;
   let reminderEntryPanel=null,reminderEntryBinding=null;
   let tasksCreateEntryPanel=null,tasksCreateEntryBinding=null;
@@ -86,6 +87,7 @@
     conversationActivityPanel?.clear();
     clearNwsPublicForecast();
     clearTasksCreateEntry();
+    clearTasksCreateRecovery();
     clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();
     stopChecks();
     currentStep=index;
@@ -280,7 +282,7 @@
   });
   window.addEventListener('pagehide',stopChecks);
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();conversationActivityPanel?.clear();clearNwsPublicForecast();clearTasksCreateEntry();}syncReminderEntry();conversationActivityPanel?.sync();syncNwsPublicForecast();syncTasksCreateEntry();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();conversationActivityPanel?.clear();clearNwsPublicForecast();clearTasksCreateEntry();clearTasksCreateRecovery();}syncReminderEntry();conversationActivityPanel?.sync();syncNwsPublicForecast();syncTasksCreateEntry();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -321,7 +323,7 @@
     text('studio-connection-note','');
     text('studio-execution','Action availability depends on the authenticated session.');
     text('studio-task-note','Task history unavailable.');$('studio-tasks').replaceChildren();
-    activityTasks=[];detailSelection=null;
+    activityTasks=[];discardDetailSelection();
     lastProfile=null;
     lastSpeed=null;text('studio-voice-speed-status','Saved speed not yet verified.');
     $('studio-pronunciation-name').value='';$('studio-pronunciation-guide').value='';
@@ -365,10 +367,10 @@
     briefingAvailable=studio.briefing_controls_available===true&&studio.account_kind==='owner'&&studio.offline!==true&&directoryVisibility==='normal';syncBriefingControls();
     const review=localReview?'Exact in-app review available.':'Actions require a configured review channel.';
     text('studio-execution',`${studio.offline===true?'Offline: local facts and this private session only; no external execution.':studio.external_execution===true?'External execution available.':studio.external_execution===false?'No external execution in this session.':'Execution availability unverified.'} ${review}`);
-    if(!Array.isArray(studio.tasks)){text('studio-task-note','Task history unavailable.');activityTasks=[];detailSelection=null;renderTasks();return;}
+    if(!Array.isArray(studio.tasks)){text('studio-task-note','Task history unavailable.');activityTasks=[];discardDetailSelection();renderTasks();return;}
     text('studio-task-note',studio.tasks.length?'Current session scope. Refresh to check the latest recorded status.':'No work recorded in the current scope.');
     activityTasks=studio.tasks.slice(0,15).filter(task=>task&&typeof task.id==='string');
-    if(detailSelection&&!activityTasks.some(task=>task.id===detailSelection.id&&task.details_available===true&&task.updated_at===detailSelection.updated&&task.state===detailSelection.state))detailSelection=null;
+    if(detailSelection&&!activityTasks.some(task=>task.id===detailSelection.id&&task.details_available===true&&task.updated_at===detailSelection.updated&&task.state===detailSelection.state))discardDetailSelection();
     renderTasks();
   }
   function providerReadPreview(result,operation){
@@ -806,6 +808,54 @@
     if(typeof result.retrieved_at==='string')section.append(node('p','task-meta',`Retrieved ${formatDate(result.retrieved_at)}`));
     return section;
   }
+  function recoveryHex(value,length){return typeof value==='string'&&value.length===length&&!/[^a-f0-9]/.test(value);}
+  function recoveryBinding(){return typeof tasksCreateRecoveryBinding==='function'?tasksCreateRecoveryBinding():null;}
+  function recoveryLive(s){
+    const binding=recoveryBinding();return !!s&&s===detailSelection&&ready&&localReview&&!muted&&!ended&&!!binding&&s.scope===latestScope&&s.scope===binding.scope&&s.generation===binding.generation&&s.operation==='tasks.task.create'&&s.state==='uncertain'&&s.value?.operation==='tasks.task.create'&&s.value.state==='uncertain'&&s.value.stage==='issuing'&&s.value.action_id===s.id&&recoveryHex(s.value.digest,64);
+  }
+  function retireRecoveryToken(s){
+    if(!s)return;const token=s.recoveryOffer||s.recoveryPending;
+    if(token&&typeof tasksCreateRecoveryRequest==='function'){try{tasksCreateRecoveryRequest({type:'studio-tasks-create-reconcile-retire',...token});}catch{}}
+    if(s.recoveryTimer!==undefined&&s.recoveryTimer!==null)clearTimeout(s.recoveryTimer);
+    s.recoveryOffer=null;s.recoveryPending=null;s.recoveryTimer=null;s.recoveryStatus='';
+  }
+  function discardDetailSelection(){retireRecoveryToken(detailSelection);detailSelection=null;}
+  function clearTasksCreateRecovery(){
+    const s=detailSelection;if(!s||s.operation!=='tasks.task.create')return;
+    const changed=!!(s.recoveryOffer||s.recoveryPending||s.recoveryStatus||s.pending);
+    retireRecoveryToken(s);if(s.pending){s.pending=false;s.request=null;}
+    if(changed)renderTasks();
+  }
+  function syncTasksCreateRecovery(){const s=detailSelection;if(s&&(s.recoveryOffer||s.recoveryPending)&&!recoveryLive(s))clearTasksCreateRecovery();}
+  function recoveryOffer(s,view){
+    if(!recoveryLive(s)||!s.request||!recoveryHex(s.request,24)||!view||typeof view!=='object'||Array.isArray(view)||Object.keys(view).sort().join(',')!=='generation,token'||!Number.isSafeInteger(view.generation)||view.generation<0||view.generation!==s.generation||!recoveryHex(view.token,32)||!recoveryHex(s.id,32))return null;
+    return {action_id:s.id,digest:s.value.digest,scope:s.scope,generation:s.generation,token:view.token};
+  }
+  function requestTasksCreateRecovery(s,offer){
+    if(!recoveryLive(s)||s.recoveryOffer!==offer||s.recoveryPending||typeof tasksCreateRecoveryRequest!=='function')return;
+    s.recoveryOffer=null;s.recoveryPending=offer;s.recoveryStatus='Checking the saved accepted task ID…';renderTasks();
+    let sent=false;try{sent=tasksCreateRecoveryRequest({type:'studio-tasks-create-reconcile',...offer})===true;}catch{}
+    if(!sent){retireRecoveryToken(s);s.recoveryStatus='The read-only recheck could not be confirmed. Reopen saved details to check current status. No creation was requested.';renderTasks();return;}
+    s.recoveryTimer=setTimeout(()=>{if(detailSelection===s&&s.recoveryPending===offer){retireRecoveryToken(s);s.recoveryStatus='The recheck could not be confirmed. Refresh saved Activity; no automatic retry or creation.';renderTasks();}},40000);
+  }
+  function renderTasksCreateRecovery(details,s){
+    if(s.value?.state==='uncertain')details.append(node('p','note','Creation could not be verified. I won\'t submit the same task again.'));
+    if(s.recoveryStatus){const status=node('p','note',s.recoveryStatus);status.setAttribute('role','status');details.append(status);}
+    const offer=s.recoveryOffer;if(!offer||!recoveryLive(s)){if(s.value?.state==='uncertain'&&!s.recoveryStatus)details.append(node('p','note','No exact saved-ID check is available in this view.'));return;}
+    details.append(node('p','note','Checks only the saved provider task ID; never creates/imports or retries.'));
+    const controls=node('div','controls'),control=node('button','','Check accepted task');control.type='button';control.onclick=()=>{if(control.isConnected)requestTasksCreateRecovery(s,offer);};controls.append(control);details.append(controls);
+  }
+  function readTasksCreateRecoveryResult(value){
+    const s=detailSelection,offer=s?.recoveryPending;if(!offer||!recoveryLive(s)||!value||value.type!=='studio-tasks-create-reconcile-result'||value.action_id!==offer.action_id||value.digest!==offer.digest||value.scope!==offer.scope||value.generation!==offer.generation||value.token!==offer.token)return;
+    const status=Object.keys(value).sort().join(',')==='action_id,digest,generation,scope,status,token,type'?value.status:null;
+    if(!['verified','already-verified','uncertain','busy','unavailable'].includes(status)){retireRecoveryToken(s);s.recoveryStatus='The read-only recheck could not be confirmed. Refresh saved Activity. No new task was requested.';renderTasks();return;}
+    if(s.recoveryTimer!==null)clearTimeout(s.recoveryTimer);s.recoveryTimer=null;s.recoveryPending=null;
+    if(status==='verified'||status==='already-verified'){s.recoveryStatus='Recheck completed. Refreshing saved Activity; reopen the updated details to inspect the recorded outcome.';scheduleRefresh();}
+    else if(status==='uncertain')s.recoveryStatus='The saved accepted task could not be verified. The outcome remains uncertain; no new task was created or retried.';
+    else if(status==='busy')s.recoveryStatus='Another local action is in progress. Reopen saved details when idle. No new task was created.';
+    else s.recoveryStatus='The read-only recheck is unavailable or could not be confirmed. Refresh saved Activity. No new task was created.';
+    renderTasks();
+  }
   function renderTasks(){
     const list=$('studio-tasks');list.replaceChildren();
     for(const task of activityTasks){
@@ -825,9 +875,10 @@
         control.type='button';control.setAttribute('aria-expanded',String(selected));
         control.onclick=()=>{
           if(!ready||muted||ended||!activityTasks.includes(task))return;
-          if(detailSelection?.id===task.id){detailSelection=null;renderTasks();return;}
-          detailSelection={id:task.id,scope:latestScope,state:task.state,updated:task.updated_at,value:null,pending:true};
-          if(detailRequest({action_id:task.id,scope:latestScope})===false)detailSelection.pending=false;
+          if(detailSelection?.id===task.id){discardDetailSelection();renderTasks();return;}
+          discardDetailSelection();const request=typeof connectionNonce==='function'?connectionNonce():null,b=recoveryBinding();
+          detailSelection={id:task.id,operation:task.operation,scope:latestScope,generation:b?.scope===latestScope?b.generation:null,request:recoveryHex(request,24)?request:null,state:task.state,updated:task.updated_at,value:null,pending:true};
+          if(detailRequest({action_id:task.id,scope:latestScope,...(detailSelection.request?{request:detailSelection.request}:{})})===false)detailSelection.pending=false;
           renderTasks();
         };
         item.append(control);
@@ -843,7 +894,7 @@
             if(value.receipt&&!transientOperation(value.operation)&&value.operation!=='tasks.task.create')details.append(node('p','activity-receipt',value.receipt));
             if(value.error)details.append(node('p','note',`Recorded error: ${value.error}`));
             if(value.structured_result_withheld)details.append(node('p','note','Structured result withheld because it exceeds this view’s size limit.'));
-            if(value.operation==='tasks.task.create'){if(value.state==='verified'){const receipt=tasksCreateReceipt(value.result);details.append(receipt||node('p','note','Saved creation receipt unavailable in this view. No new provider check was made.'));const reference=receipt?tasksCreateProviderReference(value.provider_reference):null;if(reference)details.append(reference);}}
+            if(value.operation==='tasks.task.create'){if(value.state==='verified'){const receipt=tasksCreateReceipt(value.result);details.append(receipt||node('p','note','Saved creation receipt unavailable in this view. No new provider check was made.'));const reference=receipt?tasksCreateProviderReference(value.provider_reference):null;if(reference)details.append(reference);}else renderTasksCreateRecovery(details,detailSelection);}
             else if(transientOperation(value.operation)){if(value.state==='verified'&&transientAudit(value.result,value.operation))details.append(node('p','note','Read verified. Returned metadata was not retained; a new reviewed read is required to view it.'));}
             else if(value.result!==null&&value.result!==undefined){
               if(value.state==='verified'){const preview=providerReadPreview(value.result,value.operation);if(preview)details.append(preview);}
@@ -858,10 +909,11 @@
     }
   }
   function readDetail(value){
-    if(!detailSelection||!localReview||!ready||muted||ended||value.action_id!==detailSelection.id||value.scope!==latestScope||value.scope!==detailSelection.scope)return;
+    if(!detailSelection||!detailSelection.pending||!localReview||!ready||muted||ended||value.action_id!==detailSelection.id||value.scope!==latestScope||value.scope!==detailSelection.scope||(detailSelection.request?value.request!==detailSelection.request:value.request!==undefined))return;
     const payload=value.detail;
     detailSelection.pending=false;
-    detailSelection.value=payload&&payload.read_only===true&&payload.action_id===value.action_id&&payload.scope===value.scope&&typeof payload.digest==='string'?payload:null;
+    detailSelection.value=payload&&payload.read_only===true&&payload.action_id===value.action_id&&payload.scope===value.scope&&typeof payload.digest==='string'?{...payload}:null;
+    if(detailSelection.value){const offered=detailSelection.value.tasks_create_recovery;delete detailSelection.value.tasks_create_recovery;detailSelection.recoveryOffer=recoveryOffer(detailSelection,offered);}
     if(detailSelection.value&&transientOperation(detailSelection.value.operation)){const v=detailSelection.value;detailSelection.value={...v,receipt:null,result:transientAudit(v.result,v.operation)?v.result:null};}
     renderTasks();
   }
@@ -869,7 +921,7 @@
     if(!ready||ended||muted||typeof refresh!=='function'||refreshTimer!==null)return;
     refreshTimer=setTimeout(()=>{refreshTimer=null;if(ready&&!ended&&!muted)refresh();},200);
   }
-  button('studio-refresh',()=>{clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();scheduleRefresh();});
+  button('studio-refresh',()=>{clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();clearTasksCreateRecovery();scheduleRefresh();});
   const canSend=()=>ready&&!ended&&!muted&&!$('send').disabled&&typeof sendText==='function';
   // First-turn suggestions are static examples, not account data, saved
   // prompts, service availability claims or a second route to execution.
@@ -2451,6 +2503,7 @@
     conversationActivityPanel?.sync();
     syncNwsPublicForecast();
     syncTasksCreateEntry();
+    syncTasksCreateRecovery();
   }
   function end(){
     ready=false;ended=true;muted=false;retireStarters();clearReadTargets();localReview=false;remindersEnabled=false;memoryEnabled=false;stopChecks();clearReview();clearReminders();clearSummary('Private session ended.');
@@ -2477,6 +2530,8 @@
     setSend(callback){sendText=callback;syncControls();},
     setReview(callback){reviewRequest=callback;renderReview();},
     setDetail(callback){detailRequest=callback;renderTasks();},
+    setTasksCreateRecovery(send,binding){tasksCreateRecoveryRequest=send;tasksCreateRecoveryBinding=binding;syncTasksCreateRecovery();},
+    clearTasksCreateRecovery,
     setReminders(callback){reminderRequest=callback;renderReminders();},
     setReminderEntry(checkTime,binding,submit){
       reminderEntryPanel?.retire();reminderEntryBinding=binding;
@@ -2553,6 +2608,7 @@
         conversationActivityPanel?.clear();
         clearNwsPublicForecast();
         clearTasksCreateEntry();
+        clearTasksCreateRecovery();
         clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();
         clearMemory();
         clearConnectionReview();
@@ -2561,6 +2617,7 @@
       else if(value.type==='local-review-result'){reviewResult(value);}
       else if(value.type==='studio-transient-read'||value.type==='studio-transient-retired'){readTransientFrame(value);}
       else if(value.type==='studio-action-detail'){readDetail(value);}
+      else if(value.type==='studio-tasks-create-reconcile-result'){readTasksCreateRecoveryResult(value);}
       else if(value.type==='studio-reminders'){readReminderProjection(value);}
       else if(value.type==='studio-reminder-list'){readReminderList(value);}
       else if(value.type==='studio-reminder-result'){reminderResult(value);}

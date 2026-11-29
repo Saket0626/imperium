@@ -590,7 +590,7 @@ function submitText(text,review=null){
   companyGamePanel?.retire();
   retireReplyCopy();
   window.VanceStudio?.retireStarters?.();
-  window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();
+  window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();
   stopStockPreview();
   studioMessage({type:'studio-memory-reset'});
   prepareNeuralStream();
@@ -915,7 +915,7 @@ function cancelSpeechOutput(includePending=true){
 function stopSpeaking(notify=true,keepCapture=false,{nextTurn=false}={}){
   companyGamePanel?.retire();
   clearPendingReply();
-  window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();
+  window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();
   dismissTranscriptShadow(notify);
   const active=cancelSpeechOutput();
   const request=submittedRequest?.id;
@@ -1161,7 +1161,7 @@ async function microphone(){
   if(micStarting){const closing=shutdownMic();status('Microphone start cancelled. You can try again or use text.');await closing;return;}
   if(stream){if(transcribing)releaseCapture(true);else if(!finishing){const closing=shutdownMic();status('Microphone is off. You can start it again or use text.');await closing;}return;}
   if(pending||replyIsPlaying()||speechSynthesis.speaking)stopSpeaking(true,false,{nextTurn:true});
-  const epoch=++micEpoch;micStarting=true;window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.syncStarterAvailability?.();
+  const epoch=++micEpoch;micStarting=true;window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.syncStarterAvailability?.();
   el('mic').textContent='Cancel microphone start';status('Waiting for microphone access…');
   try{
     if(!navigator.mediaDevices?.getUserMedia)throw new Error('mic-api-unavailable');
@@ -1246,8 +1246,9 @@ window.VanceStudio?.setReview?.(value=>{
 });
 window.VanceStudio?.setTransientRetire?.(()=>{if(connected&&!closed&&ws.readyState===WebSocket.OPEN)send({type:'studio-transient-retire'});});
 window.VanceStudio?.setDetail?.(value=>{
-  if(!studioLocalReview||!connected||closed||!value||typeof value.action_id!=='string'||!/^[a-f0-9]{32}$/.test(value.action_id)||!Number.isSafeInteger(value.scope)||value.scope<0)return false;
-  send({type:'studio-action-detail',action_id:value.action_id,scope:value.scope});return true;
+  if(!studioLocalReview||!connected||closed||!value||!['action_id,scope','action_id,request,scope'].includes(Object.keys(value).sort().join(','))||!studioReviewHex(value.action_id,32)||!Number.isSafeInteger(value.scope)||value.scope<0)return false;
+  if(Object.hasOwn(value,'request')&&(!studioReviewHex(value.request,24)||value.scope!==companyScope))return false;
+  send({type:'studio-action-detail',action_id:value.action_id,scope:value.scope,...(Object.hasOwn(value,'request')?{request:value.request}:{})});return true;
 });
 window.VanceStudio?.setReminders?.(value=>{
   if(!studioReminderAvailable||!connected||closed||companyMuted||browserMute||priorityPending!==null||!value||!Number.isSafeInteger(value.scope)||value.scope<companyScope)return false;
@@ -1353,6 +1354,13 @@ window.VanceStudio?.setTasksCreateEntry?.(value=>{
   if(studioReviewCurrent()&&studioActionReview.operation==='tasks.task.create'&&studioActionReview.terminal==='uncertain'&&studioActionReview.args&&args.tasklist_id===studioActionReview.args.tasklist_id&&args.title===studioActionReview.args.title&&args.due_date===studioActionReview.args.due_date){window.VanceStudio?.tasksCreateNotice?.('The identical previous task has an uncertain outcome. Check its status instead of submitting it again.');return false;}
   submitText(command);return true;
 });
+function tasksCreateRecoveryBinding(){const b=tasksCreateEntryBinding();return b?{scope:b.scope,generation:b.generation}:null;}
+window.VanceStudio?.setTasksCreateRecovery?.(value=>{
+  if(!value||Object.keys(value).sort().join(',')!=='action_id,digest,generation,scope,token,type'||!['studio-tasks-create-reconcile','studio-tasks-create-reconcile-retire'].includes(value.type)||!connected||closed||ws.readyState!==WebSocket.OPEN||!studioReviewHex(value.action_id,32)||!studioReviewHex(value.digest,64)||!studioReviewHex(value.token,32)||!Number.isSafeInteger(value.scope)||value.scope<0||!Number.isSafeInteger(value.generation)||value.generation<0)return false;
+  if(value.type==='studio-tasks-create-reconcile-retire'){send({type:value.type,action_id:value.action_id,digest:value.digest,scope:value.scope,generation:value.generation,token:value.token});return true;}
+  const b=tasksCreateRecoveryBinding();if(!b||value.scope!==b.scope||value.generation!==b.generation)return false;
+  send({type:value.type,action_id:value.action_id,digest:value.digest,scope:value.scope,generation:value.generation,token:value.token});return true;
+},tasksCreateRecoveryBinding);
 window.VanceStudio?.setNwsPublicForecast?.(value=>{
   if(!value||typeof value!=='object'||!['nws-public-forecast-preview','nws-public-forecast-confirm','nws-public-forecast-retire'].includes(value.type)||!connected||closed||ws.readyState!==WebSocket.OPEN)return false;
   if(value.type==='nws-public-forecast-retire'){send(value);return true;}
@@ -1489,7 +1497,7 @@ window.VanceStudio?.setStarterIdle?.(()=>connected&&!closed&&ws.readyState===Web
 function clearPrivateMedia(notify=false){
   companyGamePanel?.retire();
   window.VanceStudio?.retireStarters?.();
-  window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();
+  window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();
   stopSpeaking(notify);shutdownMic();clearActivity();suspendSpeech();clearTranscriptReview();
   heard=0;reply='';presentedReply=null;el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
   if(el('studio-locale-sample'))el('studio-locale-sample').value='';
@@ -1540,7 +1548,10 @@ ws.onmessage=({data})=>{
   if(value.type==='studio-tasks-create-lists'){
     const b=tasksCreateEntryBinding();if(b&&value.scope===b.scope&&value.generation===b.generation&&typeof value.request==='string'&&value.request.length===24&&!/[^a-f0-9]/.test(value.request))studioMessage(value);return;
   }
-  if(value.type==='studio-action-detail'){if(connected&&studioLocalReview&&Number.isSafeInteger(value.scope)&&value.scope>=companyScope)studioMessage(value);return;}
+  if(value.type==='studio-action-detail'){if(connected&&studioLocalReview&&Number.isSafeInteger(value.scope)&&value.scope>=companyScope&&(!Object.hasOwn(value,'request')||studioReviewHex(value.request,24)&&value.scope===companyScope))studioMessage(value);return;}
+  if(value.type==='studio-tasks-create-reconcile-result'){
+    const b=tasksCreateRecoveryBinding();if(b&&value.scope===b.scope&&value.generation===b.generation&&studioReviewHex(value.action_id,32)&&studioReviewHex(value.digest,64)&&studioReviewHex(value.token,32))studioMessage(value);return;
+  }
   if(value.type==='studio-memory-reset'){if(connected)studioMessage(value);return;}
   if(value.type==='studio-memory-list'){
     if(connected&&studioMemoryAvailable&&!companyMuted&&!browserMute&&priorityPending===null&&Number.isSafeInteger(value.scope)&&value.scope>=companyScope)studioMessage(value);
@@ -1730,11 +1741,11 @@ ws.onmessage=({data})=>{
   if(value.type==='stock-voice-selected'){voicePreference(value.voice);stockVoiceSnapshot(value.stock_voice);studioRefresh();return;}
   if(value.type==='stock-voice-error'){stockSelectionPending=false;stockControls();el('stock-voice-status').textContent=typeof value.message==='string'?value.message:'Voice unavailable.';return;}
   if(value.type==='voice-selection-error'){if(confirmedVoice&&voices.some(v=>v.voiceURI===confirmedVoice))el('voice').value=confirmedVoice;status(value.message);return;}
-  if(value.type==='interrupted'){if(Number.isSafeInteger(value.generation)&&value.generation>=generation)companyGamePanel?.retire();retireReplyCopy();window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();dismissTranscriptShadow(false);if(studioReviewCurrent()&&Number.isSafeInteger(value.generation)&&value.generation>=generation)studioActionReview.generation=value.generation;generation=value.generation;confirmWordGameStop(generation);if(pendingReplyPresentation&&pendingReplyPresentation.generation!==null&&Number.isSafeInteger(generation)&&generation>pendingReplyPresentation.generation)clearPendingReply();heard=0;reply='';if(value.context_saved===false||value.journal_saved===false)status("Speech stopped. Part of this conversation couldn't be saved.");return;}
+  if(value.type==='interrupted'){if(Number.isSafeInteger(value.generation)&&value.generation>=generation)companyGamePanel?.retire();retireReplyCopy();window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();dismissTranscriptShadow(false);if(studioReviewCurrent()&&Number.isSafeInteger(value.generation)&&value.generation>=generation)studioActionReview.generation=value.generation;generation=value.generation;confirmWordGameStop(generation);if(pendingReplyPresentation&&pendingReplyPresentation.generation!==null&&Number.isSafeInteger(generation)&&generation>pendingReplyPresentation.generation)clearPendingReply();heard=0;reply='';if(value.context_saved===false||value.journal_saved===false)status("Speech stopped. Part of this conversation couldn't be saved.");return;}
   if(value.type==='status-withdrawn'){
     const request=value.request??null;
     if(!presentedReply||value.generation!==generation||request!==presentedReply.request||!Number.isSafeInteger(value.next_generation)||value.next_generation<=generation)return;
-    window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();
+    window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();
     if(request===(submittedRequest?.id??null))stopSpeaking(false);else cancelSpeechOutput(false);
     generation=value.next_generation;heard=0;reply='';
     presentedReply.line.textContent='VANCE: That saved status has changed.';
@@ -1744,7 +1755,7 @@ ws.onmessage=({data})=>{
   if(value.type==='listening-only'){
     if(value.request&&value.request!==submittedRequest?.id)return;
     if(!Number.isInteger(value.generation)||value.generation<generation)return;
-    window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();
+    window.VanceStudio?.clearReadTargets?.();window.VanceStudio?.clearLeadQueue?.();window.VanceStudio?.clearBriefingControls?.();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearReminderEntry?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();
     clearPendingReply();cancelSpeechOutput();generation=value.generation;pending=false;submittedRequest=null;awaitingTranscript=null;heard=0;reply='';presentedReply=null;
     el('partial').textContent='';status('Listening. Say “you can answer now” when you want a reply.');beginWatch();return;
   }
@@ -1907,5 +1918,5 @@ el('stock-voice-apply').onclick=()=>applyStockVoice(el('stock-voice').value);
 el('stock-voice-reset').onclick=()=>applyStockVoice('pocket-george');
 el('leave').onclick=()=>{retireSession(true);ws.close();};
 window.addEventListener('pagehide',()=>{retireSession();ws.close();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){retireWaitClip();stopStockPreview();retireReplyCopy();clearPendingReply();clearOfflineReference();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){retireWaitClip();stopStockPreview();retireReplyCopy();clearPendingReply();clearOfflineReference();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();}});
 el('export').onclick=()=>{const blob=new Blob([JSON.stringify({version:2,evidence:'browser-events-only; acoustic output and hearing unverified',samples,local_speech_timing:activitySamples,end_checks:endpointSamples},null,2)],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='vance-local-voice-timings.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);};

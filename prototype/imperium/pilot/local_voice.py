@@ -2095,6 +2095,8 @@ class BrowserVoiceLab:
         local_work_busy = False
         active_transient = None
         transient_displayed = None
+        tasks_recovery_offer = None
+        tasks_recovery_claim = None
         lead_review = None
         lead_lifecycle_review = None
         lead_followup_review = None
@@ -4617,9 +4619,19 @@ class BrowserVoiceLab:
                 elif kind == "studio-action-detail" and studio and session.local_review_enabled:
                     from . import studio_activity
 
-                    action_id, scope = value.get("action_id"), value.get("scope")
+                    action_id, scope, detail_request = (
+                        value.get("action_id"),
+                        value.get("scope"),
+                        value.get("request"),
+                    )
+                    legacy_detail = set(value) == {"type", "action_id", "scope"}
+                    current_detail = (
+                        set(value) == {"type", "action_id", "scope", "request"}
+                        and type(detail_request) is str
+                        and bool(re.fullmatch(r"[a-f0-9]{24}", detail_request))
+                    )
                     if (
-                        set(value) != {"type", "action_id", "scope"}
+                        not (legacy_detail or current_detail)
                         or type(action_id) is not str
                         or not re.fullmatch(r"[a-f0-9]{32}", action_id)
                         or type(scope) is not int
@@ -4627,10 +4639,45 @@ class BrowserVoiceLab:
                     ):
                         continue
                     detail = None
+                    tasks_recovery_offer = None
                     try:
                         if scope == session.context_generation():
                             studio_activity.recover(self.pilot, self.account_id, action_id=action_id)
                             detail = studio_activity.detail(session, action_id, scope)
+                            if (
+                                current_detail
+                                and detail
+                                and detail.get("operation") == "tasks.task.create"
+                                and detail.get("state") == "uncertain"
+                            ):
+                                from . import tasks_create_recovery
+
+                                with work_lock, session.lock:
+                                    generation = session.generation
+                                    idle = not (
+                                        pending_text is not None
+                                        or listening
+                                        or finishing_capture is not None
+                                        or local_work_busy
+                                        or worker_busy
+                                        or session.busy
+                                    )
+                                    if idle and tasks_create_recovery.eligible(
+                                        session, self.pilot.store.task(action_id), scope, generation
+                                    ):
+                                        token = secrets.token_hex(16)
+                                        tasks_recovery_offer = (
+                                            action_id,
+                                            detail["digest"],
+                                            scope,
+                                            generation,
+                                            token,
+                                            time.monotonic() + 60,
+                                        )
+                                        detail["tasks_create_recovery"] = {
+                                            "token": token,
+                                            "generation": generation,
+                                        }
                     except (sqlite3.Error, ProviderError, OSError):
                         pass
                     send(
@@ -4639,8 +4686,136 @@ class BrowserVoiceLab:
                             "action_id": action_id,
                             "scope": scope,
                             "detail": detail,
+                            **({"request": detail_request} if current_detail else {}),
                         }
                     )
+                elif (
+                    kind in {"studio-tasks-create-reconcile", "studio-tasks-create-reconcile-retire"}
+                    and studio
+                    and session.local_review_enabled
+                ):
+                    from . import tasks_create_recovery
+
+                    action_id, digest, scope, generation, token = (
+                        value.get(k) for k in ("action_id", "digest", "scope", "generation", "token")
+                    )
+                    if (
+                        set(value) != {"type", "action_id", "digest", "scope", "generation", "token"}
+                        or type(action_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{32}", action_id)
+                        or type(digest) is not str
+                        or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                        or type(token) is not str
+                        or not re.fullmatch(r"[a-f0-9]{32}", token)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                    ):
+                        continue
+                    recovery_identity = (action_id, digest, scope, generation, token)
+                    if kind == "studio-tasks-create-reconcile-retire":
+                        with work_lock:
+                            if tasks_recovery_offer and tasks_recovery_offer[:5] == recovery_identity:
+                                tasks_recovery_offer = None
+                            if tasks_recovery_claim and tasks_recovery_claim[1:] == recovery_identity:
+                                tasks_recovery_claim = None
+                        continue
+                    offer = tasks_recovery_offer
+                    tasks_recovery_offer = None  # Every well-formed attempt retires the prior one-use offer.
+                    fields = {
+                        "type": "studio-tasks-create-reconcile-result",
+                        "action_id": action_id,
+                        "digest": digest,
+                        "scope": scope,
+                        "generation": generation,
+                        "token": token,
+                    }
+                    with work_lock, session.lock:
+                        idle = not (
+                            pending_text is not None
+                            or listening
+                            or finishing_capture is not None
+                            or local_work_busy
+                            or worker_busy
+                            or session.busy
+                        )
+                        valid = bool(
+                            offer
+                            and offer[:5] == (action_id, digest, scope, generation, token)
+                            and time.monotonic() < offer[5]
+                            and generation == session.generation
+                            and scope == session.context_generation()
+                        )
+                        if valid and idle:
+                            tasks_recovery_claim = (object(), *recovery_identity)
+                            claim = tasks_recovery_claim
+                            local_work_busy = True
+                    if not valid or not idle:
+                        send(fields | {"status": "busy" if valid else "unavailable"})
+                        continue
+
+                    def run_tasks_recovery(
+                        action=action_id,
+                        expected=digest,
+                        selected_scope=scope,
+                        selected_generation=generation,
+                        response_fields=fields,
+                        selected_claim=claim,
+                    ):
+                        nonlocal local_work_busy, tasks_recovery_claim
+                        deadline = time.monotonic() + 45
+
+                        def current_recovery():
+                            return (
+                                tasks_recovery_claim is selected_claim
+                                and not handler_done
+                                and connection.state is State.OPEN
+                                and time.monotonic() < deadline
+                                and session.generation == selected_generation
+                                and session.context_generation() == selected_scope
+                                and session._valid()
+                            )
+
+                        try:
+                            status = tasks_create_recovery.reconcile(
+                                session,
+                                action,
+                                expected,
+                                selected_scope,
+                                selected_generation,
+                                authorized=current_recovery,
+                            )
+                            if current_recovery():
+                                safe_status = (
+                                    status
+                                    if status
+                                    in {"verified", "uncertain", "unavailable", "busy", "already-verified"}
+                                    else "unavailable"
+                                )
+                                send(response_fields | {"status": safe_status})
+                        except Exception:
+                            # This worker uses a protected provider ID. Never
+                            # emit exception text or partial provider payload.
+                            with suppress(ConnectionClosed, sqlite3.Error, ProviderError, OSError):
+                                if current_recovery():
+                                    send(response_fields | {"status": "unavailable"})
+                        finally:
+                            with work_lock:
+                                if tasks_recovery_claim is selected_claim:
+                                    tasks_recovery_claim = None
+                                local_work_busy = False
+                                if (
+                                    handler_done
+                                    and not worker_busy
+                                    and (recognizer is None or recognizer.done.is_set())
+                                ):
+                                    self.idle.set()
+
+                    self.local_review_worker = threading.Thread(
+                        target=run_tasks_recovery, name="vance-local-task-reconciliation", daemon=False
+                    )
+                    self.local_review_worker.start()
                 elif (
                     kind
                     in {

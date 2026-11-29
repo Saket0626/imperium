@@ -154,7 +154,7 @@ def run(chrome, output):
                     until(lambda: js("Boolean(document.querySelector('.task-detail-toggle'))"))
                     click(".task-detail-toggle")
                     js(
-                        f"VanceStudio.onMessage({json.dumps({'type': 'studio-action-detail', 'scope': 0, 'action_id': ACTION, 'detail': activity})})"
+                        f"VanceStudio.onMessage({{...{json.dumps({'type': 'studio-action-detail', 'scope': 0, 'action_id': ACTION, 'detail': activity})},request:window.lastDetail.request}})"
                     )
                     until(
                         lambda: js("document.querySelectorAll('.task-detail .source-preview li').length===40")

@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- An uncertain Tasks create with exact durable accepted ID may be checked
+  only from current normal owner Activity with explicit short-lived one-use
+  detail nonce/review bound action/digest/scope/generation/token, no write
+  or title search. Original write approval can expire; same current exact
+  grant/admission/task epoch and original source/approval must remain valid.
+  Explicit close/hidden/Stop/turn/reselect retire token/claim, exact GET-only
+  verification/CAS/fresh receipt, preserve original uncertainty/cancel audit,
+  no new message or task/POST/model. Unknown ID stays uncertain.
+
 - Google Tasks create-only has separate protected dedicated broad OAuth scope
   disclosed, exact subject/list IDs, current independent admission and owner
   epoch CAS. Normal connected owner Studio explicit exact form + standard

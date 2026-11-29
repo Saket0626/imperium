@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+Explicit current-owner [accepted-ID recovery](google-tasks-create-contract.md)
+passed actual authenticated Chrome5 stages: original accepted mismatch,
+rejoin with expired write approval, close retires one-use detail, stale
+frame zero request, five fixed GETs verify exactly original task (only one
+POST cumulatively), no-ID cannot recheck. Protected saved Activity, mobile
+390 and actual Activity regression, no live/provider/human claim.
+
 Exact `1f628ec` archived wheel matched323 runtime paths and passed119
 focused archived checks49.379s (new write broker, read peer, setup, local
 review/voice/offline and audit); remote main independently matched. Separate

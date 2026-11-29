@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Explicit owner accepted-ID read-only recovery
+
+- Existing uncertain create with durable accepted ID and current exact owner,
+  grant, admission, original review/source, normal scope and fresh one-use
+  detail nonce/session generation now supports **Check accepted task**.
+  GET-only exact identity/list/task, after original approval expiry or
+  issuing crash, no new task/POST/title search/reauthorization. Original
+  cancellation/uncertainty audit preserved, exact central CAS and one
+  generic `tasks-create-reconciled` audit; verified provider ID only Activity.
+  Offer retired on close/hidden/new turn/scope/Stop, exact token consumed;
+  no stale result/unknown-ID offer, no automatic retry.
+- Actual Chrome final5 stages on actual disposable HTTP: accepted mismatch,
+  new owner session with expired write review; no HTTP from detail; close
+  retires old token, direct stale frame refused; explicit check exact5 GETs,
+  cumulative7 GETs/1 POST/one original fixture task, protected Activity
+  readback with no extra network. No-ID separate scenario remains uncertain.
+  Mobile390px and desktop inspected, strict11→0. `.vance/studio-tasks-create-recovery-20261129-2/report.json`.
+  Backend11/11, V8 recovery15 and creation21, source131/131 53.699s; actual
+  existing Activity layout with synthetic frames passed strict11→0.
+  [Contract](docs/google-tasks-create-contract.md). No live consent/actual
+  external task or spend. Exact package pending.
+
 ## Exact current Tasks create package and negative voice timing study
 
 - `1f628ec2ffcdc968f12bd71946f4e6ab5379bc6f` pushed and independently
