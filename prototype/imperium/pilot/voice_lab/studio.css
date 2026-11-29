@@ -315,6 +315,14 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .composer textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 144px; line-height: 1.5; overflow-y: auto; }
 .composer .primary { min-height: 48px; padding: 12px 19px; flex: 0 0 auto; }
 .composer-hint { margin: 4px 0 0; text-align: right; color: #756c60; font-size: 11px; line-height: 1.3; }
+.chat-reply-mode { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:10px 0 0; padding:8px 10px; border:1px solid var(--line); background:#f4f1eb; border-radius:4px; }
+.chat-reply-mode .eyebrow { margin:0; font-size:9px; }
+.chat-reply-mode p { margin:2px 0 0; font-size:12px; line-height:1.35; color:var(--ink); }
+.chat-reply-mode button { display:inline-flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap; min-height:44px; flex:0 0 auto; padding:7px 10px; font-size:12px; }
+.chat-reply-mode button svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.chat-reply-mode button[aria-pressed="true"] { background:#27251f; border-color:#27251f; color:#fff; }
+.chat-reply-mode button:focus-visible { outline:2px solid #9a511f; outline-offset:2px; }
+@media(max-width:350px) { .chat-reply-mode { gap:6px; padding:7px; }.chat-reply-mode button { padding:6px 8px; }.chat-reply-mode button svg { display:none; } }
 .composer-touch-hint { display: none; }
 @supports (field-sizing: content) { .composer textarea { field-sizing: content; resize: none; } }
 @media (pointer: coarse) { .composer-desktop-hint { display: none; } .composer-touch-hint { display: inline; } }

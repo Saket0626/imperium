@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+Compact composer reply mode actual Chromium fixture seven stages with
+keyboard, same checkbox and natural mode commands, unsent composer,
+renderer unavailable/recovery, mobile360, priority and End. Prior work
+unchanged, no provider/model or microphone. V8 six + presentation8;
+strict12→0. Physical hearing remains unverified.
+
 Independent [Outlook Contacts](outlook-contacts-portable-read.md) exact
 immutable contact metadata: actual Chrome six stages3 reads15 fixture
 GETs, transient literal view, no SQL/model or recipient import, private/
@@ -9,6 +15,7 @@ revoke/rejoin/peer/390px; strict11→0. Independent protected OAuth/setup
 8 fixture checks,7 Windows setup launcher,5 owner-key launcher and63 peer
 setup checks; no live Microsoft account or new consent. Directory24
 implemented surfaces/23 independent read families,45 read operations.
+Exact remote `be5300a0`, archive336 runtime byte matches,110 tests52.698s.
 
 Direct Calendar **Check original event** actual authenticated standalone
 Chrome six stages, original expired approval/uncertain committed timeout,

@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Always visible local reply mode
+
+Compact composer reply-mode control shows current Voice selected/Text only,
+unavailable local renderer, priority paused or ended state. It uses the
+existing Speak replies checkbox as its only preference; same natural
+presentation commands and Voice setting synchronize, no microphone auto
+start/model/external work mutation or durable setting. Actual authenticated
+Chrome renderer fixture seven gates, real keyboard Space activation, unsent
+composer preservation, prior Calendar proposal unchanged, text display vs
+synthetic PCM, renderer absence/recovery truthful, mobile360, priority/end
+disabled; strict Chrome12→0 and relay/worker closed. V8 six + presentation8.
+`.vance/studio-reply-mode-20261129-2/report.json`. Initial fixture startup
+predicate corrected; no runtime defect. No physical hearing/mic/live provider.
+
 ## Independent Outlook Contacts exact temporary read
 
 New Outlook Contacts directory/chooser, explicit known immutable admitted
@@ -17,6 +31,11 @@ Integrated source110 tests52.019s passed (provider, setup, host, registry,
 Studio, offline and shared Microsoft regressions). Exact registry now
 23 independent read families/45 host read operations/24 directory surfaces
 including grouped Gmail/Calendar; these are implemented not live accounts.
+Exact `be5300a0224858071df77f42a3328ded7dbc72bd` remote matched, archived
+wheel2,503,527 bytes SHA256
+`77c7771997f69a2f8f69efd61f0cf3bff7fd5268f95a76f9153c9759ebca0d44`,
+336 runtime byte matches,110 packaged tests52.698s, exact import.
+`.vance/archive-outlook-contacts-20261129/report.json`.
 Separate eligible existing client/subject/tenant/exact immutable IDs and
 owner consent required, no actual Microsoft consent or spend. [Read contract](docs/outlook-contacts-portable-read.md)
 and [setup](docs/outlook-contacts-owner-setup.md). Todoist prior identity

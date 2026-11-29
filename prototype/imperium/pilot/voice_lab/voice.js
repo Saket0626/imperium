@@ -456,7 +456,23 @@ function showWaitAudio(value){
   try{Promise.resolve(player.play()).then(()=>{if(waitPlayback!==owned)player.pause();}).catch(()=>{if(waitPlayback===owned)stopWaitAudio();});}
   catch{if(waitPlayback===owned)stopWaitAudio();}
 }
-function suspendSpeech(){speechRequested=false;el('speak').checked=false;stopStockPreview();stopWorkSpeech();retireWaitClip();}
+function suspendSpeech(){speechRequested=false;el('speak').checked=false;stopStockPreview();stopWorkSpeech();retireWaitClip();syncChatReplyMode();}
+// The chat control is only a view of the existing session checkbox and
+// renderer support, never a second media preference or playback claim.
+function syncChatReplyMode(){
+  const button=el('studio-reply-mode-toggle'),label=el('studio-reply-mode-state'),speak=el('speak');if(!button||!label||!speak)return;
+  const supported=voices.length>0||!!(neuralKey&&el('neural').checked),paused=companyMuted||browserMute||priorityPending!==null||browserMuteRequest!==null;
+  const enabled=connected&&!closed&&!paused&&supported&&!speak.disabled&&!document.hidden;
+  const voice=connected&&!closed&&!paused&&supported&&speak.checked===true;
+  button.disabled=!enabled;button.setAttribute('aria-pressed',String(voice));
+  const text=closed?'Session ended.':!connected?'Connecting…':paused?'Paused for human communication.':!supported?'Text only · local voice unavailable.':voice?'Voice replies selected.':'Text only.';
+  if(label.textContent!==text)label.textContent=text;
+}
+function toggleChatReplyMode(){
+  const button=el('studio-reply-mode-toggle'),speak=el('speak');syncChatReplyMode();
+  if(!button||!speak||button.disabled||!crewContactCurrent())return false;
+  speak.checked=!speak.checked;speak.dispatchEvent(new Event('change',{bubbles:true}));syncChatReplyMode();return true;
+}
 function applyStudioPresentation(frame){
   const mode=frame?.studio_presentation?.mode,control=frame?.studio_presentation;
   if(!window.VanceStudio||!control||Object.keys(control).sort().join(',')!=='mode,protocol,scope'||control.protocol!=='vance-studio-presentation-v1'||!['text','speech'].includes(mode)||control.scope!==companyScope||frame.generation!==generation||!studioReviewHex(frame.request,24)||frame.request!==submittedRequest?.id||frame.action_id!==null||frame.work_action_id!=null||frame.replayed===true||!connected||closed||studioCompanyActive!==false||companyMuted||browserMute||priorityPending!==null)return false;
@@ -472,6 +488,7 @@ function applyStudioPresentation(frame){
   const supported=voices.length>0||!!(neuralKey&&el('neural').checked);
   el('speak').disabled=!supported;el('speak').checked=supported;
   if(supported)prepareNeuralStream();
+  syncChatReplyMode();
   return true;
 }
 function clearHomeEditor(){
@@ -580,7 +597,7 @@ function companyPreference(value){
   if(value?.active){el('recall').value=value.recall;el('company-state').textContent=`Context: ${value.context} · Recall: ${value.recall} · Check-ins: ${value.checkins}${companyMuted?' · Paused for human communication':''}${voiceReviewRequired?' · Speech review required':''}`;}
   else el('company-state').textContent=companyMuted?'Media paused for human communication.':'Company is off. Start with Company on personal.';
   el('checkin-preview').disabled=!connected||browserMute||studioOwnerOffline;el('checkin-off').disabled=!connected||browserMute||studioOwnerOffline;
-  stockControls();companyGamePanel?.sync();
+  stockControls();companyGamePanel?.sync();syncChatReplyMode();
 }
 function hideTranscriptShadow(){
   transcriptShadowAlternate=null;el('transcript-shadow').hidden=true;el('transcript-shadow-text').textContent='';el('transcript-shadow-use').disabled=true;
@@ -726,7 +743,7 @@ function loadVoices(){
   if(!confirmedVoice&&voices.length)confirmedVoice=el('voice').value;
   if(voices.length&&el('speak').disabled){el('speak').disabled=companyMuted;el('speak').checked=speechRequested&&!companyMuted;}
   if(!voices.length){if(!neuralKey){el('speak').checked=false;el('speak').disabled=true;}el('voice').append(new Option('No installed local voices',''));}
-  populateLocaleMenus();
+  populateLocaleMenus();syncChatReplyMode();
 }
 function voicePreference(value){preferredVoice=value?.voice_id||null;if(preferredVoice&&voices.some(v=>v.voiceURI===preferredVoice))el('voice').value=preferredVoice;confirmedVoice=el('voice').value;updateSavedPatience(value);updateWaitVoice(value);}
 function stockVoiceSnapshot(value){
@@ -1999,9 +2016,10 @@ el('patience').oninput=()=>{explicitPatience=true;extraSilence=0;invalidateEnd()
 el('barge').onchange=()=>{if(!el('barge').checked&&wireCapture?.watch)shutdownMic();else beginWatch();};
 el('priority').onclick=()=>requestPriorityMute();
 function disableWorkSpeech(){if(workProgressTarget)workProgressTarget.eligible=false;stopWorkSpeech();}
-el('speak').onchange=()=>{speechRequested=el('speak').checked;if(!speechRequested){retireWaitClip();if(replyIsPlaying())stopSpeaking();disableWorkSpeech();}else prepareNeuralStream();};
+el('speak').onchange=()=>{speechRequested=el('speak').checked;if(!speechRequested){retireWaitClip();if(replyIsPlaying())stopSpeaking();disableWorkSpeech();}else prepareNeuralStream();syncChatReplyMode();};
+if(el('studio-reply-mode-toggle'))el('studio-reply-mode-toggle').onclick=toggleChatReplyMode;
 el('speak-work').onchange=()=>{if(!el('speak-work').checked)disableWorkSpeech();};
-el('neural').onchange=()=>{retireWaitClip();if(replyIsPlaying())stopSpeaking();if(workMedia)disableWorkSpeech();el('speak').disabled=closed||companyMuted||(!voices.length&&!(neuralKey&&el('neural').checked));prepareNeuralStream();};
+el('neural').onchange=()=>{retireWaitClip();if(replyIsPlaying())stopSpeaking();if(workMedia)disableWorkSpeech();el('speak').disabled=closed||companyMuted||(!voices.length&&!(neuralKey&&el('neural').checked));prepareNeuralStream();syncChatReplyMode();};
 if(el('speak-wait'))el('speak-wait').onchange=prepareWaitClip;
 el('voice').onchange=()=>{const voice=voices.find(v=>v.voiceURI===el('voice').value);if(voice&&connected)send({type:'voice-select',voice_id:voice.voiceURI,language:voice.lang});};
 el('studio-locale-language').onchange=()=>localeControls(true);
@@ -2016,5 +2034,5 @@ el('stock-voice-apply').onclick=()=>applyStockVoice(el('stock-voice').value);
 el('stock-voice-reset').onclick=()=>applyStockVoice('pocket-george');
 el('leave').onclick=()=>{retireSession(true);ws.close();};
 window.addEventListener('pagehide',()=>{retireSession();ws.close();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(submittedRequest)submittedRequest.presentationRetired=true;retireHiddenTasksDraftFollowup();retireWaitClip();stopStockPreview();retireReplyCopy();clearPendingReply();clearOfflineReference();retireTasksCreateDraftRequest();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(submittedRequest)submittedRequest.presentationRetired=true;retireHiddenTasksDraftFollowup();retireWaitClip();stopStockPreview();retireReplyCopy();clearPendingReply();clearOfflineReference();retireTasksCreateDraftRequest();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearCalendarEntry?.();window.VanceStudio?.clearCalendarOutcomeCheck?.();}syncChatReplyMode();});
 el('export').onclick=()=>{const blob=new Blob([JSON.stringify({version:2,evidence:'browser-events-only; acoustic output and hearing unverified',samples,local_speech_timing:activitySamples,end_checks:endpointSamples},null,2)],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='vance-local-voice-timings.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);};
