@@ -1177,7 +1177,8 @@ class Store:
                 db.execute(
                     "SELECT m.id,m.role,m.content,m.created,m.prior_message_id,c.context FROM messages m LEFT JOIN company_turns c "
                     "ON c.account_id=m.account_id AND c.event_id=m.event_id "
-                    "WHERE m.account_id=? AND m.event_id=? AND m.role='user'",
+                    "WHERE m.account_id=? AND m.event_id=? AND m.role='user' "
+                    "AND NOT EXISTS(SELECT 1 FROM privacy_items p WHERE p.account_id=m.account_id AND p.item_id=m.event_id)",
                     (account_id, event_id),
                 ).fetchone()
                 if event_id
@@ -1206,6 +1207,7 @@ class Store:
                 "ON c.account_id=m.account_id AND c.event_id=m.event_id WHERE m.account_id=? "
                 "AND COALESCE(c.context,'')=? AND NOT EXISTS(SELECT 1 FROM company_recall_exclusions x "
                 "WHERE x.account_id=m.account_id AND x.event_id=m.event_id) "
+                "AND NOT EXISTS(SELECT 1 FROM privacy_items p WHERE p.account_id=m.account_id AND p.item_id=m.event_id) "
                 "AND (m.id<? OR (?='' AND m.role!='user')) "
                 "AND (? IS NULL OR m.id<=? OR (m.role='assistant' AND EXISTS("
                 "SELECT 1 FROM messages source WHERE source.account_id=m.account_id "

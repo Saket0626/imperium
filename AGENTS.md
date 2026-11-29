@@ -1,5 +1,17 @@
 # VANCE working agreement
 
+- Explicit latest ordinary dialogue erasure is exactly the current marked
+  authenticated normal/offline Studio full displayed/played positive
+  RepeatSource pair; no later messages, linked action/memory/derivative/
+  private/control/work/legacy/partial/carrier/peer live/queued reasoning.
+  Explicit preview and separate one-use90s exact confirm; same scope/epoch/
+  session/request/gen/digest revalidated within durable transaction. Delete
+  exactly two journal rows, generic tombstone; retire exact repeat/copy/echo/
+  visible pair only, preserve earlier rows/unsent composer/other facts and
+  all action audit. History filters tombstones. Cancel/hidden/turn/Stop/
+  mute/End retire pending; closing in-flight confirmation cannot undo
+  committed result. No forensic/backup/external or semantic unlearning claim.
+
 - Explicit whole-turn voice speed aliases (slower/faster/normal, polite
   and correction prefixes) canonicalize before work revision, raw owner
   text preserved. Relative tenth clamped 0.5–2, normal explicit1; no

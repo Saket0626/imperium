@@ -67,5 +67,55 @@
     root.closest('details')?.addEventListener('toggle',()=>{if(!root.closest('details').open)clear();});
     return Object.freeze({clear,sync,receive});
   }
-  window.VanceRecentDialogue=Object.freeze({create,validPage});
+  // Separate destructive review. A view is never itself deletion authority.
+  function validErasureReview(v,b){
+    return keys(v,'digest,expires_in,generation,owner_text,presentation,received_at,reply_at,reply_text,scope,token,version')&&v.version==='studio-dialogue-erasure-v1'&&v.scope===b.scope&&v.generation===b.generation&&typeof v.token==='string'&&/^[a-f0-9]{32}$/.test(v.token)&&v.token.length===32&&typeof v.digest==='string'&&/^[a-f0-9]{64}$/.test(v.digest)&&v.digest.length===64&&v.expires_in===90&&literal(v.owner_text)&&literal(v.reply_text)&&timestamp(v.received_at)&&timestamp(v.reply_at)&&Date.parse(v.reply_at)>=Date.parse(v.received_at)&&['displayed','playback-acknowledged'].includes(v.presentation)?v:null;
+  }
+  function erasureResult(v){
+    if(keys(v,'status')&&v.status==='unavailable')return 'unavailable';
+    return keys(v,'active_journal_deleted,external_or_backups_deleted,message_rows_removed,physical_erasure_verified,status')&&v.status==='deleted'&&v.active_journal_deleted===true&&v.message_rows_removed===2&&v.physical_erasure_verified===false&&v.external_or_backups_deleted===false?'deleted':null;
+  }
+  function createErasure({document:doc,send,binding,nonce,match,onDeleted,setTimer=setTimeout,clearTimer=clearTimeout}){
+    const root=doc.getElementById('studio-dialogue-erase');if(!root)return null;
+    const by=id=>doc.getElementById('studio-dialogue-erase-'+id),open=by('open'),body=by('body'),status=by('status'),owner=by('owner'),reply=by('reply'),pair=by('pair'),confirm=by('confirm'),cancel=by('cancel');
+    let slot=null,timer=null;
+    const current=()=>{if(doc.hidden||doc.visibilityState==='hidden')return null;const b=binding();return b&&boundValue(b.scope)&&boundValue(b.generation)?b:null;};
+    const exact=(s,b=current())=>!!s&&!!b&&s.scope===b.scope&&s.generation===b.generation;
+    function retire({notify=true,feedback=''}={}){
+      const old=slot;slot=null;if(timer!==null)clearTimer(timer);timer=null;
+      owner.textContent='';reply.textContent='';pair.hidden=true;confirm.disabled=true;cancel.textContent='Cancel';body.hidden=true;status.textContent=feedback;open.setAttribute('aria-expanded','false');
+      if(old&&notify){const id=nonce();if(nonceValue(id))try{send({type:'studio-dialogue-erase-cancel',request:id,scope:old.scope,generation:old.generation});}catch{}}
+    }
+    function sync(){const b=current();root.hidden=!b;open.disabled=!b;if(slot&&!exact(slot,b))retire();}
+    function timeout(s,ms){if(timer!==null)clearTimer(timer);timer=setTimer(()=>{if(slot===s)retire({feedback:s.phase==='confirm'?'Deletion result could not be confirmed. Inspect saved dialogue again.':'Review expired. Open a new review if the exchange is still eligible.'});},ms);}
+    function request(){
+      const b=current();if(!b){retire();sync();return;}retire();const id=nonce();if(!nonceValue(id))return;
+      const s={scope:b.scope,generation:b.generation,request:id,phase:'preview',review:null};slot=s;body.hidden=false;open.setAttribute('aria-expanded','true');status.textContent='Checking whether the latest exchange can be deleted…';
+      let sent=false;try{sent=send({type:'studio-dialogue-erase-preview',request:id,scope:s.scope,generation:s.generation})===true;}catch{}
+      if(!sent){retire({feedback:'A deletion review is unavailable.'});return;}timeout(s,8000);
+    }
+    function apply(){
+      const s=slot;if(!s||s.phase!=='review'||!exact(s)||!match(s.review)){retire({feedback:'The exchange is no longer current. Nothing was confirmed.'});return;}
+      const id=nonce();if(!nonceValue(id)||id===s.request){retire();return;}
+      s.request=id;s.phase='confirm';confirm.disabled=true;cancel.textContent='Close review';status.textContent='Waiting for local journal deletion to be confirmed. Closing this review cannot undo a committed deletion.';
+      let sent=false;try{sent=send({type:'studio-dialogue-erase-confirm',request:id,scope:s.scope,generation:s.generation,token:s.review.token,digest:s.review.digest,confirmed:true})===true;}catch{}
+      if(!sent){retire({feedback:'Deletion was not confirmed.'});return;}timeout(s,8000);
+    }
+    function receive(frame){
+      const s=slot;if(!s||!exact(s)||frame.request!==s.request||frame.scope!==s.scope||frame.generation!==s.generation)return;
+      if(s.phase==='preview'&&frame.type==='studio-dialogue-erase-preview'&&keys(frame,'generation,request,review,scope,type')){
+        const review=validErasureReview(frame.review,s);if(!review||!match(review)){retire({feedback:'The latest exchange is not eligible for deletion in this view.'});return;}
+        s.review=review;s.phase='review';owner.textContent=review.owner_text;reply.textContent=review.reply_text;pair.hidden=false;confirm.disabled=false;status.textContent='Review the exact exchange before deleting.';timeout(s,90000);return;
+      }
+      if(s.phase==='confirm'&&frame.type==='studio-dialogue-erase-result'&&keys(frame,'generation,request,result,scope,type')){
+        const result=erasureResult(frame.result);if(!result)return;
+        if(result==='deleted'){const removed=onDeleted(s.review)===true;retire({notify:false,feedback:removed?'Deleted from the active local journal.':'Deletion was confirmed in the active local journal. Reopen Studio to refresh the visible thread.'});}
+        else retire({notify:false,feedback:'Deletion was not confirmed. Reopen a fresh review if the exchange is still eligible.'});
+      }
+    }
+    open.addEventListener('click',()=>{if(slot)retire();else request();});confirm.addEventListener('click',apply);cancel.addEventListener('click',()=>{retire();open.focus({preventScroll:true});});
+    root.closest('details')?.addEventListener('toggle',()=>{if(!root.closest('details').open)retire();});
+    return Object.freeze({clear:retire,sync,receive});
+  }
+  window.VanceRecentDialogue=Object.freeze({create,validPage,createErasure,validErasureReview,erasureResult});
 })();

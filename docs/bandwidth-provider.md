@@ -2233,6 +2233,22 @@ billing change, consent, public ingress or money spent. New external
 follow-up is not implicitly authorized by this read-only check.
 Official [support access and ticket guidance](https://www.bandwidth.com/support/en/articles/12988357-bandwidth-s-new-support-experience-faq).
 
+### November 29 exact existing support case recheck
+
+The signed-in owner Chrome browser opened the exact saved Gmail thread.
+The sixth message, dated November 28 16:37 local, was a verified-sender
+automated completion notice. Its status now shows **Resolved**, but the
+body only repeats the original 403 support request; no troubleshooting,
+technical resolution, outbound entitlement or API remediation was supplied.
+Do not interpret administrative ticket completion as working messaging.
+The preceding notification warned of automatic closure. The existing
+same-case follow-up remains unsent; a distinct owner-authorized same-case
+response is the exact remaining support option, independently of the
+original uncertain carrier probe and later explicit 403. Redacted evidence
+.vance/bandwidth-support-gmail-ui-20261129.json. New message marked read
+and only temporary browser tab closed, prior showcase restored. No new
+SMS, ticket/reply, consent, provider configuration or money spent.
+
 November 20 read-only recheck. The existing Chrome profile redirected
 the account dashboard to Bandwidth Passport sign-in. The signed-in
 Build controls and current eligibility could not be read. Bandwidth

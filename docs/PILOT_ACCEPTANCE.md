@@ -2,12 +2,24 @@
 
 ## Active acceptance gates
 
+[Latest dialogue deletion](studio-dialogue-erasure.md) normal/offline
+current ordinary full presented pair only, one-use exact review,
+confirmed actual two journal rows deleted + tombstone, earlier/unsent/
+peer/independent fact preserved, no late restore or future model recall;
+actual Chrome5 stages private/late/replay/offline/mobile, strict11→0.
+6 host,6 V8,78 related local/continuity/offline and84 privacy/memory/
+Repeat tests. No real owner deletion or forensic/external/backup claim.
+Current live carrier: Nov29 exact existing Gmail automated administrative
+Resolved notice only; no technical fix, 403 remains unresolved, no new
+reply/probe or spend.
+
 Natural speed controls final actual Chrome fixture: polite slower/faster and
 normal reset 0.9→1.0→1.1→1.0, exact buffered media rate/ended and
 restored streamed PCM at1, no revised/held Calendar action, raw journal,
 zero control-model/provider calls, strict12→0, exact source continuity.
 71 related source tests, 15 focused final; profile-specific factual
 acknowledgment. No physical hearing or native inference. $0.
+Exact `6bdec462` archive342 runtime matches/78 tests107.5s.
 
 [Microsoft Teams](microsoft-teams-portable-read.md): exact independently
 admitted standard channel metadata only, work/school tenant and separate

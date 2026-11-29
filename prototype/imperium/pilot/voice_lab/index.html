@@ -360,6 +360,20 @@
                 <div class="controls"><button id="studio-recent-dialogue-refresh" type="button">Refresh</button><button id="studio-recent-dialogue-close" type="button">Close</button></div>
               </div>
             </section>
+            <section id="studio-dialogue-erase" class="recent-dialogue" hidden aria-labelledby="studio-dialogue-erase-title">
+              <h3 id="studio-dialogue-erase-title">Delete latest exchange</h3>
+              <p class="note">Eligible ordinary dialogue from this Studio session only. Earlier, private and work-linked exchanges are not available for this control.</p>
+              <button id="studio-dialogue-erase-open" type="button" aria-expanded="false" aria-controls="studio-dialogue-erase-body" disabled>Review latest exchange</button>
+              <p id="studio-dialogue-erase-status" class="note" role="status" aria-live="polite"></p>
+              <div id="studio-dialogue-erase-body" hidden>
+                <div id="studio-dialogue-erase-pair" hidden>
+                  <div class="recent-dialogue-pair"><p class="eyebrow">YOU</p><p id="studio-dialogue-erase-owner" class="recent-dialogue-text"></p></div>
+                  <div class="recent-dialogue-pair recent-dialogue-reply"><p class="eyebrow">VANCE</p><p id="studio-dialogue-erase-reply" class="recent-dialogue-text"></p></div>
+                  <p class="note">This permanently removes these two messages from VANCE’s active local journal. It does not remove independent facts, external copies or backups, or guarantee physical erasure.</p>
+                </div>
+                <div class="controls"><button id="studio-dialogue-erase-confirm" class="danger" type="button" disabled>Delete these messages</button><button id="studio-dialogue-erase-cancel" type="button">Cancel</button></div>
+              </div>
+            </section>
             <section id="studio-memory-panel" hidden aria-labelledby="studio-memory-title">
               <h3 id="studio-memory-title">Saved facts</h3>
               <p class="note">Inspect locally saved facts in this conversation's context, with their last saved time. This does not turn recall on or ask a model.</p>

@@ -2269,6 +2269,7 @@ class BrowserVoiceLab:
         lead_review = None
         lead_lifecycle_review = None
         lead_followup_review = None
+        dialogue_erase_review = None
         public_forecast: PublicForecastPanel | None = None
         word_game = None
         next_word_game_poll = 0.0
@@ -2306,6 +2307,10 @@ class BrowserVoiceLab:
         priority_id = saved_priority = cleared_priority = retired_priority = None
         priority_watch = None
         stop_priority_watch = threading.Event()
+
+        def retire_dialogue_erase():
+            nonlocal dialogue_erase_review
+            dialogue_erase_review = None
 
         def retire_transient():
             nonlocal active_transient, transient_displayed
@@ -2636,6 +2641,7 @@ class BrowserVoiceLab:
 
         def publish_context_changed(voice_session: LocalVoiceSession, **extra):
             nonlocal last_context_scope
+            retire_dialogue_erase()
             retire_transient()
             retire_word_game()
             retire_shadow()
@@ -3538,6 +3544,7 @@ class BrowserVoiceLab:
                 studio_connections,
                 studio_conversation_activity,
                 studio_recent_dialogue,
+                studio_dialogue_erase,
                 studio_briefing_controls,
                 studio_lead_intake,
                 studio_lead_followup,
@@ -3703,6 +3710,7 @@ class BrowserVoiceLab:
                             "studio_memory": True,
                             "studio_conversation_activity": not session.crew_profile,
                             "studio_recent_dialogue": not session.crew_profile,
+                            "studio_dialogue_erasure": not session.crew_profile,
                             "studio_nws_public_forecast": public_forecast is not None,
                             "studio_word_game": session.studio_word_game_enabled,
                             "studio_memory_edit": not session.crew_profile,
@@ -3884,6 +3892,11 @@ class BrowserVoiceLab:
                         availability = snapshot
                         send({"type": "company-availability", **snapshot})
                 poll_reminders()
+                if (
+                    dialogue_erase_review is not None
+                    and session.store.clock() >= dialogue_erase_review[1].expires
+                ):
+                    retire_dialogue_erase()
                 poll_transient()
                 poll_word_game()
                 if message is None:
@@ -3919,6 +3932,17 @@ class BrowserVoiceLab:
                 if type(value) is not dict:
                     raise ValueError("local-voice-command")
                 kind = value.get("type")
+                # This review is a one-use local destructive offer. Any other
+                # substantive command retires it even if that command is denied.
+                if kind not in (
+                    "studio-dialogue-erase-preview",
+                    "studio-dialogue-erase-confirm",
+                    "studio-dialogue-erase-cancel",
+                    "studio-state",
+                    "studio-recent-dialogue",
+                    "studio-conversation-activity",
+                ):
+                    retire_dialogue_erase()
                 if type(kind) is str and kind.startswith("nws-public-forecast-"):
                     if public_forecast is not None:
                         from .studio_nws_public import PREVIEW, CONFIRM, RETIRE
@@ -4374,6 +4398,89 @@ class BrowserVoiceLab:
                                 "schedule_id": value["schedule_id"],
                                 "status": status,
                                 "page": page,
+                            }
+                    send(response)
+                elif (
+                    kind
+                    in (
+                        "studio-dialogue-erase-preview",
+                        "studio-dialogue-erase-confirm",
+                        "studio-dialogue-erase-cancel",
+                    )
+                    and studio
+                    and not session.crew_profile
+                ):
+                    prior, dialogue_erase_review = dialogue_erase_review, None
+                    request_id, scope, erase_generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    fields = {"type", "request", "scope", "generation"}
+                    confirming = kind == "studio-dialogue-erase-confirm"
+                    if confirming:
+                        fields |= {"token", "digest", "confirmed"}
+                    if (
+                        set(value) != fields
+                        or type(request_id) is not str
+                        or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(erase_generation) is not int
+                        or erase_generation < 0
+                    ):
+                        continue
+                    if kind == "studio-dialogue-erase-cancel":
+                        # Explicit cancellation consumes the slot; no deletion
+                        # or new request is ever performed by this message.
+                        continue
+                    base = {"request": request_id, "scope": scope, "generation": erase_generation}
+                    with work_lock:
+                        idle = (
+                            pending_text is None
+                            and not worker_busy
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        )
+                        if confirming:
+                            result = {"status": "unavailable"}
+                            if idle and prior is not None and request_id != prior[0]:
+                                result = studio_dialogue_erase.confirm(
+                                    session,
+                                    prior[1],
+                                    scope=scope,
+                                    generation=erase_generation,
+                                    token=value["token"],
+                                    digest=value["digest"],
+                                    confirmed=value["confirmed"],
+                                )
+                            if result["status"] == "deleted":
+                                # The durable tombstone fences late restoration.
+                                # Drop the handler's echo/presentation and exact
+                                # finished turn pointers as well; no new turn.
+                                with session.lock:
+                                    if (
+                                        session.event_id == prior[1].event_id
+                                        and session.generation == erase_generation
+                                    ):
+                                        session.event_id = None
+                                        session.request_id = None
+                                    echo_reply = None
+                                    presentation = None
+                            response = {"type": "studio-dialogue-erase-result", **base, "result": result}
+                        else:
+                            selected = (
+                                studio_dialogue_erase.preview(session, scope, erase_generation)
+                                if idle
+                                else None
+                            )
+                            if selected is not None:
+                                dialogue_erase_review = (request_id, selected[0])
+                            response = {
+                                "type": kind,
+                                **base,
+                                "review": selected[1] if selected is not None else None,
                             }
                     send(response)
                 elif (
@@ -5820,6 +5927,7 @@ class BrowserVoiceLab:
             except Exception:
                 pass
         finally:
+            retire_dialogue_erase()
             retire_transient()
             retire_lead_review()
             retire_lead_lifecycle()

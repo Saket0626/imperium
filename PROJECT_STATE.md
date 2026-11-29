@@ -1,5 +1,41 @@
 # VANCE project state
 
+## Explicit latest ordinary Studio exchange deletion
+
+Privacy → Company & memory → Delete latest exchange: positive current
+authenticated normal/offline Studio ordinary full displayed or played
+pair only, exact matched presentation provenance, no later messages,
+linked work/memory/revision/peer live context/running or queued conversation.
+Preview exact owner and reply text in literal DOM, separate one-use 90s
+confirmation of exact scope/session/request/generation/digest. Revalidate
+under write transaction, generic privacy job/tombstone and delete exactly
+two messages; remove exact visible pair and current Repeat/copy/echo
+state, preserve earlier dialogue, unsent draft, peer and independent facts.
+Store history excludes tombstones even if stale fixture rows reappear.
+No model/provider/action/task during deletion. Private/crew/carrier/
+interrupted/older/unmarked/control/draft/work exchanges not offered.
+Not semantic unlearning or proof of forensic/backup/external deletion.
+Actual Chrome .vance/studio-dialogue-erase-20261129-2/report.json:
+five accepted stages, cancel/replay, exact deletion, next reasoning no
+deleted pair, private late frame refusal, offline explicit current-only,
+mobile390 and strict11→0. Initial fixture left Company enabled before
+offline rejoin; corrected by explicit Company off, no product defect.
+Six targeted host/fixture tests,6 V8,78 integrated local/continuity/
+offline tests and84 privacy/memory/Repeat tests. $0, no owner data touched.
+[Contract](docs/studio-dialogue-erasure.md).
+
+### Bandwidth case disposition, November 29
+
+Exact existing signed-in Gmail case now has sixth automated message
+dated Nov28 16:37 local, administrative **Resolved/completed** status.
+It only repeats the original request, no technical remediation or
+outbound eligibility proof. Original uncertain SMS/explicit 403 unchanged.
+Redacted .vance/bandwidth-support-gmail-ui-20261129.json; temporary tab
+closed, previous showcase restored; message marked read. No new ticket,
+reply, SMS, configuration or spend. Separately authorized same-case
+response or independently approved free alternative transport remains
+required; no retry of uncertain SMS.
+
 ## Natural faster/slower and normal-speed voice controls
 
 Explicit whole-turn polite speech-speed commands, including bounded relative
@@ -18,6 +54,11 @@ source tests98.319s; 15 focused final speed/profile tests. No physical
 hearing, native inference, actual provider or charge. Non-default
 speed uses existing buffered stock path, so low-latency streaming applies
 at normal rate; no intelligibility claim.
+Exact remote `6bdec46205089af477e074cb0449d52a26bbf36c`, archive342
+runtime file matches,78 tests107.5s, wheel2,525,992 bytes SHA256
+`e1dcb2ec6fa33726e850233fbc4db9d41828d802a1855d6c630e49fedfb7db10`.
+`.vance/archive-voice-speed-control-20261129/report.json`.
+
 
 ## Independent Microsoft Teams exact temporary standard-channel read
 

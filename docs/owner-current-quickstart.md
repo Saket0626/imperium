@@ -177,7 +177,11 @@ team/channel pair. Neither is a live owner connection by default. Start in
 Connections for the relevant setup guide. **Recent dialogue** under Privacy → Company & memory
 can display an explicit bounded slice of eligible current-scope saved
 ordinary Studio or authenticated text replies; it is not a complete
-transcript or proof of physical hearing/handset read. The reply-mode control
+transcript or proof of physical hearing/handset read. The same Privacy
+area offers **Delete latest exchange**: review and explicitly confirm the
+current eligible fully presented ordinary Studio pair only. It deletes that
+exact pair from VANCE's active local journal, not earlier/private/work
+exchanges, independent facts, external copies or backups. The reply-mode control
 by the composer also lets you switch between local speech and text.
 
 The **Unavailable** filter in Connections shows separate live setup
@@ -192,7 +196,7 @@ counts of live accounts.
 | Local Studio and voice | Actual authenticated Chromium fixtures, installed standard runtime readiness, native cached speech generation, exact output lifecycle and interruption tests | A heard owner microphone and phone conversation, real interruption/cadence/listening evaluation |
 | Gmail/Calendar | Historical actual connector tests, later fixture-SMS/live-Calendar rehearsal | Current protected grant reported reconnection required on Nov 25; fresh owner consent before live use |
 | Connector breadth | Implemented independent read families with actual disposable HTTP, exact review, protected grant and browser/Activity evidence | Separate actual account access and consent for each; not 100 live apps |
-| Dedicated SMS | Authenticated inbound owner callback proved separately, durable local journals and fixture end-to-end; Nov 28 exact existing Gmail support thread showed final automated check-in, case still waiting on owner | Original uncertain send and subsequent carrier 403 unresolved; final notice warns automatic closure, same-case reply can reopen. Authorized self-service guidance or explicitly confirmed free alternate transport, then actual handset reply. Do not retry uncertain send or upgrade. |
+| Dedicated SMS | Authenticated inbound owner callback proved separately, durable local journals and fixture end-to-end; Nov 29 exact saved Gmail thread shows administrative Resolved/complete notice only, no technical fix | Original uncertain send and subsequent carrier 403 unresolved; administrative closure does not establish entitlement; separately authorized same-case reply or free alternative needed. Authorized self-service guidance or explicitly confirmed free alternate transport, then actual handset reply. Do not retry uncertain send or upgrade. |
 | Native iPhone messaging | Independent transport architecture and documented alternatives | Approved supported RCS/iMessage route, actual carrier/device evidence; ordinary SMS is a fallback, not iMessage/RCS |
 | Hume | Optional expression adapter and evaluation fixtures, no default audio upload | Both named credentials absent on Nov 28 local readiness; verified account/media entitlement, consent/retention and $0 terms before real audio |
 | Companionship/offline | Explicit Company mode and privacy/quiet controls, local home drafts, offline and simulated habitat/dry-crew behavior | Genuine participant comfort/agency and heard conversation, real operational validation; not therapy or mission guidance |
