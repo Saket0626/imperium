@@ -1066,6 +1066,7 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
   // An English, pinned expressive voice is independent of wording profile.
   // Specific accents/languages still use the established installed renderer.
   const useNeural=wantsNeural&&locale.pocket&&(aliasPlan!==null||!applyPronunciations||!Object.keys(voiceSettings.pronunciations||{}).length);
+  if(useNeural&&neuralStreaming&&!balanced&&!smooth&&(voiceSettings.speed||1)===1&&delivery.speed_factor!==.9&&window.VancePcmSpeech?.ready())bounded=VanceSpeechTailGrouping.group(bounded,text);
   const canSpeak=!invalidAliases&&!companyMuted&&el('speak').checked&&(useNeural||!!voice);
   if(pronunciationConflict)el('studio-pronunciation-status').textContent='Conflicting pronunciation guides matched. VANCE will use the original spelling. Edit or reset the conflicting guides.';
   if(replyPresentation)send({type:'reply-presentation',generation,request,mode:canSpeak?'speech':'text'});

@@ -1,13 +1,14 @@
 """Explicit owner-local checklist, not broker work or scheduled reminders."""
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 import hmac
 import json
 import re
 import secrets
 import threading
+from zoneinfo import ZoneInfo
 
 from .store import encode, utc
 from .policy import unquoted_instructions
@@ -59,6 +60,29 @@ _STATUS_QUERIES = (
     ("completed", re.compile(r"(?:what|which) local checklist items? are (?:completed|marked complete)")),
     ("next", re.compile(r"what(?:'s| is) next on my local checklist")),
 )
+_DAY_SELECTOR = r"(?P<day>today|tomorrow|this week|next week|(?:in the )?next (?:7|seven) days|(?:on )?[0-9]{4}-[0-9]{2}-[0-9]{2})"
+_DATED_QUERIES = (
+    re.compile(
+        r"(?:list|show|read)(?: me)?(?: my| the)?(?: open)? local checklist items? due " + _DAY_SELECTOR
+    ),
+    re.compile(r"(?:what|which)(?: open)? local checklist items? (?:are )?due " + _DAY_SELECTOR),
+    re.compile(r"what(?:'s| is) due " + _DAY_SELECTOR + r" on my local checklist"),
+)
+_OTHER_FILTERS = (
+    ("overdue", re.compile(r"(?:list|show|read)(?: me)?(?: my| the)? overdue local checklist items?")),
+    ("overdue", re.compile(r"(?:what|which) local checklist items? are overdue")),
+    ("overdue", re.compile(r"what(?:'s| is) overdue on my local checklist")),
+    ("undated", re.compile(r"(?:list|show|read)(?: me)?(?: my| the)? undated local checklist items?")),
+    ("undated", re.compile(r"(?:what|which) local checklist items? (?:have no|don't have a) due date")),
+    ("undated", re.compile(r"what(?:'s| is) undated on my local checklist")),
+)
+_PLAN_QUERIES = (
+    re.compile(
+        r"(?:what(?:'s| is) on|what(?:'s| is)|(?:list|show|read)(?: me)?) (?:my|the) local (?:daily )?plan "
+        + _DAY_SELECTOR
+    ),
+    re.compile(r"(?:what(?:'s| is)|(?:list|show|read)(?: me)?) (?:today's local plan)"),
+)
 
 
 def status_request(text):
@@ -68,6 +92,16 @@ def status_request(text):
     wording = " ".join(text.casefold().replace("’", "'").split()).strip(" .!?")
     wording = re.sub(r"^(?:vance[, :]+)?(?:please )?(?:(?:can|could|would) you (?:please )?)?", "", wording)
     wording = re.sub(r"(?:,? please)$", "", wording).strip(" .!?")
+    for patterns, prefix in ((_DATED_QUERIES, "date"), (_PLAN_QUERIES, "plan")):
+        for pattern in patterns:
+            match = pattern.fullmatch(wording)
+            if match:
+                day = match.groupdict().get("day") or "today"
+                day = day.removeprefix("on ").removeprefix("in the ").replace("seven days", "7 days")
+                return prefix + ":" + day
+    for kind, pattern in _OTHER_FILTERS:
+        if pattern.fullmatch(wording):
+            return kind
     return next((kind for kind, pattern in _STATUS_QUERIES if pattern.fullmatch(wording)), None)
 
 
@@ -99,7 +133,7 @@ def _turn_account(session, db, scope, generation, event_id, text, now):
     if origin is None or origin[0] != ("offline" if session.owner_offline else "normal"):
         return None
     account = db.execute(
-        "SELECT preferences FROM accounts WHERE id=? AND enabled=1 AND provisioned=1 AND epoch=? AND sms_provider!='local'",
+        "SELECT preferences,timezone FROM accounts WHERE id=? AND enabled=1 AND provisioned=1 AND epoch=? AND sms_provider!='local'",
         (session.account_id, session.epoch),
     ).fetchone()
     state = db.execute(
@@ -165,6 +199,171 @@ def _status_wording(items, kind, profile):
     return "\n".join(parts)
 
 
+def _date_bounds(selector, today):
+    """Date-only owner-local intervals, with explicit inclusive endpoints."""
+    if selector == "today":
+        return today, today
+    if selector == "tomorrow":
+        day = today + timedelta(days=1)
+        return day, day
+    if selector in {"this week", "next week"}:
+        start = today - timedelta(days=today.weekday())
+        if selector == "next week":
+            start += timedelta(days=7)
+        return start, start + timedelta(days=6)
+    if selector == "next 7 days":
+        return today, today + timedelta(days=6)
+    if not _due(selector):
+        raise ValueError("local-checklist-date-invalid")
+    day = date.fromisoformat(selector)
+    return day, day
+
+
+def _range_label(start, end):
+    label = f"{start:%A, %B} {start.day}, {start.year}"
+    if end != start:
+        label += f" through {end:%A, %B} {end.day}, {end.year} (inclusive)"
+    return label
+
+
+def _filtered_wording(items, kind, profile, today, *, start=None, end=None, plan=False):
+    """Only owner-entered open checklist items, never inferred work completion."""
+    opens = [item for item in items if item["state"] == "open"]
+    if kind == "overdue":
+        selected = [
+            item for item in opens if item["due_date"] is not None and item["due_date"] < today.isoformat()
+        ]
+        label = f"overdue (dated before {_range_label(today, today)})"
+    elif kind == "undated":
+        selected = [item for item in opens if item["due_date"] is None]
+        label = "with no due date"
+    else:
+        selected = [
+            item
+            for item in opens
+            if item["due_date"] is not None and start.isoformat() <= item["due_date"] <= end.isoformat()
+        ]
+        label = "due in this selection" if plan else "due " + _range_label(start, end)
+    count = len(selected)
+    noun = "item" if count == 1 else "items"
+    heading = {
+        "friend": f"You've got {count} open local checklist {noun} {label}.",
+        "butler": f"I found {count} open local checklist {noun} {label}.",
+        "robotic": f"Open local checklist {noun} {label}: {count}.",
+    }[profile]
+    parts = [heading]
+    for index, item in enumerate(selected[:3], 1):
+        due = "No due date" if item["due_date"] is None else f"Due date: {item['due_date']} (date only)"
+        parts.append(f'{index}. "{item["title"]}". {due}.')
+    if count > 3:
+        parts.append(f"Showing the first 3 of {count} matching open items.")
+    if plan and start == today and end == today:
+        overdue = sum(item["due_date"] is not None and item["due_date"] < today.isoformat() for item in opens)
+        undated = sum(item["due_date"] is None for item in opens)
+        if overdue or undated:
+            parts.append(
+                f"Outside today's dated selection: {overdue} open overdue and {undated} open undated checklist items."
+            )
+    if not plan:
+        parts.append(
+            "Open Activity > Local checklist for the exact saved list. These are your date-only entries, not verified work completion."
+        )
+        parts.append("Local checklist only; I haven't checked reminders or connected tasks.")
+    return "\n".join(parts)
+
+
+def _local_plan_reminders(session, db, scope, now, timezone, zone, start, end, profile):
+    """Same authenticated read snapshot; reuse verified active reminder projection."""
+    from . import studio_reminders as reminders, studio_reminder_series as series
+
+    unavailable = "I couldn't verify local reminders in this session. This is not a complete local plan."
+    try:
+        state = reminders._session_state(session, db, scope, now=now)
+        if (
+            state is None
+            or not state["normal"]
+            or not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='studio_reminders'"
+            ).fetchone()
+        ):
+            return unavailable
+        coverage = {"complete": True}
+        items = reminders._status_items(
+            session, db, "day", now, selected_day=start, selected_end=end, zone=zone, coverage=coverage
+        )
+        recurring = series.status_occurrences(
+            session, db, scope, "day", now, timezone, selected_day=start, selected_end=end
+        )
+        # Present the same verified agenda projection without repeating the
+        # date heading on each same-day item. Keep original versus snoozed
+        # time, due versus posted, and incomplete coverage independent.
+        occurrences = recurring["items"]
+        combined = sorted(
+            items + occurrences,
+            key=lambda item: (item[0]["day_order"], bool(item[0].get("recurring")), item[0]["action_id"]),
+        )
+        count = len(combined)
+        complete = coverage["complete"] and recurring["complete"]
+        heading = {
+            "friend": f"I found {count} active local reminder {'entry' if count == 1 else 'entries'}.",
+            "butler": f"I found {count} active local reminder {'entry' if count == 1 else 'entries'}.",
+            "robotic": f"Active local reminder {'entry' if count == 1 else 'entries'}: {count}.",
+        }[profile]
+        parts = [
+            heading,
+            f"{len(items)} one-time reminder{'s' if len(items) != 1 else ''}; "
+            f"{len(occurrences)} recurring occurrence{'s' if len(occurrences) != 1 else ''} verified.",
+        ]
+        if not complete:
+            parts.append(
+                "Some local reminder records could not be verified. This local plan may be incomplete."
+            )
+
+        def clock(instant):
+            local = datetime.fromtimestamp(instant, zone)
+            if start == end == local.date():
+                label = local.strftime("%I:%M %p %Z").lstrip("0")
+            else:
+                label = reminders._spoken_date(instant, zone)
+            # Distinguish repeated wall clocks even when a zone retains its
+            # abbreviation across an offset change.
+            if local.replace(fold=0).utcoffset() != local.replace(fold=1).utcoffset():
+                offset = local.strftime("%z")
+                label += f" (UTC{offset[:3]}:{offset[3:]})"
+            return label
+
+        descriptions = {
+            "scheduled": "Scheduled",
+            "due": "A due notice is saved; not marked read",
+            "due-unposted": "Due; no notice has been posted yet",
+            "snoozed": "Snoozed",
+        }
+        for index, (row, text, status) in enumerate(combined[:3], 1):
+            source = "Recurring" if row.get("recurring") else "One-time"
+            content = f'"{text}"' if len(text) <= 140 else "Longer reminder text saved; see Manage."
+            status_text = descriptions[status]
+            if row.get("series_stopped"):
+                status_text += "; series stopped, this saved notice only"
+            if status == "snoozed":
+                status_text += f"; the same notice can return at {clock(row['snoozed_until'])}"
+            elif row.get("day_snooze_resume") is not None:
+                status_text += f"; saved snooze ended at {clock(row['day_snooze_resume'])}"
+            parts.append(f"{index}. {source}, original due {clock(row['due_at'])}: {content}. {status_text}.")
+        if count > 3:
+            parts.append(f"Showing the first 3 of {count} matching verified reminder entries.")
+        if any(
+            status in {"due", "due-unposted", "snoozed"}
+            and not (recurring["allowed"] if row.get("recurring") else state["allowed"])
+            for row, _, status in combined[:3]
+        ):
+            parts.append(
+                "Automatic local notices are currently held by your contact settings or session boundary."
+            )
+        return "\n".join(parts)
+    except _ERRORS:
+        return unavailable
+
+
 def status_reply(session, scope, generation, event_id, text):
     """Read-only exact saved checklist; None only means no such local request."""
     kind = status_request(text)
@@ -181,6 +380,34 @@ def status_reply(session, scope, generation, event_id, text):
                 return unavailable
             items = _items(db, session.account_id, now)
             profile = effective_profile(json.loads(account["preferences"]), "voice")
+            if kind.startswith(("date:", "plan:")) or kind in {"overdue", "undated"}:
+                plan = kind.startswith("plan:")
+                # Undated items do not require a host date at all. Everything
+                # temporal uses a single host clock sample in the saved zone.
+                if kind == "undated":
+                    return _filtered_wording(items, kind, profile, None)
+                zone = ZoneInfo(account["timezone"])
+                today = datetime.fromtimestamp(now, zone).date()
+                if kind == "overdue":
+                    return _filtered_wording(items, kind, profile, today)
+                try:
+                    start, end = _date_bounds(kind.split(":", 1)[1], today)
+                except (ValueError, OverflowError):
+                    return "That local date isn't valid. Please use a valid YYYY-MM-DD date. I haven't changed your checklist or reminders."
+                wording = _filtered_wording(items, kind, profile, today, start=start, end=end, plan=plan)
+                if not plan:
+                    return wording
+                return (
+                    f"Local plan for {_range_label(start, end)}. Saved timezone: {account['timezone']}.\n\n"
+                    + wording
+                    + "\n\n"
+                    + _local_plan_reminders(
+                        session, db, scope, now, account["timezone"], zone, start, end, profile
+                    )
+                    + "\n\nSee Activity > Local checklist and Reminders > Manage (one-time or recurring) for exact records. "
+                    "Checklist dates are owner-entered, not proof of completed work. "
+                    "This is a saved local view, not a priority decision or a connected Calendar or task check."
+                )
             return _status_wording(items, kind, profile)
     except _ERRORS:
         return unavailable

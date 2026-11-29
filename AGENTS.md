@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- Natural Calendar offer: only immediate complete positively displayed/drained
+  saved-open-times answer in the same marked normal session/focus; exact count,
+  future full openings and source digest. One current exact owner-confirmed
+  contact or complete ACKed exact-address clarification; no inferred slot/
+  duration, ambiguous name, truncated answer or unrelated address authority.
+  Store only minimal proof references/digests, purge on Google disconnect.
+  Separate existing Gmail review; source/recipient revalidate at dispatch,
+  material correction fences unissued old offer; focus/Stop alone do not.
+
+
 - Calendar availability offer is an explicit same-session normal Studio Activity
   transfer of complete verified Google free/busy receipt: exact source/digest,
   current account/grant, owner selected 1–3 future subwindows, single literal

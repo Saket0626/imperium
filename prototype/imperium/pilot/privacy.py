@@ -647,6 +647,12 @@ def clear_google_reply_caches(db, account_id, *, old_epochs_only=False):
         )""",
         {"account": account_id},
     )
+    if _table(db, "calendar_offer_conversation_receipts"):
+        db.execute(
+            "DELETE FROM calendar_offer_conversation_receipts WHERE account_id=? "
+            "AND (?=0 OR epoch<(SELECT epoch FROM accounts WHERE id=?))",
+            (account_id, int(old_epochs_only), account_id),
+        )
     if _table(db, "lead_actions"):
         db.execute(
             """UPDATE lead_actions SET availability=NULL

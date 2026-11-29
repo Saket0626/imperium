@@ -472,6 +472,9 @@ class Store:
             from .studio_reminder_series import SCHEMA as REMINDER_SERIES_SCHEMA
 
             db.executescript(REMINDER_SERIES_SCHEMA)
+            from .calendar_offer_conversation import SCHEMA as CALENDAR_OFFER_CONVERSATION_SCHEMA
+
+            db.executescript(CALENDAR_OFFER_CONVERSATION_SCHEMA)
             # Serialize additive migrations across independently starting roles.
             db.execute("BEGIN IMMEDIATE")
             for table, name, declaration in (
@@ -1080,8 +1083,12 @@ class Store:
             if messages_binding is not None:
                 payload["messages_binding"] = messages_binding
             from .studio_calendar_offer import recognizes as calendar_offer_form
+            from .calendar_offer_conversation import (
+                recognizes as natural_calendar_offer,
+                requires_clarification as natural_offer_clarification,
+            )
 
-            if calendar_offer_form(text):
+            if calendar_offer_form(text) or natural_calendar_offer(text) or natural_offer_clarification(text):
                 # The literal Studio-only form is inert on text transports.
                 # It must not bind a correction or contact/preference update.
                 from .presence import bind_turn
@@ -2663,7 +2670,18 @@ class Store:
                 unresolved_same as unresolved_offer,
             )
 
-            offer_requested = form_source is not None and offer_form(form_source[0])
+            from . import calendar_offer_conversation as natural_offer
+
+            natural_requested = form_source is not None and (
+                natural_offer.recognizes(form_source[0])
+                or natural_offer.requires_clarification(form_source[0])
+                or (
+                    natural_offer.answer_recognizes(form_source[0])
+                    and natural_offer.answer_lane(db, account_id, event_id, self.clock(), require_fresh=False)
+                )
+            )
+            offer_requested = form_source is not None and (offer_form(form_source[0]) or natural_requested)
+            proof_current = natural_offer.source_current if natural_requested else offer_form_current
             if offer_requested or calendar_offer is not None:
                 if not (
                     offer_requested
@@ -2677,7 +2695,7 @@ class Store:
                     and mail_contact is None
                     and not mail_repair
                     and mail_recipient_answer is None
-                    and offer_form_current(db, account_id, event_id, name, args, calendar_offer, self.clock())
+                    and proof_current(db, account_id, event_id, name, args, calendar_offer, self.clock())
                     and not unresolved_offer(db, account_id, args)
                 ):
                     return None
@@ -3100,6 +3118,7 @@ class Store:
     def calendar_offer_current(self, db, account_id, task_id, arguments, *, require_fresh=True):
         """No marker stripping or substitution of the exact saved availability provenance."""
         from .studio_calendar_offer import recognizes, source_current
+        from . import calendar_offer_conversation as natural_offer
 
         if arguments.get("name") != "gmail.send" and "calendar_offer" not in arguments:
             return True
@@ -3109,15 +3128,36 @@ class Store:
             "WHERE l.account_id=? AND l.action_id=?",
             (account_id, task_id),
         ).fetchall()
-        forms = [row for row in sources if recognizes(row["content"])]
+
+        proof = arguments.get("calendar_offer")
+        natural_metadata = type(proof) is dict and proof.get("version") == natural_offer.VERSION
+
+        def is_form(row):
+            return (
+                recognizes(row["content"])
+                or natural_offer.recognizes(row["content"])
+                or natural_offer.requires_clarification(row["content"])
+                or (
+                    natural_offer.answer_recognizes(row["content"])
+                    and (
+                        natural_metadata
+                        or natural_offer.answer_lane(
+                            db, account_id, row["event_id"], self.clock(), require_fresh=False
+                        )
+                    )
+                )
+            )
+
+        forms = [row for row in sources if is_form(row)]
         marker = arguments.get("local_review")
+        proof_current = natural_offer.source_current if natural_metadata else source_current
         if not forms and "calendar_offer" not in arguments:
             if type(marker) is dict and type(marker.get("event_id")) is str:
                 source = db.execute(
-                    "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+                    "SELECT event_id,content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
                     (account_id, marker["event_id"]),
                 ).fetchone()
-                if source is not None and recognizes(source[0]):
+                if source is not None and is_form(source):
                     return False
             return True
         return (
@@ -3128,7 +3168,7 @@ class Store:
             and "messages_binding" not in arguments
             and "calendar_plan" not in arguments
             and "calendar_entry" not in arguments
-            and source_current(
+            and proof_current(
                 db,
                 account_id,
                 marker["event_id"],
@@ -3242,8 +3282,16 @@ class Store:
 
             source = json.loads(active[0])
             from .studio_calendar_offer import recognizes as offer_form
+            from .calendar_offer_conversation import (
+                recognizes as natural_offer,
+                requires_clarification as natural_offer_clarification,
+            )
 
-            if offer_form(source.get("text")):
+            if (
+                offer_form(source.get("text"))
+                or natural_offer(source.get("text"))
+                or natural_offer_clarification(source.get("text"))
+            ):
                 return False
             mail_literal = self._mail_literal(
                 db,

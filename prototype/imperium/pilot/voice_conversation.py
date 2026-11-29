@@ -374,6 +374,27 @@ def respond(
                 None,
             )
         return respond_offer_form(local_session, account, text, event_id, current, timings=timings)
+    from . import calendar_offer_conversation as natural_calendar_offer
+
+    if (
+        local_review
+        and local_session is not None
+        and (
+            natural_calendar_offer.recognizes(text)
+            or natural_calendar_offer.requires_clarification(text)
+            or natural_calendar_offer.answer_recognizes(text)
+        )
+    ):
+        natural = natural_calendar_offer.respond_exact(
+            local_session, account, text, event_id, current, timings=timings
+        )
+        if natural is not None:
+            return natural
+    elif natural_calendar_offer.recognizes(text) or natural_calendar_offer.requires_clarification(text):
+        return (
+            "For a saved Calendar offer, open your verified availability in connected Studio. No email was sent.",
+            None,
+        )
     from .microsoft_todo_create_plan import PREFIX as todo_create_prefix
 
     if text.startswith(todo_create_prefix):

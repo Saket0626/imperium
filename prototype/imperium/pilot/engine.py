@@ -1055,8 +1055,12 @@ class Pilot:
         if not messages_current():
             raise ProviderError("text-authority-changed")
         from .studio_calendar_offer import recognizes as offer_form
+        from .calendar_offer_conversation import (
+            recognizes as natural_offer,
+            requires_clarification as natural_offer_clarification,
+        )
 
-        if offer_form(text):
+        if offer_form(text) or natural_offer(text) or natural_offer_clarification(text):
             return self._reply(
                 task,
                 "Open the verified Calendar check in connected Studio to review an availability email. Nothing was sent.",

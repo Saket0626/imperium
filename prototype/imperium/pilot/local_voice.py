@@ -230,6 +230,7 @@ class LocalVoiceSession:
         self._pending_prefix: _PlayedPrefix | None = None
         self.playback_offer: tuple[str, dict[str, Any]] | None = None
         self.browser_status: _BrowserStatus | None = None
+        self._calendar_offer_candidate = None
         self._home_status_focus: _HomeStatusFocus | None = None
         self.status_intake: tuple[str, dict[str, str]] | None = None
         self.request_id = None
@@ -412,6 +413,7 @@ class LocalVoiceSession:
             self.reply_private_reference = None
             self.playback_offer = None
             self.browser_status = None
+            self._calendar_offer_candidate = None
             self.status_intake = None
             self.generation += 1
             self.event_id = None
@@ -833,6 +835,12 @@ class LocalVoiceSession:
                     else:
                         from .studio_calendar_entry import recognizes as calendar_form
                         from .studio_calendar_offer import recognizes as calendar_offer_form
+                        from .calendar_offer_conversation import (
+                            recognizes as natural_offer,
+                            answer_lane,
+                            answer_recognizes,
+                            requires_clarification as natural_offer_clarification,
+                        )
                         from .work_status import recheck_task_id
 
                         followup = None
@@ -866,7 +874,22 @@ class LocalVoiceSession:
                                 "recheck_target": direct_calendar,
                                 "studio_calendar_recheck": direct_calendar,
                             }
-                        elif calendar_form(text) or calendar_offer_form(text):
+                        elif (
+                            calendar_form(text)
+                            or calendar_offer_form(text)
+                            or natural_offer(text)
+                            or natural_offer_clarification(text)
+                            or (
+                                answer_recognizes(text)
+                                and answer_lane(
+                                    db,
+                                    self.account_id,
+                                    self.event_id,
+                                    self.store.clock(),
+                                    require_fresh=False,
+                                )
+                            )
+                        ):
                             # Form title is inert owner data; never parse its contents as a correction.
                             bind_turn(self.store, db, self.account_id, self.event_id, text, channel="voice")
                         elif (
@@ -1178,6 +1201,38 @@ class LocalVoiceSession:
         # The carrier cannot acknowledge playback and owns its transient audio.
         self.reply = reply if self._carrier_live is None else None
         self.reply_aliases = ()
+        self._calendar_offer_candidate = None
+        timing = value.get("timing", {})
+        relevant = (
+            timing.get("work_status", {}).get("resolution") == "saved-open-times"
+            or "calendar_offer_question" in timing
+        )
+        if (
+            relevant
+            and self._carrier_live is None
+            and self.local_review_enabled
+            and not self.owner_offline
+            and not self.crew_profile
+            and self.event_id is not None
+        ):
+            from .calendar_offer_conversation import capture_reply
+
+            try:
+                with self.store.read_db(timeout=CONTROL_WRITE_TIMEOUT) as db:
+                    self._calendar_offer_candidate = capture_reply(
+                        db,
+                        self.account_id,
+                        self.id,
+                        self.event_id,
+                        self.generation,
+                        reply,
+                        timing,
+                        self.store.clock(),
+                    )
+            except sqlite3.OperationalError as error:
+                if not _sqlite_busy(error):
+                    raise
+        timing.pop("calendar_offer_question", None)
         if not self.browser_pronunciations or self._carrier_live is not None:
             return
         conflict = False
@@ -1352,6 +1407,22 @@ class LocalVoiceSession:
             db, prefix.event_id, content, prefix.journal_reply or prefix.redacted_reference is not None
         )
 
+    def _record_calendar_offer_display(self, db, generation):
+        candidate = self._calendar_offer_candidate
+        if candidate is not None and self.event_id is not None and self.reply is not None:
+            from .calendar_offer_conversation import record_display
+
+            record_display(
+                db,
+                self.account_id,
+                self.id,
+                self.event_id,
+                generation,
+                self.reply,
+                candidate,
+                self.store.clock(),
+            )
+
     def acknowledge_displayed(self, generation, request, characters):
         """Save exact action-free browser text, never an audible or approval receipt."""
         from .presence import current_db
@@ -1400,6 +1471,7 @@ class LocalVoiceSession:
                         "UPDATE local_voice_turns SET state='displayed',reply=NULL WHERE event_id=?",
                         (self.event_id,),
                     )
+                    self._record_calendar_offer_display(db, generation)
                     from .studio_conversation_lanes import mark_studio_dialogue
 
                     mark_studio_dialogue(db, self, self._repeat_candidate)
@@ -1410,6 +1482,7 @@ class LocalVoiceSession:
                 self.history_persisted = False
                 return False
             self.history_persisted = True
+            self._calendar_offer_candidate = None
             self._remember_complete_reply()
             self.reply = None
             self.reply_aliases = ()
@@ -1492,6 +1565,7 @@ class LocalVoiceSession:
                         (heard, "played" if complete else "ready", self.event_id),
                     )
                     if complete:
+                        self._record_calendar_offer_display(db, generation)
                         contacts.mark_voice_question_played(
                             db, self.account_id, self.event_id, self.store.clock()
                         )
@@ -1509,6 +1583,7 @@ class LocalVoiceSession:
                 self._pending_prefix = None
             self.history_persisted = True
             if complete:
+                self._calendar_offer_candidate = None
                 self._remember_complete_reply()
                 focus = self._home_status_focus
                 if focus is not None and focus.event_id == self.event_id:
@@ -1540,6 +1615,7 @@ class LocalVoiceSession:
             self.reply_private_reference = None
             self.playback_offer = None
             self.browser_status = None
+            self._calendar_offer_candidate = None
             self._home_status_focus = None
             self.event_id = self.request_id = None
             self.generation += 1
@@ -2293,7 +2369,11 @@ class BrowserVoiceLab:
             "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
             "/calendar-entry.js": ("calendar-entry.js", "text/javascript; charset=utf-8"),
             "/calendar-offer-panel.js": ("calendar-offer-panel.js", "text/javascript; charset=utf-8"),
-            "/speech-boundary-refinements.js": ("speech-boundary-refinements.js", "text/javascript; charset=utf-8"),
+            "/speech-boundary-refinements.js": (
+                "speech-boundary-refinements.js",
+                "text/javascript; charset=utf-8",
+            ),
+            "/speech-tail-grouping.js": ("speech-tail-grouping.js", "text/javascript; charset=utf-8"),
             "/recent-dialogue-panel.js": ("recent-dialogue-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-focus-panel.js": ("conversation-focus-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-lanes-panel.js": ("conversation-lanes-panel.js", "text/javascript; charset=utf-8"),
