@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Rejected native Company reflection lexical constraint
+
+The isolated real pinned Qwen3-4B study applied only a bounded owner-focus
+lexical decoding constraint, no production prompt/model/runtime change.
+Both arms passed6/6 controls and failed0/4 strict reflection; candidate
+produced mechanical inserted phrases, repetition/truncated dialogue and
+unwanted invitation to continue. Existing guard withheld exclusive
+framing. Observed median candidate14.172s vs baseline11.000s, p95
+45.390 vs15.031s,7 native calls/arm; not a quality or speed improvement.
+Strict source hash continuity also failed because coordinator concurrently
+edited unrelated Studio origin/continuity host source; both arms imported
+initial source but no exact matched acceptance claim. Both owned model
+children/ports closed; no live provider/audio/human evaluation/spend.
+Saved report `.vance/company-lexical-grounding-20261129/report.json` SHA256
+`25f88c1ffd4f54caf0839e5487fedec06df9d605c3815a594b97e909f5b9ac3f`.
+Three source tests/20 disposable host turns. [Research](docs/company-lexical-grounding-research.md).
+Reject; preserve current model/guard, no repeat of mechanical constraint.
+
 ## Always visible local reply mode
 
 Compact composer reply-mode control shows current Voice selected/Text only,
@@ -13,6 +31,10 @@ synthetic PCM, renderer absence/recovery truthful, mobile360, priority/end
 disabled; strict Chrome12→0 and relay/worker closed. V8 six + presentation8.
 `.vance/studio-reply-mode-20261129-2/report.json`. Initial fixture startup
 predicate corrected; no runtime defect. No physical hearing/mic/live provider.
+Exact remote `0492f2c87c5c8106f2698abc45d397becd2253d7`, archived336
+runtime byte matches,68 tests49.355s, wheel2,504,153 SHA256
+`e455f6ea51e84fdbccb374392435a42422f0650e2553db2daeea914f6516bbf5`.
+`.vance/archive-studio-reply-mode-20261129/report.json`.
 
 ## Independent Outlook Contacts exact temporary read
 

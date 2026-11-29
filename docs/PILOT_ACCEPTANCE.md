@@ -2,11 +2,17 @@
 
 ## Active acceptance gates
 
+[Company lexical grounding](company-lexical-grounding-research.md) actual
+native negative: both reflection0/4, controls6/6, candidate more mechanical
+and slower, strict source continuity failed due concurrent unrelated host
+edit, no promotion/no human evaluation. Exact owned model closure. $0.
+
 Compact composer reply mode actual Chromium fixture seven stages with
 keyboard, same checkbox and natural mode commands, unsent composer,
 renderer unavailable/recovery, mobile360, priority and End. Prior work
 unchanged, no provider/model or microphone. V8 six + presentation8;
 strict12→0. Physical hearing remains unverified.
+Exact `0492f2c8` archive336 runtime byte matches/68 tests49.355s.
 
 Independent [Outlook Contacts](outlook-contacts-portable-read.md) exact
 immutable contact metadata: actual Chrome six stages3 reads15 fixture
