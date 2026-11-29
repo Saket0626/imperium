@@ -2,6 +2,10 @@
 
 ## Active acceptance gates
 
+Newer Kitten v0.8 official distinct export acquisition terminal range-blocked
+at24,117,248/31,220,690 archive bytes after exact23 checkpoints; no private
+wheel installation/native model, preserve partial and no retry/default claim.
+
 [Recurring local visual series](studio-reminder-series.md) explicit finite
 daily/weekday local dates, timezone/DST review, durable per-occurrence
 identity/notice window and no catch-up burst. Stop future only, exact Mark
@@ -9,6 +13,8 @@ read, settled deletion/tombstone. Eight focused/18 related and six V8;
 actual Chrome normal/Offline five stages mobile, quiet/private, one due
 event and no carrier/model/work effects, strict closure. No OS background,
 physical outage or handset claim; separate from one-time agenda.
+Exact recurring release archive `460ed683`:370 runtime paths,35 tests76.828s,
+SHA256 `f996ab987c6802327d15ee58dc999f60edf36c2e4bf7b3d81a0ec6c705a77696`.
 
 Kitten Nano v0.2 distinct official Sherpa repack: actual 26 exact ranges,
 full publisher hash/68.4MB closure and existing runtime. Actual local

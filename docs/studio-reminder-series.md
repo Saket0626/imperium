@@ -66,6 +66,11 @@ original result and strict cleanup are retained; corrected fixture checked
 empty due list + exact status, no runtime change, and passed. No real owner
 data, physical power outage, real hearing or handset was tested.
 
+Exact source-only archive `460ed6837fc66e414b8bcb44063af4ecfbf498ff`:
+370 runtime byte matches, 35 related tests in 76.828s, build 2.421s, exact
+wheel import. SHA256 `f996ab987c6802327d15ee58dc999f60edf36c2e4bf7b3d81a0ec6c705a77696`.
+Report `.vance/archive-recurring-reminders-20261130/report.json`.
+
 ```powershell
 $env:PYTHONPATH='prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m unittest test_pilot_studio_reminder_series test_pilot_studio_reminder_agenda test_pilot_studio_local_checklist_status

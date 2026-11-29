@@ -1,5 +1,15 @@
 # VANCE project state
 
+## Newer Kitten v0.8 isolated transport remains blocked
+
+Distinct official GitHub export + exact CP311 Sherpa1.13.2 private target
+plan49,069,462 bytes, no existing/system env upgrade. Actual 23 exact
+verified 1MiB chunks24,117,248/31,220,690 model archive (77.25%), 421.97s,
+then repeat curl28 at next offset. Terminal owned process, prefix rehashed;
+no wheel download/extraction/dependency install/native run. Preserve exact
+partial and failed range, no blind retry or voice promotion. Two private
+acquisition tests; $0. [Evidence](docs/local-kitten-sherpa-08-candidate.md).
+
 ## Finite recurring local visual reminders
 
 Actual normal/Offline owner daily or weekday 1–31 civil days,8 active/
@@ -17,6 +27,8 @@ duplicate due, unrelated tasks/facts/one-time/schedules unchanged, zero
 model/provider/$0, strict11→0/eight hashes. First harness expected region
 hidden after ACK though exact success label remains; corrected test/no
 runtime change and passed. [Series](docs/studio-reminder-series.md).
+Exact `460ed683` source-only archive370 runtime matches,35 tests76.828s,
+SHA256 `f996ab987c6802327d15ee58dc999f60edf36c2e4bf7b3d81a0ec6c705a77696`.
 
 ## Actual small Kitten v0.2 voice candidate — rejected
 
