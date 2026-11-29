@@ -102,7 +102,9 @@ not include unknown routes or earlier local joins. Offline shows only the
 active offline session. Close or change context to clear the panel.
 
 Normal Studio offers **Connections → Public information → Public weather
-forecast**. Enter exact coordinates for a public place and choose one to
+forecast**. The public, credential-free NWS source was
+verified once through this reviewed Studio flow using official public example
+coordinates; live reachability/freshness are not guaranteed. Enter exact coordinates for a public place and choose one to
 four 12-hour periods. Check and separately confirm the exact public request
 to the U.S. National Weather Service. No account or private location is
 used; nothing is sent during the local preview. The forecast is temporary

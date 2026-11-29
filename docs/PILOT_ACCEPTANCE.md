@@ -2,6 +2,19 @@
 
 ## Active acceptance gates
 
+[Actual live NWS public forecast](nws-public-forecast.md): one explicit
+reviewed exact official public location, two HTTPS200 requests, verified
+freshness/coverage2 of14 and temporary60s display; no raw saved, no account,
+model, provider write or spend, strict browser closed. Not owner-connected
+or continuous live/carrier/operational proof.
+
+[MOSS Nano candidate](local-moss-nano-candidate.md) is isolated pinned
+public-$0 source and ongoing checkpointed asset acquisition, six acquisition
+fixture checks. No actual model load/voice result or default change.
+
+Exact `783d67f0` archive:360 matching runtime paths,82 tests35.345s;
+wheel SHA256 `a1995822635adb6aa3b96e02b87c337f675e6c2a66cb41399e8d75a9a9169215`.
+
 [Local selected-note passage](studio-reference-extract.md) explicit exact
 owner question/selected revision, owned loopback Qwen quote/null-only,
 no model tools/other context/work, final claim serialization. 70 related
@@ -292,8 +305,9 @@ the broader evidence; no live availability or human acceptance inferred.
 [Public NWS forecast](nws-public-forecast.md) offers an owner-reviewed,
 credential-free public read separate from connected services. Actual Chrome
 five stages verified no initial/preview request, exact two disposable GETs
-on confirm, generic audit only and privacy/expiry/retirement. No live NWS
-response, account, carrier or operational forecast validation.
+on confirm, generic audit only and privacy/expiry/retirement. This fixture
+was followed by one actual live public NWS source read (see above), not
+account, carrier or operational forecast validation.
 
 Previous full integrated runtime `b3b5483` archive-only wheel all311 runtime bytes
 matched, 337 archived fixture tests across 37 modules passed. Prior live and

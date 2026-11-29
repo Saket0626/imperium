@@ -1,5 +1,20 @@
 # NWS public forecast (explicit Studio read, not a connected account)
 
+## Actual live public read — verified Nov 29
+
+One distinct live HTTPS read chain passed using the production adapter and an authenticated disposable owner Studio session. The location was the public example `39.7456,-97.0892` published in the official [NWS API documentation](https://www.weather.gov/documentation/services-web-api), **not the owner's location**. That official guide confirms no API usage fees, the application-identifying User-Agent requirement, and the point-to-grid forecast workflow. No account, key, OAuth, subscription or spend was needed.
+
+The exact local preview and unchecked consent produced zero HTTP calls. Explicit confirmation of that public location and two 12-hour periods then produced exactly two fixed GETs:
+
+| Actual request | HTTP | Elapsed to response headers |
+|---|---:|---:|
+| Exact documented `/points` example | 200 | 7,656 ms |
+| Validated mapped-grid `/forecast` | 200 | 610 ms |
+
+Both responses carried GeoJSON and Date, Cache-Control and Expires headers. The existing unchanged production checks verified two of two requested periods, out of 14 source periods (12 omitted). The source forecast update was `2026-11-29T17:26:35+00:00`, retrieved `2026-11-29T18:11:06.801991+00:00`, verified fresh until `2026-11-29T19:11:06.763885+00:00`, and display limited to 60 seconds. These are historical probe timestamps, not a current forecast. The disposable journal held just the generic verified audit and no raw coordinates/forecast or review nonces; conversation, task, saved-memory and schedule counts did not change. No model call, carrier, unrelated provider, credentials, proxy, redirect, retry, or paid action. Stop/End cleared the temporary UI; strict owned Chrome job 11→0, root wait 0, source hashes unchanged. Exit 0, complete and live-verified.
+
+Evidence: `.vance/studio-nws-public-live-20261130/report.json`; harness `ops/test_voice_studio_nws_public_forecast_live.py`. One actual sample verifies this bounded public path at that time, not general provider availability, all locations, or an account connection. It does not establish observations, warning coverage, or navigation/operational suitability. The sanitized report retains status/coverage/freshness only, not raw forecast contents. No second live request was made. The earlier loopback and rejection tests below remain separate evidence.
+
 ## Actual integrated Studio path (Nov 28)
 
 In normal authenticated owner Studio, **Connections → Public information →
@@ -37,13 +52,14 @@ opened immediately after Stop before newer host generation acknowledgment;
 corrected only fixture synchronization, original failure retained.
 `.vance/studio-nws-public-forecast-browser-20261128-retry/report.json`.
 
-No real weather request or live response validation has been made. Actual
-provider schema/headers can differ; the bounded reader refuses invalid,
-stale or unavailable responses rather than inventing a forecast. The owner
-must explicitly review a public-place lookup in a normal connected-mode
-session to exercise the live path. $0, no account required by the documented
-current service. If the provider introduces a key or paid tier, no automatic
-upgrade or alternate provider is permitted.
+At this earlier fixture checkpoint, no real weather request or live response
+validation had been made. The Nov 29 bounded live probe above now supplies
+one affirmative sample. Actual provider schema/headers can differ; the
+reader still refuses invalid, stale or unavailable responses rather than
+inventing a forecast. The owner must explicitly review each public-place
+lookup in a normal connected-mode session. $0, no account required by the
+documented current service. If the provider introduces a key or paid tier,
+no automatic upgrade or alternate provider is permitted.
 
 ## Original isolated provider admission
 
@@ -57,7 +73,7 @@ upgrade or alternate provider is permitted.
 - Require positive HTTP freshness, Date and validated Age when present, supported max-age and/or Expires; fail closed on stale, unknown or conflicting/invalid freshness. Require source generation and update timestamps in explicit offsets, update no older than 12h, no expired, misordered or overlapping periods, explicit source/requested/returned/omitted count. This 12h ceiling is a local conservative policy, not NOAA's freshness guarantee. Project only 1-4 current/future period literal names, starts/ends, day/night, bounded temperature with unit and short forecast. Unselected response fields (e.g. detailed text, icons, grid geometry and raw location fields) are discarded immediately, not claimed absent on wire. Forecast is predicted conditions and not observed weather or an alert. Fresh-until is the earliest source-update policy, point/forecast HTTP freshness and first period end; stale result is never displayed by `transient_display`.
 - `receipt_matches(admission,args,evidence)` compares internal exact review ID and scope/generation, coordinates, and closed evidence schema. `transient_display(..., now=...)` validates freshness again and drops local review IDs; use only literal, owner-only current panel. It detaches the response projection, not raw source JSON. `durable_audit_receipt` is the closed generic verification timestamp/outcome only, no coordinates, provider forecast, counts, digest, review IDs or account identity. A generic textual receipt contains no derived facts. No model consumption, owner history or provider metadata persistence.
 
-## Host integration gate
+## Original host integration gate (historical design)
 
 Do not add this to authenticated private-app ReadProvider registry or invent a protected grant, user identity or OAuth. A later explicit public-read Studio panel should collect exact public coordinates and period count in RAM, explain the specific outbound NWS request, and require authenticated owner review. Use a one-use current session/scope/generation slot and shared process rate gate. Only that exact reviewed slot may construct connector; recheck active normal owner/unmuted/idle state and slot on dispatch, each HTTP boundary, result presentation, and while visible. Reject any ordinary/model-implied location, automatic request, repeat, unsolicited weather alert or emergency/operational safety authority. Keep raw coordinates out of journal, model, local storage and ordinary receipts for the new panel. Clear response/coordinates on scope/mute/turn/end/hidden/expiry, without automatic refetch. Ordinary chat explicitly sent by the owner remains an ordinary separate conversation, not automatic weather permission. Generic outcome audit only. Actual current provider schema/header eligibility, user experience and safe host lifecycle remain independent tests; do not advertise this as an already connected or user-ready forecast. If NWS introduces a key or paid gate, stop rather than silently changing architecture.
 

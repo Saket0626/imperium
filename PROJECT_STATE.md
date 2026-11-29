@@ -1,6 +1,35 @@
 # VANCE project state
 
+## Genuine live credential-free public NWS read
+
+Actual production reviewed Studio public forecast chain using the official
+NWS documented public example location (not owner location), official $0
+service. Zero HTTP before exact review/public confirmation; two real fixed
+HTTPS GETs status200 (points7656ms, mapped grid610ms), GeoJSON and exact
+freshness/coverage 2 of14 periods, 12 omitted, source retrieved18:11 UTC/
+fresh until19:11 UTC November29; 60s ephemeral display. Generic audit only,
+no durable coordinates/forecast, no other work/model/provider/credential,
+no retry; Stop+End cleared, strict Chrome11→0 and runtime hashes unchanged.
+One historical live public read, not owner-connected app/continuous guarantee.
+[Official-source record](docs/nws-public-forecast.md).
+
+## Distinct local expressive voice candidate acquisition in progress
+
+`0e0978b5` adds lab-only exact official MOSS Nano ONNX CPU source, public
+$0 hash-pinned asset manifest and true codec-step direct test, 6 isolated
+resume-integrity checks. Initial large CDN transfer failed; bounded exact
+1MiB ranges now progressing in one owned background process. Session16938,
+PIDs25780/16800, `.vance/moss-nano-onnx-probe-20261130/progress.json` and
+`range-checkpoint.json`; observed ~50KB/s, several hours, final publisher
+SHA256 required before execution, stop-acquisition as owner process control.
+Last verified ~62MiB checkpointed of728.9MiB total; no model inference yet.
+No voice backend change, paid call, credential or actual quality claim.
+[Candidate record](docs/local-moss-nano-candidate.md).
+
 ## Explicit model-assisted passage from one selected reference note
+
+Exact `783d67f0` archive:360 matching runtime paths,82 tests35.345s;
+wheel SHA256 `a1995822635adb6aa3b96e02b87c337f675e6c2a66cb41399e8d75a9a9169215`.
 
 Privacy shelf → open exact note → Find a passage with VANCE, current
 local model only, source6k/question500/quote600 bytes, quote-or-null sole

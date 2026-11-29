@@ -14,6 +14,12 @@ setup. Actual desktop/mobile Chromium passed. A directory listing is not
 a live connection or a blanket operation grant; current scope controls
 what appears and provider reachability is not automatically checked.
 
+In a distinct public-information lane, the credential-free [NWS forecast](nws-public-forecast.md)
+completed one genuine explicitly reviewed live public-source read against the
+official documented example location. This is not an account connection or
+additional supported app count; two actual HTTPS200 and freshness/coverage
+verification, zero model/spend, bounded ephemeral result.
+
 ## Current coverage — November 29
 
 Implemented families are not independent owner-connected accounts. Gmail and

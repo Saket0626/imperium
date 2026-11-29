@@ -8,6 +8,9 @@ Only the existing owned numeric-loopback HTTP local model route is allowed. Sour
 
 ## Evidence
 
+Exact `783d67f0` archive:360 matching runtime paths,82 tests35.345s;
+wheel SHA256 `a1995822635adb6aa3b96e02b87c337f675e6c2a66cb41399e8d75a9a9169215`.
+
 Five focused reasoner/validation fixture tests and 70 related reasoning/Tasks-draft/extraction regression tests passed (0.107s). The actual request projection has only the selected note/query, independent extraction system prompt and sole quote-or-null schema, no action. Remote/injected transport, extra data, fabricated quote, malformed result, cancellation and no-passage are denied. Eleven deterministic panel groups pass (seven CRUD, four passage groups), including wrong digest/quote/shape, capability/byte bounds, cancellation/late frame, no-result truthfulness and no persisted browser state.
 
 Final actual disposable authenticated Chromium `.vance/studio-reference-extract-locked-20261130/report.json` (six stages, final protected publication claim): normal explicit local quote displayed literally, no note/work/memory/composer change; direct stale note digest refused without reserving a model request; valid null and fabricated quote rejection; pending cancellation drops late fixture model output; Offline explicit quote and 390px; strict Chrome closure and unchanged nine monitored hashes. Five fixture model requests using the real local ChatReasoner response validation, no actual native model, no provider or spend in this run. The first fixture expected the null-result wording in the status element rather than its literal note panel; corrected only the fixture predicate.
