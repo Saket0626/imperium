@@ -39,6 +39,7 @@
   let leadLifecycleRequest=null,leadLifecycleBinding=null,leadLifecycleSelection=null,leadLifecycleTimer=null;
   let leadFollowupPanel=null,leadFollowupBinding=null;
   let briefingAvailable=false,briefingRequest=null,briefingBinding=null,briefingSelection=null,briefingTimer=null;
+  let savedBriefingPanel=null;
   let directoryVisibility='unavailable', directoryEntries=[], directoryGroups=[], directorySignature='', directoryFilter='all', guideSelection=null;
   let checkStream = null, checkContext = null, checkFrame = 0, checkEpoch = 0;
   let speakerContext = null, speakerEpoch = 0, speakerTimer = null, speakerPhase = 'idle';
@@ -2619,12 +2620,14 @@
     $('studio-briefing-review').hidden=true;$('studio-briefing-confirm').disabled=true;text('studio-briefing-review-exact','');
   }
   function clearBriefingControls(){
+    savedBriefingPanel?.clear();
     clearTimeout(briefingTimer);briefingTimer=null;
     cancelBriefingPreview(briefingSelection);briefingSelection=null;
     $('studio-briefing-panel').hidden=true;$('studio-briefing-open').setAttribute('aria-expanded','false');
     text('studio-briefing-status','');$('studio-briefing-list').replaceChildren();
   }
   function syncBriefingControls(){
+    savedBriefingPanel?.sync();
     const visible=briefingAvailable&&ready&&!muted&&!ended;$('studio-briefing-control').hidden=!visible;
     const binding=briefingLive(),selection=briefingSelection;
     $('studio-briefing-open').disabled=!binding;$('studio-briefing-refresh').disabled=!binding||selection?.pending==='confirm';
@@ -2841,6 +2844,7 @@
     setTransientRetire(callback){transientRetire=callback;},
     clearTransientRead,
     setBriefingControls(request,binding){briefingRequest=request;briefingBinding=binding;syncBriefingControls();},
+    setSavedBriefing(request,binding){savedBriefingPanel=window.VanceSavedBriefing?.create({document,root:$('studio-saved-briefing-control'),request,binding:()=>ready&&!ended&&!muted&&briefingAvailable?binding():null,nonce:connectionNonce})||null;savedBriefingPanel?.sync();},
     setMediaIdle(callback){mediaIdle=callback;syncControls();},
     setStarterIdle(callback){starterIdle=callback;syncStarters();},
     syncStarterAvailability:syncStarters,
@@ -2913,6 +2917,7 @@
       else if(['studio-lead-lifecycle-inspect','studio-lead-lifecycle-review','studio-lead-lifecycle-result','studio-lead-lifecycle-retired'].includes(value.type)){readLeadLifecycle(value);}
       else if(['studio-lead-followup-inspect','studio-lead-followup-review','studio-lead-followup-result','studio-lead-followup-retired'].includes(value.type)){leadFollowupPanel?.receive(value);}
       else if(['studio-briefing-list','studio-briefing-preview','studio-briefing-result'].includes(value.type)){readBriefing(value);}
+      else if(value.type==='studio-saved-briefing'){savedBriefingPanel?.receive(value);}
       else if(value.type==='studio-memory-reset'){if(Number.isSafeInteger(value.scope)){if(value.scope<latestScope)return;advanceScope(value.scope);memoryContextReady=false;scheduleRefresh();}clearMemory();}
       else if(value.type==='reply'||value.type==='work-result'||value.type==='work-progress'){
         if(Number.isSafeInteger(value.company?.scope)&&value.company.scope<latestScope)return;

@@ -2210,6 +2210,7 @@ class BrowserVoiceLab:
             "/recent-dialogue-panel.js": ("recent-dialogue-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-focus-panel.js": ("conversation-focus-panel.js", "text/javascript; charset=utf-8"),
             "/reference-shelf-panel.js": ("reference-shelf-panel.js", "text/javascript; charset=utf-8"),
+            "/saved-briefing-panel.js": ("saved-briefing-panel.js", "text/javascript; charset=utf-8"),
             "/tasks-create-entry-panel.js": ("tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-activity-panel.js": (
                 "conversation-activity-panel.js",
@@ -3575,6 +3576,7 @@ class BrowserVoiceLab:
                 studio_reference_shelf,
                 reference_extract,
                 studio_briefing_controls,
+                studio_saved_briefing,
                 studio_lead_intake,
                 studio_lead_followup,
                 studio_lead_lifecycle,
@@ -4378,6 +4380,39 @@ class BrowserVoiceLab:
                     # A manual refresh may also settle missed/expired local
                     # reminders; there is no external worker or contact.
                     poll_reminders(force=True)
+                elif kind == "studio-saved-briefing" and studio:
+                    request_id, scope, generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    if (
+                        set(value) != {"type", "request", "scope", "generation"}
+                        or type(request_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                    ):
+                        continue
+                    with work_lock, session.lock:
+                        idle = (
+                            pending_text is None
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        )
+                        view = studio_saved_briefing.project(session, scope, generation) if idle else None
+                        send(
+                            {
+                                "type": kind,
+                                "request": request_id,
+                                "scope": scope,
+                                "generation": generation,
+                                "view": view,
+                            }
+                        )
                 elif kind == "studio-briefing-cancel" and studio and set(value) == {"type"}:
                     briefing_review = None
                 elif (

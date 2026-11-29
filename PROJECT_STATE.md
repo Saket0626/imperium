@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Inspect latest saved briefing in actual Studio
+
+Normal owner Activity explicit read, newest verified briefing and exact
+journal rendering/coverage/retrieval timestamps revalidated at display,
+no earlier fallback if newest erased/stale/revoked/corrupt. No provider
+refresh/model/carrier or action; 30s temporary snapshot, scope/hidden/End
+retirement, Offline and Company denied. Five focused Python and five V8
+checks pass. Final actual Chrome six stages, exact newest rendered literal
+coverage, hidden/private retirement, Offline absent, latest erased no older
+fallback, unchanged work, zero model/provider/carrier after synthetic setup,
+390px strict owned close and six source hashes unchanged. First run body
+passed but Chrome root wait unverified; independently confirmed exact root
+and profile absent, one retry strict success. [Guide](docs/studio-saved-briefing.md).
+
 ## Public Microsoft Learn MCP feasibility (not admitted)
 
 Exact official SDK1.30.0 and 22 public dependency wheels,11,104,863 bytes,

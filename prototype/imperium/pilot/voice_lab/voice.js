@@ -1670,6 +1670,10 @@ window.VanceStudio?.setBriefingControls?.(value=>{
   }
   send(frame);return true;
 },briefingBinding);
+window.VanceStudio?.setSavedBriefing?.(value=>{
+  const b=briefingBinding();if(!b||document.hidden||!value||Object.keys(value).sort().join(',')!=='generation,request,scope,type'||value.type!=='studio-saved-briefing'||value.scope!==b.scope||value.generation!==b.generation||!studioReviewHex(value.request,24))return false;
+  send(value);return true;
+},briefingBinding);
 // The optional temporary game uses the existing authenticated socket, not
 // the normal conversation path. The host independently validates every frame.
 function wordGameBinding(){
@@ -1793,7 +1797,7 @@ ws.onmessage=({data})=>{
     if(connected&&studioReadConnectionControls&&!companyMuted&&!browserMute&&priorityPending===null&&Number.isSafeInteger(value.scope)&&value.scope>=companyScope)studioMessage(value);
     return;
   }
-  if(['studio-briefing-list','studio-briefing-preview','studio-briefing-result'].includes(value.type)){
+  if(['studio-briefing-list','studio-briefing-preview','studio-briefing-result','studio-saved-briefing'].includes(value.type)){
     const binding=briefingBinding();
     if(binding&&value.scope===binding.scope&&value.generation===binding.generation&&typeof value.request==='string'&&/^[a-f0-9]{24}$/.test(value.request)&&value.request.length===24)studioMessage(value);return;
   }

@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+[Latest saved briefing inspection](studio-saved-briefing.md) normal owner
+read-only Activity, exact saved output/current coverage and as-of verification,
+no old fallback on newest erased/stale/revoked, no model/provider/carrier.
+Five host/five V8 tests; actual Chrome six stages with disposable prepared
+briefing, privacy and Offline fences, mobile, unchanged work and strict close
+after one cleanup-only first-run failure. No live connected data or delivery.
+
 [Microsoft Learn MCP](microsoft-learn-mcp-feasibility.md) isolated official
 client feasibility only: real public initialize HTTP200, pre-list failure;
 no discovery, actual selected tool request or result. Five local SDK and

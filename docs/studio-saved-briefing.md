@@ -1,0 +1,24 @@
+# Latest saved briefing: explicit local inspection
+
+In a normal authenticated owner Studio session, **Activity → Latest saved briefing → Inspect saved briefing** opens the most recent prepared briefing that can still be verified. This is separate from the daily briefing schedule and its exact stop control. It neither generates a new briefing nor sends a message. An unsent composer draft is left alone.
+
+The host reads the newest current-epoch verified briefing run, ordered by its durable verification time and journal ordering, rather than choosing a convenient older reply. The run must retain its verified audit and exactly one assistant journal reply. The existing `Store.briefing_snapshot_current` boundary revalidates generation/source age, current category selection, active calendar permission, public source status, and exact completed-work evidence. The projection requires a normal, active, idle current owner session, rejects erased or private lineage, and additionally checks current local Google connection authorization when saved meeting, Google-derived lead or Gmail/Calendar completion evidence is present. It recomputes the original deterministic narrative and refuses divergent journal text even for a briefing without a completed-work section. No older fallback if the newest saved run is missing, stale, malformed, revoked, or erased. There is no credential refresh or external call.
+
+The browser shows the exact saved text as literal DOM content with category-level retrieval/coverage status, original generation time and evidence-check time. This is an as-of verification, **not continuous freshness, current live source data, or delivery confirmation**. The result is temporary (at most 30 seconds); Inspect again performs another local journal check. Closing, scope/turn/generation change, Stop, priority mute, hidden document or End retires the result and request; a stale/duplicate response cannot reopen the pane. No automatic retrieval, clipboard route, model input, new audit, stored result copy, provider access or task. Offline/private Company and crew sessions cannot read this connected-mode history; the independent local reminder agenda/Offline local briefing remains available according to its own scope.
+
+## Verification ($0; disposable synthetic records)
+
+- `test_pilot_studio_saved_briefing`: **5/5**. Actual briefing engine creates verified calendar fixture result. Exact content/coverage and read-only journal, erased newest no fallback, corrupted reply rejected, stale result with renewed grant and current session, changed categories, local token unavailable, revocation, private/busy/Offline/closed scope refusal. Python Ruff passed.
+- `ops/test_studio_saved_briefing_ui.mjs`: **5/5** deterministic V8 groups against actual source: explicit request, exact literal source and status, nonce/schema/scope, no duplicate/retired result, 30-second expiry, unavailable and replay protection. No browser-storage or work authority.
+- Actual authenticated Chrome `.vance/studio-saved-briefing-20261130-2/report.json`: **6/6 stages**, exit 0, exact runtime/UI hashes unchanged. Two actual briefing engine executions with synthetic calendar readings established the saved fixtures. Inspection returned only latest verified `selected calendar` coverage, no previous run or task ID, literal markup (not HTML), generation/as-of time. Verified refresh preserved unsent composer; hidden and Company transition retired result and rejected stale injected frame; Offline rejoin showed no control; newest erased result returned unavailable despite older verified result. No model, provider, carrier or work mutation during inspection. Desktop and 390px mobile screenshots inspected, no overflow. Strict Chrome owner job 11→0, root wait 0, root exit 0, body completed (forced job close used after acknowledged browser close).
+- Initial attempt reached all product assertions but its owned browser root wait timed out during cleanup: original `.vance/studio-saved-briefing-20261130/` report and ownership marker remain incomplete; separately checked exact root PID/profile absent in `browser-closure-postcheck.json`. One bounded retry without source changes passed strict closure. No unrelated process termination.
+
+Reproduce from repository root with a new output folder, using only disposable fixture data:
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests'
+.\.venv\Scripts\python.exe -m unittest test_pilot_studio_saved_briefing -v
+.\.venv\Scripts\python.exe ops/test_voice_studio_saved_briefing.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output .vance/<new-saved-briefing-browser-run>
+```
+
+This is local inspection evidence, not a new provider connection or live carrier-delivery test. The existing schedule and actual briefing generation/dispatch behavior are unchanged.

@@ -20,7 +20,7 @@ function fixture(source){
   const ids={};for(const name of ['control','open','panel','refresh','close','status','list','review','review-exact','confirm','cancel'])ids['studio-briefing-'+name]=new Element();ids['studio-room']=new Element();ids['studio-briefing-panel'].hidden=true;
   const doc={hidden:false,createElement:tag=>new Element(tag)},node=section(source,'  const node =','  function stopMicCheck()'),block=section(source,'  // Explicit saved daily briefing stop.','  function syncControls()');
   const api=new Function('document','ids',`const $=id=>ids[id],text=(id,v)=>$(id).textContent=v,button=(id,fn)=>$(id).onclick=fn;${node}
-    let briefingAvailable=true,ready=true,ended=false,muted=false,latestScope=4,briefingSelection=null,briefingTimer=null,scope=4,generation=7,idle=true,nonce=0,timer=null;
+    let briefingAvailable=true,ready=true,ended=false,muted=false,latestScope=4,briefingSelection=null,briefingTimer=null,savedBriefingPanel=null,scope=4,generation=7,idle=true,nonce=0,timer=null;
     const requests=[],connectionNonce=()=>String(++nonce).padStart(24,'0'),briefingRequest=v=>{requests.push(v);return true;},briefingBinding=()=>idle?{scope,generation}:null,setTimeout=fn=>{timer=fn;return 1;},clearTimeout=()=>{timer=null;};
     ${block} syncBriefingControls();return {requests,readBriefing,briefingProjection,expire(){timer?.();},state(v){if(Object.hasOwn(v,'available'))briefingAvailable=v.available;if(Object.hasOwn(v,'generation'))generation=v.generation;if(Object.hasOwn(v,'scope')){scope=v.scope;latestScope=v.scope;}if(Object.hasOwn(v,'muted'))muted=v.muted;if(Object.hasOwn(v,'idle'))idle=v.idle;if(Object.hasOwn(v,'ended'))ended=v.ended;syncBriefingControls();}};`)(doc,ids);
   return {api,element:name=>ids['studio-briefing-'+name]};
