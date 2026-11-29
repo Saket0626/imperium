@@ -25,6 +25,10 @@ REVIEW_OPERATIONS = (
 
 
 def _read_binding_current(session, args):
+    if "calendar_offer" in args:
+        from .studio_calendar_offer import available
+
+        return available(session)
     if "calendar_entry" in args:
         from .studio_calendar_entry import available
 
@@ -196,6 +200,9 @@ def _row(session, db, action_id, *, require_turn):
             or task["action_digest"] != _action_digest(session.account_id, action_id, args)
             or not session.store.canvas_action_current(db, session.account_id, args)
             or not session.store.calendar_entry_current(db, session.account_id, action_id, args)
+            or not session.store.calendar_offer_current(
+                db, session.account_id, action_id, args, require_fresh=require_turn
+            )
             or not _turn_matches(
                 db,
                 session.account_id,

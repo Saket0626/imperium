@@ -365,6 +365,15 @@ def respond(
                 None,
             )
         return respond_calendar_form(local_session, account, text, event_id, current, timings=timings)
+    from .studio_calendar_offer import recognizes as offer_form, respond_exact as respond_offer_form
+
+    if offer_form(text):
+        if not local_review or local_session is None:
+            return (
+                "Open the verified Calendar check in connected Studio to review an availability email. Nothing was sent.",
+                None,
+            )
+        return respond_offer_form(local_session, account, text, event_id, current, timings=timings)
     from .microsoft_todo_create_plan import PREFIX as todo_create_prefix
 
     if text.startswith(todo_create_prefix):

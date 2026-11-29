@@ -26,11 +26,13 @@
   <script src="/airtable-transient.js" defer></script>
   <script src="/action-review-deadline.js" defer></script>
   <script src="/tasks-date-correction-panel.js" defer></script>
+  <script src="/calendar-offer-panel.js" defer></script>
   <script src="/studio.js" defer></script>
   <script src="/speech-stream.js" defer></script>
   <script src="/company-game-panel.js" defer></script>
   <script src="/studio-listen-panel.js" defer></script>
   <script src="/studio-finish-wait.js" defer></script>
+  <script src="/speech-boundary-refinements.js" defer></script>
   <script src="/voice.js" defer></script>
 </head>
 <body data-stage="welcome">
@@ -302,6 +304,7 @@
               <p id="studio-activity-filter-status" class="note activity-filter-status" role="status" aria-live="polite"></p>
             </section>
             <ul id="studio-tasks" class="task-list" aria-live="polite"></ul>
+            <section id="studio-calendar-offer" class="task-detail calendar-offer-panel" aria-label="Offer saved Calendar meeting times" hidden></section>
             <section id="studio-tasks-date-correction" class="task-detail date-correction-panel" aria-label="Google Tasks date correction" hidden></section>
             <section id="studio-briefing-control" class="lead-queue-control" hidden aria-labelledby="studio-briefing-heading">
               <div class="side-heading"><div><p class="eyebrow">SCHEDULES</p><h3 id="studio-briefing-heading">Daily briefing</h3></div><button id="studio-briefing-open" type="button" aria-expanded="false" aria-controls="studio-briefing-panel" disabled>Inspect</button></div>

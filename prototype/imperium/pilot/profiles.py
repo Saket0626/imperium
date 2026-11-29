@@ -71,6 +71,30 @@ _ENDING = re.compile(
     r"(?:i(?:'d| would) prefer not to talk|i (?:don't|do not) want to talk) (?:any more|anymore|right now))"
     r"(?:,?\s+(?:thanks|thank you))?"
 )
+# Explicit conversational exits only. These are not a work cancellation,
+# ongoing listen-only preference, scheduled return, or a model intent guess.
+# Whole-turn matching is deliberate: mentioning a goodbye in another request
+# must not prevent the real request from reaching the model or reviewed tools.
+_ENDING_MORE = re.compile(
+    r"(?:(?:ok(?:ay)?|all right|alright|thanks|thank you)[,.!]? +|please +)?"
+    r"(?:"
+    r"(?:that(?:'s| is) enough|i(?:'m| am) (?:done talking|all set)) (?:for now|right now)"
+    r"|no more questions(?: (?:for now|right now))?"
+    r"|(?:let(?:'s| us)|we can) talk (?:later|another time)"
+    r"|(?:talk to you|see you) later"
+    r"|i(?:'ll| will) be back later"
+    r"|i (?:need|would like|want) (?:a little quiet|some quiet time|some time alone)"
+    r"|i(?:'d| would) prefer (?:some quiet time|some time alone)"
+    r"|(?:leave|give) me some space (?:for now|right now)"
+    r"|i (?:don't|do not) want to (?:keep talking|continue this conversation)(?: (?:for now|right now))?"
+    r"|i(?:'m| am) going to (?:rest|sit quietly|be quiet) (?:now|for a while)"
+    r")"
+    r"(?:,? +(?:thanks|thank you|please))?"
+)
+_ENDING_QUESTION = re.compile(
+    r"(?:can|could|may) we (?:please )?(?:stop talking (?:for now|right now|now)|talk later)"
+    r"(?:,? +please)?\??"
+)
 _STYLE_PREVIEW = re.compile(r"preview style (butler|robotic|friend)")
 
 
@@ -654,7 +678,10 @@ def render_event(event, detail="", preferences=None, channel="sms"):
 
 def is_ending(text):
     """Recognize standalone closings without matching a mixed request."""
-    return _ENDING.fullmatch(text.strip().casefold().replace("’", "'").rstrip(".! ")) is not None
+    normalized = text.strip().casefold().replace("’", "'").rstrip(".! ")
+    return any(
+        pattern.fullmatch(normalized) is not None for pattern in (_ENDING, _ENDING_MORE, _ENDING_QUESTION)
+    )
 
 
 def _pronunciation_text(text, limit):

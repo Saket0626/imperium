@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Calendar availability offer is an explicit same-session normal Studio Activity
+  transfer of complete verified Google free/busy receipt: exact source/digest,
+  current account/grant, owner selected 1–3 future subwindows, single literal
+  address, 15-minute observation and selected-start expiry, exact payload and
+  ordinary separately reviewed Gmail send. No model or provider refresh at
+  preparation, no auto-send, no raw carrier form authority. Recheck provenance
+  and scope at dispatch. A material exact correction fences an unissued old
+  offer, never copies it to generic replacement; issued outcome reconciles.
+  Stop speech is not work cancellation.
+
+
 - Explicit local reminder day/agenda status is pure scoped normal/Offline
   read; host current saved IANA local date or exact ISO (invalid clarifies),
   active reviewed original due/snooze notice date, separate time labels,

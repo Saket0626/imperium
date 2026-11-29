@@ -846,6 +846,8 @@ class Store:
     def enqueue(self, account_id, kind, args, key, **kwargs):
         if kind == "action" and isinstance(args, dict) and args.get("name") == "tasks.task.reschedule":
             raise ValueError("studio-reschedule-dedicated-review-required")
+        if kind == "action" and isinstance(args, dict) and "calendar_offer" in args:
+            raise ValueError("studio-calendar-offer-dedicated-review-required")
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             return self._enqueue(db, account_id, kind, args, key, **kwargs)
@@ -1077,6 +1079,18 @@ class Store:
             payload = {"event_id": event_id, "text": text}
             if messages_binding is not None:
                 payload["messages_binding"] = messages_binding
+            from .studio_calendar_offer import recognizes as calendar_offer_form
+
+            if calendar_offer_form(text):
+                # The literal Studio-only form is inert on text transports.
+                # It must not bind a correction or contact/preference update.
+                from .presence import bind_turn
+
+                bind_turn(
+                    self, db, account_id, event_id, text, channel="sms", messages_binding=messages_binding
+                )
+                self._enqueue(db, account_id, "conversation", payload, event_id)
+                return "accepted"
             revision_id = prepare_revision(
                 self, db, account_id, event_id, text, messages_binding=messages_binding
             )
@@ -2132,7 +2146,9 @@ class Store:
                     validate_dispatch(self, self.task(task_id))
                 except ProviderError:
                     return "unavailable"
-            if not self.calendar_entry_current(db, account_id, task_id, arguments):
+            if not self.calendar_entry_current(
+                db, account_id, task_id, arguments
+            ) or not self.calendar_offer_current(db, account_id, task_id, arguments):
                 return "unavailable"
             provider = frozen["sms_provider"]
             if provider == "local":
@@ -2161,6 +2177,10 @@ class Store:
                 if arguments.get("name") in {"tasks.task.create", "microsoft.todo.task.create"}
                 else APPROVAL_SECONDS
             )
+            if "calendar_offer" in arguments:
+                deadline = min(deadline, arguments["calendar_offer"]["expires_at"])
+                if deadline <= now:
+                    return "unavailable"
             if "lead_workflow" in arguments:
                 if (
                     source_event_id is not None
@@ -2564,6 +2584,7 @@ class Store:
         tasks_create_binding=None,
         todo_create_binding=None,
         calendar_entry=None,
+        calendar_offer=None,
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
@@ -2634,6 +2655,30 @@ class Store:
                         db, account_id, event_id, name, args, calendar_entry, self.clock()
                     )
                     and not unresolved_calendar_entry(db, account_id, args)
+                ):
+                    return None
+            from .studio_calendar_offer import (
+                recognizes as offer_form,
+                source_current as offer_form_current,
+                unresolved_same as unresolved_offer,
+            )
+
+            offer_requested = form_source is not None and offer_form(form_source[0])
+            if offer_requested or calendar_offer is not None:
+                if not (
+                    offer_requested
+                    and calendar_offer is not None
+                    and local_review is True
+                    and source == "voice"
+                    and messages_binding is None
+                    and calendar_plan is None
+                    and calendar_entry is None
+                    and revision_id is None
+                    and mail_contact is None
+                    and not mail_repair
+                    and mail_recipient_answer is None
+                    and offer_form_current(db, account_id, event_id, name, args, calendar_offer, self.clock())
+                    and not unresolved_offer(db, account_id, args)
                 ):
                     return None
             canvas_binding = ({"canvas_revision": canvas_revision} if canvas_revision is not None else {}) | (
@@ -2756,9 +2801,11 @@ class Store:
                     ),
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
                     **({"calendar_entry": calendar_entry} if calendar_entry is not None else {}),
+                    **({"calendar_offer": calendar_offer} if calendar_offer is not None else {}),
                 },
                 source + ":" + event_id,
                 state="proposed",
+                expires=calendar_offer["expires_at"] if calendar_offer is not None else None,
             )
             saved = json.loads(db.execute("SELECT args FROM tasks WHERE id=?", (action_id,)).fetchone()[0])
             from .revisions import commit_replacement, link_action
@@ -3050,6 +3097,49 @@ class Store:
             )
         )
 
+    def calendar_offer_current(self, db, account_id, task_id, arguments, *, require_fresh=True):
+        """No marker stripping or substitution of the exact saved availability provenance."""
+        from .studio_calendar_offer import recognizes, source_current
+
+        if arguments.get("name") != "gmail.send" and "calendar_offer" not in arguments:
+            return True
+        sources = db.execute(
+            "SELECT m.event_id,m.content FROM owner_action_links l JOIN messages m "
+            "ON m.account_id=l.account_id AND m.event_id=l.event_id AND m.role='user' "
+            "WHERE l.account_id=? AND l.action_id=?",
+            (account_id, task_id),
+        ).fetchall()
+        forms = [row for row in sources if recognizes(row["content"])]
+        marker = arguments.get("local_review")
+        if not forms and "calendar_offer" not in arguments:
+            if type(marker) is dict and type(marker.get("event_id")) is str:
+                source = db.execute(
+                    "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+                    (account_id, marker["event_id"]),
+                ).fetchone()
+                if source is not None and recognizes(source[0]):
+                    return False
+            return True
+        return (
+            len(forms) == 1
+            and type(marker) is dict
+            and marker.get("event_id") == forms[0]["event_id"]
+            and arguments.get("approval_required") is True
+            and "messages_binding" not in arguments
+            and "calendar_plan" not in arguments
+            and "calendar_entry" not in arguments
+            and source_current(
+                db,
+                account_id,
+                marker["event_id"],
+                arguments.get("name"),
+                arguments.get("arguments"),
+                arguments.get("calendar_offer"),
+                self.clock(),
+                require_fresh=require_fresh,
+            )
+        )
+
     @staticmethod
     def _owner_review_only(name, text):
         from .google import CAPABILITIES
@@ -3151,6 +3241,10 @@ class Store:
             from .google import validate_mail_destination
 
             source = json.loads(active[0])
+            from .studio_calendar_offer import recognizes as offer_form
+
+            if offer_form(source.get("text")):
+                return False
             mail_literal = self._mail_literal(
                 db,
                 task["account_id"],
@@ -3531,6 +3625,7 @@ class Store:
                     or not invitees_current(db, task["account_id"], task["id"], task["args"])
                     or not self._mail_literal_valid(db, task["account_id"], task["id"], task["args"])
                     or not self.calendar_entry_current(db, task["account_id"], task["id"], task["args"])
+                    or not self.calendar_offer_current(db, task["account_id"], task["id"], task["args"])
                 ):
                     return False
             row = db.execute(

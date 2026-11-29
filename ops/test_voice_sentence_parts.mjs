@@ -10,10 +10,10 @@ function section(source,start,end){
 const points=text=>Array.from(text).length;
 const oldParts=text=>text.match(/[^.!?]*[.!?]+\s*|[^.!?]+$/gu)||[text];
 
-export function run(source){
+export function run(source,boundaryHelper){
   const helpers=section(source,'function codepoints(text)','function literalAliasPlan(');
   const planner=section(source,'function speechChunks(','function acknowledge(');
-  const {parts,tokens,chunks}=new Function(helpers+planner+'\nreturn {parts:speechSentenceParts,tokens:speechLiteralTokens,chunks:speechChunks};')();
+  const {parts,tokens,chunks}=new Function(boundaryHelper+'\n'+helpers+planner+'\nreturn {parts:speechSentenceParts,tokens:speechLiteralTokens,chunks:speechChunks};')();
   const assertParts=(text,expected)=>{
     const actual=parts(text);
     check(JSON.stringify(actual)===JSON.stringify(expected),`unexpected boundaries: ${JSON.stringify(text)} → ${JSON.stringify(actual)}`);
@@ -54,6 +54,8 @@ export function run(source){
     'From 2–3 p.m. Central time.',
     'At 12:05 p.m. today the reading is 0.25.',
     'Zoë 🔭 measures 1.25.',
+    'Mr. Rao is available.',
+    'Use e.g. the example.',
   ];
   for(const text of improved){
     assertParts(text,[text]);
@@ -66,11 +68,11 @@ export function run(source){
   assertParts('Meet at 2 p.m.! Then go.',['Meet at 2 p.m.! ','Then go.']);
   assertParts('About 3.14. Good.',['About 3.14. ','Good.']);
   assertParts('9 a.m. CENTRALIZE.',['9 a.m. ','CENTRALIZE.']);
-  // Ambiguous/malformed/standalone dotted terms, nonnumeric abbreviation,
-  // URL and ordinary punctuation retain their preexisting sentence behavior.
+  // Ambiguous/malformed/standalone dotted terms, unsupported abbreviations,
+  // URLs and ordinary punctuation retain their preexisting sentence behavior.
   const controls=[
     '', '  ', 'Hello. Next!', 'First?\nSecond...  Third', 'No final dot',
-    'Mr. Rao is available.', 'Use e.g. the example.', 'https://example.com/path.',
+    'https://example.com/path.', 'Dr. Next steps?', 'She became a Dr. Call someone.',
     'The marker is p.m. only.', 'At 13 p.m. tomorrow.', 'At 9:70 p.m. tomorrow.',
     'At 0 p.m. today.', 'At x9 p.m. today.', 'At 9 p.m.com.',
     'At 9 p.m./path.', '3. 14.', '3..14.', 'Score 2:5 p.m. unclear.',
@@ -115,4 +117,4 @@ export function run(source){
 }
 
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1])
-  console.log(JSON.stringify(run(readFileSync(new URL('../prototype/imperium/pilot/voice_lab/voice.js',import.meta.url),'utf8'))));
+  console.log(JSON.stringify(run(readFileSync(new URL('../prototype/imperium/pilot/voice_lab/voice.js',import.meta.url),'utf8'),readFileSync(new URL('../prototype/imperium/pilot/voice_lab/speech-boundary-refinements.js',import.meta.url),'utf8'))));

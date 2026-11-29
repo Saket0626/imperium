@@ -1054,6 +1054,13 @@ class Pilot:
 
         if not messages_current():
             raise ProviderError("text-authority-changed")
+        from .studio_calendar_offer import recognizes as offer_form
+
+        if offer_form(text):
+            return self._reply(
+                task,
+                "Open the verified Calendar check in connected Studio to review an availability email. Nothing was sent.",
+            )
         text = revisions.control_text(text)
         account = self.store.account(account_id)
         from .microsoft_todo_create_plan import PREFIX as todo_create_prefix
@@ -1721,6 +1728,11 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
+        if "calendar_offer" in args:
+            from .studio_calendar_offer import grant_ready as offer_grant_ready
+
+            if not offer_grant_ready(self, task["account_id"]):
+                return False
         if "calendar_entry" in args:
             from .studio_calendar_entry import grant_ready
 

@@ -22,6 +22,7 @@
   let tasksCreateRecoveryRequest=null,tasksCreateRecoveryBinding=null;
   let dateCorrectionPanel=null,dateCorrectionBinding=null;
   let calendarOutcomeCheck=null,calendarOutcomeBinding=null;
+  let calendarOfferPanel=null,calendarOfferBinding=null;
   let remindersEnabled=false, reminderRequest=null, reminderScope=-1, reminderAvailable=false;
   let reminderEntryPanel=null,reminderEntryBinding=null,reminderSeriesPanel=null;
   let calendarEntryPanel=null,calendarEntryBinding=null;
@@ -839,7 +840,7 @@
     if(s.recoveryTimer!==undefined&&s.recoveryTimer!==null)clearTimeout(s.recoveryTimer);
     s.recoveryOffer=null;s.recoveryPending=null;s.recoveryTimer=null;s.recoveryStatus='';
   }
-  function discardDetailSelection(){dateCorrectionPanel?.clear();retireRecoveryToken(detailSelection);detailSelection=null;}
+  function discardDetailSelection(){calendarOfferPanel?.clear();dateCorrectionPanel?.clear();retireRecoveryToken(detailSelection);detailSelection=null;}
   function clearTasksCreateRecovery(){
     const s=detailSelection;if(!s||!recoveryOperation(s.operation))return;
     const changed=!!(s.recoveryOffer||s.recoveryPending||s.recoveryStatus||s.pending);
@@ -955,7 +956,18 @@
     const selection=correctionCurrentSelection();if(!selection||!dateCorrectionPanel)return;
     const control=node('button','secondary',selection.mode==='correct'?'Correct scheduled date':'Check uncertain date correction');control.type='button';control.onclick=()=>{const current=correctionCurrentSelection();if(!current||JSON.stringify(current)!==JSON.stringify(selection))return;if(dateCorrectionPanel.open(current))$('studio-tasks-date-correction').scrollIntoView({block:'nearest'});};details.append(control);
   }
+  function calendarOfferSelection(){
+    const s=detailSelection,v=s?.value,b=typeof calendarOfferBinding==='function'?calendarOfferBinding():null;
+    const view=window.VanceCalendarOffer?.project(v?.calendar_offer);
+    if(!ready||!localReview||muted||ended||document.hidden||$('studio-room').hidden||!s||!b||!view||!view.windows.length||s.operation!=='calendar.availability'||s.state!=='verified'||v.state!=='verified'||s.id!==view.source_action_id||v.action_id!==s.id||s.scope!==latestScope||b.scope!==s.scope||b.generation!==view.generation||Date.now()>=view.expires_at*1000)return null;
+    return {source_action_id:s.id,source_digest:view.source_digest,scope:s.scope,generation:b.generation,view};
+  }
+  function renderCalendarOffer(details){
+    const selection=calendarOfferSelection();if(!selection||!calendarOfferPanel)return;
+    const control=node('button','secondary','Offer these times by email');control.type='button';control.onclick=()=>{const current=calendarOfferSelection();if(!current||JSON.stringify(current)!==JSON.stringify(selection))return;if(calendarOfferPanel.open(current))$('studio-calendar-offer').scrollIntoView({block:'nearest'});};details.append(control);
+  }
   function renderTasks(){
+    calendarOfferPanel?.sync();
     const list=$('studio-tasks');list.replaceChildren();
     const visible=filteredActivityTasks();
     if(detailSelection&&!visible.some(task=>task.id===detailSelection.id))discardDetailSelection();
@@ -1004,6 +1016,7 @@
               const output=node('details','action-result');output.append(node('summary','','Structured result'),node('pre','',JSON.stringify(value.result,null,2)));details.append(output);
             }
             if(value.operation==='calendar.create')renderCalendarOutcomeCheck(details,detailSelection);
+            renderCalendarOffer(details);
             renderCorrectionButton(details);
             details.append(node('code','task-id',`Payload digest: ${value.digest}`));
           }
@@ -1298,6 +1311,8 @@
     // Preserve every exact value, but make reviewed explicit time windows
     // readable in chronological order rather than serialized key order.
     const windowKeys=['calendar_id','start_at','end_at','max_results'];
+    const mailKeys=['to','subject','body'];
+    const mailExact=Object.keys(args).length===mailKeys.length&&mailKeys.every(k=>Object.hasOwn(args,k)&&typeof args[k]==='string');
     const projectKeys=['project_id','max_results'];
     const tasksKeys=['tasklist_id','title',...(Object.hasOwn(args,'due_date')?['due_date']:[])];
     const calendarKeys=['summary','start','end','timezone','calendar_id','attendees','send_updates'];
@@ -1305,10 +1320,10 @@
     const availabilityExact=Object.keys(args).length===availabilityKeys.length&&availabilityKeys.every(k=>Object.hasOwn(args,k));
     const tasksExact=Object.keys(args).length===tasksKeys.length&&tasksKeys.every(k=>Object.hasOwn(args,k));
     const calendarExact=Object.keys(args).length===calendarKeys.length&&calendarKeys.every(k=>Object.hasOwn(args,k))&&args.calendar_id==='primary'&&Array.isArray(args.attendees)&&args.attendees.length===0&&args.send_updates==='none';
-    const ordered=[windowKeys,projectKeys,tasksKeys,...(availabilityExact?[availabilityKeys]:[]),...(calendarExact?[calendarKeys]:[])].find(keys=>Object.keys(args).length===keys.length&&keys.every(k=>Object.hasOwn(args,k)));
+    const ordered=[...(mailExact?[mailKeys]:[]),windowKeys,projectKeys,tasksKeys,...(availabilityExact?[availabilityKeys]:[]),...(calendarExact?[calendarKeys]:[])].find(keys=>Object.keys(args).length===keys.length&&keys.every(k=>Object.hasOwn(args,k)));
     const entries=ordered?ordered.map(k=>[k,args[k]]):Object.entries(args);
     for(const [key,value] of entries){
-      const labels=availabilityExact?{calendar_ids:'Checked calendars',time_min:'From (exact)',time_max:'Until (exact)'}:tasksExact?{tasklist_id:'Task list ID',title:'Literal title',due_date:'Due date (date only)'}:calendarExact?{summary:'Literal event title',start:'Exact start',end:'Exact end',timezone:'Saved time zone',calendar_id:'Calendar',attendees:'Attendees',send_updates:'Invitations / notifications'}:null;
+      const labels=mailExact?{to:'Recipient',subject:'Subject',body:'Message'}:availabilityExact?{calendar_ids:'Checked calendars',time_min:'From (exact)',time_max:'Until (exact)'}:tasksExact?{tasklist_id:'Task list ID',title:'Literal title',due_date:'Due date (date only)'}:calendarExact?{summary:'Literal event title',start:'Exact start',end:'Exact end',timezone:'Saved time zone',calendar_id:'Calendar',attendees:'Attendees',send_updates:'Invitations / notifications'}:null;
       const line=node('div');line.append(node('dt','',labels?.[key]||key.replace(/_/g,' ')));
       const display=node('dd');
       if(value!==null&&typeof value==='object')display.append(node('pre','',JSON.stringify(value,null,2)));
@@ -2863,6 +2878,8 @@
     clearTasksDateCorrection(){dateCorrectionPanel?.clear();},
     syncTasksDateCorrection(){dateCorrectionPanel?.sync();},
     clearTasksCreateRecovery,
+    setCalendarOffer(submit,binding){calendarOfferBinding=binding;calendarOfferPanel?.clear();calendarOfferPanel=window.VanceCalendarOffer?.create({document,root:$('studio-calendar-offer'),binding:calendarOfferSelection,submit})||null;},
+    clearCalendarOffer(){calendarOfferPanel?.clear();},
     setCalendarOutcomeCheck(callback,binding){calendarOutcomeCheck=callback;calendarOutcomeBinding=binding;syncCalendarOutcomeCheck();},
     clearCalendarOutcomeCheck,
     setReminders(callback){reminderRequest=callback;renderReminders();},

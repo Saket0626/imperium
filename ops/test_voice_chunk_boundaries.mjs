@@ -8,10 +8,10 @@ function section(source,start,end){
   check(a>=0&&b>a,`missing production code: ${start}`);return source.slice(a,b);
 }
 
-export function run(source){
+export function run(source,boundaryHelper){
   const helpers=section(source,'function codepoints(text)','function literalAliasPlan(');
   const planner=section(source,'function speechChunks(','function acknowledge(');
-  const chunks=new Function(helpers+planner+'\nreturn speechChunks;')();
+  const chunks=new Function(boundaryHelper+'\n'+helpers+planner+'\nreturn speechChunks;')();
   const points=text=>Array.from(text).length;
   function bounds(result,original){
     let prior=0;
@@ -67,4 +67,4 @@ export function run(source){
 }
 
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1])
-  console.log(JSON.stringify(run(readFileSync(new URL('../prototype/imperium/pilot/voice_lab/voice.js',import.meta.url),'utf8'))));
+  console.log(JSON.stringify(run(readFileSync(new URL('../prototype/imperium/pilot/voice_lab/voice.js',import.meta.url),'utf8'),readFileSync(new URL('../prototype/imperium/pilot/voice_lab/speech-boundary-refinements.js',import.meta.url),'utf8'))));

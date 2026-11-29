@@ -245,6 +245,49 @@ def latest_target(db, account_id, target, *, before_message_id=None):
     return None
 
 
+def _calendar_offer_target(db, account_id, target):
+    """An exact Calendar-to-mail offer cannot become a generic mail revision."""
+    return bool(
+        db.execute(
+            "SELECT 1 FROM tasks WHERE id=? AND account_id=? AND kind='action' "
+            "AND json_type(args,'$.calendar_offer') IS NOT NULL",
+            (target, account_id),
+        ).fetchone()
+    )
+
+
+def _calendar_offer_material(explicit, repair):
+    """A direct owner correction may retire its exact offer, without proposing another."""
+    if not explicit and not repair:
+        return False
+    instructions = unquoted_instructions(explicit[2] if explicit else repair[1]).strip()
+    instructions = re.sub(r"(?i)^(?:(?:can|could|would) you (?:please )?|please )", "", instructions)
+    if mail_recipient_change(instructions)[0]:
+        return True  # A named-but-unresolved destination still changes material intent.
+    # Do not interpret a question about an earlier payload or a reported
+    # statement as a material edit. Genuine explicit revision and direct
+    # time/date/subject/body edit cues retain the existing material grammar.
+    if re.match(r"(?i)^(?:what|why|how|who|when|where|which|is|are|was|were|did|does|do)\b", instructions):
+        return False
+    if instructions.endswith("?") and not re.match(
+        r"(?i)^(?:change|switch|set|update|replace|move|make|use|offer|send|e-?mail|address|edit|correct|reschedule)\b",
+        instructions,
+    ):
+        return False
+    if not MATERIAL.search(instructions):
+        return False
+    return bool(
+        explicit
+        or re.match(
+            r"(?i)^(?:(?:change|switch|set|update|replace|move|make|use|offer|send|e-?mail|address|edit|correct|reschedule)\b"
+            r"|(?:the )?(?:recipient|subject|body|date|time|message)\b"
+            r"|i (?:meant|mean|want|need|would like)\b"
+            r"|(?:on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|\d)\b)",
+            instructions,
+        )
+    )
+
+
 def pending_request(store, db, account_id, epoch, source_event):
     """Read one current owner request whose worker has yet to form a proposal."""
     from .presence import current_db, private_revision_turn
@@ -459,6 +502,12 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         return None  # Leave the topic; no task or dispatch hold is cancelled.
     if normalized_control in CONTROLS:
         return None  # Pausing speech or changing style never cancels work.
+    from .profiles import is_ending
+
+    if is_ending(control_text(text, channel=channel)) or normalized_control in {"thanks", "thank you"}:
+        # Do not bind an explicit conversation exit as the next clarification
+        # of a held edit. Keep the hold/focus intact for the actual owner answer.
+        return None
     conversational = repair[1] if repair else text
     if channel == "voice" and not explicit and not repair:
         from .calendar_plan import is_clock_confirmation
@@ -527,6 +576,8 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         return None
     targets = []
     private_boundary = False
+    protected_offer_boundary = False
+    protected_offer_immediate = False
     cue_text = re.sub(r'"(?:[^"\\]|\\.)*"', '""', repair_text)
     cue_repair = repair if studio_date is not None else REPAIR.fullmatch(cue_text.strip())
     unclear_repair = bool(repair and (not cue_repair or not MATERIAL.search(cue_repair[1])))
@@ -560,6 +611,13 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
                 # An ambiguous correction after home review must not fall back to older, unrelated work.
                 private_boundary = True
                 break
+            if match and _calendar_offer_target(db, account_id, match[0]):
+                # Even a cancelled exact offer is a correction boundary.
+                # Never leap over it to an older unrelated ordinary action.
+                protected_offer_boundary = True
+                protected_offer_immediate = index == 0
+                targets.append(match[0])
+                break
             if match and match["state"] != "cancelled" and match[0] not in targets:
                 leaf = latest_target(db, account_id, match[0], before_message_id=boundary)
                 if leaf and leaf not in targets:
@@ -586,10 +644,17 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
             and focus[0]
             and not immediate
             and not private_boundary
+            and not protected_offer_boundary
             and not private_action(db, account_id, focus[0])
         ):
             targets = [latest_target(db, account_id, focus[0], before_message_id=boundary)]
-        if unclear_repair and not immediate and not focus and not private_boundary:
+        if (
+            unclear_repair
+            and not immediate
+            and not focus
+            and not private_boundary
+            and not protected_offer_boundary
+        ):
             return None  # A factual chat correction does not select older work.
     from .privacy import blocked
 
@@ -623,6 +688,66 @@ def prepare(store, db, account_id, event_id, text, *, channel="sms", messages_bi
         target = latest_target(db, account_id, target, before_message_id=boundary)
         if target is None:
             target, targets = None, []
+    if any(_calendar_offer_target(db, account_id, candidate) for candidate in {*targets, target}):
+        # A receipt-bound offer has its own source, selection and review
+        # contract. Do not turn a correction into a generic replacement.
+        # A material correction to one explicit/immediately bound offer
+        # retires it before dispatch. Unknown, older/ambiguous or in-flight
+        # outcomes never acquire cancellation authority from this path.
+        material = _calendar_offer_material(explicit, cue_repair)
+        exact = target
+        if not exact and material and protected_offer_immediate and len(targets) == 1:
+            exact = targets[0]  # Direct named recipient edit, no inferred address.
+        reason = "calendar-offer-fresh-review"
+        if (
+            material
+            and (explicit or protected_offer_immediate)
+            and _calendar_offer_target(db, account_id, exact)
+        ):
+            original = db.execute(
+                "SELECT state,stage FROM tasks WHERE id=? AND account_id=? AND kind='action' AND epoch=?",
+                (exact, account_id, account["epoch"]),
+            ).fetchone()
+            if original is not None:
+                if original["stage"] == "ready" and original["state"] in {"proposed", "waiting", "running"}:
+                    store._cancel(db, account_id, exact)
+                    after = db.execute(
+                        "SELECT state,stage FROM tasks WHERE id=? AND account_id=?", (exact, account_id)
+                    ).fetchone()
+                    if after and after["state"] == "cancelled" and after["stage"] == "ready":
+                        reason = "calendar-offer-cancelled-for-review"
+                        db.execute(
+                            "UPDATE tasks SET approved_until=NULL,error='superseded-by-owner-correction' WHERE id=? AND account_id=?",
+                            (exact, account_id),
+                        )
+                        db.execute(
+                            "INSERT INTO activity(account_id,task_id,event,detail,created) VALUES(?,?,'owner-correction',?,?)",
+                            (
+                                account_id,
+                                exact,
+                                encode({"revision_id": revision_id, "disposition": reason}),
+                                store.clock(),
+                            ),
+                        )
+                elif original["state"] in {"verified", "failed", "cancelled"}:
+                    reason = "calendar-offer-existing-result"
+                else:
+                    reason = "calendar-offer-outcome-unconfirmed"
+        db.execute(
+            "INSERT INTO action_revisions VALUES(?,?,?,?,?,?,'clarification',?,NULL,?)",
+            (
+                revision_id,
+                account_id,
+                event_id,
+                hashlib.sha256(text.encode()).hexdigest(),
+                account["epoch"],
+                exact if _calendar_offer_target(db, account_id, exact) else None,
+                store.clock(),
+                reason,
+            ),
+        )
+        db.execute("INSERT INTO revision_turns VALUES(?,?,?)", (account_id, event_id, revision_id))
+        return revision_id
     state = "clarification" if not targets else ("ambiguous" if not target else "preparing")
     db.execute(
         "INSERT INTO action_revisions VALUES(?,?,?,?,?,?,?,?,NULL,NULL)",
@@ -851,6 +976,27 @@ def reply_before_model(revision, *, preferences=None, channel="sms"):
     if not revision:
         return None
     state = revision["state"]
+    if revision.get("error") == "calendar-offer-cancelled-for-review":
+        return (
+            "I cancelled the original pending Calendar availability offer before dispatch. No revised email was sent. "
+            "Use the Calendar open-times offer form for a fresh exact review."
+        )
+    if revision.get("error") == "calendar-offer-outcome-unconfirmed":
+        return (
+            "That Calendar offer may already have reached the provider. I haven't cancelled or changed an external effect. "
+            "Check Activity to resolve its outcome before using the Calendar open-times offer form for a fresh review."
+        )
+    if revision.get("error") == "calendar-offer-existing-result":
+        return (
+            "That Calendar offer already has a saved outcome. This correction hasn't changed it or created another email. "
+            "Check Activity before using the Calendar open-times offer form for a fresh review."
+        )
+    if revision.get("error") == "calendar-offer-fresh-review":
+        return (
+            "That Calendar availability offer needs its own exact review. I haven't changed or cancelled any work. "
+            "Check Activity; cancel the existing offer separately if it is still pending and you don't want it to run. "
+            "Use the Calendar open-times offer form for a fresh review."
+        )
     if state == "before-proposal":
         from .profiles import render_event
 
@@ -1303,6 +1449,8 @@ def canonical_replacement(revision, name, arguments, text):
 
 def validate_replacement(revision, name, arguments):
     original = revision["original"]
+    if "calendar_offer" in original["args"]:
+        return False  # Fresh exact Calendar proof and review only, never a generic replacement.
     operation = original["args"]["name"]
     current_event = revision.get("current_event")
     if current_event is not None:

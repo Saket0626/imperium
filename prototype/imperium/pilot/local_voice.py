@@ -832,6 +832,7 @@ class LocalVoiceSession:
                         bind_turn(self.store, db, self.account_id, self.event_id, text or "", channel="voice")
                     else:
                         from .studio_calendar_entry import recognizes as calendar_form
+                        from .studio_calendar_offer import recognizes as calendar_offer_form
                         from .work_status import recheck_task_id
 
                         followup = None
@@ -865,7 +866,7 @@ class LocalVoiceSession:
                                 "recheck_target": direct_calendar,
                                 "studio_calendar_recheck": direct_calendar,
                             }
-                        elif calendar_form(text):
+                        elif calendar_form(text) or calendar_offer_form(text):
                             # Form title is inert owner data; never parse its contents as a correction.
                             bind_turn(self.store, db, self.account_id, self.event_id, text, channel="voice")
                         elif (
@@ -2291,6 +2292,8 @@ class BrowserVoiceLab:
             "/lead-followup-panel.js": ("lead-followup-panel.js", "text/javascript; charset=utf-8"),
             "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
             "/calendar-entry.js": ("calendar-entry.js", "text/javascript; charset=utf-8"),
+            "/calendar-offer-panel.js": ("calendar-offer-panel.js", "text/javascript; charset=utf-8"),
+            "/speech-boundary-refinements.js": ("speech-boundary-refinements.js", "text/javascript; charset=utf-8"),
             "/recent-dialogue-panel.js": ("recent-dialogue-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-focus-panel.js": ("conversation-focus-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-lanes-panel.js": ("conversation-lanes-panel.js", "text/javascript; charset=utf-8"),
@@ -6244,6 +6247,29 @@ class BrowserVoiceLab:
                             )
                             if detail is None:
                                 detail = studio_activity.detail(session, action_id, scope)
+                            if (
+                                current_detail
+                                and detail
+                                and detail.get("operation") == "calendar.availability"
+                                and detail.get("state") == "verified"
+                                and external_execution
+                            ):
+                                from .studio_calendar_offer import offer_preview
+
+                                with work_lock, session.lock:
+                                    generation = session.generation
+                                    idle = not (
+                                        pending_text is not None
+                                        or listening
+                                        or finishing_capture is not None
+                                        or local_work_busy
+                                        or worker_busy
+                                        or session.busy
+                                    )
+                                    if idle:
+                                        offer = offer_preview(session, scope, generation, action_id)
+                                        if offer is not None:
+                                            detail["calendar_offer"] = offer | {"generation": generation}
                             if current_detail and detail and reschedule_broker is not None:
                                 with work_lock, session.lock:
                                     correction_idle = not (
