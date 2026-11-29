@@ -851,6 +851,52 @@ function applyStockVoice(voiceId){
 speechSynthesis.addEventListener('voiceschanged',loadVoices);loadVoices();
 function codepoints(text){return Array.from(text).length;}
 const pronunciationGuide=/^\p{L}[\p{L}\p{M} '’‐‑-]*(?![\s\S])/u;
+function speechDottedTimes(text){
+  return Array.from(text.matchAll(/(?<![\p{L}\p{M}\p{N}_.:/@+-])(?:0?[1-9]|1[0-2])(?::[0-5][0-9])?[ \t\u00a0]+[ap]\.m\.(?![\p{L}\p{M}\p{N}_.@/])/giu));
+}
+function speechSentenceParts(text){
+  // Protect only literal numeric internal dots and explicit dotted AM/PM.
+  // A terminal meridiem dot remains a boundary unless a same-line clause
+  // clearly continues, e.g. punctuation, a lowercase word or a zone label.
+  const protectedDots=new Set();
+  for(let i=1;i+1<text.length;i++){
+    if(text[i]==='.'&&/[0-9]/u.test(text[i-1])&&/[0-9]/u.test(text[i+1]))protectedDots.add(i);
+  }
+  for(const match of speechDottedTimes(text)){
+    const terminal=match.index+match[0].length-1;
+    protectedDots.add(terminal-2);
+    const rest=text.slice(terminal+1);
+    if(/^[,;:]/u.test(rest)||/^[ \t\u00a0]+(?:\p{Ll}|(?:Central|Eastern|Mountain|Pacific|UTC|GMT|CST|CDT|EST|EDT|MST|MDT|PST|PDT)(?![\p{L}\p{M}\p{N}_]))/u.test(rest))protectedDots.add(terminal);
+  }
+  const parts=[];let start=0,i=0;
+  const boundary=index=>/[.!?]/u.test(text[index]||'')&&!protectedDots.has(index);
+  while(i<text.length){
+    if(!boundary(i)){i++;continue;}
+    i++;
+    while(i<text.length&&boundary(i))i++;
+    while(i<text.length&&/\s/u.test(text[i]))i++;
+    parts.push(text.slice(start,i));start=i;
+  }
+  if(start<text.length||parts.length===0)parts.push(text.slice(start));
+  return parts;
+}
+function speechLiteralTokens(text){
+  // Keep the short explicit hour + dotted marker together if a qualifying
+  // time falls at the hard renderer boundary. Do not change alias spans,
+  // whitespace, a pathological overlong token or any original codepoint.
+  const pieces=[];let cursor=0;
+  const words=value=>value.match(/\S+|\s+/gu)||[];
+  for(const match of speechDottedTimes(text)){
+    let start=match.index,end=start+match[0].length;
+    if(start<cursor)continue;
+    while(start>cursor&&!/\s/u.test(text[start-1]))start--;
+    while(end<text.length&&!/\s/u.test(text[end]))end++;
+    if(Array.from(text.slice(start,end)).length>180)continue;
+    pieces.push(...words(text.slice(cursor,start)),text.slice(start,end));cursor=end;
+  }
+  pieces.push(...words(text.slice(cursor)));
+  return pieces;
+}
 function literalAliasPlan(text, aliases){
   if(!Array.isArray(aliases)||aliases.length>24)return null;
   const length=codepoints(text);let previous=0,expansion=0;
@@ -895,7 +941,7 @@ function speechChunks(text, pronunciations, serverAliases=null){
     // still records exact original Unicode offsets, and aliases remain atomic.
     // Only an intrinsically overlong unbroken token needs the old point-wise
     // fallback; never increase the renderer or original-range limit.
-    for(const token of part.match(/\S+|\s+/gu)||[]){
+    for(const token of speechLiteralTokens(part)){
       const points=codepoints(token);
       if(spoken&&/\S/u.test(token)&&(
         spokenPoints+points>180||originalOffset-boundaries[0]+points>180
@@ -907,7 +953,7 @@ function speechChunks(text, pronunciations, serverAliases=null){
     // The host owns the name matches and original Unicode coordinates.
     // Never re-match or normalize a substring in the browser.
     const points=Array.from(text);let aliasIndex=0;
-    for(const sentence of text.match(/[^.!?]*[.!?]+\s*|[^.!?]+$/gu)||[text]){
+    for(const sentence of speechSentenceParts(text)){
       const end=originalOffset+codepoints(sentence);
       while(aliasIndex<serverAliases.length&&serverAliases[aliasIndex].start<end){
         const alias=serverAliases[aliasIndex++];
@@ -919,7 +965,7 @@ function speechChunks(text, pronunciations, serverAliases=null){
     }
     return chunks;
   }
-  for(const sentence of text.match(/[^.!?]*[.!?]+\s*|[^.!?]+$/gu)||[text]){
+  for(const sentence of speechSentenceParts(text)){
     let offset=0;
     if(matchName){
       for(const match of sentence.matchAll(matchName)){

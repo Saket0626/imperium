@@ -54,6 +54,12 @@ report `.vance/studio-crossref-public-live-20261130/report.json`. This is
 one historical live public metadata retrieval, not continuous availability,
 an owner-connected app, or evidence about paper claims.
 
+Exact source-only archive `4fd9449e155c2b942b22301f1e15d99acc6ac785`:
+366 runtime byte matches, exact wheel import, 36 related tests in 11.927s,
+2.500s build; wheel SHA256
+`35ec0837215e0cc33a1f207b90c8f6260cea34973db3b5bc4d83492f6845729a`.
+Report `.vance/archive-crossref-public-20261130/report.json`.
+
 ```powershell
 $env:PYTHONPATH='prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe ops/test_voice_studio_crossref_public.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output .vance/crossref-fixture-NEW

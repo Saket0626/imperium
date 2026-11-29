@@ -68,6 +68,30 @@ def _request_browser_close(profile):
         return "sent" if sent else "request-unavailable"
 
 
+def _startup_devtools_port(path):
+    """A newly owned Chrome may expose its port file before completing it.
+
+    Poll only the exact private profile's endpoint, never an existing Chrome
+    or another port. Windows can briefly lock the file while writing it.
+    """
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(1025)
+        if len(raw) > 1024:
+            return None
+        lines = raw.decode("ascii").splitlines()
+        if (
+            len(lines) != 2
+            or not lines[0].isdigit()
+            or not 1 <= int(lines[0]) <= 65535
+            or not re.fullmatch(r"/devtools/browser/[a-fA-F0-9-]{36}", lines[1])
+        ):
+            return None
+        return int(lines[0])
+    except (OSError, ValueError, UnicodeError):
+        return None
+
+
 @contextmanager
 def _owned_browser_profile(chrome, output, profile_prefix):
     if type(profile_prefix) is not str or not re.fullmatch(r"vance-[a-z0-9-]{1,64}-", profile_prefix):
@@ -152,8 +176,7 @@ def browser(chrome, output, *, profile_prefix="vance-workflow-chrome-"):
             # A cold Chromium start on a loaded Windows host can exceed the
             # ordinary UI assertion timeout. No retry/second browser is
             # created; the exact owned job remains bounded and is reaped.
-            until(port_file.exists, seconds=30)
-            port = int(port_file.read_text(encoding="utf-8").splitlines()[0])
+            port = until(lambda: _startup_devtools_port(port_file), seconds=30)
             with urlopen(f"http://127.0.0.1:{port}/json/list", timeout=10) as page_list:
                 address = next(
                     page["webSocketDebuggerUrl"] for page in json.load(page_list) if page["type"] == "page"

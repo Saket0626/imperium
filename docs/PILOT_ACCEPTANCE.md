@@ -2,12 +2,22 @@
 
 ## Active acceptance gates
 
+Actual numeric/time speech segmentation: exact original range preservation
+and two versus five native requests for the same dotted-time/decimal phrase
+(n=1 pair); first signal 4.075→2.747s, drain24.614→15.648s, full exact
+display/playback ACK, Stop interrupted with no complete ACK. No actual
+listener/subjective comfort, no generalized latency or Hume/phone claim.
+Initial browser writer-lock startup failure strictly retired; bounded
+exact-owned fixture repair and one corrected actual native run passed.
+
 [Crossref public DOI metadata](crossref-public-doi.md) exact local review,
 one-use digest, bounded fixed selected GET, temporary literal metadata only.
 28 related Python and17 product panel V8, actual Chrome fixture and one
 distinct live 200 JSON812ms three authors/1935/title matched independent
 publisher record. Zero pre-confirm HTTP, no paper, raw durable DOI, model,
 account, work or spend, strict closure. No app-count or continuous claim.
+Exact `4fd9449e` source-only archive366 runtime paths,36 tests11.927s,
+SHA256 `35ec0837215e0cc33a1f207b90c8f6260cea34973db3b5bc4d83492f6845729a`.
 
 Exact combined saved-briefing/week archive `61fc597c`:362 runtime matches,
 57 tests349.069s, SHA256 `22dda3d69f123cd83ab714aceab7ae89a1f4c13aead907af5bff28f58a0be4de`.

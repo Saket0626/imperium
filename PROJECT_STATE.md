@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Voice sentence boundaries preserve numbers and dotted times
+
+Exact literal numeric internal dots and numeric a.m./p.m. now remain
+within synthesis sentence/180-point ranges; retain true sentence breaks,
+Unicode offsets, host aliases and exact display/ACK. V8 9 repaired/21
+unchanged/240 mixed cases plus existing chunk contract pass. Actual pinned
+George Pocket muted authenticated Chrome matched same synthetic literal,
+5 native requests → 2, typed first signal 4074.6→2747.2ms, reply→signal
+2937.9→2019.8ms, drain24614.2→15647.5ms, underrun7674.67→6405.33ms.
+n=1 each baseline→repair ordered, no generalized latency/physical hearing
+claim. Exact original text/ranges, native PCM, full display/playback ACK;
+third Stop after signal interrupted/no complete ACK/one media request closed.
+First browser startup file writer-lock failure retained and exact process
+close; bounded exact-owned port read repair/4 fixture tests and one actual
+retry strict close. No model inference/provider/work/spend; local candidate
+still falls short of conversational latency targets.
+
 ## Reviewed public Crossref DOI research (actual live)
 
 Normal owner Connections public research exact bare DOI local review +
@@ -14,6 +31,8 @@ three authors matched publisher record, retrieval19:09:42 UTC November29,
 60s temporary, generic audit only, no raw saved/other work/spend. Both
 strict Chrome closed and8 hashes unchanged. Not additional app/continuous
 provider guarantee. [Source/contract](docs/crossref-public-doi.md).
+Exact `4fd9449e` archive 366 runtime matches,36 tests11.927s,
+SHA256 `35ec0837215e0cc33a1f207b90c8f6260cea34973db3b5bc4d83492f6845729a`.
 
 Exact combined saved-briefing and weekly archive `61fc597c`: 362 runtime
 matches,57 tests349.069s, wheel SHA256

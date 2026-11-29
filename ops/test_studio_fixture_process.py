@@ -68,6 +68,31 @@ time.sleep(120)
         self.assertFalse(report["forced_job_termination"])
 
 
+class BrowserStartupBoundaryTests(unittest.TestCase):
+    def test_owned_port_file_must_be_complete_and_valid(self):
+        from test_voice_studio_workflow import _startup_devtools_port
+
+        with TemporaryDirectory() as folder:
+            port_file = Path(folder) / "DevToolsActivePort"
+            self.assertIsNone(_startup_devtools_port(port_file))
+            with patch.object(Path, "open", side_effect=PermissionError("transient writer lock")):
+                self.assertIsNone(_startup_devtools_port(port_file))
+            for malformed in (
+                b"",
+                b"12345\n",
+                b"-1\n/devtools/browser/01234567-0123-0123-0123-0123456789ab\n",
+                b"65536\n/devtools/browser/01234567-0123-0123-0123-0123456789ab\n",
+                b"12345\nhttps://example.test/session\n",
+                b"12345\n/devtools/browser/partial",
+                b"\xff\n",
+                b"0" * 1025,
+            ):
+                port_file.write_bytes(malformed)
+                self.assertIsNone(_startup_devtools_port(port_file))
+            port_file.write_bytes(b"12345\n/devtools/browser/01234567-0123-0123-0123-0123456789ab\n")
+            self.assertEqual(_startup_devtools_port(port_file), 12345)
+
+
 class BrowserCleanupBoundaryTests(unittest.TestCase):
     def test_preserve_body_error_and_record_cleanup_failure(self):
         from test_voice_studio_workflow import _owned_browser_profile
