@@ -1,5 +1,14 @@
 # VANCE project state
 
+## Exact sound and voice balance checkpoint package — 9eae47b
+
+- `9eae47bca8a41c41772e69230cc3769e3ce24dbe` pushed and independently
+  remote matched. Archive-only wheel 2,409,938 bytes, SHA-256
+  `b8bd7463a9dcc601b975e39547d1c322a37db27a74c96d53ee2c5916fcae3c68`;
+  316 runtime byte matches, exact wheel import, 78 focused tests in36.111s
+  (wall37.156s), build2.375s. `.vance/archive-sound-balance-20261129/report.json`.
+  No live provider or human listening test. $0.
+
 ## Actual optional Marius volume balancing and rejected speech normalization
 
 - Actual24 pinned public Pocket clips: Marius median signed16 RMS437 vs

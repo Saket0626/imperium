@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+Exact `9eae47b` archive-only wheel matched all316 runtime files and passed
+78 focused archived tests36.111s, including local voice, offline owner,
+reply wait, audio diagnostics, normalization/gain studies and archive audit.
+Pushed and independently verified on main. Actual final Marius UI rerun
+11/11, no live or hearing claim.
+
 [Optional balanced Marius volume](buffered-stock-gain-study.md) is an
 actual local normal owner session-only buffered path with exact complete
 WAV gain, no extra synthesis or system volume changes. Held-out9 gain
