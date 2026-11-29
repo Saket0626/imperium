@@ -547,6 +547,8 @@ def default_catalog(
     include_gitlab=False,
     forms_enabled=False,
     include_forms=False,
+    chat_enabled=False,
+    include_chat=False,
     outlook_contacts_enabled=False,
     include_outlook_contacts=False,
     microsoft_teams_enabled=False,
@@ -1867,6 +1869,53 @@ def default_catalog(
                 ),
                 ("metadata for form", "form metadata"),
                 implementation="pilot" if forms_enabled is True else "candidate",
+            ),
+        )
+    if chat_enabled is True or include_chat is True:
+        from .google_chat_provider import CAPABILITIES as CHAT_CAPABILITIES, SPACE_GET
+
+        app = AppContract("chat", "google-chat", "Google Chat", ("google chat",))
+        apps = (*apps, app)
+        fields = (
+            "space_id",
+            "space",
+            "account_id",
+            "google_subject",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "untrusted_content",
+            "source",
+            "metadata_retention",
+            "identity_before",
+            "identity_after",
+            "space_before_response",
+            "space_after_response",
+            "ownership_verified",
+            "user_membership_verified",
+            "messages_retrieved",
+            "members_retrieved",
+            "descriptions_retrieved",
+            "pins_retrieved",
+            "links_retrieved",
+            "recipient_authorized",
+            "auto_import",
+        )
+        operations = (
+            *operations,
+            OperationContract.from_capability(
+                SPACE_GET,
+                app,
+                CHAT_CAPABILITIES[SPACE_GET],
+                ReceiptContract(
+                    fields,
+                    "Verify exact independently admitted managed named space access and metadata; no ownership or membership claim, messages, members, pins, or writes. One transient local display and generic audit.",
+                    True,
+                ),
+                ("metadata for space", "space metadata"),
+                implementation="pilot" if chat_enabled is True else "candidate",
             ),
         )
     if outlook_contacts_enabled is True or include_outlook_contacts is True:

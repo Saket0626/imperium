@@ -2,11 +2,22 @@
 
 ## Active acceptance gates
 
+[Google Chat](google-chat-portable-read.md) managed named-space exact temporary
+metadata only, four fixed GETs/independent identity/scope and two identical
+metadata responses; no message/member/ownership/recipient/import/write.
+Actual Chrome7 stages3 reads12 fixture GETs, generic audit/no raw SQL/model,
+private/rejoin/revoke/peer/offline/390px, strict8→0. Initial badge defect fixed;
+intermediate timeout unproven, final diagnostic run passed. 51 combined
+source,3 registry,6 V8,68 Google setup regression,2 copied launcher methods
+and4 owner key checks. Live setup hard-gated, actual account/consent not
+verified. Directory26 implemented surfaces/25 read families/47 read ops. $0.
+
 [Latest dialogue deletion](studio-dialogue-erasure.md) normal/offline
 current ordinary full presented pair only, one-use exact review,
 confirmed actual two journal rows deleted + tombstone, earlier/unsent/
 peer/independent fact preserved, no late restore or future model recall;
 actual Chrome5 stages private/late/replay/offline/mobile, strict11→0.
+Exact `0ad94df3` archive343 runtime matches/112 tests301.757s.
 6 host,6 V8,78 related local/continuity/offline and84 privacy/memory/
 Repeat tests. No real owner deletion or forensic/external/backup claim.
 Current live carrier: Nov29 exact existing Gmail automated administrative

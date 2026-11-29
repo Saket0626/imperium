@@ -1357,7 +1357,7 @@ window.VanceStudio?.setConnectionRequest?.(value=>{
   if(value.operation==='confirm')window.VanceStudio?.clearTransientRead?.();
   send({type:'studio-read-connection-'+value.operation,namespace:value.namespace,scope:value.scope,request:value.request,...(value.operation==='confirm'?{digest:value.digest}:{})});return true;
 });
-const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read','outlook-mail-read','discord-read','dropbox-read','google-slides-read','outlook-calendar-read','linear-read','asana-read','onedrive-read','google-classroom-read','microsoft-onenote-read','trello-read','gitlab-read','google-forms-read','outlook-contacts-read','microsoft-teams-read']);
+const readTargetNamespaces=new Set(['google-tasks-read','google-contacts-read','google-sheets-read','outlook-mail-read','discord-read','dropbox-read','google-slides-read','outlook-calendar-read','linear-read','asana-read','onedrive-read','google-classroom-read','microsoft-onenote-read','trello-read','gitlab-read','google-forms-read','outlook-contacts-read','microsoft-teams-read','google-chat-read']);
 function readTargetBinding(){
   if(!studioReadConnectionControls||studioOwnerOffline||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||replyIsPlaying()||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
   return {scope:companyScope,generation};

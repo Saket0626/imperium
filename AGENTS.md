@@ -1,5 +1,15 @@
 # VANCE working agreement
 
+- Google Chat exact independent `chat.space.get`: managed Workspace
+  only, positive verified-email exact subject and matching hosted domain
+  before/after, separate protected read grant and exact owner-selected
+  named SPACE bare ID, normal owner reviewed read only. Four fixed GETs
+  (identity/identical masked metadata twice/identity), no DM/group/member/
+  message/pin/link/ownership/recipient/import/write/refresh. One-use
+  transient label/type/UTC-or-unknown creation, generic durable audit,
+  source ID masked in reasoning. Fixture-only PKCE and managed profile;
+  actual live setup hard-gated, no runnable CLI advertised or live access.
+
 - Explicit latest ordinary dialogue erasure is exactly the current marked
   authenticated normal/offline Studio full displayed/played positive
   RepeatSource pair; no later messages, linked action/memory/derivative/

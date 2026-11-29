@@ -25,6 +25,7 @@ from .read_providers import (
     TRELLO,
     GITLAB,
     FORMS,
+    CHAT,
     OUTLOOK_CONTACTS,
     TEAMS,
 )
@@ -49,6 +50,7 @@ SUPPORTED = frozenset(
         TRELLO.namespace,
         GITLAB.namespace,
         FORMS.namespace,
+        CHAT.namespace,
         OUTLOOK_CONTACTS.namespace,
         TEAMS.namespace,
     )
@@ -478,6 +480,26 @@ def _choices(namespace, grant):
                     ),
                 )
                 for value in grant.form_ids
+            ),
+        )
+    if namespace == CHAT.namespace:
+        from .google_chat_provider import SPACE_GET
+
+        return (
+            CHAT,
+            "Space",
+            tuple(
+                (
+                    value,
+                    (
+                        (
+                            SPACE_GET,
+                            "Prepare space metadata",
+                            f'Read Google Chat space metadata for space ID "{value}"',
+                        ),
+                    ),
+                )
+                for value in grant.space_ids
             ),
         )
     if namespace == TEAMS.namespace:

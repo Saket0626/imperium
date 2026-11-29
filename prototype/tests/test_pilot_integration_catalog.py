@@ -57,6 +57,30 @@ class IntegrationCatalogTests(unittest.TestCase):
                 operation.capability()["parameters"]["properties"].clear()
                 self.assertEqual(operation.capability(), capability)
 
+    def test_google_chat_registered_closed_candidate_and_active_contract(self):
+        from imperium.pilot.read_providers import CHAT, BY_OPERATION, BY_NAMESPACE, read_target
+        from imperium.pilot import google_chat_provider as chat
+
+        self.assertNotIn(chat.SPACE_GET, self.names)
+        self.assertIs(BY_NAMESPACE[chat.NAMESPACE], CHAT)
+        self.assertIs(BY_OPERATION[chat.SPACE_GET], CHAT)
+        self.assertIs(read_target("chat.messages.list"), CHAT)
+        self.assertEqual(CHAT.operations, frozenset({chat.SPACE_GET}))
+        self.assertEqual(CHAT.metadata_retention, "transient-only")
+        for arguments, implementation in (
+            ({"include_chat": True}, "candidate"),
+            ({"chat_enabled": True}, "pilot"),
+        ):
+            catalog = default_catalog(**arguments)
+            operation = next(item for item in catalog.operations if item.name == chat.SPACE_GET)
+            self.assertEqual(operation.implementation, implementation)
+            self.assertEqual(operation.capability(), chat.CAPABILITIES[chat.SPACE_GET])
+            self.assertEqual(operation.provider, chat.PROVIDER)
+            self.assertTrue(
+                {"space_id", "space", "google_subject", "metadata_retention", "user_membership_verified"}
+                <= set(operation.receipt.data_fields)
+            )
+
     def test_canvas_exists_as_candidate_not_connected_or_supported(self):
         canvas = AccountAccess(
             self.owner,

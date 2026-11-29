@@ -164,7 +164,7 @@ dictionary. Clear or stop whenever you like. Game words are not saved,
 spoken, sent to the model or restored after you leave. Regular conversation
 continues through Chat; the independent human communication channel has priority.
 
-Google Classroom, Microsoft OneNote, Trello, GitLab and Google Forms are restricted, local-only
+Google Classroom, Microsoft OneNote, Trello, GitLab, Google Forms and Google Chat are restricted, local-only
 connectors demonstrated with fixtures, not live account connections. Their
 temporary result panels cannot be reopened from Activity; closing them or
 changing session context discards the returned material. Live setup is

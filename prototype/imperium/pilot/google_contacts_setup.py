@@ -518,6 +518,7 @@ def main(argv=None):
             "google_slides",
             "google_classroom",
             "google_forms",
+            "google_chat",
         ):
             other = config.get(peer, {}).get("client_secrets_file")
             if other and (args.config.resolve().parent / Path(other)).resolve() == client.resolve():

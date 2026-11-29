@@ -45,7 +45,7 @@ try {
     $vanceRepoPrefix = $vanceRepo.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
     if ($vanceClient.StartsWith($vanceRepoPrefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Keep desktop client outside checkout' }
     Assert-NotReparse (Get-Item -LiteralPath $vanceClient -Force)
-    foreach ($vancePeer in @('google','google_workspace','google_contacts','google_tasks','google_slides','google_classroom','google_forms')) {
+    foreach ($vancePeer in @('google','google_workspace','google_contacts','google_tasks','google_slides','google_classroom','google_forms','google_chat')) {
         $vancePeerProfile = $vanceConfig[$vancePeer]
         if ($vancePeerProfile -is [Collections.IDictionary] -and $vancePeerProfile['client_secrets_file']) {
             $vancePeerClient = [IO.Path]::GetFullPath([string]$vancePeerProfile['client_secrets_file'],[IO.Path]::GetDirectoryName($vanceConfigPath))
@@ -69,6 +69,15 @@ try {
              [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process') -and
              [Environment]::GetEnvironmentVariable($vanceFormsRef,'Process') -ceq [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process')))) { throw 'Separate Forms key required' }
         if ($vanceProfile['client_id'] -and $vanceFormsPeer['client_id'] -ceq $vanceProfile['client_id']) { throw 'Separate Forms client required' }
+    }
+    $vanceChatPeer = $vanceConfig['google_chat']
+    if ($vanceChatPeer -is [Collections.IDictionary]) {
+        $vanceChatRef = $vanceChatPeer['encryption_key_env']
+        if ($vanceChatRef -is [string] -and ($vanceChatRef -ieq $vanceKeyRef -or
+            ($vanceChatRef -match '^[A-Za-z_][A-Za-z0-9_]{0,127}$' -and
+             [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process') -and
+             [Environment]::GetEnvironmentVariable($vanceChatRef,'Process') -ceq [Environment]::GetEnvironmentVariable($vanceKeyRef,'Process')))) { throw 'Separate Chat key required' }
+        if ($vanceProfile['client_id'] -and $vanceChatPeer['client_id'] -ceq $vanceProfile['client_id']) { throw 'Separate Chat client required' }
     }
     $vanceState = [IO.Path]::GetFullPath([string]$vanceConfig['state_directory'],[IO.Path]::GetDirectoryName($vanceConfigPath))
     if (-not (Test-Path -LiteralPath (Join-Path $vanceState 'pilot.sqlite3') -PathType Leaf)) { throw 'Existing owner store required' }
@@ -108,6 +117,10 @@ try {
     if ($vanceFormsPeer -is [Collections.IDictionary]) {
         $vanceFormsRef = $vanceFormsPeer['encryption_key_env']
         if ($vanceFormsRef -is [string] -and $vanceFormsRef -cmatch '^VANCE_GOOGLE_FORMS_[A-Z0-9_]*ENCRYPTION_KEY$' -and [Environment]::GetEnvironmentVariable($vanceFormsRef,'Process') -ceq $vanceKey) { throw 'Separate Forms key required' }
+    }
+    if ($vanceChatPeer -is [Collections.IDictionary]) {
+        $vanceChatRef = $vanceChatPeer['encryption_key_env']
+        if ($vanceChatRef -is [string] -and $vanceChatRef -cmatch '^VANCE_GOOGLE_CHAT_[A-Z0-9_]*ENCRYPTION_KEY$' -and [Environment]::GetEnvironmentVariable($vanceChatRef,'Process') -ceq $vanceKey) { throw 'Separate Chat key required' }
     }
     $vanceFailure = 'sheets-setup-launch-failed'
     $vancePython = Join-Path $vanceRepo '.vance\activity-env\Scripts\python.exe'

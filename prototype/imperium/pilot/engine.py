@@ -84,6 +84,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "gitlab.project.get",
         "gitlab.issues.list",
         "forms.form.get",
+        "chat.space.get",
         "outlook-contacts.contact.get",
         "microsoft-teams.channel.get",
     }
@@ -240,6 +241,9 @@ class Pilot:
         google_forms_manager=None,
         google_forms_connector=None,
         google_forms_capabilities=None,
+        google_chat_manager=None,
+        google_chat_connector=None,
+        google_chat_capabilities=None,
         microsoft_teams_manager=None,
         microsoft_teams_connector=None,
         microsoft_teams_capabilities=None,
@@ -316,6 +320,8 @@ class Pilot:
         self.gitlab_capabilities = dict(gitlab_capabilities or {})
         self.google_forms_manager, self.google_forms_connector = google_forms_manager, google_forms_connector
         self.google_forms_capabilities = dict(google_forms_capabilities or {})
+        self.google_chat_manager, self.google_chat_connector = google_chat_manager, google_chat_connector
+        self.google_chat_capabilities = dict(google_chat_capabilities or {})
         self.outlook_contacts_manager, self.outlook_contacts_connector = (
             outlook_contacts_manager,
             outlook_contacts_connector,

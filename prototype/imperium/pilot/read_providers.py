@@ -494,6 +494,27 @@ FORMS = ReadProvider(
     catalog_flag="forms",
     metadata_retention="transient-only",
 )
+CHAT = ReadProvider(
+    "google-chat-read",
+    "google-chat",
+    "google_chat",
+    "google_chat",
+    "google_chat_provider",
+    "GoogleChatConnector",
+    "google_chat_connection",
+    "GoogleChatConnectionStore",
+    frozenset({"chat.space.get"}),
+    (("chat", "Google Chat"),),
+    "Connected Google Chat account",
+    ("google chat account",),
+    "chat",
+    "google_subject",
+    ("chat", "google-chat", "google-chat-read"),
+    ("chat:%", "google-chat:%", "google-chat-read:%"),
+    "google_chat_plan",
+    catalog_flag="chat",
+    metadata_retention="transient-only",
+)
 OUTLOOK_CONTACTS = ReadProvider(
     "outlook-contacts-read",
     "outlook-contacts",
@@ -561,6 +582,7 @@ READ_PROVIDERS = (
     FORMS,
     OUTLOOK_CONTACTS,
     TEAMS,
+    CHAT,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

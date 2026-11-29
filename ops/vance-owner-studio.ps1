@@ -107,6 +107,8 @@ try {
     if ($vanceGitLabConfigured -and $vanceConfig['gitlab']['metadata_retention'] -cne 'transient-only') { throw 'GitLab transient-only runtime required' }
     $vanceFormsConfigured = -not $Offline -and $vanceConfig['google_forms'] -is [Collections.IDictionary] -and $vanceConfig['google_forms']['enabled'] -eq $true
     if ($vanceFormsConfigured -and $vanceConfig['google_forms']['metadata_retention'] -cne 'transient-only') { throw 'Forms transient-only runtime required' }
+    $vanceChatConfigured = -not $Offline -and $vanceConfig['google_chat'] -is [Collections.IDictionary] -and $vanceConfig['google_chat']['enabled'] -eq $true
+    if ($vanceChatConfigured -and ($vanceConfig['google_chat']['metadata_retention'] -cne 'transient-only' -or $vanceConfig['google_chat']['account_context'] -cne 'workspace-managed')) { throw 'Google Chat managed transient-only runtime required' }
     $vanceOutlookContactsConfigured = -not $Offline -and $vanceConfig['outlook_contacts'] -is [Collections.IDictionary] -and $vanceConfig['outlook_contacts']['enabled'] -eq $true
     if ($vanceOutlookContactsConfigured -and $vanceConfig['outlook_contacts']['metadata_retention'] -cne 'transient-only') { throw 'Outlook Contacts transient-only runtime required' }
     $vanceTeamsConfigured = -not $Offline -and $vanceConfig['microsoft_teams'] -is [Collections.IDictionary] -and $vanceConfig['microsoft_teams']['enabled'] -eq $true
@@ -114,8 +116,8 @@ try {
     $vanceOneDriveConfigured = -not $Offline -and $vanceConfig['onedrive'] -is [Collections.IDictionary] -and $vanceConfig['onedrive']['enabled'] -eq $true
     $vanceAsanaConfigured = -not $Offline -and $vanceConfig['asana'] -is [Collections.IDictionary] -and $vanceConfig['asana']['enabled'] -eq $true
     $vanceLinearConfigured = -not $Offline -and $vanceConfig['linear'] -is [Collections.IDictionary] -and $vanceConfig['linear']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured -and -not $vanceOutlookContactsConfigured -and -not $vanceTeamsConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured -or $vanceOutlookContactsConfigured -or $vanceTeamsConfigured) {
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured -and -not $vanceOutlookContactsConfigured -and -not $vanceTeamsConfigured -and -not $vanceChatConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured -or $vanceOutlookContactsConfigured -or $vanceTeamsConfigured -or $vanceChatConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -265,6 +267,13 @@ try {
         $vanceFailure = 'existing-protected-forms-key-unavailable'
         $vanceProviderKeys[$vanceFormsEnv] = Get-VanceProviderSecret $vanceFormsEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceFormsEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Forms read key required' }
+    }
+    if ($vanceChatConfigured) {
+        $vanceChatEnv = $vanceConfig['google_chat']['encryption_key_env']
+        if ($vanceChatEnv -cnotmatch '^VANCE_GOOGLE_CHAT_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Chat key reference' }
+        $vanceFailure = 'existing-protected-chat-key-unavailable'
+        $vanceProviderKeys[$vanceChatEnv] = Get-VanceProviderSecret $vanceChatEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceChatEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Google Chat read key required' }
     }
     if ($vanceOutlookContactsConfigured) {
         $vanceOutlookContactsEnv = $vanceConfig['outlook_contacts']['encryption_key_env']

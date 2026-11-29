@@ -1158,6 +1158,13 @@ class Store:
         """Project reviews, status and style previews for the model without changing the transcript."""
         from .work_status import is_overview
 
+        def chat_literal(content):
+            if "google chat" not in content.casefold():
+                return False
+            from .google_chat_plan import exact_arguments
+
+            return exact_arguments(content, "chat.space.get") is not None
+
         def teams_literal(content):
             if "microsoft teams" not in content.casefold():
                 return False
@@ -1271,6 +1278,8 @@ class Store:
                 and content.startswith("Create Google calendar event from exact form ")
             ):
                 content = "I asked Vance to review an exact Calendar event in Studio."
+            elif for_reasoning and row["role"] == "user" and chat_literal(content):
+                content = "I asked Vance to review exact Google Chat space metadata in Studio."
             elif for_reasoning and row["role"] == "user" and teams_literal(content):
                 content = "I asked Vance to review exact Microsoft Teams channel metadata in Studio."
             elif for_reasoning and row["role"] == "user" and outlook_contact_literal(content):
@@ -1295,6 +1304,8 @@ class Store:
                 "Create Google calendar event from exact form "
             ):
                 entry["content"] = "I asked Vance to review an exact Calendar event in Studio."
+            elif for_reasoning and chat_literal(current["content"]):
+                entry["content"] = "I asked Vance to review exact Google Chat space metadata in Studio."
             elif for_reasoning and teams_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Microsoft Teams channel metadata in Studio."
             elif for_reasoning and outlook_contact_literal(current["content"]):

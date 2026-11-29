@@ -50,6 +50,7 @@ CATALOG_FLAGS = {
     "google-forms-read": "forms",
     "outlook-contacts-read": "outlook_contacts",
     "microsoft-teams-read": "microsoft_teams",
+    "google-chat-read": "chat",
 }
 
 

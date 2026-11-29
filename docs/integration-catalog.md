@@ -8,7 +8,7 @@ results fail closed. No MCP account, production adapter or additional app
 is counted. Actual provider authorization and entitlement remain separate.
 
 The [Studio connection directory](studio-connection-directory.md) now groups
-and searches the twenty-five implemented connection surfaces, with honest
+and searches the twenty-six implemented connection surfaces, with honest
 saved/needs-setup/unavailable states, exact local removal and inert guided
 setup. Actual desktop/mobile Chromium passed. A directory listing is not
 a live connection or a blanket operation grant; current scope controls
@@ -18,7 +18,7 @@ what appears and provider reachability is not automatically checked.
 
 Implemented families are not independent owner-connected accounts. Gmail and
 Calendar share one Google action family; Google Drive and Docs share the
-separate Workspace read family. The twenty-four independent read families
+separate Workspace read family. The twenty-five independent read families
 have closed contracts, explicit review, provider-shaped loopback reads,
 local protected admission and scope/revocation evidence.
 
@@ -49,10 +49,11 @@ local protected admission and scope/revocation evidence.
 | Google Forms | Exact admitted form title/document title and documented publication/acceptance flags | Temporary fixture only; current access not ownership; live app/consent/managed policy/retention gated, no questions, responses or shares |
 | Outlook Contacts | Exact admitted immutable contact name, company and role | Temporary fixture only; separate app and consent, no email/phone/import or recipient authority |
 | Microsoft Teams | Exact admitted standard channel metadata from known team/channel pair | Temporary fixture only; work/school tenant, separate app/consent, no membership/messages/links/write or recipient authority |
+| Google Chat | Exact admitted managed named-space metadata | Temporary fixture only; managed eligible Workspace and policy-approved independent app/consent gated, no message/member/pin/ownership/recipient/write |
 
-The twenty-four read families (46 independent operations) require separately admitted configuration and
+The twenty-five read families (47 independent operations) require separately admitted configuration and
 actual owner access for live use; the same scoped operation review applies
-before any provider read. Nine connection surfaces have explicit setup
+before any provider read. Ten connection surfaces have explicit setup
 dependencies unavailable in the current owner environment; the other guides
 are not proof of actual consent, reachability or entitlement. The expansion
 remains far from 100+ proven apps and does not count these as connected accounts.

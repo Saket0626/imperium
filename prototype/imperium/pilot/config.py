@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -32,6 +33,7 @@ from .read_providers import (
     TRELLO,
     GITLAB,
     FORMS,
+    CHAT,
     OUTLOOK_CONTACTS,
     TEAMS,
     READ_PROVIDERS,
@@ -323,6 +325,27 @@ def _configured_independent_read_capabilities(config, spec):
         )
     ):
         raise ValueError(error)
+    if spec == CHAT:
+        client_id = profile.get("client_id")
+        if (
+            profile.get("account_context") != "workspace-managed"
+            or type(client_id) is not str
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,200}\.apps\.googleusercontent\.com", client_id)
+            or not re.fullmatch(r"VANCE_GOOGLE_CHAT_[A-Z0-9_]*ENCRYPTION_KEY", key_name)
+            or any(
+                name in profile
+                for name in ("access_token", "refresh_token", "token", "client_secret", "encryption_key")
+            )
+        ):
+            raise ValueError(error)
+        for name, peer in config.items():
+            if name == spec.config_key or type(peer) is not dict:
+                continue
+            ref = peer.get("encryption_key_env")
+            if (type(ref) is str and ref.casefold() == key_name.casefold()) or peer.get(
+                "client_id"
+            ) == client_id:
+                raise ValueError(error)
     if spec == TEAMS:
         from . import microsoft_teams_provider as teams
 
@@ -432,6 +455,10 @@ def configured_gitlab_capabilities(config):
     return configured_read_capabilities(config, GITLAB)
 
 
+def configured_chat_capabilities(config):
+    return configured_read_capabilities(config, CHAT)
+
+
 def configured_forms_capabilities(config):
     return configured_read_capabilities(config, FORMS)
 
@@ -457,6 +484,13 @@ def _build_independent_read_services(config, store, spec):
         other_env = config.get(provider, {}).get("encryption_key_env")
         if other_env and os.environ.get(other_env) == key:
             raise ValueError(spec.error_prefix + "-key-not-independent")
+    if spec == CHAT:
+        for name, peer in config.items():
+            if name == spec.config_key or type(peer) is not dict:
+                continue
+            ref = peer.get("encryption_key_env")
+            if type(ref) is str and os.environ.get(ref) == key:
+                raise ValueError("chat-key-not-independent")
     manager = spec.connection_store()(
         state / spec.config_key.replace("_", "-"),
         key,
@@ -571,6 +605,10 @@ def build_trello_services(config, store):
 
 def build_gitlab_services(config, store):
     return build_read_services(config, store, GITLAB)
+
+
+def build_chat_services(config, store):
+    return build_read_services(config, store, CHAT)
 
 
 def build_forms_services(config, store):

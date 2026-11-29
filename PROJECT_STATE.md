@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Independent Google Chat exact temporary managed named-space read
+
+Named-space metadata only, separate managed Workspace positive hosted
+domain+subject identity bracket and exact same twice-read space name/type,
+UserInfo plus chat.spaces.readonly scope; owner-pinned exact bare ID, one
+reviewed operation, four fixed GETs. No group/direct chat, messages, pins,
+members, link, owner/membership/recipient authority or import/write/refresh.
+Transient literal name/type/UTC creation or unknown; generic durable audit
+and exact source ID reasoning mask. Managed-only independent protected
+configuration, live setup hard-gated, fixture-only PKCE and reciprocal
+Google profile checks. Actual Chrome final
+.vance/studio-google-chat-transient-20261130-diagnostic/report.json: seven
+stages,3 reads12 GETs (6 identity/6 metadata), no model/SQL literal/spend;
+private/rejoin/revoke/peer/offline, mobile390, strict8→0. First browser
+invalid badge mark/canonical app issue repaired; second temporary result
+timeout kept, cause unproven; third diagnostic fixture budget40s passed
+without further production change. 25 provider/grant/setup;51 combined
+host/provider/setup/capability/directory/catalog,3 registry,6 V8,68
+shared Google setup regression,2 copied peer setup launcher methods,4
+focused owner key fixture checks. Directory26 surfaces/25 independent
+read families/47 read operations; not connected live accounts. Requires
+existing eligible managed account and policy-approved independent app/
+consent before any live setup; no setup runner advertised. $0.
+[Contract](docs/google-chat-portable-read.md) · [Setup](docs/google-chat-setup.md).
+
 ## Explicit latest ordinary Studio exchange deletion
 
 Privacy → Company & memory → Delete latest exchange: positive current
@@ -23,6 +48,12 @@ offline rejoin; corrected by explicit Company off, no product defect.
 Six targeted host/fixture tests,6 V8,78 integrated local/continuity/
 offline tests and84 privacy/memory/Repeat tests. $0, no owner data touched.
 [Contract](docs/studio-dialogue-erasure.md).
+Exact remote `0ad94df35e32d9179a282d9f6bdb3626c761b5b6`, archived343
+runtime matches,112 tests301.757s, wheel2,532,962 bytes SHA256
+`2701ce0fe9a64e3a2864d882170bb0f6c23eca5e971008af7796d99b8b040e66`,
+.vance/archive-dialogue-erasure-20261129/report.json. Concurrent other
+fixture work increased wall time; exact archive source import verified.
+
 
 ### Bandwidth case disposition, November 29
 

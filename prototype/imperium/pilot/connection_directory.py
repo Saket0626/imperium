@@ -66,6 +66,7 @@ _CARDS = {
     "trello-read": ("work", "Trello", "Exact board and card temporary metadata", "TR"),
     "gitlab-read": ("developer", "GitLab", "Exact member project and temporary issue metadata", "GL"),
     "google-forms-read": ("work", "Google Forms", "Exact temporary form and publication metadata", "GF"),
+    "google-chat-read": ("work", "Google Chat", "Exact temporary named-space metadata", "GCH"),
     "microsoft-teams-read": ("work", "Microsoft Teams", "Exact temporary standard channel metadata", "MT"),
     "outlook-contacts-read": (
         "work",
@@ -93,6 +94,7 @@ _SETUP_GUIDES = {
     "trello-read": "trello",
     "gitlab-read": "gitlab",
     "google-forms-read": "google-forms",
+    "google-chat-read": "google-chat",
     "outlook-contacts-read": "outlook-contacts",
     "microsoft-teams-read": "microsoft-teams",
 }
@@ -103,6 +105,7 @@ _SETUP_DEPENDENCIES = {
     "trello-read": "provider-policy-and-admission",
     "gitlab-read": "provider-policy-and-admission",
     "google-forms-read": "provider-policy-and-admission",
+    "google-chat-read": "provider-policy-and-admission",
     "outlook-contacts-read": "provider-policy-and-admission",
     "microsoft-teams-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",

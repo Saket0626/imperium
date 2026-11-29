@@ -21,6 +21,7 @@ class CapabilityTruthTests(unittest.TestCase):
             ("Read Microsoft To Do tasks", "microsoft"),
             ("Read Slack channel updates", "slack"),
             ('Read Outlook Contacts metadata for contact ID "opaque-fixture"', "outlook-contacts"),
+            ('Read Google Chat space metadata for space ID "opaque-fixture"', "chat"),
             (
                 'Read Microsoft Teams channel metadata for team ID "fixture-team" channel ID "fixture-channel"',
                 "microsoft-teams",

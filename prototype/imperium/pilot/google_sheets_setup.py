@@ -430,6 +430,7 @@ def main(argv=None):
             "google_slides",
             "google_classroom",
             "google_forms",
+            "google_chat",
         ):
             other = config.get(peer, {}).get("client_secrets_file")
             if other and (args.config.resolve().parent / Path(other)).resolve() == client.resolve():
@@ -443,7 +444,10 @@ def main(argv=None):
         if manager is None or set(offered) != set(profile["operations"]):
             raise ProviderError("sheets-setup-profile-unavailable")
         peer_check = {}
-        if config.get("google_classroom") is not None or config.get("google_forms") is not None:
+        if any(
+            config.get(peer) is not None
+            for peer in ("google_classroom", "google_forms", "google_chat", "google_tasks_create")
+        ):
 
             def verify_client(desktop):
                 assert_classroom_peer_config(config, "google_sheets", own_client_id=desktop.client_id)

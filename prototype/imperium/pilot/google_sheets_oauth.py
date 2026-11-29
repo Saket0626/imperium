@@ -35,6 +35,7 @@ from .google_tasks_create_provider import SCOPES as TASKS_CREATE_SCOPES
 from .google_slides_provider import SCOPES as SLIDES_SCOPES
 from .google_classroom_provider import SCOPES as CLASSROOM_SCOPES
 from .google_forms_provider import SCOPES as FORMS_SCOPES
+from .google_chat_provider import SCOPES as CHAT_SCOPES
 
 
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -100,6 +101,13 @@ _PROFILES = MappingProxyType(
             "/classroom/oauth/complete",
             b"Google Classroom consent returned. Return to VANCE for private exact student course review. Nothing has been saved yet.",
         ),
+        "chat": _Profile(
+            "chat",
+            CHAT_SCOPES,
+            "/chat/oauth/callback",
+            "/chat/oauth/complete",
+            b"Google Chat consent returned. Return to VANCE for private exact named-space metadata review. Nothing has been saved yet.",
+        ),
         "forms": _Profile(
             "forms",
             FORMS_SCOPES,
@@ -112,7 +120,7 @@ _PROFILES = MappingProxyType(
 
 
 def assert_classroom_peer_config(config, own_name, *, own_client_id=None):
-    """Prevent independent Classroom/Forms/Tasks-create credential aliasing without peer files."""
+    """Prevent independent Classroom/Forms/Chat/Tasks-create credential aliasing without peer files."""
     if type(config) is not dict or own_name not in (
         "google_sheets",
         "google_contacts",
@@ -122,6 +130,7 @@ def assert_classroom_peer_config(config, own_name, *, own_client_id=None):
         raise ProviderError("google-oauth-profile-invalid")
     _assert_peer_config(config, own_name, "google_classroom", own_client_id)
     _assert_peer_config(config, own_name, "google_forms", own_client_id)
+    _assert_peer_config(config, own_name, "google_chat", own_client_id)
     _assert_peer_config(config, own_name, "google_tasks_create", own_client_id)
 
 
