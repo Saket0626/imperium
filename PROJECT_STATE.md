@@ -1,5 +1,14 @@
 # VANCE project state
 
+Current named lane now visible beside Session with direct reviewed selector,
+verified final snapshot, busy disabled but visible, private/mute/peer/epoch
+and stale serial fences. 12 related source tests13.530s, 16 V8 groups,
+actual Chrome6 stages including held model fixture, normal/Offline rejoin,
+private hide/return, mobile390 and strict20-file/Chrome closure. Exact
+preceding integrated `e0692de7` archive373 runtime paths/81 tests191.956s,
+SHA256 `260630236d0948bd5c62f2b1dfc3effd834f92e184ce20ff04fe3407b3891d53`.
+No live provider, owner personal data, physical hearing or spend.
+
 ## Named normal conversation lanes and independent fresh focus
 
 Explicit reviewed General/Work/Personal, first no legacy import, prior

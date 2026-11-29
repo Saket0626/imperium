@@ -266,6 +266,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 }
 .conversation-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 19px 22px; border-bottom: 1px solid var(--line); }
 .status-block .eyebrow { display: block; font-size: 10px; margin-bottom: 5px; }
+.status-block { min-width: 0; }
+button.lane-current-button { color: var(--ink); white-space: normal; max-width: 100%; padding: 5px 0; text-align: left; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
+button.lane-current-button:not(:disabled):hover { color: var(--accent); text-decoration: underline; }
+@media (pointer: coarse) { button.lane-current-button { min-height: 44px; } }
 #status { font-size: 15px; font-weight: 500; line-height: 1.4; text-wrap: balance; }
 .outline-danger { color: #963b20; border-color: #c79786; background: transparent; }
 .outline-danger:not(:disabled):hover { background: #fae8df; border-color: #a84019; }

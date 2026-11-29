@@ -141,6 +141,72 @@ def read(session, scope, generation):
         return None
 
 
+def badge(session, db, scope):
+    """Read only content-free current lane metadata from the final status snapshot.
+
+    Unlike the reviewed switch, the label is available during ordinary busy
+    media/model turns; it cannot change focus or authorize recall.
+    """
+    try:
+        if (
+            not _serial(scope)
+            or session.crew_profile
+            or session._carrier_live is not None
+            or session._transport_live is None
+            or session._active_session(db) is None
+        ):
+            return None
+        now = session.store.clock()
+        if not _time(now):
+            return None
+        owner = session.account_id
+        account = db.execute(
+            "SELECT enabled,provisioned,epoch,sms_provider FROM accounts WHERE id=?", (owner,)
+        ).fetchone()
+        origin = db.execute(
+            "SELECT mode FROM studio_session_origins WHERE session_id=?", (session.id,)
+        ).fetchone()
+        company = db.execute(
+            "SELECT generation,enabled,muted FROM company_state WHERE account_id=?", (owner,)
+        ).fetchone()
+        if (
+            account is None
+            or not account["enabled"]
+            or not account["provisioned"]
+            or account["epoch"] != session.epoch
+            or account["sms_provider"] == "local"
+            or origin is None
+            or origin[0] != ("offline" if session.owner_offline else "normal")
+            or (company["generation"] if company else 0) != scope
+            or (company and (company["enabled"] or company["muted"]))
+            or db.execute(
+                "SELECT 1 FROM local_voice_sessions WHERE account_id=? AND id!=? AND expires>? LIMIT 1",
+                (owner, session.id, now),
+            ).fetchone()
+        ):
+            return None
+        if (
+            db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='voice_sessions'").fetchone()
+            and db.execute(
+                "SELECT 1 FROM voice_sessions WHERE account_id=? AND expires>? LIMIT 1", (owner, now)
+            ).fetchone()
+        ):
+            return None
+        state = _state(db, owner)
+        return {
+            "version": "studio-conversation-lane-badge-v1",
+            "scope": scope,
+            "focus_serial": state["serial"],
+            "lane": state["lane"],
+            "lane_generation": state["lane_generation"],
+            "admitted": state["admitted"],
+            "requires_reselect": state["admitted"] and state["epoch"] != session.epoch,
+            "offline": bool(session.owner_offline),
+        }
+    except ERRORS + (AttributeError,):
+        return None
+
+
 def _advance(db, owner, expected, epoch, now, *, operation, target=None):
     """Caller owns BEGIN IMMEDIATE. Errors after a write must roll back all.
 

@@ -7,7 +7,7 @@ an external provider, or a human listening test.
 
 ## Open the assistant
 
-For different conversation topics, open **Privacy → Conversation lanes → Choose conversation lane** and review General, Work or Personal. Returning to a lane can recall its earlier ordinary Studio discussion, not prior work or private sessions. Fresh conversation resets only the selected lane’s recall generation; saved facts/work remain separate. Offline keeps only current-session recall.
+For different conversation topics, click the current lane beside **Session** (or open **Privacy → Conversation lanes → Choose conversation lane**) and review General, Work or Personal. Returning to a lane can recall its earlier ordinary Studio discussion, not prior work or private sessions. Fresh conversation resets only the selected lane’s recall generation; saved facts/work remain separate. Offline keeps only current-session recall.
 
 In normal Studio, **“Could you just listen?”** enters listening-only mode.
 **“You can speak now”** or **“Resume conversation”** leaves it. While listening,

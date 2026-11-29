@@ -343,6 +343,9 @@ def snapshot(session, *, external_execution=False):
                 or _context_generation(db, session.account_id) != context_generation
             ):
                 return None
+            from .studio_conversation_lanes import badge
+
+            status["lane_badge"] = badge(session, db, context_generation)
         return status
     except (ProviderError, sqlite3.Error, ValueError, KeyError, OSError):
         return None

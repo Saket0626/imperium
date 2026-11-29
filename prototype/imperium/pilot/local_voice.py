@@ -2273,6 +2273,7 @@ class BrowserVoiceLab:
             "/recent-dialogue-panel.js": ("recent-dialogue-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-focus-panel.js": ("conversation-focus-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-lanes-panel.js": ("conversation-lanes-panel.js", "text/javascript; charset=utf-8"),
+            "/conversation-lane-badge.js": ("conversation-lane-badge.js", "text/javascript; charset=utf-8"),
             "/reference-shelf-panel.js": ("reference-shelf-panel.js", "text/javascript; charset=utf-8"),
             "/local-checklist-panel.js": ("local-checklist-panel.js", "text/javascript; charset=utf-8"),
             "/reminder-series-panel.js": ("reminder-series-panel.js", "text/javascript; charset=utf-8"),

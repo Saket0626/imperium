@@ -1472,6 +1472,10 @@ function conversationFocusBinding(){
   if(!studioConversationFocusAvailable)return null;
   return recentDialogueBinding();
 }
+function conversationLaneBadgeBinding(){
+  if(!studioConversationLanesAvailable||document.hidden||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||priorityPending!==null||!Number.isSafeInteger(companyScope)||companyScope<0)return null;
+  return {scope:companyScope,offline:studioOwnerOffline};
+}
 function conversationLanesBinding(){
   if(!studioConversationLanesAvailable||document.hidden||studioCompanyActive!==false||!connected||closed||ws.readyState!==WebSocket.OPEN||companyMuted||browserMute||browserMuteRequest!==null||priorityPending!==null||pending||stream||micStarting||transcribing||finishing||awaitingTranscript||transcriptReview!==null||(studioActionId!==null&&(!studioReviewCurrent()||!studioActionReview.terminal))||replyIsPlaying()||!Number.isSafeInteger(companyScope)||companyScope<0||!Number.isSafeInteger(generation)||generation<0)return null;
   return {scope:companyScope,generation,offline:studioOwnerOffline};
@@ -1666,6 +1670,7 @@ window.VanceStudio?.setConversationLanes?.(value=>{
   if(value.type==='studio-conversation-lanes-confirm'&&shape==='confirmed,generation,request,scope,token,type'&&value.confirmed===true&&studioReviewHex(value.token,32)){send(value);return true;}
   return false;
 },conversationLanesBinding,startVisibleFreshConversation);
+window.VanceStudio?.setConversationLaneBadge?.(conversationLaneBadgeBinding,()=>!!conversationLanesBinding());
 window.VanceStudio?.setReferenceShelf?.(value=>{
   if(!value||!studioReviewHex(value.request,24)||!Number.isSafeInteger(value.scope)||value.scope<0||!Number.isSafeInteger(value.generation)||value.generation<0)return false;
   const shape=Object.keys(value).sort().join(',');

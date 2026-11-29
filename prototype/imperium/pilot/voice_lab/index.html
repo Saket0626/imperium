@@ -12,6 +12,7 @@
   <script src="/recent-dialogue-panel.js" defer></script>
   <script src="/conversation-focus-panel.js" defer></script>
   <script src="/conversation-lanes-panel.js" defer></script>
+  <script src="/conversation-lane-badge.js" defer></script>
   <script src="/reference-shelf-panel.js" defer></script>
   <script src="/local-checklist-panel.js" defer></script>
   <script src="/reminder-series-panel.js" defer></script>
@@ -117,7 +118,7 @@
       <div class="room-grid">
         <section class="conversation" aria-label="Conversation and voice">
           <div class="conversation-head">
-            <div class="status-block"><span class="eyebrow">SESSION</span><div id="status" role="status">Connecting…</div></div>
+            <div class="status-block"><span class="eyebrow">SESSION</span><div id="status" role="status">Connecting…</div><button id="studio-current-lane" class="text-button lane-current-button" type="button" hidden></button></div>
             <button id="priority" type="button" class="outline-danger">Human channel · mute</button>
           </div>
           <p id="company-availability" class="availability" role="status" hidden></p>

@@ -30,7 +30,7 @@
   let memoryEnabled=false, memoryRequest=null, memoryOpen=false, memoryPending=null, memoryOffset=0, memoryMore=false, memoryContextReady=false;
   let memoryEditEnabled=false, memoryWrite=null, memoryWritable=false, memoryEditor=null, memoryMutation=null;
   let conversationActivityPanel=null;
-  let recentDialoguePanel=null,dialogueErasurePanel=null,conversationFocusPanel=null,conversationLanesPanel=null,referenceShelfPanel=null,localChecklistPanel=null;
+  let recentDialoguePanel=null,dialogueErasurePanel=null,conversationFocusPanel=null,conversationLanesPanel=null,conversationLaneBadge=null,referenceShelfPanel=null,localChecklistPanel=null;
   let nwsPublicForecastPanel=null,nwsPublicForecastBinding=null;
   let crossrefPublicDoiPanel=null,crossrefPublicDoiBinding=null;
   let connectionControlsEnabled=false, connectionRequest=null, connectionEntries=[], connectionSelection=null, connectionTimer=null;
@@ -289,7 +289,7 @@
   });
   window.addEventListener('pagehide',stopChecks);
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();reminderSeriesPanel?.clear();conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();clearNwsPublicForecast();clearCrossrefPublicDoi();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();clearCalendarOutcomeCheck();}syncReminderEntry();reminderSeriesPanel?.sync();conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();syncNwsPublicForecast();syncCrossrefPublicDoi();syncTasksCreateEntry();syncCalendarEntry();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){conversationLaneBadge?.clear();clearReminderEntry();reminderSeriesPanel?.clear();conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();clearNwsPublicForecast();clearCrossrefPublicDoi();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();clearCalendarOutcomeCheck();}syncReminderEntry();reminderSeriesPanel?.sync();conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();syncNwsPublicForecast();syncCrossrefPublicDoi();syncTasksCreateEntry();syncCalendarEntry();if(!document.hidden)scheduleRefresh();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -313,6 +313,7 @@
   }
   function clearSummary(message='Account details unavailable.'){
     memoryContextReady=false;
+    conversationLaneBadge?.clear();
     conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();
     clearTasksCreateEntry();
     clearCalendarEntry();
@@ -352,6 +353,7 @@
     if(Number.isSafeInteger(scope)&&scope<latestScope)return;
     if(!Number.isSafeInteger(scope)||scope<0){clearSummary();return;}
     advanceScope(scope);
+    conversationLaneBadge?.receive(studio.lane_badge??null);
     memoryContextReady=Number.isSafeInteger(scope);renderMemoryControls();
     if(reminderScope>=0&&scope>reminderScope)clearReminders();
     const account=studio.account_kind==='owner'?'Owner':studio.account_kind==='local'?'Local profile':'Session';
@@ -2762,7 +2764,7 @@
     syncStarters();
     syncWorkspaceNavigation();syncLeadQueueControls();syncBriefingControls();
     syncReminderEntry();reminderSeriesPanel?.sync();
-    conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();
+    conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();
     syncNwsPublicForecast();syncCrossrefPublicDoi();
     syncTasksCreateEntry();
     syncTodoCreateEntry();
@@ -2833,15 +2835,16 @@
     setMemory(callback){memoryRequest=callback;renderMemoryControls();},
     setConversationActivity(send,binding){conversationActivityPanel=window.VanceConversationActivity?.create({document,send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce})||null;conversationActivityPanel?.sync();},
     clearConversationActivity(){conversationActivityPanel?.clear();},
-    setRecentDialogue(send,binding){recentDialoguePanel=window.VanceRecentDialogue?.create({document,send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce})||null;recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();},
+    setRecentDialogue(send,binding){recentDialoguePanel=window.VanceRecentDialogue?.create({document,send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce})||null;recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();},
     clearRecentDialogue(){recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();},
-    setConversationLanes(send,binding,onSwitched){conversationLanesPanel=window.VanceConversationLanes?.create({document,root:$('studio-conversation-lanes'),send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,onSwitched:review=>{conversationFocusPanel?.clear();recentDialoguePanel?.clear();conversationActivityPanel?.clear();dialogueErasurePanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();return onSwitched(review);}})||null;conversationLanesPanel?.sync();},
-    setConversationFocus(send,binding,onStarted){conversationFocusPanel=window.VanceConversationFocus?.create({document,root:$('studio-conversation-focus'),send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,onStarted:review=>{conversationLanesPanel?.clear();recentDialoguePanel?.clear();conversationActivityPanel?.clear();dialogueErasurePanel?.clear();return onStarted(review);}})||null;conversationFocusPanel?.sync();conversationLanesPanel?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();},
+    setConversationLaneBadge(binding,canChoose){conversationLaneBadge=window.VanceConversationLaneBadge?.create({document,root:$('studio-current-lane'),binding:()=>ready&&!ended&&!muted?binding():null,canChoose,onChoose:()=>{const panel=$('studio-conversation-lanes'),details=panel?.closest('details'),open=$('studio-conversation-lanes-open');if(!details||!open||open.disabled)return;details.open=true;if(open.getAttribute('aria-expanded')==='false')open.click();panel.scrollIntoView({block:'center',behavior:'auto'});open.focus({preventScroll:true});}})||null;conversationLaneBadge?.sync();},
+    setConversationLanes(send,binding,onSwitched){conversationLanesPanel=window.VanceConversationLanes?.create({document,root:$('studio-conversation-lanes'),send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,onSwitched:review=>{conversationLaneBadge?.invalidate();scheduleRefresh();conversationFocusPanel?.clear();recentDialoguePanel?.clear();conversationActivityPanel?.clear();dialogueErasurePanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();return onSwitched(review);}})||null;conversationLanesPanel?.sync();conversationLaneBadge?.sync();},
+    setConversationFocus(send,binding,onStarted){conversationFocusPanel=window.VanceConversationFocus?.create({document,root:$('studio-conversation-focus'),send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,onStarted:review=>{conversationLaneBadge?.invalidate();scheduleRefresh();conversationLanesPanel?.clear();recentDialoguePanel?.clear();conversationActivityPanel?.clear();dialogueErasurePanel?.clear();return onStarted(review);}})||null;conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();},
     setReferenceShelf(request,binding){referenceShelfPanel=window.VanceReferenceShelf?.create({document,root:$('studio-reference-shelf'),request,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce})||null;referenceShelfPanel?.sync();localChecklistPanel?.sync();},
     clearReferenceShelf(){referenceShelfPanel?.clear();localChecklistPanel?.clear();},
     setLocalChecklist(request,binding){localChecklistPanel=window.VanceLocalChecklist?.create({document,root:$('studio-local-checklist'),request,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce})||null;localChecklistPanel?.sync();},
     clearLocalChecklist(){localChecklistPanel?.clear();},
-    setDialogueErasure(send,binding,match,onDeleted){dialogueErasurePanel=window.VanceRecentDialogue?.createErasure({document,send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,match,onDeleted:review=>{recentDialoguePanel?.clear();conversationActivityPanel?.clear();return onDeleted(review);}})||null;dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();},
+    setDialogueErasure(send,binding,match,onDeleted){dialogueErasurePanel=window.VanceRecentDialogue?.createErasure({document,send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,match,onDeleted:review=>{recentDialoguePanel?.clear();conversationActivityPanel?.clear();return onDeleted(review);}})||null;dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();},
     setNwsPublicForecast(send,binding){
       nwsPublicForecastPanel?.retire();nwsPublicForecastBinding=binding;
       nwsPublicForecastPanel=window.VanceNwsPublicForecastPanel?.create({document,send,binding:nwsPublicForecastLive,nonce:connectionNonce,notice:value=>text('studio-nws-public-forecast-status',value),onState:open=>$('studio-nws-public-forecast-open').setAttribute('aria-expanded',String(open))})||null;
@@ -2880,7 +2883,7 @@
       if(value.type==='connection-ended'){end();return;}
       if(ended)return;
       if(value.type==='ready'){
-        ready=true;muted=value.company?.muted===true;latestScope=-1;latestTurnGeneration=-1;reviewGenerationFloor=-1;
+        ready=true;conversationLaneBadge?.clear({reset:true});muted=value.company?.muted===true;latestScope=-1;latestTurnGeneration=-1;reviewGenerationFloor=-1;
         localReview=value.local_review===true||value.studio?.local_review===true;
         remindersEnabled=value.local_reminders===true;reminderScope=-1;clearReminders();
         memoryEnabled=value.studio_memory===true;memoryEditEnabled=value.studio_memory_edit===true;text('studio-memory-feedback','');clearMemory();
