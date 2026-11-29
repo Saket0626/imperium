@@ -6,6 +6,8 @@ Today/tomorrow uses a single captured host clock and the owner's exact saved IAN
 
 Five targeted tests and 20 related source regression tests passed (39.399s), including midnight vs UTC, DST repeated times, snooze crossing a day including elapsed snooze, status and quiet policy, exact-date rejection, ordinary mixed/ambiguous route, normal and Offline model bypass. Actual authenticated Chrome `.vance/studio-local-agenda-20261130/report.json` passed six stages: three actual owner reviewed local reminders, exact today/tomorrow/ISO queries with distinct CST times and no other rows, private generic denial, Offline rejoin, unchanged original task/reminder rows, zero model/provider/carrier, 390px and strict owned Chrome 11→0 with source hashes unchanged. No actual owner reminders, human listening, live calendar or spend.
 
+Exact source-only archive of `ff0d39629732fa8e6437c0c322643732bcdd2e3a`: wheel built and imported from the exact revision, 360 runtime byte matches, 33 relevant tests passed in 80.787s, build 2.625s. Wheel SHA256 `84a1c6b18305b2b684ea07cec2e104764ecc18ed55b7c07d6acb644c0e460d39`. Report `.vance/archive-local-agenda-20261130/report.json`.
+
 ```powershell
 $env:PYTHONPATH='prototype;prototype/tests;ops'
 .venv/Scripts/python.exe -m unittest test_pilot_studio_reminder_agenda

@@ -1,5 +1,21 @@
 # VANCE project state
 
+## Actual scheduled public-source briefing
+
+One actual Fed public RSS GET through production scheduler/worker, synthetic
+signed owner review/approval, fixture clock advanced 88.17s to due, zero HTTP
+before due, HTTP200 text/xml 1218ms at 18:35:32 UTC November29. Source scope
+last48h, no matching valid recent records, markets truthfully unavailable.
+One durable occurrence despite repeated ticks, one synthetic SMS submission,
+zero model calls during execution, no Google/carrier/other HTTP/$0. No owner
+schedule or handset claim. [Live briefing evidence](docs/public-briefing-live-fed.md).
+
+MOSS exact acquisition terminated range-blocked: 4/18 validated assets,
+1,890,119 verified final bytes + 103,809,024 partial checkpoint bytes, 658,587,652
+bytes remain; repeated curl28 failures at offset103,809,024. Task processes
+exited; retain partial, no native load or model quality claim, do not restart
+on the same blocked transport. [Candidate](docs/local-moss-nano-candidate.md).
+
 ## Fast actual local agenda by day
 
 Normal/Offline explicit local reminders today/tomorrow/exact ISO local date;
@@ -11,6 +27,8 @@ Actual Chrome6 stages: three genuine reviewed local reminders then exact
 selected today/tomorrow/Dec2 with CST, private denial, Offline and 390px;
 same reminder/task rows intact, no model/external/spend, strict Chrome11→0,
 source unchanged. [Local agenda](docs/local-reminder-agenda.md).
+Exact archive `ff0d3962`: 360 runtime byte matches,33 tests80.787s, wheel
+SHA256 `84a1c6b18305b2b684ea07cec2e104764ecc18ed55b7c07d6acb644c0e460d39`.
 
 
 ## Genuine live credential-free public NWS read

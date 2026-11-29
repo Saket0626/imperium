@@ -4,6 +4,17 @@ Research only. The existing Pocket voice and optional Smooth playback remain
 unchanged. No new model is a production renderer, and there is no real
 listener or owner audio in this study.
 
+**Terminal acquisition update:** the owned downloader and child exited with
+`range-blocked`. Four of 18 exact files verified (1,890,119 bytes); the large
+shared TTS data file has a preserved 103,809,024-byte range checkpoint,
+658,587,652 remaining bytes. The process transferred the checkpoint in
+2,174.95 seconds (47,729.3 bytes/s average), then three consecutive curl28
+timeouts at that offset. The original `.vance/moss-nano-onnx-probe-20261130/`
+progress/checkpoint and verified files remain untouched. No native probe was
+run; no listening, latency or speech evidence exists. Do not restart against
+the unchanged repeatedly stalled transport; resume only if a distinct viable
+public free transport opportunity appears and retain all exact hash checks.
+
 ## Why a different producer is justified
 
 The actual pinned Pocket comparison observed 3.46/4.24 s of streamed producer

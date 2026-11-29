@@ -2,12 +2,21 @@
 
 ## Active acceptance gates
 
+[Scheduled Fed public briefing](public-briefing-live-fed.md): one real
+credential-free HTTP200 public RSS read via actual due scheduler and worker,
+synthetic signed owner approval and clock advance, exact last48h coverage,
+truthful zero matching records and markets unavailable. Repeated ticks yielded
+one occurrence and one synthetic SMS submission. No real handset, owner
+schedule, connected account, model during worker or spend.
+
 [Local reminder agenda](local-reminder-agenda.md) exact explicit local
 reviewed active reminders by saved host local today/tomorrow/ISO, no model
 or provider/contact mutation, separate original/snooze, explicit no Calendar.
 5 targeted/20 related source tests; actual Chrome6 stages three genuine
 reviewed reminders, exact queries normal/Offline, private denied,390px,
 strict closed/source unchanged; no live owner data or spend.
+Exact archive `ff0d3962`:360 runtime matches,33 tests80.787s, SHA256
+`84a1c6b18305b2b684ea07cec2e104764ecc18ed55b7c07d6acb644c0e460d39`.
 
 
 [Actual live NWS public forecast](nws-public-forecast.md): one explicit
@@ -17,8 +26,10 @@ model, provider write or spend, strict browser closed. Not owner-connected
 or continuous live/carrier/operational proof.
 
 [MOSS Nano candidate](local-moss-nano-candidate.md) is isolated pinned
-public-$0 source and ongoing checkpointed asset acquisition, six acquisition
-fixture checks. No actual model load/voice result or default change.
+public-$0 source and checkpointed asset acquisition, six acquisition fixture
+checks. Acquisition terminal range-blocked after repeated transport timeouts,
+4/18 exact final assets and 103,809,024 partial bytes retained. No actual model
+load/voice result or default change.
 
 Exact `783d67f0` archive:360 matching runtime paths,82 tests35.345s;
 wheel SHA256 `a1995822635adb6aa3b96e02b87c337f675e6c2a66cb41399e8d75a9a9169215`.
