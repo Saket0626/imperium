@@ -2,6 +2,17 @@
 
 ## Active acceptance gates
 
+[Local week/rolling agenda](local-reminder-agenda.md): explicit inclusive
+saved local dates, Monday–Sunday/rolling today+6, deduplicated original and
+snooze entries, no model/provider/external action. Six targeted/31 related
+tests, actual final Chrome seven stages normal/Offline/private/mobile,
+unchanged work and strict closed; initial date-assertion failure retained,
+cause not established. No live owner data/spend.
+
+[Kitten Nano](local-kitten-nano-candidate.md) small stock TTS research only:
+public model weight download terminal curl28 at15.14%, incomplete asset and
+unproven full dependency bound, no native model/voice evidence or change.
+
 [Latest saved briefing inspection](studio-saved-briefing.md) normal owner
 read-only Activity, exact saved output/current coverage and as-of verification,
 no old fallback on newest erased/stale/revoked, no model/provider/carrier.

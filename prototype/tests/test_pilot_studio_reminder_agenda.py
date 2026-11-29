@@ -59,6 +59,9 @@ class StudioReminderAgendaTests(unittest.TestCase):
             ("What’s on my local agenda today?", "day:today"),
             ("Show my local reminders for 2026-11-18", "day:2026-11-18"),
             ("Show my local reminders for 2026-02-30", "day:2026-02-30"),
+            ("What local reminders do I have this week?", "day:this week"),
+            ("Show my local agenda next week", "day:next week"),
+            ("Show my local reminders in the next seven days", "day:next 7 days"),
         ):
             self.assertEqual(reminders.reminder_request(wording), selector)
         for wording in (
@@ -67,6 +70,8 @@ class StudioReminderAgendaTests(unittest.TestCase):
             "Show my reminders tomorrow",
             "Show my calendar today",
             "Show my local reminders next Friday",
+            "Show my local reminders next week and send a text",
+            "Show my connected calendar in the next seven days",
             "Show my local reminders for 11/18",
             "Show my local reminders tomorrow and email Joe",
             'Show my local reminders today "and send"',
@@ -178,6 +183,45 @@ class StudioReminderAgendaTests(unittest.TestCase):
             )
         f.no_external()
 
+    def test_week_ranges_local_sunday_boundary_snooze_deduplicated(self):
+        # UTC is already Monday. The owner's saved local date is Sunday.
+        f = self.local_fixture(datetime(2026, 11, 29, 23, 55, tzinfo=CENTRAL))
+        action, digest, *_ = f.schedule(text="Sunday to Monday snooze")
+        f.schedule(due=datetime(2026, 11, 30, 11, tzinfo=CENTRAL).timestamp(), text="Monday item")
+        f.schedule(due=datetime(2026, 12, 5, 10, tzinfo=CENTRAL).timestamp(), text="Saturday item")
+        f.schedule(due=datetime(2026, 12, 6, 10, tzinfo=CENTRAL).timestamp(), text="Next Sunday item")
+        f.schedule(due=datetime(2026, 12, 7, 10, tzinfo=CENTRAL).timestamp(), text="Outside both ranges")
+        f.advance(61)
+        self.assertEqual(reminders.tick(f.session)["due"], 1)
+        self.assertEqual(snoozing.snooze(f.session, f.scope(), action, digest, 0, 10), "snoozed")
+        before = self.saved_state(f)
+        this_week = self.ask(f, "What local reminders do I have this week?")
+        self.assertIn("Monday, November 23, 2026 through Sunday, November 29, 2026 (inclusive)", this_week)
+        self.assertIn("1 active local reminder", this_week)
+        self.assertIn("Sunday to Monday snooze", this_week)
+        self.assertNotIn("Monday item", this_week)
+        next_week = self.ask(f, "Show my local agenda next week")
+        self.assertIn("Monday, November 30, 2026 through Sunday, December 6, 2026 (inclusive)", next_week)
+        self.assertIn("4 active local reminders", next_week)
+        self.assertIn("Showing the first 3 of 4", next_week)
+        self.assertNotIn("Outside both ranges", next_week)
+        rolling = self.ask(f, "Show my local reminders in the next seven days")
+        self.assertIn("Sunday, November 29, 2026 through Saturday, December 5, 2026 (inclusive)", rolling)
+        self.assertIn("3 active local reminders", rolling)
+        self.assertEqual(rolling.count("Sunday to Monday snooze"), 1)
+        self.assertIn("Monday item", rolling)
+        self.assertIn("Saturday item", rolling)
+        self.assertNotIn("Next Sunday item", rolling)
+        self.assertNotIn("Outside both ranges", rolling)
+        self.assertTrue(rolling.endswith(LIMIT))
+        self.assertEqual(before, self.saved_state(f))
+        calls = len(f.fixture.model.contexts)
+        frame = f.fixture.turn("Show my local agenda next week")
+        self.assertEqual(frame["text"], next_week)
+        self.assertIsNone(frame.get("action_id"))
+        self.assertEqual(len(f.fixture.model.contexts), calls)
+        f.no_external()
+
     def test_offline_owner_exact_day_bypasses_model_and_private(self):
         f = offline_fixture.OfflineOwnerTests()
         f.setUp()
@@ -201,6 +245,10 @@ class StudioReminderAgendaTests(unittest.TestCase):
         self.assertTrue(reply["text"].endswith(LIMIT))
         self.assertEqual(reply["timing"]["tool_state"], "saved-local-reminder-status")
         self.assertIsNone(reply.get("action_id"))
+        self.assertEqual(len(f.model.calls), calls)
+        week = f.turn("Show my local reminders in the next 7 days")
+        self.assertIn("review notes", week["text"].lower())
+        self.assertIn("inclusive", week["text"])
         self.assertEqual(len(f.model.calls), calls)
         f.turn("Company on private")
         private = f.turn("What's on my local agenda today?")

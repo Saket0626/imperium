@@ -474,7 +474,10 @@ _READ_REMINDER_CONTROL = re.compile(
 _SNOOZE_REMINDER_CONTROL = re.compile(
     r"snooze (?:my |the |this |that )?(?:next |last |due |local )?reminders?(?: for (?:10 minutes?|an hour|1 hour|one hour))?"
 )
-_DAY_SUFFIX = r"(?:(?P<relative>today|tomorrow)|for (?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2}))"
+_DAY_SUFFIX = (
+    r"(?:(?P<relative>today|tomorrow|this week|next week)|"
+    r"(?P<rolling>(?:in )?(?:the )?next (?:7|seven) days)|for (?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2}))"
+)
 _DAY_QUERIES = (
     re.compile(rf"(?:what|which) local reminders? (?:do i have|are scheduled) {_DAY_SUFFIX}"),
     re.compile(rf"(?:list|show|read)(?: me)?(?: my| the| any)? local reminders? {_DAY_SUFFIX}"),
@@ -501,7 +504,7 @@ def reminder_request(text):
         for pattern in _DAY_QUERIES:
             match = pattern.fullmatch(wording)
             if match:
-                return "day:" + (match["relative"] or match["date"])
+                return "day:" + (match["relative"] or ("next 7 days" if match["rolling"] else match["date"]))
     if (
         _NEXT_REMINDER.fullmatch(wording)
         or wording == "what's my next reminder"
@@ -552,7 +555,7 @@ def _spoken_date(value, zone):
     return f"{local:%A, %B} {local.day}, {local.year} at {clock}"
 
 
-def _status_items(session, db, kind, now, *, selected_day=None, zone=None):
+def _status_items(session, db, kind, now, *, selected_day=None, selected_end=None, zone=None):
     # Bound the active scan to the same capacity as the schedule table. For
     # history, inspect only the newest 25 exact records; never claim total
     # counts over older pages that were not inspected.
@@ -618,10 +621,13 @@ def _status_items(session, db, kind, now, *, selected_day=None, zone=None):
                 resume = snooze.resume_at if row["state"] == "due" else None
                 original_day = datetime.fromtimestamp(row["due_at"], zone).date()
                 resume_day = datetime.fromtimestamp(resume, zone).date() if resume is not None else None
-                if selected_day not in {original_day, resume_day}:
+                end = selected_end if selected_end is not None else selected_day
+                original_in_range = selected_day <= original_day <= end
+                resume_in_range = resume_day is not None and selected_day <= resume_day <= end
+                if not (original_in_range or resume_in_range):
                     continue
                 details["day_snooze_resume"] = resume
-                details["day_order"] = resume if selected_day == resume_day else row["due_at"]
+                details["day_order"] = resume if resume_in_range else row["due_at"]
             items.append((details, text, state))
     if kind in {"upcoming", "next"}:
         items.sort(key=lambda item: (item[0]["snoozed_until"] or item[0]["due_at"], item[0]["action_id"]))
@@ -635,7 +641,7 @@ _LOCAL_DAY_LIMIT = (
 )
 
 
-def _status_wording(items, kind, profile, zone, allowed, *, selected_day=None):
+def _status_wording(items, kind, profile, zone, allowed, *, selected_day=None, selected_end=None):
     labels = {
         "active": "active",
         "day": "active",
@@ -655,6 +661,8 @@ def _status_wording(items, kind, profile, zone, allowed, *, selected_day=None):
     label = labels[kind]
     if kind == "day":
         day = f"{selected_day:%A, %B} {selected_day.day}, {selected_day.year}"
+        if selected_end is not None and selected_end != selected_day:
+            day += f" through {selected_end:%A, %B} {selected_end.day}, {selected_end.year} (inclusive)"
         noun = "reminder" if count == 1 else "reminders"
         intro = {
             "butler": f"I found {count} active local {noun} for {day}.",
@@ -717,7 +725,12 @@ def _status_wording(items, kind, profile, zone, allowed, *, selected_day=None):
     ):
         parts.append("Automatic local notices are currently held by your contact settings.")
     if kind == "day" and count > len(items):
-        parts.append(f"Showing the first {len(items)} of {count} active local reminders found for that day.")
+        interval = (
+            "that date range" if selected_end is not None and selected_end != selected_day else "that day"
+        )
+        parts.append(
+            f"Showing the first {len(items)} of {count} active local reminders found for {interval}."
+        )
     if (kind != "next" and count > len(items)) or kind in {"history", "expired", "past"}:
         parts.append("Open Reminders, then Manage, for the saved list and exact controls.")
     if kind == "day":
@@ -756,12 +769,22 @@ def status_reply(session, scope, text):
                 return _MANAGE[profile]
             zone = ZoneInfo(account["timezone"])
             selected_day = None
+            selected_end = None
             if kind.startswith("day:"):
                 selector = kind[4:]
-                if selector in {"today", "tomorrow"}:
-                    selected_day = datetime.fromtimestamp(now, zone).date() + timedelta(
-                        days=selector == "tomorrow"
-                    )
+                if selector in {"today", "tomorrow", "this week", "next week", "next 7 days"}:
+                    today = datetime.fromtimestamp(now, zone).date()
+                    if selector in {"this week", "next week"}:
+                        # A named week is Monday through Sunday; expose exact
+                        # inclusive endpoints so no locale convention is hidden.
+                        selected_day = today - timedelta(days=today.weekday())
+                        if selector == "next week":
+                            selected_day += timedelta(days=7)
+                        selected_end = selected_day + timedelta(days=6)
+                    elif selector == "next 7 days":
+                        selected_day, selected_end = today, today + timedelta(days=6)
+                    else:
+                        selected_day = today + timedelta(days=selector == "tomorrow")
                 else:
                     try:
                         selected_day = date.fromisoformat(selector)
@@ -771,7 +794,17 @@ def status_reply(session, scope, text):
                             + _LOCAL_DAY_LIMIT
                         )
                 kind = "day"
-            items = _status_items(session, db, kind, now, selected_day=selected_day, zone=zone)
-            return _status_wording(items, kind, profile, zone, state["allowed"], selected_day=selected_day)
+            items = _status_items(
+                session, db, kind, now, selected_day=selected_day, selected_end=selected_end, zone=zone
+            )
+            return _status_wording(
+                items,
+                kind,
+                profile,
+                zone,
+                state["allowed"],
+                selected_day=selected_day,
+                selected_end=selected_end,
+            )
     except (sqlite3.Error, ProviderError, OSError, ValueError, KeyError, TimeoutError, OverflowError):
         return _UNAVAILABLE.get(profile, _UNAVAILABLE["friend"])

@@ -1,5 +1,23 @@
 # VANCE project state
 
+## Local reminder week/rolling agenda and next voice candidate limit
+
+Normal/Offline explicit this/next week Monday–Sunday and rolling seven
+local dates inclusive, timezone not UTC, one active reviewed reminder per
+range even original/snooze cross-day, earliest three plus Manage, no
+Calendar/model/external work. Six focused2.547s/31 related219.480s tests.
+First actual Chrome next-week endpoint assertion failed with no raw reply
+retained; strict closure. Added diagnostic capture; unchanged runtime
+second actual Chrome seven stages all exact day/week/ranges, private denied,
+Offline 390px and work unchanged, no model/provider/carrier/$0, strict
+closed. Original failure retained, cause unproven. [Agenda](docs/local-reminder-agenda.md).
+
+[Kitten Nano candidate](docs/local-kitten-nano-candidate.md) pinned small
+stock TTS source/model plan, original immutable weight request terminal
+curl28 after90.081s and 3,690,756/24,369,971 bytes, no verified weight,
+dependency closure under100MiB unproven, no native load or quality/default
+claim. Preserve partial; no blind retries. Existing Pocket remains usable.
+
 ## Inspect latest saved briefing in actual Studio
 
 Normal owner Activity explicit read, newest verified briefing and exact

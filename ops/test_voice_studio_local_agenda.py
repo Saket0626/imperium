@@ -1,4 +1,4 @@
-"""Actual Chromium local reminder day agenda, disposable journal and clock."""
+"""Actual Chromium local reminder day/week agenda, disposable journal and clock."""
 
 import argparse
 import hashlib
@@ -213,6 +213,24 @@ def run(chrome, output):
                     assert not report["model_calls"] and not outbound.call_count
                     return reply
 
+                def week_query(text, selected, endpoints):
+                    before = work_state()
+                    frame = turn(text)
+                    reply = frame["text"]
+                    # Preserve any actual mismatch from the disposable fixture
+                    # before assertion/strict browser cleanup.
+                    report.setdefault("weekly_attempts", []).append({"query": text, "reply": reply})
+                    (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf8")
+                    assert frame["timing"]["tool_state"] == "saved-local-reminder-status"
+                    assert frame["timing"].get("model_ms", 0) == 0 and frame["action_id"] is None
+                    assert endpoints + " (inclusive)" in reply, reply
+                    assert f"{len(selected)} active local reminder" in reply
+                    assert "connected calendar" in reply and "external tasks" in reply
+                    for index, (_, literal) in enumerate(REMINDERS):
+                        assert (literal in reply) is (index in selected)
+                    assert work_state() == before and not report["model_calls"] and not outbound.call_count
+                    return reply
+
                 with room(pilot) as lab:
                     enter(lab)
                     actions = [create(at, literal) for at, literal in REMINDERS]
@@ -227,6 +245,24 @@ def run(chrome, output):
                     ]
                     assert work_state() == state
                     mark("normal-exact-local-day-agenda-no-work-mutation", normal_replies=replies)
+                    weekly = [
+                        week_query(
+                            "What local reminders do I have this week?",
+                            {0},
+                            "Monday, November 23, 2026 through Sunday, November 29, 2026",
+                        ),
+                        week_query(
+                            "Show my local agenda next week",
+                            {1, 2},
+                            "Monday, November 30, 2026 through Sunday, December 6, 2026",
+                        ),
+                        week_query(
+                            "Show my local reminders in the next 7 days",
+                            {0, 1, 2},
+                            "Sunday, November 29, 2026 through Saturday, December 5, 2026",
+                        ),
+                    ]
+                    mark("normal-week-and-rolling-local-date-ranges", normal_weekly_replies=weekly)
                     rpc(
                         "Emulation.setDeviceMetricsOverride",
                         width=390,
@@ -242,6 +278,8 @@ def run(chrome, output):
                     private = turn("What local reminders do I have today?")["text"]
                     assert not any(literal in private for _, literal in REMINDERS)
                     assert "reminder" in private.lower() and work_state() == state
+                    private_week = turn("Show my local agenda next week")["text"]
+                    assert not any(literal in private_week for _, literal in REMINDERS)
                     turn("Company off")
                     mark(
                         "private-session-does-not-disclose-reminders",
@@ -257,6 +295,11 @@ def run(chrome, output):
                         offline_replies = [
                             query("What’s on my local agenda today?", 0, "Sunday, November 29, 2026"),
                             query("Show my local reminders tomorrow", 1, "Monday, November 30, 2026"),
+                            week_query(
+                                "Show my local reminders in the next seven days",
+                                {0, 1, 2},
+                                "Sunday, November 29, 2026 through Saturday, December 5, 2026",
+                            ),
                         ]
                         assert work_state() == state and all(
                             store.task(action)["state"] == "verified" for action in actions

@@ -12,6 +12,11 @@ Ask **“What local reminders do I have today?”**, **“Show my local reminder
 local agenda without connecting Google or running the model. It uses your
 saved timezone, includes only active reviewed reminders, and does not
 claim to check your external calendar or tasks.
+For planning ahead, ask **“What local reminders do I have this week?”**,
+**“Show my local agenda next week”**, or **“Show my local reminders in the
+next seven days”**. The reply names exact inclusive local dates (named weeks
+are Monday–Sunday; rolling seven days starts today), excludes inactive
+reminders, and does not expand a snoozed reminder into duplicates.
 
 
 Open one saved reference note, then **Find a passage with VANCE** to ask
@@ -129,6 +134,13 @@ publication or observation date, and explicitly says when a category is
 unavailable. Real owner scheduling/dependent provider authorization and
 handset delivery still have their separate gates; these checks do not send
 anything to your phone.
+
+In normal Studio, **Activity → Latest saved briefing → Inspect saved
+briefing** opens a temporary read-only view of the newest verified saved
+briefing, its source coverage, generation and evidence-check times. It does
+not retrieve new data or prove a text was delivered. It is deliberately not
+available in Offline or private Company contexts. If the newest result is
+stale, erased, revoked or cannot be verified, no older result is substituted.
 
 Use **Activity → Reminders → New reminder** when you want to choose the
 exact date, local time and text without a model interpreting them. Check
