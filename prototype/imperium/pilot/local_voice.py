@@ -2225,6 +2225,7 @@ class BrowserVoiceLab:
             "/recent-dialogue-panel.js": ("recent-dialogue-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-focus-panel.js": ("conversation-focus-panel.js", "text/javascript; charset=utf-8"),
             "/reference-shelf-panel.js": ("reference-shelf-panel.js", "text/javascript; charset=utf-8"),
+            "/local-checklist-panel.js": ("local-checklist-panel.js", "text/javascript; charset=utf-8"),
             "/saved-briefing-panel.js": ("saved-briefing-panel.js", "text/javascript; charset=utf-8"),
             "/tasks-create-entry-panel.js": ("tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-activity-panel.js": (
@@ -2295,6 +2296,7 @@ class BrowserVoiceLab:
         dialogue_erase_review = None
         conversation_focus_review = None
         reference_shelf_review = None
+        local_checklist_review = None
         reference_extract_claim = None
         reference_extract_lock = threading.Lock()
         public_forecast: PublicForecastPanel | None = None
@@ -2347,6 +2349,10 @@ class BrowserVoiceLab:
         def retire_reference_shelf():
             nonlocal reference_shelf_review
             reference_shelf_review = None
+
+        def retire_local_checklist():
+            nonlocal local_checklist_review
+            local_checklist_review = None
 
         def retire_reference_extract():
             nonlocal reference_extract_claim
@@ -2731,6 +2737,7 @@ class BrowserVoiceLab:
             retire_dialogue_erase()
             retire_conversation_focus()
             retire_reference_shelf()
+            retire_local_checklist()
             retire_reference_extract()
             retire_transient()
             retire_word_game()
@@ -3649,6 +3656,7 @@ class BrowserVoiceLab:
                 studio_dialogue_erase,
                 studio_conversation_focus,
                 studio_reference_shelf,
+                studio_local_checklist,
                 reference_extract,
                 studio_briefing_controls,
                 studio_saved_briefing,
@@ -3822,6 +3830,7 @@ class BrowserVoiceLab:
                             "studio_dialogue_erasure": not session.crew_profile,
                             "studio_conversation_focus": not session.crew_profile,
                             "studio_reference_shelf": not session.crew_profile,
+                            "studio_local_checklist": not session.crew_profile,
                             "studio_reference_extract": bool(
                                 not session.crew_profile
                                 and isinstance(self.pilot.reasoner, ChatReasoner)
@@ -4025,6 +4034,11 @@ class BrowserVoiceLab:
                     and session.store.clock() >= reference_shelf_review[1].expires
                 ):
                     retire_reference_shelf()
+                if (
+                    local_checklist_review is not None
+                    and session.store.clock() >= local_checklist_review[1].expires
+                ):
+                    retire_local_checklist()
                 if reference_extract_claim is not None and time.monotonic() >= reference_extract_claim[1]:
                     retire_reference_extract()
                 poll_transient()
@@ -4091,6 +4105,14 @@ class BrowserVoiceLab:
                     "studio-state",
                 ):
                     retire_reference_shelf()
+                if kind not in (
+                    "studio-local-checklist-browse",
+                    "studio-local-checklist-preview",
+                    "studio-local-checklist-confirm",
+                    "studio-local-checklist-cancel",
+                    "studio-state",
+                ):
+                    retire_local_checklist()
                 if kind != "studio-state":
                     # Any new substantive input, including another shelf
                     # request, Stop or close, cancels a pending extraction.
@@ -4971,6 +4993,84 @@ class BrowserVoiceLab:
                             local_work_busy = False
                         send(response_fields | {"result": unavailable})
                     continue
+                elif (
+                    kind
+                    in {
+                        "studio-local-checklist-browse",
+                        "studio-local-checklist-preview",
+                        "studio-local-checklist-confirm",
+                        "studio-local-checklist-cancel",
+                    }
+                    and studio
+                    and not session.crew_profile
+                ):
+                    # Exact owner-local data, never an action or model turn.
+                    # A new request consumes any outstanding offer.
+                    prior, local_checklist_review = local_checklist_review, None
+                    request_id, scope, selected_generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    fields = {"type", "request", "scope", "generation"}
+                    extra = {
+                        "studio-local-checklist-browse": set(),
+                        "studio-local-checklist-preview": {"operation", "fields"},
+                        "studio-local-checklist-confirm": {"token", "confirmed"},
+                        "studio-local-checklist-cancel": set(),
+                    }[kind]
+                    if (
+                        set(value) != fields | extra
+                        or type(request_id) is not str
+                        or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(selected_generation) is not int
+                        or selected_generation < 0
+                    ):
+                        continue
+                    if kind == "studio-local-checklist-cancel":
+                        continue
+                    base = {"request": request_id, "scope": scope, "generation": selected_generation}
+                    with work_lock, session.lock:
+                        idle = (
+                            pending_text is None
+                            and not worker_busy
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        )
+                        if kind == "studio-local-checklist-browse":
+                            view = (
+                                studio_local_checklist.browse(session, scope, selected_generation)
+                                if idle
+                                else None
+                            )
+                            response = {"type": kind, **base, "view": view}
+                        elif kind == "studio-local-checklist-preview":
+                            selected = (
+                                studio_local_checklist.preview(
+                                    session, scope, selected_generation, value["operation"], value["fields"]
+                                )
+                                if idle
+                                else None
+                            )
+                            if selected is not None:
+                                local_checklist_review = (request_id, selected[0])
+                            response = {"type": kind, **base, "review": selected[1] if selected else None}
+                        else:
+                            result = {"status": "unavailable"}
+                            if idle and prior is not None and request_id != prior[0]:
+                                result = studio_local_checklist.confirm(
+                                    session,
+                                    prior[1],
+                                    scope=scope,
+                                    generation=selected_generation,
+                                    token=value["token"],
+                                    confirmed=value["confirmed"],
+                                )
+                            response = {"type": "studio-local-checklist-result", **base, "result": result}
+                        send(response)
                 elif (
                     kind
                     in {
@@ -6532,6 +6632,7 @@ class BrowserVoiceLab:
             retire_dialogue_erase()
             retire_conversation_focus()
             retire_reference_shelf()
+            retire_local_checklist()
             retire_reference_extract()
             retire_transient()
             retire_lead_review()

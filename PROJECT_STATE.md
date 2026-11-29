@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Actual owner-local checklist, normal and Offline
+
+Activity exact title240 UTF8 and optional ISO planning date, up to32 items,
+literal owner-entered-local, created/updated/complete timestamps/digest.
+Reviewed one-use90s create/edit(open)/complete/reopen/delete CAS in separate
+Store schema, no automatic model/memory/action/notify/provider/worker,
+private/crew/peer/epoch fenced. Five focused and14 related source tests
+30.244s, seven V8 panel and related source UI groups. Actual Chrome6 gates:
+cancel/stale review, exact create with unsent draft preserved, phone390
+literal edit revision2, completed3/reopened4, private stale delete denied,
+Offline same row and exact reviewed deletion; independent task/fact/peer/
+reminders/schedules untouched, zero model/provider/$0, strict closed and
+seven hashes unchanged. [Checklist](docs/studio-local-checklist.md).
+
 ## Voice sentence boundaries preserve numbers and dotted times
 
 Exact literal numeric internal dots and numeric a.m./p.m. now remain

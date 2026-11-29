@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+[Local checklist](studio-local-checklist.md) owner normal/Offline exact
+reviewed CRUD and completed/reopen status, one-use CAS/provenance; date
+planning-only, no model/action/notification/provider. Five focused/14
+related Python checks and seven V8 groups. Actual Chrome six stages with
+mobile, exact revisions, private stale denial and Offline deletion, peer/
+work/facts/reminders unchanged, zero model/provider/spend and strict close.
+
 Actual numeric/time speech segmentation: exact original range preservation
 and two versus five native requests for the same dotted-time/decimal phrase
 (n=1 pair); first signal 4.075→2.747s, drain24.614→15.648s, full exact

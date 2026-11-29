@@ -49,6 +49,7 @@ FILES = {
     "/saved-briefing-panel.js": (UI / "saved-briefing-panel.js", "text/javascript; charset=utf-8"),
     "/nws-public-forecast-panel.js": (UI / "nws-public-forecast-panel.js", "text/javascript; charset=utf-8"),
     "/crossref-public-doi-panel.js": (UI / "crossref-public-doi-panel.js", "text/javascript; charset=utf-8"),
+    "/local-checklist-panel.js": (UI / "local-checklist-panel.js", "text/javascript; charset=utf-8"),
     "/tasks-create-entry-panel.js": (UI / "tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
     "/buffered-stock-gain.js": (UI / "buffered-stock-gain.js", "text/javascript; charset=utf-8"),
     "/studio.css": (UI / "studio.css", "text/css"),

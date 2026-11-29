@@ -18,6 +18,13 @@ next seven days”**. The reply names exact inclusive local dates (named weeks
 are Monday–Sunday; rolling seven days starts today), excludes inactive
 reminders, and does not expand a snoozed reminder into duplicates.
 
+**Activity → Local checklist → Open local checklist** is available in normal
+and Offline Studio. Add, edit, mark complete, reopen or delete an exact
+owner-local item through the separate review. An optional planning date
+is only a date, not an alert or calendar event. The checklist remains separate
+from provider tasks, reminders, model memory and external work; Company does
+not expose it.
+
 
 Open one saved reference note, then **Find a passage with VANCE** to ask
 the existing local model to select an exact quotation from that note.
