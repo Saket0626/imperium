@@ -8,6 +8,9 @@ synthetic signed owner approval and clock advance, exact last48h coverage,
 truthful zero matching records and markets unavailable. Repeated ticks yielded
 one occurrence and one synthetic SMS submission. No real handset, owner
 schedule, connected account, model during worker or spend.
+Distinct FRED actual scheduled one HTTP200 CSV,750ms, two valid DGS2/DGS10
+observations dated Nov25, exact rendered dates/values and news unavailable;
+one occurrence/synthetic submission, no additional model/real carrier/$0.
 
 [Local reminder agenda](local-reminder-agenda.md) exact explicit local
 reviewed active reminders by saved host local today/tomorrow/ISO, no model

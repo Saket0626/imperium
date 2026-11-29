@@ -1,4 +1,4 @@
-"""One live credential-free Fed RSS read through the scheduled pilot worker.
+"""One selected live credential-free public read through the scheduled worker.
 
 All identities, scheduling/approval messages, SMS submission and model are
 disposable fixtures. No account credentials, other HTTP, or carrier access.
@@ -21,16 +21,28 @@ from test_pilot_service import PilotServiceTests
 
 
 FED = "https://www.federalreserve.gov/feeds/press_all.xml"
+FRED = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+PROBES = {
+    "fed_releases": (FED, FED, "https://www.federalreserve.gov/feeds/feeds.htm", "Markets", "News"),
+    "treasury_yields": (
+        FRED,
+        FRED + "?id=DGS2%2CDGS10",
+        "https://fred.stlouisfed.org/series/DGS10",
+        "News",
+        "Markets",
+    ),
+}
 
 
-def run(output):
+def run(output, provider="fed_releases"):
+    url, exact_url, official_source, missing_category, selected_category = PROBES[provider]
     output.mkdir(parents=True, exist_ok=False)
     report = {
         "complete": False,
         "live_source_verified": False,
         "spend": 0,
         "evidence": "actual scheduled worker; public feed only; synthetic owner/model/SMS adapter",
-        "official_source": "https://www.federalreserve.gov/feeds/feeds.htm",
+        "official_source": official_source,
         "stages": [],
         "http": [],
     }
@@ -44,18 +56,18 @@ def run(output):
         for name in ("public_briefing.py", "policy.py", "engine.py", "store.py")
     ]
     report["source_sha256"] = {p.name: sha256(p.read_bytes()).hexdigest() for p in paths}
-    assert SOURCES["fed_releases"].url == FED
+    assert SOURCES[provider].url == url
     send = requests.Session.send
 
     def guarded(session, request, **kwargs):
         assert not report["http"], "a second HTTP request is forbidden"
-        assert request.url == FED and request.method == "GET" and request.body is None
+        assert request.url == exact_url and request.method == "GET" and request.body is None
         assert not session.trust_env and not kwargs.get("proxies")
         assert kwargs.get("allow_redirects") is False and kwargs.get("stream") is True
         assert not any(
             h.lower() in {"authorization", "proxy-authorization", "cookie"} for h in request.headers
         )
-        row = {"route": "fed-all-releases", "started_at": datetime.now(timezone.utc).isoformat()}
+        row = {"route": provider, "started_at": datetime.now(timezone.utc).isoformat()}
         report["http"].append(row)
         started = time.monotonic()
         try:
@@ -80,7 +92,7 @@ def run(output):
             f.now = time.time()
             f.store.set_preferences(
                 "owner",
-                {"briefing_categories": ["news", "markets"], "briefing_public_sources": ["fed_releases"]},
+                {"briefing_categories": ["news", "markets"], "briefing_public_sources": [provider]},
             )
             due = datetime.fromtimestamp(f.now, ZoneInfo("America/Chicago")) + timedelta(minutes=2)
             local_time = due.strftime("%H:%M")
@@ -118,31 +130,43 @@ def run(output):
             assert len(tasks) == 1 and tasks[0]["state"] == "verified"
             task = f.store.task(tasks[0]["id"])
             sources = task["result"]["sources"]
-            assert len(sources) == 1 and sources[0]["source_url"] == FED
+            assert len(sources) == 1 and sources[0]["source_url"] == url
             source = sources[0]
             assert len(report["http"]) == 1
             assert len(f.model.contexts) == model_count and not f.connector.calls
             body = " ".join(item["body"] for item in f.sends)
-            assert "Markets: unavailable" in body and "VANCE briefing" in body
+            assert f"{missing_category}: unavailable" in body and "VANCE briefing" in body
             if source["status"] == "ok":
                 assert report["http"][0]["status"] == 200
-                assert "News (retrieved" in body and "Federal Reserve Board press releases" in body
-                if not source["records"]:
-                    assert "No matching usable records" in body
+                assert f"{selected_category} (retrieved" in body
+                if provider == "fed_releases":
+                    assert "Federal Reserve Board press releases" in body
+                    if not source["records"]:
+                        assert "No matching usable records" in body
+                    else:
+                        for record in source["records"]:
+                            assert record["published_at"][:10] in body
                 else:
+                    assert "Federal Reserve H.15 daily yields via FRED" in body
                     for record in source["records"]:
-                        assert record["published_at"][:10] in body
+                        assert record["title"] in body and record["observed_on"] in body
+                        assert record["percent"] + "%" in body
                 report["live_source_verified"] = True
             else:
-                assert "News: unavailable" in body
+                assert f"{selected_category}: unavailable" in body
             report.update(
                 source_status=source["status"],
                 retrieved_at_fixture=source["retrieved_at"],
                 coverage=source["coverage"],
                 max_age_seconds=source["max_age_seconds"],
                 record_count=len(source["records"]),
-                published_at=[r["published_at"] for r in source["records"]],
-                unavailable_market_disclosed=True,
+                published_at=[r["published_at"] for r in source["records"] if "published_at" in r],
+                observed_on=[
+                    {"series": r["series"], "date": r["observed_on"]}
+                    for r in source["records"]
+                    if "observed_on" in r
+                ],
+                unavailable_category_disclosed=missing_category,
                 occurrence_count=len(tasks),
                 fixture_message_parts=len(f.sends),
                 model_calls_during_worker=0,
@@ -164,4 +188,6 @@ def run(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    run(parser.parse_args().output)
+    parser.add_argument("--source", choices=PROBES, default="fed_releases")
+    args = parser.parse_args()
+    run(args.output, args.source)

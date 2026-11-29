@@ -10,6 +10,13 @@ One durable occurrence despite repeated ticks, one synthetic SMS submission,
 zero model calls during execution, no Google/carrier/other HTTP/$0. No owner
 schedule or handset claim. [Live briefing evidence](docs/public-briefing-live-fed.md).
 
+Distinct public FRED source same real scheduler: one HTTPS200 CSV read750ms
+at18:38:39 UTC, two exact DGS2/DGS10 observations dated Nov25, neither
+misrepresented as retrieval date. Exact values/date matched captured reply;
+news explicitly unavailable. Clock advanced81.06s in disposable fixture,
+one occurrence and synthetic SMS, no additional model/Google/carrier/$0.
+No combined live or real-owner delivery claim.
+
 MOSS exact acquisition terminated range-blocked: 4/18 validated assets,
 1,890,119 verified final bytes + 103,809,024 partial checkpoint bytes, 658,587,652
 bytes remain; repeated curl28 failures at offset103,809,024. Task processes

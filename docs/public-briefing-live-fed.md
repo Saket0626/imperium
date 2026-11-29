@@ -49,3 +49,29 @@ the report; four relevant runtime source hashes were unchanged.
 Related offline regression: `test_pilot_public_briefing` and
 `test_pilot_briefing_schedule_status`: 18 tests passed in 34.267 seconds.
 Ruff check and format passed for the opt-in probe.
+
+## Distinct live FRED Treasury-yield source
+
+The existing separately selected public series source was then exercised
+through a new disposable signed/approved schedule. One fixed public CSV GET
+for [DGS2](https://fred.stlouisfed.org/series/DGS2) and
+[DGS10](https://fred.stlouisfed.org/series/DGS10) returned HTTP 200,
+`application/csv`, Date header present, in 750 ms. Actual wall request start
+2026-11-29 18:38:39.974961 UTC; the scheduled fixture's clock advanced 81.06
+seconds to 18:40:01 UTC. Both valid latest series observations were dated
+2026-11-25 (rather than treating retrieval as the observation day). Exact
+provider value, series label and observation date were matched in the actual
+rendered captured reply; no raw CSV or value is retained in the report.
+Coverage: Federal Reserve H.15 daily yields via FRED; 43,200-second freshness
+threshold. News was explicitly unavailable because it was not selected.
+
+Exactly one occurrence and one synthetic SMS submission, with no new chat,
+no model calls during the worker, no connected-provider or real-carrier calls,
+no other HTTP and $0. This tests the second source independently, not a live
+combined or owner-delivered briefing and not investment guidance. Original
+report `.vance/public-briefing-fred-live-20261130/report.json`.
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests;ops'
+.\.venv\Scripts\python.exe ops/probe_public_briefing_live.py --source treasury_yields --output .vance/public-briefing-fred-live-NEW
+```
