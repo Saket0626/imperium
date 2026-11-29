@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Explicit local reminder day/agenda status is pure scoped normal/Offline
+  read; host current saved IANA local date or exact ISO (invalid clarifies),
+  active reviewed original due/snooze notice date, separate time labels,
+  bounded first3+Manage, no connected calendar/external task claim, no
+  model/tick/contact mutation; ambiguous/mixed ordinary route unchanged.
+
+
 - Reference extract is explicit selected exact current note + owner question,
   owned numeric-loopback local ChatReasoner only; source6k/question500/quote600
   UTF8, no trim/truncation, schema sole exact contiguous quote or null; no tools,

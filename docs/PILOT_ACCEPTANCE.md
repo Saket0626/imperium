@@ -2,6 +2,14 @@
 
 ## Active acceptance gates
 
+[Local reminder agenda](local-reminder-agenda.md) exact explicit local
+reviewed active reminders by saved host local today/tomorrow/ISO, no model
+or provider/contact mutation, separate original/snooze, explicit no Calendar.
+5 targeted/20 related source tests; actual Chrome6 stages three genuine
+reviewed reminders, exact queries normal/Offline, private denied,390px,
+strict closed/source unchanged; no live owner data or spend.
+
+
 [Actual live NWS public forecast](nws-public-forecast.md): one explicit
 reviewed exact official public location, two HTTPS200 requests, verified
 freshness/coverage2 of14 and temporary60s display; no raw saved, no account,

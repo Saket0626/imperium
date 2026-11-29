@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Fast actual local agenda by day
+
+Normal/Offline explicit local reminders today/tomorrow/exact ISO local date;
+current host saved IANA date not UTC/86400, active reviewed original due or
+snooze-resume day, original and notice labels separate, up to3+Manage.
+No connected Calendar/external task check/model/tick/action. 5 focused and
+20 related source tests39.399s including DST, mailbox ambiguity, quiet/snooze.
+Actual Chrome6 stages: three genuine reviewed local reminders then exact
+selected today/tomorrow/Dec2 with CST, private denial, Offline and 390px;
+same reminder/task rows intact, no model/external/spend, strict Chrome11→0,
+source unchanged. [Local agenda](docs/local-reminder-agenda.md).
+
+
 ## Genuine live credential-free public NWS read
 
 Actual production reviewed Studio public forecast chain using the official

@@ -5,7 +5,7 @@ general worker must never interpret a Studio notification as an outbound SMS,
 call, or briefing. Nothing here runs an external provider or speaks audio.
 """
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from contextlib import contextmanager
 import json
 import math
@@ -156,7 +156,7 @@ def commit_approved(pilot, task):
     return receipt
 
 
-def _session_state(session, db, scope=None):
+def _session_state(session, db, scope=None, *, now=None):
     """Read identity, current normal/private scope and contact policy together."""
     if (
         getattr(session.pilot, "local_reminders_enabled", False) is not True
@@ -182,7 +182,10 @@ def _session_state(session, db, scope=None):
     prefs = json.loads(account["preferences"])
     # Text-equivalent contact policy governs unsolicited local visual notices.
     # Calling this policy with 'sms' is not a request to any carrier.
-    allowed = normal and contact_decision(prefs, session.store.clock(), channel="sms")["allowed"]
+    allowed = (
+        normal
+        and contact_decision(prefs, session.store.clock() if now is None else now, channel="sms")["allowed"]
+    )
     return {"scope": generation, "normal": normal, "allowed": allowed}
 
 
@@ -471,15 +474,34 @@ _READ_REMINDER_CONTROL = re.compile(
 _SNOOZE_REMINDER_CONTROL = re.compile(
     r"snooze (?:my |the |this |that )?(?:next |last |due |local )?reminders?(?: for (?:10 minutes?|an hour|1 hour|one hour))?"
 )
+_DAY_SUFFIX = r"(?:(?P<relative>today|tomorrow)|for (?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2}))"
+_DAY_QUERIES = (
+    re.compile(rf"(?:what|which) local reminders? (?:do i have|are scheduled) {_DAY_SUFFIX}"),
+    re.compile(rf"(?:list|show|read)(?: me)?(?: my| the| any)? local reminders? {_DAY_SUFFIX}"),
+    re.compile(rf"what(?:'s| is) on my local agenda {_DAY_SUFFIX}"),
+    re.compile(rf"(?:show|read)(?: me)? my local agenda {_DAY_SUFFIX}"),
+)
+
+
+def _wording(text):
+    wording = " ".join(text.casefold().replace("’", "'").split()).strip(" .!?")
+    wording = re.sub(r"^(?:vance[, :]+)?(?:please )?(?:(?:can|could|would) you (?:please )?)?", "", wording)
+    return re.sub(r"(?:,? please)$", "", wording).strip(" .!?")
 
 
 def reminder_request(text):
     """Recognize only explicit local reminders list, status or UI controls."""
     if type(text) is not str or not 1 <= len(text) <= 2000:
         return None
-    wording = " ".join(unquoted_instructions(text).casefold().replace("’", "'").split()).strip(" .!?")
-    wording = re.sub(r"^(?:vance[, :]+)?(?:please )?(?:(?:can|could|would) you (?:please )?)?", "", wording)
-    wording = re.sub(r"(?:,? please)$", "", wording).strip(" .!?")
+    unquoted = unquoted_instructions(text)
+    wording = _wording(unquoted)
+    # The dated lane is whole-turn and explicitly local. Quoted data may
+    # neither supply nor be silently removed from the recognized command.
+    if unquoted == text:
+        for pattern in _DAY_QUERIES:
+            match = pattern.fullmatch(wording)
+            if match:
+                return "day:" + (match["relative"] or match["date"])
     if (
         _NEXT_REMINDER.fullmatch(wording)
         or wording == "what's my next reminder"
@@ -530,7 +552,7 @@ def _spoken_date(value, zone):
     return f"{local:%A, %B} {local.day}, {local.year} at {clock}"
 
 
-def _status_items(session, db, kind, now):
+def _status_items(session, db, kind, now, *, selected_day=None, zone=None):
     # Bound the active scan to the same capacity as the schedule table. For
     # history, inspect only the newest 25 exact records; never claim total
     # counts over older pages that were not inspected.
@@ -577,6 +599,7 @@ def _status_items(session, db, kind, now):
             state = "snoozed"
         include = {
             "active": state in {"scheduled", "due", "due-unposted", "snoozed"},
+            "day": state in {"scheduled", "due", "due-unposted", "snoozed"},
             "due": state in {"due", "due-unposted"},
             "snoozed": state == "snoozed",
             "upcoming": state in {"scheduled", "snoozed"},
@@ -588,15 +611,34 @@ def _status_items(session, db, kind, now):
         if include:
             details = dict(row)
             details["snoozed_until"] = snooze.resume_at if snooze.active else None
+            if kind == "day":
+                # Original reviewed due stays immutable. A saved snooze can
+                # move the same active notice across local midnight; count
+                # once on either date, even after its pause elapsed.
+                resume = snooze.resume_at if row["state"] == "due" else None
+                original_day = datetime.fromtimestamp(row["due_at"], zone).date()
+                resume_day = datetime.fromtimestamp(resume, zone).date() if resume is not None else None
+                if selected_day not in {original_day, resume_day}:
+                    continue
+                details["day_snooze_resume"] = resume
+                details["day_order"] = resume if selected_day == resume_day else row["due_at"]
             items.append((details, text, state))
     if kind in {"upcoming", "next"}:
         items.sort(key=lambda item: (item[0]["snoozed_until"] or item[0]["due_at"], item[0]["action_id"]))
+    elif kind == "day":
+        items.sort(key=lambda item: (item[0]["day_order"], item[0]["action_id"]))
     return items
 
 
-def _status_wording(items, kind, profile, zone, allowed):
+_LOCAL_DAY_LIMIT = (
+    "This is only your local reminder list; I haven't checked your connected calendar or external tasks."
+)
+
+
+def _status_wording(items, kind, profile, zone, allowed, *, selected_day=None):
     labels = {
         "active": "active",
+        "day": "active",
         "due": "due",
         "snoozed": "snoozed",
         "upcoming": "upcoming",
@@ -611,7 +653,15 @@ def _status_wording(items, kind, profile, zone, allowed):
     else:
         items = items[:3]
     label = labels[kind]
-    if kind in {"history", "expired", "past"}:
+    if kind == "day":
+        day = f"{selected_day:%A, %B} {selected_day.day}, {selected_day.year}"
+        noun = "reminder" if count == 1 else "reminders"
+        intro = {
+            "butler": f"I found {count} active local {noun} for {day}.",
+            "robotic": f"Active local reminders for {day}: {count}.",
+            "friend": f"For {day}, I found {count} active local {noun} here.",
+        }[profile]
+    elif kind in {"history", "expired", "past"}:
         # The count is only the bounded recent history scan, not a full total.
         intro = {
             "butler": f"I found {count} {label} local reminder{'s' if count != 1 else ''} in recent history.",
@@ -658,11 +708,20 @@ def _status_wording(items, kind, profile, zone, allowed):
         description = descriptions.get(state, "Unavailable")
         if state == "snoozed":
             description += f"; the same local notice can return at {_spoken_date(row['snoozed_until'], zone)}"
-        parts.append(f"{index}. {_spoken_date(row['due_at'], zone)}. {content}. {description}.")
-    if not allowed and any(state in {"due", "due-unposted"} for _, _, state in items):
+        elif kind == "day" and row["day_snooze_resume"] is not None:
+            description += f"; the saved snooze ended at {_spoken_date(row['day_snooze_resume'], zone)}"
+        due_label = "Original due: " if kind == "day" else ""
+        parts.append(f"{index}. {due_label}{_spoken_date(row['due_at'], zone)}. {content}. {description}.")
+    if not allowed and any(
+        state in {"due", "due-unposted"} or kind == "day" and state == "snoozed" for _, _, state in items
+    ):
         parts.append("Automatic local notices are currently held by your contact settings.")
+    if kind == "day" and count > len(items):
+        parts.append(f"Showing the first {len(items)} of {count} active local reminders found for that day.")
     if (kind != "next" and count > len(items)) or kind in {"history", "expired", "past"}:
         parts.append("Open Reminders, then Manage, for the saved list and exact controls.")
+    if kind == "day":
+        parts.append(_LOCAL_DAY_LIMIT)
     return "\n".join(parts)
 
 
@@ -681,7 +740,8 @@ def status_reply(session, scope, text):
         return _UNAVAILABLE[profile]
     try:
         with _session_lock(session), session.store.read_db(timeout=0.05) as db:
-            state = _session_state(session, db, scope)
+            now = session.store.clock()
+            state = _session_state(session, db, scope, now=now)
             if state is None or not state["normal"]:
                 return _UNAVAILABLE[profile]
             account = db.execute(
@@ -695,7 +755,23 @@ def status_reply(session, scope, text):
             if kind == "manage":
                 return _MANAGE[profile]
             zone = ZoneInfo(account["timezone"])
-            items = _status_items(session, db, kind, session.store.clock())
-            return _status_wording(items, kind, profile, zone, state["allowed"])
-    except (sqlite3.Error, ProviderError, OSError, ValueError, KeyError, TimeoutError):
+            selected_day = None
+            if kind.startswith("day:"):
+                selector = kind[4:]
+                if selector in {"today", "tomorrow"}:
+                    selected_day = datetime.fromtimestamp(now, zone).date() + timedelta(
+                        days=selector == "tomorrow"
+                    )
+                else:
+                    try:
+                        selected_day = date.fromisoformat(selector)
+                    except ValueError:
+                        return (
+                            "That local reminder date isn't valid. Please use a valid YYYY-MM-DD date. "
+                            + _LOCAL_DAY_LIMIT
+                        )
+                kind = "day"
+            items = _status_items(session, db, kind, now, selected_day=selected_day, zone=zone)
+            return _status_wording(items, kind, profile, zone, state["allowed"], selected_day=selected_day)
+    except (sqlite3.Error, ProviderError, OSError, ValueError, KeyError, TimeoutError, OverflowError):
         return _UNAVAILABLE.get(profile, _UNAVAILABLE["friend"])

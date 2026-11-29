@@ -7,6 +7,13 @@ an external provider, or a human listening test.
 
 ## Open the assistant
 
+Ask **“What local reminders do I have today?”**, **“Show my local reminders
+ tomorrow”**, or **“Show my local reminders for 2026-12-02”** for the actual
+local agenda without connecting Google or running the model. It uses your
+saved timezone, includes only active reviewed reminders, and does not
+claim to check your external calendar or tasks.
+
+
 Open one saved reference note, then **Find a passage with VANCE** to ask
 the existing local model to select an exact quotation from that note.
 It uses only the explicitly selected source and question (notes up to 6k
