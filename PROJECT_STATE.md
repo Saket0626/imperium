@@ -2,6 +2,9 @@
 
 ## Explicit smoother phrase playback — keep default streaming
 
+Exact `4d33e277` archive:357 matching runtime paths,31 tests41.735s;
+wheel SHA256 `14db823e10c196fb50ffc02cb45dc91ec0b570837b6a321d2019e153a85ff758`.
+
 Session-only Voice → Smooth playback waits for each complete existing
 compatible local expressive phrase using the bound buffered route, with
 no new model/render authority, voice/profile/locale/speed unchanged.
@@ -18,6 +21,10 @@ Buffers avoid producer starvation within a complete phrase but add
 ~5.13/8.22s onset on this small sample; no human quality, acoustic-gap or
 latency-win claim. Native/Chrome/relay closed, exact sources unchanged,
 no external provider, model or spend. [Details](docs/studio-smooth-playback.md).
+Final Showcase03 refresh:29 actual screenshots/26 surfaces/4 WAVs,
+all6 actual browser gates/320+390 responsive, `preview-smooth-release`.
+SHA256 a40964a8facec845ff2dbc0b9bbc8222ec9c06d1ea7f033433e48436e514ba57;
+explicit smooth trade-off and latest exact archive, previous versions preserved.
 
 
 ## Attribute real Studio audio delays before tuning

@@ -2,6 +2,9 @@
 
 ## Active acceptance gates
 
+Exact `4d33e277` archive:357 matching runtime paths,31 tests41.735s;
+wheel SHA256 `14db823e10c196fb50ffc02cb45dc91ec0b570837b6a321d2019e153a85ff758`.
+
 [Optional Smooth playback](studio-smooth-playback.md) normal/Offline owner
 session choice, exact buffered phrase and full playback ACK, no authority
 change/default change. Five actual fixture Chrome stages/4 V8 groups and 28 related host/media regression tests (42.448s);

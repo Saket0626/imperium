@@ -10,6 +10,9 @@ The choice lives only in the current browser session, separate from Butler/Robot
 
 ## Evidence
 
+Exact `4d33e277` archive:357 matching runtime paths,31 tests41.735s;
+wheel SHA256 `14db823e10c196fb50ffc02cb45dc91ec0b570837b6a321d2019e153a85ff758`.
+
 Four deterministic V8 groups and 28 related host/media regression tests (42.448s) and five actual Chromium acceptance stages passed (`.vance/studio-smooth-playback-20261130-2/report.json`): normal default stream and explicit exact buffered HTTP range/full played acknowledgment, 390px responsive control, Stop during pending buffer without complete ACK or late tail, injected 503 existing installed fallback invoked then Stop (no invented playback completion), switch-back streaming, Company-ineligible/End reset and new Offline session default plus explicit buffer. Saved account settings unchanged, owned Chrome 12→0 and relay closed, exact source hashes unchanged. First earlier fixture waiting for unattended system fallback's end callback was inconclusive; fixed the test to check invocation then Stop, not physical hearing.
 
 A distinct actual authenticated Chromium work fixture (`.vance/studio-smooth-work-20261130-2/report.json`) passed two stages: exact local reminder review with no reminder before approval; one saved reminder and same original action verified. One actual HTTP 200 bound work-grant request for exact generation/range 1/0–140 produced one exact buffered renderer call and complete software media; no stream call for that work narration, no extra model/provider, primary journal unchanged. Owned Chrome 19→0/relay closed and hashes unchanged. Earlier primary playback readiness failure was a fixture startup issue, repaired with the existing explicit worklet prepare user gesture.
