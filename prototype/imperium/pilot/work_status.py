@@ -8,6 +8,7 @@ import math
 import re
 import time
 
+from . import calendar_open_times
 from .contacts import current as contact_current
 from .google import CAPABILITIES as GOOGLE_CAPABILITIES
 from .profiles import effective_profile, render_event, validate_communication
@@ -411,7 +412,10 @@ def explicit_task_id(text):
 
 
 def is_followup(text):
-    return _FOLLOWUP.fullmatch(text.strip().rstrip(".!?").strip()) is not None
+    return (
+        calendar_open_times.recognizes(text)
+        or _FOLLOWUP.fullmatch(text.strip().rstrip(".!?").strip()) is not None
+    )
 
 
 def is_overview(text):
@@ -494,8 +498,12 @@ def respond(store, account, text, event_id, *, channel, followup=None, bound_tar
     target = explicit_task_id(text)
     if target is not None:
         return resolve(store, account, {"task_id": target}, event_id, channel=channel)
-    if followup is None or not is_followup(text):
+    if not is_followup(text):
         return None
+    if followup is None:
+        if not calendar_open_times.recognizes(text):
+            return None
+        followup = "unavailable"
     with store.db() as db:
         db.execute("BEGIN")
         current = _owner_turn(db, account, event_id)
@@ -506,7 +514,17 @@ def respond(store, account, text, event_id, *, channel, followup=None, bound_tar
         if followup == "selection-changed":
             return _selection_changed(now)
         if followup == "ambiguous":
-            return _AMBIGUOUS, evidence | {"resolution": "ambiguous"}
+            message = (
+                "Which Calendar check do you mean? In Activity, find the exact task ID and say Open times for calendar check followed by that ID."
+                if calendar_open_times.recognizes(text)
+                else _AMBIGUOUS
+            )
+            return message, evidence | {"resolution": "ambiguous"}
+        if followup == "unavailable":
+            return (
+                "I don't have a saved Calendar availability check in this context. No new check was made.",
+                evidence | {"resolution": "unavailable"},
+            )
         task = _visible_task(db, account, bound_target)
         if task is None:
             return UNAVAILABLE, evidence | {"resolution": "unavailable"}
@@ -729,10 +747,55 @@ def _render_bound(db, task, account, current, now, channel):
     target = task["id"]
     if target not in _owner_ids(current) and latest_target(db, account["id"], target) != target:
         return _selection_changed(now, target)
+    if calendar_open_times.recognizes(current["content"]):
+        return _render_open_times(task, account, now, channel)
     rechecked = is_recheck_followup(current["content"]) or (
         channel == "sms" and recheck_task_id(current["content"]) == target
     )
     return _render(db, task, account, now, channel, rechecked=rechecked)
+
+
+def _render_open_times(task, account, now, channel):
+    evidence = {
+        "version": VERSION,
+        "task_id": task["id"],
+        "as_of": utc(now),
+        "state": task["state"],
+        "stage": task["stage"],
+    }
+    if (
+        not _in_family(task, {"calendar.availability"})
+        or task["state"] != "verified"
+        or task["held_for_revision"]
+        or task["cancellation_requested"]
+    ):
+        return "I don't have a verified availability result from that check.", evidence | {
+            "resolution": "open-times-unverified"
+        }
+    try:
+        spoken = channel == "voice"
+        limit = 2 if spoken else 3
+        if (
+            spoken
+            and validate_communication(account["preferences"].get("communication", {}))["voice"]["speed"]
+            < 0.75
+        ):
+            limit = 1
+        reply, observed = calendar_open_times.render(
+            task["result"],
+            task["args"]["arguments"],
+            created=task["created"],
+            now=now,
+            zone_name=account["timezone"],
+            profile=effective_profile(account["preferences"], channel),
+            spoken=spoken,
+            limit=limit,
+        )
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        return "I couldn't verify the complete time window from that saved Calendar check.", evidence | {
+            "resolution": "open-times-unverified"
+        }
+    return reply, evidence | {"resolution": "saved-open-times", "receipt_retrieved_at": observed.isoformat()}
 
 
 def voice_handoff_focus(store, db, account, event_id, now):
@@ -841,6 +904,36 @@ def capture_followup(store, db, account, event_id, *, provider_time=None, bindin
         return {}
     if current["company_context"] is not None:
         return {}
+    if calendar_open_times.recognizes(current["content"]):
+        kinds = {"calendar.availability"}
+        # A delayed provider turn must not acquire a Calendar action created
+        # after the owner actually sent the question.
+        cutoff = current["created"]
+        if provider_time is not None:
+            if not fresh_provider_time(provider_time, cutoff):
+                return {"status_followup": "unavailable"}
+            cutoff = min(cutoff, provider_time)
+        explicit = calendar_open_times.explicit_id(current["content"])
+        if explicit:
+            task = _visible_task(db, account, explicit)
+            if task is not None and _in_family(task, kinds) and task["created"] <= cutoff:
+                return {"status_target": explicit, "status_followup": "bound"}
+            return {"status_followup": "unavailable"}
+        plausible, changed = _linked_status_tasks(db, account, current, kinds)
+        if not calendar_open_times.names_calendar(current["content"]):
+            # "That check" cannot silently jump over a different recent work
+            # request to an older Calendar result. Explicit Calendar wording
+            # narrows deliberately; otherwise ask which exact check.
+            others, other_changed = _linked_status_tasks(db, account, current)
+            if other_changed or any(task["created"] > cutoff for task in others):
+                return {"status_followup": "selection-changed"}
+            if any(not _in_family(task, kinds) for task in others):
+                return {"status_followup": "ambiguous" if plausible else "unavailable"}
+        if changed or any(task["created"] > cutoff for task in plausible):
+            return {"status_followup": "selection-changed"}
+        if len(plausible) == 1:
+            return {"status_target": plausible[0]["id"], "status_followup": "bound"}
+        return {"status_followup": "ambiguous" if plausible else "unavailable"}
     if provider_time is not None:
         prior = _prior_work_turn(db, account["id"], current)
         handoff, problem = _text_handoff_focus(store, db, account, current, prior, provider_time, binding)

@@ -16,6 +16,7 @@
   let workspaceNavigation=null;
   let refresh = null, sendText = null, reviewRequest = null, mediaIdle = null, detailRequest = null;
   let refreshTimer = null, currentReview = null, reviewPending = false, localReview = false;
+  const actionReviewDeadline=window.VanceActionReviewDeadline?.create();
   let transientBinding=null,transientTimer=null,transientRetire=null;
   let activityTasks = [], detailSelection = null;
   let tasksCreateRecoveryRequest=null,tasksCreateRecoveryBinding=null;
@@ -288,7 +289,7 @@
     }
   });
   window.addEventListener('pagehide',stopChecks);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)actionReviewDeadline?.clear();else if(currentReview?.state==='proposed')renderReview();if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){publicResearchIntent?.clear();conversationLaneBadge?.clear();clearReminderEntry();reminderSeriesPanel?.clear();conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();clearNwsPublicForecast();clearCrossrefPublicDoi();clearWikipediaPublicArticle();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();clearCalendarOutcomeCheck();}syncReminderEntry();reminderSeriesPanel?.sync();conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();syncNwsPublicForecast();syncCrossrefPublicDoi();syncWikipediaPublicArticle();syncTasksCreateEntry();syncCalendarEntry();if(!document.hidden)scheduleRefresh();});
 
   // Account and activity summaries are supplied only by the authenticated
@@ -1273,7 +1274,7 @@
   button('studio-transient-close',()=>clearTransientRead());
   for(const event of ['copy','cut','dragstart'])$('studio-transient-read').addEventListener(event,value=>value.preventDefault());
   function clearReview(){
-    clearTransientRead();currentReview=null;reviewPending=false;
+    actionReviewDeadline?.clear();clearTransientRead();currentReview=null;reviewPending=false;
     $('studio-action-region').replaceChildren();$('studio-action-region').hidden=true;
   }
   function exactPayload(args){
@@ -1285,12 +1286,14 @@
     const projectKeys=['project_id','max_results'];
     const tasksKeys=['tasklist_id','title',...(Object.hasOwn(args,'due_date')?['due_date']:[])];
     const calendarKeys=['summary','start','end','timezone','calendar_id','attendees','send_updates'];
+    const availabilityKeys=[...(Object.hasOwn(args,'calendar_ids')?['calendar_ids']:[]),'time_min','time_max'];
+    const availabilityExact=Object.keys(args).length===availabilityKeys.length&&availabilityKeys.every(k=>Object.hasOwn(args,k));
     const tasksExact=Object.keys(args).length===tasksKeys.length&&tasksKeys.every(k=>Object.hasOwn(args,k));
     const calendarExact=Object.keys(args).length===calendarKeys.length&&calendarKeys.every(k=>Object.hasOwn(args,k))&&args.calendar_id==='primary'&&Array.isArray(args.attendees)&&args.attendees.length===0&&args.send_updates==='none';
-    const ordered=[windowKeys,projectKeys,tasksKeys,...(calendarExact?[calendarKeys]:[])].find(keys=>Object.keys(args).length===keys.length&&keys.every(k=>Object.hasOwn(args,k)));
+    const ordered=[windowKeys,projectKeys,tasksKeys,...(availabilityExact?[availabilityKeys]:[]),...(calendarExact?[calendarKeys]:[])].find(keys=>Object.keys(args).length===keys.length&&keys.every(k=>Object.hasOwn(args,k)));
     const entries=ordered?ordered.map(k=>[k,args[k]]):Object.entries(args);
     for(const [key,value] of entries){
-      const labels=tasksExact?{tasklist_id:'Task list ID',title:'Literal title',due_date:'Due date (date only)'}:calendarExact?{summary:'Literal event title',start:'Exact start',end:'Exact end',timezone:'Saved time zone',calendar_id:'Calendar',attendees:'Attendees',send_updates:'Invitations / notifications'}:null;
+      const labels=availabilityExact?{calendar_ids:'Checked calendars',time_min:'From (exact)',time_max:'Until (exact)'}:tasksExact?{tasklist_id:'Task list ID',title:'Literal title',due_date:'Due date (date only)'}:calendarExact?{summary:'Literal event title',start:'Exact start',end:'Exact end',timezone:'Saved time zone',calendar_id:'Calendar',attendees:'Attendees',send_updates:'Invitations / notifications'}:null;
       const line=node('div');line.append(node('dt','',labels?.[key]||key.replace(/_/g,' ')));
       const display=node('dd');
       if(value!==null&&typeof value==='object')display.append(node('pre','',JSON.stringify(value,null,2)));
@@ -1316,17 +1319,14 @@
     if(typeof value!=='string'||value.length>256||/[\r\n]/.test(value)||!/^[A-Za-z0-9_-]{1,254}={0,2}$/.test(value))return null;
     const output=node('section','action-result');output.append(node('h4','','Provider task ID'),node('p','task-meta','Exact saved task identity from the current protected write grant.'),node('p','reminder-entry-text',value));return output;
   }
-  function expires(review){
-    if(review.expires_at===undefined||review.expires_at===null)return false;
-    const date=new Date(typeof review.expires_at==='number'&&review.expires_at<1e12?review.expires_at*1000:review.expires_at);
-    return !Number.isNaN(date.getTime())&&date.getTime()<=Date.now();
-  }
   function renderReview(){
+    actionReviewDeadline?.clear();
     const region=$('studio-action-region');region.replaceChildren();
     const review=currentReview;
     if(!review||!localReview||ended||muted){region.hidden=true;return;}
     region.hidden=false;
-    const proposed=review.state==='proposed'&&review.digest&& !expires(review);
+    const proposed=review.state==='proposed';
+    const canApprove=proposed&&!!actionReviewDeadline&&window.VanceActionReviewDeadline.expired(review)===false;
     region.append(node('p','eyebrow','ACTION REVIEW'),node('h3','',operationLabel(review.operation)));
     const createReceipt=review.operation==='tasks.task.create'?tasksCreateReceipt(review.result):todoCreateOperation(review.operation)?todoCreateReceipt(review.result):null;
     const note=node('p','note',reviewPending?'Waiting for the session to confirm the requested change.':(review.operation==='tasks.task.create'||todoCreateOperation(review.operation))&&review.state==='verified'&&!createReceipt?'Saved creation receipt unavailable in this view.':review.status||stateLabel(review.state));
@@ -1350,13 +1350,14 @@
       output.append(node('pre','',JSON.stringify(review.result,null,2)));region.append(output);
     }
     const controls=node('div','action-controls');
+    const deadlineButtons=[];
     function add(label,operation,enabled,primary=false){
       const button=node('button',primary?'primary':'',label);button.type='button';button.disabled=!enabled||reviewPending||typeof reviewRequest!=='function'||!ready;
       button.onclick=()=>{
         if(currentReview!==review||button.disabled||ended||muted||typeof reviewRequest!=='function')return;
         // Every approve/cancel button binds the action ID and exact digest
         // captured when its payload was rendered, not a later chat message.
-        if((operation==='approve'||operation==='cancel')&&(!proposed||expires(review)))return;
+        if((operation==='approve'||operation==='cancel')&&(!proposed||actionReviewDeadline?.allowed(review)!==true))return;
         reviewPending=true;renderReview();
         if(operation==='approve'&&transientOperation(review.operation))beginTransientRead(review);
         if(reviewRequest({operation,action_id:review.action_id,digest:review.digest})===false){
@@ -1365,11 +1366,19 @@
         }
       };
       controls.append(button);
+      if(operation==='approve'||operation==='cancel')deadlineButtons.push(button);
     }
-    if(proposed){add('Approve exact action','approve',true,true);add('Cancel action','cancel',true);}
-    else if(review.state==='proposed')region.append(node('p','note','Review expired or is missing its payload binding; approval is unavailable.'));
+    let deadlineOutput=null,deadlineAnnouncement=null;
+    if(proposed){
+      deadlineOutput=node('p','action-review-deadline','Review deadline unavailable. Approval is unavailable.');deadlineOutput.setAttribute('aria-live','off');
+      deadlineAnnouncement=node('p','sr-only');deadlineAnnouncement.setAttribute('role','status');deadlineAnnouncement.setAttribute('aria-live','polite');
+      region.append(deadlineOutput,deadlineAnnouncement);
+      add('Approve exact action','approve',canApprove,true);add('Cancel action','cancel',canApprove);
+    }
     add('Check status','status',Boolean(review.action_id&&review.digest));
     region.append(controls);
+    if(proposed&&actionReviewDeadline){actionReviewDeadline.attach({review,output:deadlineOutput,announcement:deadlineAnnouncement,buttons:deadlineButtons,current:()=>currentReview===review&&ready&&localReview&&!ended&&!muted&&!document.hidden});}
+
   }
   function readReview(value){
     const review=value.review;

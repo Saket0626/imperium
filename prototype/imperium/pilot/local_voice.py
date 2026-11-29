@@ -2317,6 +2317,8 @@ class BrowserVoiceLab:
                 "text/javascript; charset=utf-8",
             ),
             "/airtable-transient.js": ("airtable-transient.js", "text/javascript; charset=utf-8"),
+            "/action-review-deadline.js": ("action-review-deadline.js", "text/javascript; charset=utf-8"),
+            "/studio-listen-panel.js": ("studio-listen-panel.js", "text/javascript; charset=utf-8"),
             "/public-research-intent.js": (
                 "public-research-intent.js",
                 "text/javascript; charset=utf-8",
@@ -3168,6 +3170,13 @@ class BrowserVoiceLab:
                     | ({"work_speech_grant": grant.token} if grant is not None else {})
                 )
 
+        def with_listening_state(message, generation):
+            from .studio_listen_state import current as listening_state
+
+            if session is not None and (state := listening_state(session, generation)) is not None:
+                message["studio_listening"] = state
+            return message
+
         def publish_reply(reply, generation, request_id):
             nonlocal echo_reply, foreground_work
             assert session is not None
@@ -3229,7 +3238,7 @@ class BrowserVoiceLab:
                         foreground_work.browser_delivery = (generation, request_id)
                         reply["work_action_id"] = foreground_work.action_id
                         session.disqualify_repeat(generation)
-                send(reply)
+                send(with_listening_state(reply, generation))
 
         def feed_frames(frames, communication):
             if session is None:
@@ -3593,11 +3602,14 @@ class BrowserVoiceLab:
                                 if analysis is not None and capture == analysis.binding:
                                     analysis.invalidate()
                                 send(
-                                    {
-                                        "type": "listening-only",
-                                        "generation": generation,
-                                        "request": request_id,
-                                    }
+                                    with_listening_state(
+                                        {
+                                            "type": "listening-only",
+                                            "generation": generation,
+                                            "request": request_id,
+                                        },
+                                        generation,
+                                    )
                                 )
                                 continue
                             session.request_id = request_id
@@ -6731,13 +6743,16 @@ class BrowserVoiceLab:
                                     foreground_work = None
                                 abandon()
                             send(
-                                {
-                                    "type": "interrupted",
-                                    "generation": new_generation,
-                                    "external_work_cancelled": False,
-                                    "context_saved": session.history_persisted,
-                                    "journal_saved": session.interruption_persisted,
-                                }
+                                with_listening_state(
+                                    {
+                                        "type": "interrupted",
+                                        "generation": new_generation,
+                                        "external_work_cancelled": False,
+                                        "context_saved": session.history_persisted,
+                                        "journal_saved": session.interruption_persisted,
+                                    },
+                                    new_generation,
+                                )
                             )
                 elif (
                     work_updates
@@ -7068,16 +7083,18 @@ class BrowserVoiceLab:
                         if session.request_id and session.request_id == request_id:
                             if not value.get("next_turn"):
                                 foreground_work = None
+                            new_generation = session.interrupt(preserve_repeat=value.get("next_turn") is True)
                             send(
-                                {
-                                    "type": "interrupted",
-                                    "generation": session.interrupt(
-                                        preserve_repeat=value.get("next_turn") is True
-                                    ),
-                                    "external_work_cancelled": False,
-                                    "context_saved": session.history_persisted,
-                                    "journal_saved": session.interruption_persisted,
-                                }
+                                with_listening_state(
+                                    {
+                                        "type": "interrupted",
+                                        "generation": new_generation,
+                                        "external_work_cancelled": False,
+                                        "context_saved": session.history_persisted,
+                                        "journal_saved": session.interruption_persisted,
+                                    },
+                                    new_generation,
+                                )
                             )
                 elif kind == "mic-end-check" and set(value) == {
                     "type",

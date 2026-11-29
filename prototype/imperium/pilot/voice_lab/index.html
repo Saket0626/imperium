@@ -24,9 +24,11 @@
   <script src="/tasks-create-entry-panel.js" defer></script>
   <script src="/buffered-stock-gain.js" defer></script>
   <script src="/airtable-transient.js" defer></script>
+  <script src="/action-review-deadline.js" defer></script>
   <script src="/studio.js" defer></script>
   <script src="/speech-stream.js" defer></script>
   <script src="/company-game-panel.js" defer></script>
+  <script src="/studio-listen-panel.js" defer></script>
   <script src="/voice.js" defer></script>
 </head>
 <body data-stage="welcome">
@@ -157,6 +159,10 @@
               <p id="transcript-shadow-text" class="transcript" aria-live="polite"></p>
               <p class="note">A second local recognizer heard this differently. Use it only if it matches what you said, then review and send normally.</p>
               <button id="transcript-shadow-use" type="button">Use this transcript</button>
+            </section>
+            <section id="studio-listen-only-state" class="studio-listen-only" aria-label="Listening only" hidden>
+              <div role="status"><strong>Listening only — replies paused</strong><p>Ordinary remarks won't be saved or answered. Existing work is unchanged.</p></div>
+              <button id="studio-listen-resume" type="button" class="secondary" disabled>Resume replies</button>
             </section>
             <form id="form" class="composer"><textarea id="text" rows="1" maxlength="2000" autocomplete="off" placeholder="Ask VANCE anything…" aria-label="Message" aria-describedby="composer-hint"></textarea><button id="send" type="submit" class="primary" disabled>Send <span aria-hidden="true">↗</span></button></form>
             <p id="composer-hint" class="composer-hint"><span class="composer-desktop-hint">Enter to send · Shift+Enter for a new line</span><span class="composer-touch-hint">Return adds a line · Use Send</span></p>

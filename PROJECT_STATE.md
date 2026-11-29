@@ -1,5 +1,25 @@
 # VANCE project state
 
+Verified saved Calendar open times and exact review deadline + listening state.
+Saved complete availability receipt complements merged clipped busy time across
+only selected calendars, normal scope; chronological exact windows, observation
+time/zone, no new provider/model/selection/send. Ambiguous/wrong-family/delayed
+carrier and invalid/stale/revoked proof deny; explicit ID or unique same-focus
+link. Actual signed synthetic owner SMS and Studio share one fixture result.
+10 focused2.478s, 103 related252.979s (prior source); 93 integrated118.837s,
+5 standalone deadline groups. Final actual Chromium 3 gates, 15 unchanged
+source hashes, one disposable freeBusy POST, no new query/model, exact five-
+second proposed deadline disables approve/cancel without altering recorded work,
+status/focus unchanged/mobile390/strict close. Listening-only persistent exact
+frame, normal and Offline, no hidden reply or history, Resume preserves draft,
+Stop doesn't cancel work, scope/End retire. 4 standalone host tests and V8;
+actual Chrome18/18 gates in two isolated rooms, full fixture PCM ack/drain,
+no actual native model or hearing, strict closure. Prior startup fixture and
+review-entitlement UI mismatch corrected and preserved. $0.
+[Open times/review](docs/calendar-open-times-review-expiry.md) ·
+[Listening-only](docs/studio-listen-mode-state.md).
+
+
 Airtable exact selected scalar record reads and separate owner-local public
 PKCE admission shipped at `ad64d6e1` (actual remote main verified). One normal
 Studio reviewed page only, 1–4 field IDs and up to 10 records, three exact

@@ -1,0 +1,25 @@
+# Saved Calendar open times and exact review expiry
+
+## User-visible behavior
+
+After one authorized, verified Calendar availability check, the owner can ask “What open times did my last Calendar check show?” or “When was I free according to that check?” VANCE computes the actual complement of the merged busy intervals across all and only the selected calendars. It reports the exact checked window, bounded open intervals and original observation date/time/zone; this is saved evidence, not a fresh check or guarantee of availability. It does not invent meeting duration, choose an instant, send an offer, contact a recipient, or refresh Google. Profiles remain distinguishable; voice uses natural date, clock, noon/midnight and offset-aware ranges. Limit two spoken (one at slow speeds) or three text intervals with exact coverage disclosure if more exist; full busy evidence stays in Activity.
+
+The current authenticated question binds a unique recent same-focus Calendar action at intake. A generic “that check” cannot jump across different recent work; multiple plausible checks require the exact owner-supplied ID (`Open times for calendar check <task ID>`). Delayed carrier questions cannot bind a later action. The source must be verified, not held or cancelled, have exact provider bounds and selected calendars, complete valid busy intervals, and a valid observation after task creation and no later than the current clock. Malformed, partial, revoked, private or unavailable context gives no open-time claim. Normal voice and synthetic signed owner SMS use the same saved receipt and existing final playback/outbound status revalidation, without another model call. Fresh availability questions use the normal assistant path; this narrow integrity-critical read is not a dialogue lookup table. Offline/Company rules remain separate.
+
+## Exact review expiry
+
+The existing exact action review card now shows a readable remaining duration from the host-issued expiry. When expired, unavailable, or retired, the local controller disables Approve and Cancel while leaving Check status available. It announces expiry once, never moves focus, never re-enables a previously expired button, never retries or requests provider work. The host still independently validates the exact action, digest, session and expiry; the browser clock is a presentation only. Hiding the page retires the rendered controller; returning re-renders current review. Calendar availability exact payload is displayed in time order with explicit From/Until labels. This is not a claim that the task journal already changed to cancelled.
+
+## Reproduction and results
+
+```powershell
+$env:PYTHONPATH='prototype;prototype/tests;ops'
+.venv\Scripts\python.exe -m unittest -q test_pilot_calendar_open_times
+.venv\Scripts\python.exe ops/test_voice_studio_open_times_review_clock.py --chrome 'C:\Program Files\Google\Chrome\Application\chrome.exe' --output .vance/studio-open-times-review-clock-20261130-3
+# If Node is available:
+node ops/test_studio_action_review_deadline_ui.mjs
+```
+
+- Final focused suite 10/10, 2.478s: merged/clipped cross-calendar intervals, fully busy/empty, DST repeated hour, malformed bounds/identity/coverage, three profile phrasings, mixed or fresh lookup holdouts, actual GoogleHTTP connector result and signed synthetic Bandwidth owner reply, one initial provider query, no new action/model/Google call; multiple/other work ambiguity, explicit owner ID, stale carrier message, revocation/rejoin, receipt change before voice playback. Early test run used an already-expired fixture session (clock changed); re-created the session, corrected synthetic Bandwidth account binding, verified rejoin after actual revocation and reran. No production failure was hidden.
+- Related 103/103 (252.979s) receipts, local review, saved status, schedule and local voice regression; later integrated 93/93 (118.837s) including listening state and endpoint/Studio state, followed by final focused additions. Ruff clean. Five standalone deadline V8 test groups, including malformed deadline, stale callback, focus and immutable review binding; Node was not installed on PATH.
+- Final actual authenticated Chromium `studio-open-times-review-clock-20261130-3/report.json`: 15 source hashes unchanged; exact reviewed disposable Google freeBusy POST once, no HTTP/model for saved result, human-readable reply, active deadline countdown; second synthetic proposed action gets real five-second host expiry, visible 390px expiry, disabled approve/cancel, keyboard focus and Check status preserved, no dispatch; End and exact owned browser closure. Screenshots `01-active-review-deadline.png`, `02-conversation-verified-open-times.png`, `03-mobile-pending-review.png`, `04-mobile-expired-review.png`. First successful browser run revealed an awkward Friend lead and reverse chronological argument labels; fixed and reran actual final acceptance. No real Google, handset or physical hearing, no spending. The earlier broad tests were separate source runs, not cumulative test totals.
