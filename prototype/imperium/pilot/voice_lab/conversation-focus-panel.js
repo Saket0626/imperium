@@ -19,9 +19,9 @@
     const node=(tag,id,cls,text)=>{const n=doc.createElement(tag);if(id)n.id='studio-conversation-focus-'+id;if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
     const button=(id,text,cls,fn)=>{const n=node('button',id,cls,text);n.type='button';n.addEventListener('click',fn);return n;};
     const heading=node('h3','heading','','Start a fresh conversation');
-    const note=node('p','','note','Choose a new focus for future ordinary conversations, while keeping the previous saved dialogue, independent saved facts and reviewed work. This is not deletion.');
+    const note=node('p','','note','Choose a new focus within your selected lane (if named lanes are enabled), while keeping the previous saved dialogue, independent saved facts and reviewed work. This is not deletion.');
     const feedback=node('p','status','note','');feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
-    const body=node('div','body','',''),copy=node('p','','note','Starting restricts ordinary conversational recall to the new focus. Previously eligible dialogue remains in the local journal for inspection. Saved facts and pending work are not changed, cancelled or approved. A fresh focus is not a private Company session.');
+    const body=node('div','body','',''),copy=node('p','','note','Starting restricts ordinary conversational recall in the selected lane to a new focus. Other named lanes stay intact. Previously eligible dialogue remains in the local journal for inspection. Saved facts and pending work are not changed, cancelled or approved. A fresh focus is not a private Company session.');
     const controls=node('div','','controls'),open=button('open','Review fresh start','',toggle),confirm=button('confirm','Start fresh conversation','primary',apply),cancel=button('cancel','Cancel','',()=>{retire();open.focus({preventScroll:true});});
     open.setAttribute('aria-expanded','false');open.setAttribute('aria-controls',body.id);confirm.disabled=true;body.hidden=true;controls.append(confirm,cancel);body.append(copy,controls);root.setAttribute('aria-labelledby',heading.id);root.replaceChildren(heading,note,open,feedback,body);root.hidden=true;
     let slot=null,timer=null;

@@ -1397,6 +1397,9 @@ class LocalVoiceSession:
                         "UPDATE local_voice_turns SET state='displayed',reply=NULL WHERE event_id=?",
                         (self.event_id,),
                     )
+                    from .studio_conversation_lanes import mark_studio_dialogue
+
+                    mark_studio_dialogue(db, self, self._repeat_candidate)
             except sqlite3.OperationalError as error:
                 if not _sqlite_busy(error):
                     raise
@@ -1489,6 +1492,9 @@ class LocalVoiceSession:
                         contacts.mark_voice_question_played(
                             db, self.account_id, self.event_id, self.store.clock()
                         )
+                        from .studio_conversation_lanes import mark_studio_dialogue
+
+                        mark_studio_dialogue(db, self, self._repeat_candidate)
             except sqlite3.OperationalError as error:
                 if not _sqlite_busy(error):
                     raise
@@ -2266,6 +2272,7 @@ class BrowserVoiceLab:
             "/calendar-entry.js": ("calendar-entry.js", "text/javascript; charset=utf-8"),
             "/recent-dialogue-panel.js": ("recent-dialogue-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-focus-panel.js": ("conversation-focus-panel.js", "text/javascript; charset=utf-8"),
+            "/conversation-lanes-panel.js": ("conversation-lanes-panel.js", "text/javascript; charset=utf-8"),
             "/reference-shelf-panel.js": ("reference-shelf-panel.js", "text/javascript; charset=utf-8"),
             "/local-checklist-panel.js": ("local-checklist-panel.js", "text/javascript; charset=utf-8"),
             "/reminder-series-panel.js": ("reminder-series-panel.js", "text/javascript; charset=utf-8"),
@@ -2338,6 +2345,7 @@ class BrowserVoiceLab:
         lead_followup_review = None
         dialogue_erase_review = None
         conversation_focus_review = None
+        conversation_lanes_review = None
         reference_shelf_review = None
         local_checklist_review = None
         reminder_series_review = None
@@ -2389,6 +2397,10 @@ class BrowserVoiceLab:
         def retire_conversation_focus():
             nonlocal conversation_focus_review
             conversation_focus_review = None
+
+        def retire_conversation_lanes():
+            nonlocal conversation_lanes_review
+            conversation_lanes_review = None
 
         def retire_reference_shelf():
             nonlocal reference_shelf_review
@@ -2784,6 +2796,7 @@ class BrowserVoiceLab:
             nonlocal last_context_scope
             retire_dialogue_erase()
             retire_conversation_focus()
+            retire_conversation_lanes()
             retire_reference_shelf()
             retire_local_checklist()
             retire_reminder_series()
@@ -3704,6 +3717,7 @@ class BrowserVoiceLab:
                 studio_recent_dialogue,
                 studio_dialogue_erase,
                 studio_conversation_focus,
+                studio_conversation_lanes,
                 studio_reference_shelf,
                 studio_local_checklist,
                 studio_reminder_series,
@@ -3917,6 +3931,7 @@ class BrowserVoiceLab:
                             "studio_recent_dialogue": not session.crew_profile,
                             "studio_dialogue_erasure": not session.crew_profile,
                             "studio_conversation_focus": not session.crew_profile,
+                            "studio_conversation_lanes": not session.crew_profile,
                             "studio_reference_shelf": not session.crew_profile,
                             "studio_local_checklist": not session.crew_profile,
                             "studio_reminder_series": session.local_reminders_enabled,
@@ -4119,6 +4134,11 @@ class BrowserVoiceLab:
                 ):
                     retire_conversation_focus()
                 if (
+                    conversation_lanes_review is not None
+                    and session.store.clock() >= conversation_lanes_review[1].expires
+                ):
+                    retire_conversation_lanes()
+                if (
                     reference_shelf_review is not None
                     and session.store.clock() >= reference_shelf_review[1].expires
                 ):
@@ -4190,6 +4210,14 @@ class BrowserVoiceLab:
                     "studio-conversation-activity",
                 ):
                     retire_conversation_focus()
+                if kind not in (
+                    "studio-conversation-lanes-read",
+                    "studio-conversation-lanes-preview",
+                    "studio-conversation-lanes-confirm",
+                    "studio-conversation-lanes-cancel",
+                    "studio-state",
+                ):
+                    retire_conversation_lanes()
                 if kind not in (
                     "studio-reference-shelf-browse",
                     "studio-reference-shelf-get",
@@ -4897,6 +4925,100 @@ class BrowserVoiceLab:
                             )
                             if selected is not None:
                                 conversation_focus_review = (request_id, selected[0])
+                            response = {"type": kind, **base, "review": selected[1] if selected else None}
+                    send(response)
+                elif (
+                    kind
+                    in {
+                        "studio-conversation-lanes-read",
+                        "studio-conversation-lanes-preview",
+                        "studio-conversation-lanes-confirm",
+                        "studio-conversation-lanes-cancel",
+                    }
+                    and studio
+                    and not session.crew_profile
+                ):
+                    prior, conversation_lanes_review = conversation_lanes_review, None
+                    request_id, scope, lane_generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    fields = {"type", "request", "scope", "generation"}
+                    confirming = kind == "studio-conversation-lanes-confirm"
+                    if confirming:
+                        fields |= {"token", "confirmed"}
+                    if kind == "studio-conversation-lanes-preview":
+                        fields |= {"lane"}
+                    if (
+                        set(value) != fields
+                        or type(request_id) is not str
+                        or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(lane_generation) is not int
+                        or lane_generation < 0
+                    ):
+                        continue
+                    if kind == "studio-conversation-lanes-cancel":
+                        continue
+                    base = {"request": request_id, "scope": scope, "generation": lane_generation}
+                    with work_lock:
+                        idle = (
+                            pending_text is None
+                            and not worker_busy
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        )
+                        if confirming:
+                            result = {"status": "unavailable"}
+                            if idle and prior is not None and request_id != prior[0]:
+                                result = studio_conversation_lanes.confirm(
+                                    session,
+                                    prior[1],
+                                    scope=scope,
+                                    generation=lane_generation,
+                                    token=value["token"],
+                                    confirmed=value["confirmed"],
+                                )
+                            if result["status"] == "switched":
+                                # No turn/cancellation/permission change. Retire
+                                # only preceding conversational RAM, not work.
+                                with session.lock:
+                                    session.event_id = session.request_id = None
+                                    session._studio_presentation_turn = None
+                                    session._tasks_draft_preview = None
+                                    session._tasks_draft_question = None
+                                    session._tasks_draft_answer = None
+                                    session._tasks_draft_lane_generation = None
+                                    session._tasks_draft_retired_generation = None
+                                    session._home_status_focus = None
+                                    session._reply_wait.clear()
+                                    session._reply_wait_origin = None
+                                    session.status_intake = None
+                                    session.browser_status = None
+                                    session.reply_aliases = ()
+                                    echo_reply = presentation = work_echo = None
+                            response = {"type": "studio-conversation-lanes-result", **base, "result": result}
+                        elif kind == "studio-conversation-lanes-read":
+                            response = {
+                                "type": kind,
+                                **base,
+                                "view": studio_conversation_lanes.read(session, scope, lane_generation)
+                                if idle
+                                else None,
+                            }
+                        else:
+                            selected = (
+                                studio_conversation_lanes.preview(
+                                    session, scope, lane_generation, value["lane"]
+                                )
+                                if idle
+                                else None
+                            )
+                            if selected is not None:
+                                conversation_lanes_review = (request_id, selected[0])
                             response = {"type": kind, **base, "review": selected[1] if selected else None}
                     send(response)
                 elif kind == "studio-reference-shelf-ask" and studio and not session.crew_profile:
@@ -6830,6 +6952,7 @@ class BrowserVoiceLab:
         finally:
             retire_dialogue_erase()
             retire_conversation_focus()
+            retire_conversation_lanes()
             retire_reference_shelf()
             retire_local_checklist()
             retire_reminder_series()

@@ -456,6 +456,11 @@ _EVENTS = {
         "robotic": "Reply timed out. Another attempt is queued.",
         "friend": "I ran out of time on that reply. I've queued another try.",
     },
+    "lane_work_details": {
+        "butler": "Please give me the full work request with its exact details here, so I can prepare the correct review.",
+        "robotic": "Give the complete work request in the current conversation for review.",
+        "friend": "Could you give me the full work request here, including the details? I'll prepare the review from that.",
+    },
     "unproposed_request_corrected": {
         "butler": "I have set aside the earlier request. Could you give me the full corrected request for review?",
         "robotic": "Earlier request stopped. Give the full corrected request for review.",

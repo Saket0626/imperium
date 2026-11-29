@@ -244,14 +244,9 @@ def confirm(session, pending, *, scope, generation, token, confirmed):
                 ):
                     return unavailable
                 owner = session.account_id
-                db.execute(
-                    "INSERT INTO normal_conversation_focus(account_id,serial,epoch,updated) VALUES(?,?,?,?) "
-                    "ON CONFLICT(account_id) DO UPDATE SET serial=excluded.serial,epoch=excluded.epoch,updated=excluded.updated "
-                    "WHERE normal_conversation_focus.serial=?",
-                    (owner, pending.serial + 1, session.epoch, now, pending.serial),
-                )
-                if db.execute("SELECT changes()").fetchone()[0] != 1:
-                    return unavailable
+                from .studio_conversation_lanes import advance_fresh
+
+                advance_fresh(db, owner, pending.serial, session.epoch, now)
             # No new conversation turn or task; do not allow a stale repeat
             # source from the former recall focus to replay in this session.
             session._repeat_source = None

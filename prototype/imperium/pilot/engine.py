@@ -1415,7 +1415,14 @@ class Pilot:
             if not self.store.reserve_reasoning(account_id, task["id"], self.daily_model_calls):
                 raise ProviderError("reasoning-usage-limit")
             started = time.monotonic()
-            history = self.store.history(account_id, event_id=task["args"]["event_id"], for_reasoning=True)
+            lane_scope = {}
+            history = self.store.history(
+                account_id,
+                event_id=task["args"]["event_id"],
+                for_reasoning=True,
+                lane_scope=lane_scope,
+                allow_lane_recall=revision is None and recipient is None and mail_contact is None,
+            )
             if not history or history[-1]["role"] != "user" or history[-1]["content"] != text:
                 history.append({"role": "user", "content": text, "created": task["created"]})
             memories = self.store.memories(account_id)
@@ -1454,6 +1461,12 @@ class Pilot:
             )
             action = plan.get("action")
             context_reduced = plan.get("host_context_reduced") is True
+            if action is not None and lane_scope.get("cross_focus"):
+                if not self.store.current(task) or not messages_current():
+                    raise ProviderError("text-authority-changed")
+                return self._reply(
+                    task, render_event("lane_work_details", preferences=account["preferences"], channel="sms")
+                )
         if not self.store.current(task):
             return
         if not messages_current():

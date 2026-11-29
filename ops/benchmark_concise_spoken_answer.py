@@ -248,7 +248,7 @@ def source_hashes():
 
 
 @contextmanager
-def native(output, report):
+def native(output, report, *, owner_offline=True):
     key = secrets.token_urlsafe(36)
     port = studio.ports(1)[0]
     stop = threading.Event()
@@ -272,11 +272,16 @@ def native(output, report):
             synthetic_probe, config, key, stop, child, Cancellation()
         )
         reasoner = _studio_reasoner(
-            config["reasoning"], key, None, owner_local_review=True, owner_offline=True, crew_timezone=None
+            config["reasoning"],
+            key,
+            None,
+            owner_local_review=True,
+            owner_offline=owner_offline,
+            crew_timezone=None,
         )
         assert not (
             reasoner._same_turn_repair_offline
-            or reasoner._same_turn_repair_rewrite
+            or (owner_offline and reasoner._same_turn_repair_rewrite)
             or reasoner._offline_geography
         )
         yield reasoner

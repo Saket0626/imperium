@@ -460,6 +460,9 @@ class Store:
             from .studio_conversation_focus import SCHEMA as FOCUS_SCHEMA
 
             db.executescript(FOCUS_SCHEMA)
+            from .studio_conversation_lanes import SCHEMA as LANES_SCHEMA
+
+            db.executescript(LANES_SCHEMA)
             from .studio_reference_shelf import SCHEMA as REFERENCE_SHELF_SCHEMA
 
             db.executescript(REFERENCE_SHELF_SCHEMA)
@@ -1169,7 +1172,16 @@ class Store:
         )
         return {"preference_update": update, "preference_timezone": timezone}
 
-    def history(self, account_id, limit=24, *, event_id=None, for_reasoning=False):
+    def history(
+        self,
+        account_id,
+        limit=24,
+        *,
+        event_id=None,
+        for_reasoning=False,
+        lane_scope=None,
+        allow_lane_recall=True,
+    ):
         """Project reviews, status and style previews for the model without changing the transcript."""
         from .work_status import is_overview
 
@@ -1206,15 +1218,21 @@ class Store:
                 if event_id
                 else None
             )
-            from .studio_conversation_focus import reasoning_serial
+            from .studio_conversation_lanes import history_clause
+            from .reply_guard import _is_work_request, _normalized_text
 
-            serial = (
-                reasoning_serial(db, account_id, event_id)
-                if for_reasoning and not (current and current["context"])
-                else 0
+            focus_clause, focus_parameters = history_clause(
+                db,
+                account_id,
+                event_id,
+                for_reasoning=for_reasoning,
+                normal=not bool(current and current["context"]),
+                allow_lane_recall=bool(
+                    allow_lane_recall
+                    and current
+                    and not _is_work_request(_normalized_text(current["content"]))
+                ),
             )
-            if not current and serial != 0:
-                serial = None
             rows = db.execute(
                 "SELECT m.role,CASE WHEN ? AND m.role='assistant' AND (m.journal_reply=1 "
                 # Older voice turns lack a marker. The saved-receipt formatter used
@@ -1239,9 +1257,7 @@ class Store:
                 "AND COALESCE(c.context,'')=? AND NOT EXISTS(SELECT 1 FROM company_recall_exclusions x "
                 "WHERE x.account_id=m.account_id AND x.event_id=m.event_id) "
                 "AND NOT EXISTS(SELECT 1 FROM privacy_items p WHERE p.account_id=m.account_id AND p.item_id=m.event_id) "
-                "AND (?=0 OR EXISTS(SELECT 1 FROM normal_conversation_focus_turns f JOIN normal_turns n "
-                "ON n.account_id=f.account_id AND n.event_id=f.event_id WHERE f.account_id=m.account_id "
-                "AND f.event_id=m.event_id AND f.serial=?)) "
+                f"{focus_clause}"
                 "AND (m.id<? OR (?='' AND m.role!='user')) "
                 "AND (? IS NULL OR m.id<=? OR (m.role='assistant' AND EXISTS("
                 "SELECT 1 FROM messages source WHERE source.account_id=m.account_id "
@@ -1258,8 +1274,7 @@ class Store:
                     for_reasoning,
                     account_id,
                     (current["context"] or "") if current else "",
-                    serial,
-                    serial,
+                    *focus_parameters,
                     current["id"] if current else 2**63 - 1,
                     (current["context"] or "") if current else "",
                     current["prior_message_id"] if current else None,
@@ -1282,6 +1297,19 @@ class Store:
                     if not private_revision_turn(db, account_id, row["event_id"])
                     and not unbound_private_action(db, account_id, row["event_id"])
                 ]
+            if lane_scope is not None:
+                from .studio_conversation_focus import event_serial
+
+                # Attribute the actual returned context, not the presence of a
+                # saved lane somewhere in the database. Any cross-focus input
+                # is conversational only, never authority for a new action.
+                lane_scope["cross_focus"] = bool(
+                    len(focus_parameters) == 6
+                    and any(
+                        event_serial(db, account_id, source) != focus_parameters[0]
+                        for source in {row["event_id"] for row in rows}
+                    )
+                )
         history = []
         for row in reversed(rows):
             content = row["content"]

@@ -2,6 +2,22 @@
 
 ## Active acceptance gates
 
+### Named normal conversation lanes and independent fresh focus
+
+Explicit reviewed General/Work/Personal, first no legacy import, prior
+positive ordinary Studio fully presented pairs only, same lane generation
+and authorization epoch. Saved global facts and exact reviewed work independent;
+current focus remains strict implicit-date/contact/action boundary. Explicit
+work omits prior focus; any model action with actual cross-focus inputs is
+withheld with a request for full current details. Signed synthetic Bandwidth
+actual WSGI/engine fixture proves this with no Calendar call, no duplicate
+callback effects. Offline only current-session context. Final actual Chrome5
+stages mobile390, Work/Personal/return/fresh/Offline and strict source closure.
+Real pinned Qwen five turns5/5 exact scope and semantic, Juniper/Marigold and
+fresh honest uncertainty, median9.020s/p95 10.494s n5, cold canary44.187s;
+strict native/relay/browser, no provider or actual handset or hearing, $0.
+[Evidence](studio-conversation-lanes.md).
+
 Combined current recurring/one-time natural reminder agenda and scoped
 polite listening controls accepted for local synthetic owner Studio. Actual
 Chrome7 +4 gates, exact generic journal and waiting-action boundaries,

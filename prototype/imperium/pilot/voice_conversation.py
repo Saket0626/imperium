@@ -807,8 +807,15 @@ def respond(
                 account_id, revision, event_id=event_id, text=text, timezone=account["timezone"]
             )
         )
+        lane_scope = {}
         context = dict(
-            history=pilot.store.history(account_id, event_id=event_id, for_reasoning=True),
+            history=pilot.store.history(
+                account_id,
+                event_id=event_id,
+                for_reasoning=True,
+                lane_scope=lane_scope,
+                allow_lane_recall=revision is None and recipient is None and mail_contact is None,
+            ),
             memories=pilot.store.memories(account_id),
             **reasoning_context,
             now=utc(pilot.store.clock()),
@@ -852,6 +859,12 @@ def respond(
         )
         action = plan.get("action")
         context_reduced = plan.get("host_context_reduced") is True
+        if action is not None and lane_scope.get("cross_focus"):
+            if not current():
+                raise ProviderError("voice-turn-interrupted")
+            if timings is not None:
+                timings["planning_path"] = "lane-work-details-required"
+            return render_event("lane_work_details", preferences=preferences, channel="voice"), None
     elif timings is not None:
         if recipient is not None:
             timings["planning_path"] = "mail-recipient-answer"
