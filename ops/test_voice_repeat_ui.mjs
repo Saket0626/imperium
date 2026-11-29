@@ -23,6 +23,9 @@ export function run(source){
     const clearTranscriptReview=()=>{},clearWorkProgress=()=>{},shutdownMic=()=>{},replyIsPlaying=()=>false,retireReplyCopy=()=>{};
     const clearPendingReply=()=>{},beginPendingReply=()=>{};
     const companyGamePanel={retire:()=>{retirements.game++;}},stopWaitAudio=()=>{retirements.wait++;},updateWaitVoice=()=>{};
+    // Text-only repeat fixture has no stock selection or optional balance;
+    // mirror the production default-off presentation gate.
+    const mariusBalanceFor=()=>false;
     const stopSpeaking=()=>{throw Error('unexpected speech stop')},requestPriorityMute=()=>{throw Error('unexpected mute')};
     let connected=true,browserMute=false,priorityPending=null,micStarting=false,pending=false;
     let localeSaved=null,localeFingerprint=null,stockPreview=null;

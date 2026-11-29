@@ -2,6 +2,11 @@
 
 ## Active acceptance gates
 
+Closed polite slower-speech voice command now changes saved speed rather
+than pausing a pending Calendar action (actual disposable reproduction/fix).
+54 focused tests, no model/provider/work revision; mixed/material corrections
+unchanged. Old repeat extraction fixture fixed, no runtime change.
+
 [Local model task draft](google-tasks-model-draft.md) now has actual pinned
 Qwen + authenticated Chrome + disposable Tasks HTTP evidence: real title
 suggestion, independently fixed date, explicit owner Edit/list/correction,

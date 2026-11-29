@@ -1,5 +1,18 @@
 # VANCE project state
 
+## Polite slower-speech controls without unintended work revision
+
+Actual normal pending Calendar fixture previously misclassified “Actually,
+could you speak more slowly?” as a material work correction, holding the
+pending action and leaving speed unchanged. Closed voice-only polite whole
+utterance now maps to existing speed preference before revision intake;
+actual speed .9/.8/.7, exact pending Calendar task unchanged, no hold,
+model/cancel/provider. Normal/offline, raw owner turn, all wording profiles,
+mixed/quoted/material corrections and SMS semantics preserved.54 focused
+checks5.356s. Separate old V8 repeat fixture lacked default-off Marius gain
+helper even at prior HEAD; narrow fixture stub corrected, exact current3
+repeat/text cases pass, no production change/hearing. $0.
+
 ## Native model-assisted Google Tasks wording and exact erasure archive
 
 - `a6db7787d2b3c743764d76cd0c28d7d4c86ecf01` pushed and remote matched;

@@ -144,8 +144,14 @@ def control_name(text):
 def control_text(text, *, channel="sms"):
     wording = text.strip()
     if channel == "voice":
+        from .profiles import voice_slow_request
+
         wording = _VOICE_ACKNOWLEDGMENT.sub("", wording, count=1)
+        if voice_slow_request(wording):
+            return "talk slower"
     repair = REPAIR.fullmatch(wording)
+    if channel == "voice" and repair and voice_slow_request(repair[1]):
+        return "talk slower"
     return repair[1].strip() if repair and control_name(repair[1]) in CONTROLS else text
 
 
@@ -153,7 +159,10 @@ def spoken_correction(text):
     """Detect the same spoken correction cues used at authenticated intake."""
     wording = text.strip()
     repair = REPAIR.fullmatch(_VOICE_ACKNOWLEDGMENT.sub("", wording, count=1))
-    return bool(EXPLICIT.fullmatch(wording) or (repair and control_name(repair[1]) not in CONTROLS))
+    return bool(
+        EXPLICIT.fullmatch(wording)
+        or (repair and control_name(control_text(text, channel="voice")) not in CONTROLS)
+    )
 
 
 def out_of_order_text_correction(db, account_id, text, sent_at):

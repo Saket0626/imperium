@@ -218,6 +218,21 @@ def _preference_text(text, channel):
     return text.rstrip(".!?。！？ ") if channel == "voice" else text
 
 
+_SLOW_SPEECH = re.compile(
+    r"(?:(?:please )|(?:(?:could|can|would) you(?: please)? ))?"
+    r"(?:talk|speak) (?:slower|more slowly)(?:,? please)?"
+)
+
+
+def voice_slow_request(text):
+    """Closed whole-turn spoken preference, never a work correction."""
+    return (
+        type(text) is str
+        and len(text) <= 96
+        and _SLOW_SPEECH.fullmatch(_preference_text(text, "voice").casefold()) is not None
+    )
+
+
 def is_style_preview_reply(request, reply):
     """Identify a display-only sample from its source command, including heard prefixes."""
     if type(request) is not str or not reply:
@@ -676,6 +691,8 @@ def parse_preference_command(text, preferences, channel="sms"):
         return None
     text = _preference_text(text, channel)
     command = text.lower()
+    if channel == "voice" and voice_slow_request(text):
+        command = "talk slower"
     result = validate_preferences(preferences)
     if command == "voice pronunciation" or command.startswith("voice pronunciation "):
         return _pronunciation_command(text, result, channel)
