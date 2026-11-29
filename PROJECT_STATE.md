@@ -1,5 +1,28 @@
 # VANCE project state
 
+Airtable exact selected scalar record reads and separate owner-local public
+PKCE admission shipped at `ad64d6e1` (actual remote main verified). One normal
+Studio reviewed page only, 1–4 field IDs and up to 10 records, three exact
+GETs including fresh identity/scope checks, no search/write/continuation,
+transient literal cells with precise decimals and distinct missing/null/false;
+generic durable audit, no model/recipient authority or raw provider retention.
+12 adapter,5 setup,5 dedicated launcher; 11 integrated registry/workflow tests
+34.353s, broad 105/105 144.544s, extra actual DPAPI owner launcher 1/1.
+Actual Chrome four stages including masked chooser, separate approval,
+exact three loopback GETs, 390px and desktop, private literal not durable,
+closed transient/session and owned Chrome. First harness guide expectation
+and synthetic DPAPI writer allowlist corrected; no real Airtable or spend.
+External app registration/consent/free eligibility remain exact live gates.
+[Contract and evidence](docs/airtable-portable-read.md).
+Exact source-only `ad64d6e1` wheel:387 matching runtime paths,36/36 tests
+67.187s, SHA256 `72a20871bb64059fbd54dff2a1d1c7dfbe997a0a77c4a794ce174cd373458452`.
+Showcase03 refreshed with 47 actual screenshots, 27 accurately separated
+connection surfaces, four pinned voice clips. Actual Chrome six gates,
+320/390 responsive and reduced motion, WAV decodes and direct fallback all
+passed; no physical hearing claim. Existing handset/Google/Hume live gates
+unchanged, no original uncertain SMS replay.
+
+
 Weak final aligned ASR confidence on confirmed interruption or explicit
 repair now routes exact decoded text to existing manual review, not auto
 work or guessed correction. Archived synthetic phone misrecognition and
