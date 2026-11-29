@@ -12,6 +12,7 @@ from contextlib import suppress
 import socket
 import struct
 import threading
+import time
 from urllib.parse import urlencode
 import wave
 
@@ -21,6 +22,7 @@ SAMPLE_RATE = 24000
 MAX_SECONDS = 20
 MAX_TEXT = 180
 PCM_FRAME_BYTES = 4096
+RETIRED_READER_GRACE = 0.15
 STREAM_PROTOCOL = "vance-local-pcm-v1"
 STOCK_PREVIEW_TEXT = "Good morning. I'm Vance. We can get some work done, or just take a moment to talk."
 
@@ -37,6 +39,8 @@ class PocketSpeech:
             raise ValueError("invalid-local-speech-port")
         self.port = port
         self._reader_slot = threading.Lock()
+        self._reader_state_lock = threading.Lock()
+        self._reader_state: tuple[threading.Event, threading.Event] | None = None
         self._stock_bank = stock_bank
         self._stock_voice = "pocket-george"
         self._selection_lock = threading.Lock()
@@ -56,6 +60,36 @@ class PocketSpeech:
         with self._selection_lock:
             self._stock_voice = voice_id
 
+    def _reserve_reader(self, current):
+        """Wait briefly for known retired reader cleanup, never a live render."""
+        cancelled, done = threading.Event(), threading.Event()
+        deadline = time.monotonic() + RETIRED_READER_GRACE
+        waited = False
+        while current():
+            if waited and time.monotonic() >= deadline:
+                raise LocalSpeechError("local-speech-busy")
+            with self._reader_state_lock:
+                if self._reader_slot.acquire(blocking=False):
+                    self._reader_state = (cancelled, done)
+                    return cancelled, done
+                prior = self._reader_state
+                if prior is None or not prior[0].is_set():
+                    raise LocalSpeechError("local-speech-busy")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise LocalSpeechError("local-speech-busy")
+            # The old consumer has already stopped. Await only its reader
+            # exit; do not queue or dispatch another active native request.
+            waited = True
+            prior[1].wait(min(0.025, remaining))
+        raise LocalSpeechError("stale-local-speech")
+
+    def _release_reader(self, done):
+        with self._reader_state_lock:
+            self._reader_state = None
+            self._reader_slot.release()
+            done.set()
+
     def stream(self, text: str, *, current, _preview_voice=None):
         """Yield bounded, aligned PCM without buffering a complete utterance.
 
@@ -70,14 +104,21 @@ class PocketSpeech:
             raise LocalSpeechError("stale-local-speech")
         if _preview_voice is not None and _preview_voice not in self.stock_voices:
             raise LocalSpeechError("stock-voice-unavailable")
-        if not self._reader_slot.acquire(blocking=False):
-            raise LocalSpeechError("local-speech-busy")
         # Bind each render to exactly the selected local stock identity. A new
         # preference cannot modify already-running synthesis or its PCM frames.
         with self._selection_lock:
             voice_id = self._stock_voice if _preview_voice is None else _preview_voice
+        cancelled, done = self._reserve_reader(current)
+        # A newer turn can retire this request during the bounded handoff.
+        try:
+            still_current = current()
+        except BaseException:
+            self._release_reader(done)
+            raise
+        if not still_current:
+            self._release_reader(done)
+            raise LocalSpeechError("stale-local-speech")
         queue: Queue[bytes | LocalSpeechError | None] = Queue(maxsize=2)
-        cancelled = threading.Event()
 
         def publish(item):
             while not cancelled.is_set():
@@ -100,13 +141,13 @@ class PocketSpeech:
             except LocalSpeechError as error:
                 publish(error)
             finally:
-                self._reader_slot.release()
+                self._release_reader(done)
 
         reader = threading.Thread(target=read_pcm, name="vance-local-pcm-reader", daemon=True)
         try:
             reader.start()
         except RuntimeError:
-            self._reader_slot.release()
+            self._release_reader(done)
             raise LocalSpeechError("local-speech-unavailable") from None
         try:
             while current():

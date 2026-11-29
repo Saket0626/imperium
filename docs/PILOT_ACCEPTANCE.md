@@ -2,6 +2,19 @@
 
 ## Active acceptance gates
 
+[Retired Pocket reader handoff](pocket-reader-handoff.md) fixes immediate
+busy after positively cancelled renderer cleanup; max150ms only retired,
+active fail-fast and stale/timeout no dispatch. 11 local fixture passes;
+actual pinned Alba direct controlled delayed cleanup51.16ms, corrected
+first PCM243.21ms/full867.17ms, exact58560 samples,2 reads/1 cached asset,
+child+port+bank closed and source unchanged. No microphone/listener/full
+turn target or natural frequency claim, $0.
+
+
+Exact `74007add` source archive verification: 357 matching runtime paths,
+27 tests34.567s, wheel SHA256 `9b03a580b4a7fa696a6f96e8ff55b75f673951e0aa5e29f335d3aa3e7746b87b`.
+Separate broad shared source regression 211 tests306.610s passed.
+
 [Fresh conversation](studio-conversation-focus.md) separate normal/offline
 owner review with current one-use 90s confirmation, monotonic reasoning
 boundary and exact intake/alias provenance; old implicit references refused,

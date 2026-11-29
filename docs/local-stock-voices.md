@@ -19,6 +19,11 @@ person, infer an accent or authorize a provider action. Preview audio is a
 fixed non-conversational English reference, with no conversation text or
 played/displayed/approval acknowledgment written to the journal.
 
+After a rapid interruption the selected expressive renderer can wait briefly
+for an already retired reader to release its slot, instead of immediately
+fallback. The bounded 150 ms handoff preserves current media authorization;
+see [controlled local recovery evidence](pocket-reader-handoff.md).
+
 ## Recorded local assets and transport
 
 Attribution: Kyutai Labs' public **Pocket TTS without voice cloning** English

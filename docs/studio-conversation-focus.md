@@ -18,6 +18,10 @@ Implicit calendar clarification, previous-date answer, revision, work status, co
 
 ## Local evidence
 
+Exact `74007add` source archive verification: 357 matching runtime paths,
+27 tests34.567s, wheel SHA256 `9b03a580b4a7fa696a6f96e8ff55b75f673951e0aa5e29f335d3aa3e7746b87b`.
+Separate broad shared source regression 211 tests306.610s passed.
+
 Actual Chromium on a disposable owner database and fixture model (final `.vance/studio-conversation-focus-final-20261130/report.json`, 15 exact source hashes unchanged) passed four stages: separate review/cancel/stale replay; exact confirm leaving journal/facts/tasks/usage and unsent draft intact; new ordinary model history excludes the old pair but subsequent follow-up references the new one while explicit Recent dialogue still shows the historical pair; Offline fresh scope with mobile 390px and strict browser closure. 22 initial targeted integration checks, 80 broader presence/offline/focus checks before the final carrier/handoff refinement and 10 final targeted checks passed. Six deterministic V8 panel tests cover closed review/result shape, explicit confirmation, stale/hidden/close/expiry, failure and late presentation. Before this final pass an initial harness navigation accessed `el` before scripts loaded; changed to `document.getElementById` readiness check. No actual owner journal modified, provider, carrier transmission, physical listening, or money spent.
 
 ```powershell

@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Pocket local speech reader handoff allows up to150ms only for a known
+  consumer-retired previous reader; live contention is still fail-fast,
+  re-evaluate current generation before reserve and dispatch. No retries,
+  speculative speech, overlapping Python readers or authority/ACK changes.
+  Preserve exact stock selection and truthful timeout/fallback behavior.
+
+
 - Fresh conversation focus is an explicit reviewed normal/offline Studio
   recall boundary, not deletion/Company change or work cancellation. Exact
   one-use 90s current owner preview/confirm, idle and no other live owner

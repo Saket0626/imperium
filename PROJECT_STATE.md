@@ -1,6 +1,28 @@
 # VANCE project state
 
+## Keep the selected expressive voice through a rapid correction
+
+The exact local renderer formerly refused immediately while a cancelled
+reader was still releasing its only slot. Now a current new request waits
+at most150ms ONLY for positively retired consumer cleanup; active work is
+still fail-fast, cancellation/timeout cannot POST, exact voice and media
+authority unchanged. No retry, parallel Python reader or voice downgrade
+when retirement succeeds within the grace. Reproduced baseline one POST
+and immediate busy;11 targeted actual loopback tests passed. Pinned native
+Alba single-process probe with deliberately held old cleanup ~51.16ms:
+corrected first PCM243.21ms, full867.17ms,58,560 exact 24kHz mono PCM16 samples,
+exact two reads and one cached Alba asset GET, no outbound/spend/audio store.
+Child exited return1/port+asset bank closed/5 source hashes unchanged.
+This is direct controlled recovery, not natural-frequency, microphone,
+physical listening or end-to-end speech latency evidence. See
+[renderer timing and contract](docs/pocket-reader-handoff.md).
+
+
 ## Fresh conversation focus — normal and Offline
+
+Exact `74007add` source archive verification: 357 matching runtime paths,
+27 tests34.567s, wheel SHA256 `9b03a580b4a7fa696a6f96e8ff55b75f673951e0aa5e29f335d3aa3e7746b87b`.
+Separate broad shared source regression 211 tests306.610s passed.
 
 New optional Privacy review/confirm restricts ordinary recall to the new
 independent monotonic focus. Prior saved dialogue and independently saved
@@ -18,7 +40,7 @@ Showcase 03 published locally: 28 actual screenshots/26 connection surfaces/
 4 recorded WAV samples, six actual browser gates, 320/390px, strict closure;
 SHA256 cc3d911cfe6c65d9b99a0c1eaf7f5ef37bdd1554597b3be6bf4edb753ade2e13.
 
-all tests local, no real owner deletion, provider/carrier or spend. See
+All tests local, no real owner deletion, provider/carrier or spend. See
 [design and verification](docs/studio-conversation-focus.md).
 
 
