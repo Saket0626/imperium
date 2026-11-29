@@ -1,5 +1,18 @@
 # VANCE project state
 
+Reviewed exact English Wikipedia public introduction, normal owner Studio
+Public knowledge, public title/contact/IP disclosure, one fixed GET,
+transient literal ≤600 chars, attribution/source/observed revision/license,
+no model or durable title/extract. Missing valid operator Project UA visibly
+gates only this feature; no inferred owner identity. 59 related source9.087s,
+18 V8, final actual Chrome6 stages missing contact/cancel/stale, exact one
+HTTPS fixture GET/attribution/audit/mobile, Stop/Offline, three relay closures
+and strict Chrome. Original malformed test patch failure preserved. No live
+Wikimedia request; current UA env absent. $0. [Evidence](docs/wikipedia-public-intro.md).
+Exact preceding badge/date-repair release `d693ca3a`: 375 runtime byte
+matches,31 tests76.254s, exact wheel SHA256
+`8ca960f7d86aaf80e5eb64253ce383a66073b6d8bc72c043b882a0b8a489aa22`.
+
 Explicit normal Studio “No, I meant Friday December 4, 2026, same time”
 (and Wait/I meant variant), positive current origin and immediate linked
 Calendar work, exact absolute date, unchanged time/attendee, original raw

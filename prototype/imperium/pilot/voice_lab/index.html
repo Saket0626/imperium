@@ -19,6 +19,7 @@
   <script src="/saved-briefing-panel.js" defer></script>
   <script src="/nws-public-forecast-panel.js" defer></script>
   <script src="/crossref-public-doi-panel.js" defer></script>
+  <script src="/wikipedia-public-article-panel.js" defer></script>
   <script src="/tasks-create-entry-panel.js" defer></script>
   <script src="/buffered-stock-gain.js" defer></script>
   <script src="/studio.js" defer></script>
@@ -229,6 +230,14 @@
               <button id="studio-crossref-public-doi-open" type="button" aria-expanded="false" aria-controls="studio-crossref-public-doi-panel" disabled>Public DOI metadata</button>
               <p id="studio-crossref-public-doi-status" class="note" role="status"></p>
               <section id="studio-crossref-public-doi-panel" class="nws-forecast-panel" aria-label="Public DOI review" hidden></section>
+            </section>
+            <section id="studio-wikipedia-public-article" class="public-forecast-section" hidden aria-labelledby="studio-wikipedia-public-article-heading">
+              <h3 id="studio-wikipedia-public-article-heading">Public knowledge</h3>
+              <p class="note">Read a short, attributed introduction for one exact English Wikipedia article. This is community-edited public information, not independent verification. Review the title before any request.</p>
+              <p id="studio-wikipedia-public-article-availability" class="note" hidden>Public article read needs a configured project contact to identify the application to Wikimedia.</p>
+              <button id="studio-wikipedia-public-article-open" type="button" aria-expanded="false" aria-controls="studio-wikipedia-public-article-panel" disabled>Public article introduction</button>
+              <p id="studio-wikipedia-public-article-status" class="note" role="status"></p>
+              <section id="studio-wikipedia-public-article-panel" class="nws-forecast-panel" aria-label="Public article review" hidden></section>
             </section>
           </section>
           <section class="side-panel" aria-labelledby="studio-work-heading">

@@ -7,6 +7,8 @@ an external provider, or a human listening test.
 
 ## Open the assistant
 
+For bounded public knowledge, normal Studio’s **Connections → Public knowledge** can review one exact English Wikipedia article title and show the attributed intro temporarily. It needs an explicitly configured project contact/User-Agent before requests are available; no account connection or inferred personal data. The source is community-edited, not independently verified, and is unavailable offline.
+
 For an immediately preceding reviewed Calendar event in normal Studio, a precise correction like **“No, I meant Friday December 4, 2026, same time.”** uses the existing revision contract, keeps the exact other details, and requires fresh approval. A possibly accepted event is reconciled before changing it; a stopped voice reply is not cancellation.
 
 For different conversation topics, click the current lane beside **Session** (or open **Privacy → Conversation lanes → Choose conversation lane**) and review General, Work or Personal. Returning to a lane can recall its earlier ordinary Studio discussion, not prior work or private sessions. Fresh conversation resets only the selected lane’s recall generation; saved facts/work remain separate. Offline keeps only current-session recall.

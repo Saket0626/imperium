@@ -705,6 +705,12 @@ def owner_review_settings(args, state, *, inherited=None):
 def voice_child_environment(args, base, review_environment):
     """Only the voice child may load the optional local ASR or protected grants."""
     selected = base | review_environment
+    # Explicit public operator identifier only; never propagate it to the
+    # model/speech children or Offline/private profile. The relay validates it.
+    if getattr(args, "owner_local_review", False) and not getattr(args, "owner_offline", False):
+        public_agent = os.environ.get("VANCE_WIKIPEDIA_PUBLIC_USER_AGENT")
+        if public_agent:
+            selected["VANCE_WIKIPEDIA_PUBLIC_USER_AGENT"] = public_agent
     if args.asr_final_review:
         if not WHISPER_FINAL.is_dir() or not SHERPA_REVIEW_DEPS.is_dir():
             raise StudioError("local-final-review-assets-unavailable")

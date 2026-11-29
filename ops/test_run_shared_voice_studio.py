@@ -1018,6 +1018,20 @@ class StudioLauncherTests(unittest.TestCase):
                 self.assertEqual(base["PYTHONPATH"], str(studio.SOURCE))
                 self.assertNotIn("VANCE_WORKSPACE_KEY", base)
 
+    def test_public_article_operator_contact_only_in_explicit_normal_owner_relay(self):
+        key = "VANCE_WIKIPEDIA_PUBLIC_USER_AGENT"
+        contact = "VANCE-Fixture/1.0 (https://example.test/vance)"
+        with patch.dict(studio.os.environ, {key: contact}):
+            base = studio.isolated_environment("fixture-model-key")
+            self.assertNotIn(key, base)
+            default = studio.parser().parse_args([])
+            normal = studio.parser().parse_args(["--owner-local-review"])
+            offline = studio.parser().parse_args(["--owner-local-review", "--owner-offline"])
+            self.assertNotIn(key, studio.voice_child_environment(default, base, {}))
+            self.assertNotIn(key, studio.voice_child_environment(offline, base, {}))
+            self.assertEqual(studio.voice_child_environment(normal, base, {})[key], contact)
+            self.assertNotIn(key, base)
+
     def test_reconnect_is_explicit_owner_setup_not_model_or_default_launch(self):
         with TemporaryDirectory() as raw, ExitStack() as guards:
             root = Path(raw).resolve()
