@@ -564,6 +564,7 @@ def _visible_task(db, account, task_id, *, home_draft=None):
         "AND s.kind=CASE json_extract(t.args,'$.name') "
         "WHEN 'reminder.create' THEN 'reminder' WHEN 'briefing.schedule' THEN 'briefing' END "
         "WHERE t.id=? AND t.account_id=? AND t.epoch=? AND t.kind='action' "
+        "AND json_extract(t.args,'$.name') IS NOT 'tasks.task.reschedule' "
         "AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM company_turns c JOIN owner_action_links l "
         "ON l.account_id=c.account_id AND l.event_id=c.event_id "
         "WHERE c.account_id=t.account_id AND l.action_id=t.id)) "

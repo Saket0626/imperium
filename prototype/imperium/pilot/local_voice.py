@@ -2319,6 +2319,11 @@ class BrowserVoiceLab:
             "/airtable-transient.js": ("airtable-transient.js", "text/javascript; charset=utf-8"),
             "/action-review-deadline.js": ("action-review-deadline.js", "text/javascript; charset=utf-8"),
             "/studio-listen-panel.js": ("studio-listen-panel.js", "text/javascript; charset=utf-8"),
+            "/studio-finish-wait.js": ("studio-finish-wait.js", "text/javascript; charset=utf-8"),
+            "/tasks-date-correction-panel.js": (
+                "tasks-date-correction-panel.js",
+                "text/javascript; charset=utf-8",
+            ),
             "/public-research-intent.js": (
                 "public-research-intent.js",
                 "text/javascript; charset=utf-8",
@@ -2373,6 +2378,9 @@ class BrowserVoiceLab:
         transient_displayed = None
         tasks_recovery_offer = None
         tasks_recovery_claim = None
+        reschedule_broker = None
+        reschedule_selected = None
+        reschedule_claim = None
         lead_review = None
         lead_lifecycle_review = None
         lead_followup_review = None
@@ -6217,10 +6225,78 @@ class BrowserVoiceLab:
                         continue
                     detail = None
                     tasks_recovery_offer = None
+                    reschedule_selected = None
+                    from . import studio_tasks_reschedule as correction
+
+                    if reschedule_broker is None and correction.service(self.pilot) is not None:
+                        reschedule_broker = correction.Broker(session)
+                    if reschedule_broker is not None:
+                        reschedule_broker.clear()
+                        if reschedule_claim is not None and reschedule_claim[1] == "preview":
+                            reschedule_claim = None
                     try:
                         if scope == session.context_generation():
                             studio_activity.recover(self.pilot, self.account_id, action_id=action_id)
-                            detail = studio_activity.detail(session, action_id, scope)
+                            detail = (
+                                correction.detail(session, action_id, scope)
+                                if reschedule_broker is not None
+                                else None
+                            )
+                            if detail is None:
+                                detail = studio_activity.detail(session, action_id, scope)
+                            if current_detail and detail and reschedule_broker is not None:
+                                with work_lock, session.lock:
+                                    correction_idle = not (
+                                        pending_text is not None
+                                        or listening
+                                        or finishing_capture is not None
+                                        or local_work_busy
+                                        or worker_busy
+                                        or session.busy
+                                    )
+                                    generation = session.generation
+                                    if (
+                                        correction_idle
+                                        and detail.get("tasks_date_correction", {}).get("mode") == "correct"
+                                    ):
+                                        detail["tasks_date_correction"] = {
+                                            "mode": "correct",
+                                            "generation": generation,
+                                        }
+                                        reschedule_selected = (
+                                            action_id,
+                                            detail["digest"],
+                                            scope,
+                                            generation,
+                                            "correct",
+                                        )
+                                    elif (
+                                        correction_idle
+                                        and detail.get("operation") == "tasks.task.reschedule"
+                                        and detail.get("state") == "uncertain"
+                                    ):
+                                        token = reschedule_broker.recovery_offer(
+                                            action_id,
+                                            detail["digest"],
+                                            scope,
+                                            generation,
+                                            lambda: connection.state is State.OPEN and not handler_done,
+                                        )
+                                        if token is not None:
+                                            detail["tasks_date_correction"] = {
+                                                "mode": "reconcile",
+                                                "generation": generation,
+                                                "token": token,
+                                            }
+                                            reschedule_selected = (
+                                                action_id,
+                                                detail["digest"],
+                                                scope,
+                                                generation,
+                                                "reconcile",
+                                            )
+                                    else:
+                                        detail.pop("tasks_date_correction", None)
                             if (
                                 current_detail
                                 and detail
@@ -6274,6 +6350,236 @@ class BrowserVoiceLab:
                             **({"request": detail_request} if current_detail else {}),
                         }
                     )
+                elif (
+                    kind
+                    in {
+                        "studio-tasks-date-correction-preview",
+                        "studio-tasks-date-correction-confirm",
+                        "studio-tasks-date-correction-cancel",
+                        "studio-tasks-date-correction-reconcile",
+                    }
+                    and studio
+                    and session.local_review_enabled
+                ):
+                    from . import studio_tasks_reschedule as correction
+
+                    operation = kind.removeprefix("studio-tasks-date-correction-")
+                    base = {"type", "request", "scope", "generation", "action_id", "digest"}
+                    extra = {
+                        "preview": {"new_due_date"},
+                        "confirm": {"token", "review_digest", "new_due_date", "confirmed"},
+                        "cancel": {"token", "review_digest"},
+                        "reconcile": {"token"},
+                    }[operation]
+                    request, scope, generation, action_id, digest = (
+                        value.get(key) for key in ("request", "scope", "generation", "action_id", "digest")
+                    )
+                    token, review_digest, due = (
+                        value.get(key) for key in ("token", "review_digest", "new_due_date")
+                    )
+                    if (
+                        set(value) != base | extra
+                        or type(request) is not str
+                        or not re.fullmatch(r"[a-f0-9]{24}", request)
+                        or type(action_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{32}", action_id)
+                        or type(digest) is not str
+                        or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                        or (
+                            operation in {"preview", "confirm"}
+                            and (type(due) is not str or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", due))
+                        )
+                        or (
+                            operation in {"confirm", "reconcile"}
+                            and (type(token) is not str or not re.fullmatch(r"[a-f0-9]{32}", token))
+                        )
+                        or (
+                            operation == "confirm"
+                            and (
+                                value.get("confirmed") is not True
+                                or type(review_digest) is not str
+                                or not re.fullmatch(r"[a-f0-9]{64}", review_digest)
+                            )
+                        )
+                        or (
+                            operation == "cancel"
+                            and not (
+                                (token is None and review_digest is None)
+                                or (
+                                    type(token) is str
+                                    and re.fullmatch(r"[a-f0-9]{32}", token)
+                                    and type(review_digest) is str
+                                    and re.fullmatch(r"[a-f0-9]{64}", review_digest)
+                                )
+                            )
+                        )
+                    ):
+                        continue
+                    expected = (
+                        action_id,
+                        digest,
+                        scope,
+                        generation,
+                        "reconcile" if operation == "reconcile" else "correct",
+                    )
+                    if operation == "cancel":
+                        with work_lock:
+                            if reschedule_selected == expected and reschedule_broker is not None:
+                                reschedule_broker.cancel(
+                                    action_id, digest, token, review_digest, scope, generation
+                                )
+                                if reschedule_claim is not None and reschedule_claim[1] == "preview":
+                                    reschedule_claim = None
+                        continue
+                    fields = {
+                        "type": "studio-tasks-date-correction-preview-result"
+                        if operation == "preview"
+                        else "studio-tasks-date-correction-result",
+                        "request": request,
+                        "scope": scope,
+                        "generation": generation,
+                        "action_id": action_id,
+                        "digest": digest,
+                    }
+                    with work_lock, session.lock:
+                        valid = bool(
+                            reschedule_broker is not None
+                            and correction.service(self.pilot) is not None
+                            and reschedule_selected == expected
+                            and scope == session.context_generation()
+                            and generation == session.generation
+                        )
+                        idle = not (
+                            pending_text is not None
+                            or listening
+                            or finishing_capture is not None
+                            or local_work_busy
+                            or worker_busy
+                            or session.busy
+                        )
+                        if valid and idle:
+                            claim = (object(), operation)
+                            reschedule_claim = claim
+                            local_work_busy = True
+                    if not valid or not idle:
+                        send(
+                            fields
+                            | {"status": "unavailable"}
+                            | ({"review": None} if operation == "preview" else {})
+                        )
+                        continue
+
+                    def run_correction(
+                        selected_operation=operation,
+                        selected_scope=scope,
+                        selected_generation=generation,
+                        selected_action=action_id,
+                        selected_digest=digest,
+                        selected_due=due,
+                        selected_token=token,
+                        selected_review_digest=review_digest,
+                        response=fields,
+                        selected_claim=claim,
+                        selected_key=expected,
+                    ):
+                        nonlocal local_work_busy, reschedule_claim, reschedule_selected
+                        deadline = time.monotonic() + 45
+
+                        def work_current():
+                            return (
+                                reschedule_claim is selected_claim
+                                and not handler_done
+                                and connection.state is State.OPEN
+                                and time.monotonic() < deadline
+                                and session.context_generation() == selected_scope
+                                and session._valid()
+                            )
+
+                        def current():
+                            return (
+                                work_current()
+                                and session.generation == selected_generation
+                                and (selected_operation != "preview" or reschedule_selected == selected_key)
+                            )
+
+                        try:
+                            if selected_operation == "preview":
+                                review = reschedule_broker.preview(
+                                    selected_action,
+                                    selected_digest,
+                                    selected_due,
+                                    selected_scope,
+                                    selected_generation,
+                                    current,
+                                )
+                                result = (
+                                    {"status": "review", "review": review}
+                                    if review
+                                    else {"status": "unavailable", "review": None}
+                                )
+                            elif selected_operation == "confirm":
+                                status, correction_id = reschedule_broker.confirm(
+                                    selected_action,
+                                    selected_digest,
+                                    selected_token,
+                                    selected_review_digest,
+                                    selected_due,
+                                    selected_scope,
+                                    selected_generation,
+                                    True,
+                                    current,
+                                    work_authorized=work_current,
+                                )
+                                result = {
+                                    "status": status,
+                                    **({"correction_id": correction_id} if correction_id else {}),
+                                }
+                            else:
+                                status, correction_id = reschedule_broker.reconcile(
+                                    selected_action,
+                                    selected_digest,
+                                    selected_token,
+                                    selected_scope,
+                                    selected_generation,
+                                    current,
+                                    work_authorized=work_current,
+                                )
+                                result = {
+                                    "status": status,
+                                    **({"correction_id": correction_id} if correction_id else {}),
+                                }
+                            if current():
+                                send(response | result)
+                        except Exception:
+                            with suppress(ConnectionClosed, sqlite3.Error, ProviderError, OSError):
+                                if current():
+                                    send(
+                                        response
+                                        | {"status": "unavailable"}
+                                        | ({"review": None} if selected_operation == "preview" else {})
+                                    )
+                        finally:
+                            with work_lock:
+                                if reschedule_claim is selected_claim:
+                                    reschedule_claim = None
+                                    if selected_operation != "preview":
+                                        reschedule_selected = None
+                                local_work_busy = False
+                                if (
+                                    handler_done
+                                    and not worker_busy
+                                    and (recognizer is None or recognizer.done.is_set())
+                                ):
+                                    self.idle.set()
+
+                    self.local_review_worker = threading.Thread(
+                        target=run_correction, name="vance-studio-tasks-date-correction", daemon=False
+                    )
+                    self.local_review_worker.start()
                 elif (
                     kind in {"studio-tasks-create-reconcile", "studio-tasks-create-reconcile-retire"}
                     and studio

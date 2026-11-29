@@ -1765,6 +1765,8 @@ class Pilot:
         from .presence import COMPANY_CAPABILITIES
 
         name, args = task["args"]["name"], task["args"]["arguments"]
+        if name == "tasks.task.reschedule":
+            raise ProviderError("studio-reschedule-dedicated-review-required")
         if name in INTERNAL_READ_CAPABILITIES or name in COMPANY_CAPABILITIES:
             raise ProviderError("internal-read-not-dispatchable")
         if name == "calendar.plan":

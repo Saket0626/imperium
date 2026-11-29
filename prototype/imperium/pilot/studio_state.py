@@ -279,6 +279,16 @@ def snapshot(session, *, external_execution=False):
                 or ("operations" in provider_info and operation not in provider_info["operations"])
             ):
                 task["details_available"] = False
+        if external_execution and visibility == "normal":
+            from .studio_tasks_reschedule import activities as correction_activities
+
+            extra = correction_activities(session, context_generation)
+            if extra:
+                merged = {task["id"]: task for task in tasks}
+                merged.update({task["id"]: task for task in extra})
+                tasks = sorted(
+                    merged.values(), key=lambda task: (task["updated_at"], task["created_at"]), reverse=True
+                )[:_TASK_LIMIT]
         # A local owner lab may read an existing route mapping, but no handset
         # delivery is implied and it may not have an available channel adapter.
         status = {

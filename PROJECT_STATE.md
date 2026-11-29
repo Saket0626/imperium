@@ -1,5 +1,12 @@
 # VANCE project state
 
+Final related source regression: 82/82 tests in 35.355 s, including the final Stop-work separation.
+
+Latest integrated owner Studio checkpoint: actual Activity-only Google Tasks date correction with separate protected grant and historical verified-create source, explicit preview/approval, one conditional PATCH, independent read-back and GET-only uncertainty recovery. No production service configuration; live provider semantics and consent still gated. Browser evidence `.vance/studio-tasks-reschedule-20261201-3/report.json` passed five stages including actual Stop speech during held PATCH preserving approved work, one effect, and no replay. [Exact Studio contract](docs/studio-tasks-reschedule.md).
+
+Voice: rejected automatic stationary-noise endpoint change (four new premature cuts in 84 matched actual Vosk traces). Shipped the safer manual Finish advisory only, unchanged endpoint authority. Actual Chrome/Vosk synthetic fixture `.vance/studio-finish-wait-20261201-3/report.json`, three stages, one exact transcript, mobile/desktop, no human hearing. [Study](docs/stationary-voice-floor-study.md). Updated owner showcase with 55 real screenshots, 27 scoped surfaces, four WAVs; actual Chrome six checks including 390/320px and direct audio files. $0, no live calls. Next: carry saved Calendar availability into exact reviewed offer-message workflow and continue voice quality; do not bypass live provider gates.
+
+
 Prepared an independent Google Tasks date-correction contract at `83b5bdbb`
 (previous real Studio UX checkpoint `64995359`, both origin/main verified).
 Exact existing VANCE-created task proof + separately admitted same-scope app,
