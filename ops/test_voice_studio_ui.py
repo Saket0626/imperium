@@ -45,6 +45,7 @@ FILES = {
     "/reminder-entry-panel.js": (UI / "reminder-entry-panel.js", "text/javascript; charset=utf-8"),
     "/conversation-activity-panel.js": (UI / "conversation-activity-panel.js", "text/javascript; charset=utf-8"),
     "/nws-public-forecast-panel.js": (UI / "nws-public-forecast-panel.js", "text/javascript; charset=utf-8"),
+    "/tasks-create-entry-panel.js": (UI / "tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
     "/buffered-stock-gain.js": (UI / "buffered-stock-gain.js", "text/javascript; charset=utf-8"),
     "/studio.css": (UI / "studio.css", "text/css"),
     "/assets/assistant-workspace.jpg": (UI / "assets/assistant-workspace.jpg", "image/jpeg"),
@@ -192,6 +193,7 @@ def run(chrome: Path, output: Path):
                     "typeof window.VanceConversationActivity?.create==='function'&&document.getElementById('studio-conversation-activity').hidden&&document.getElementById('studio-conversation-activity-body').hidden"
                 )
                 assert js("typeof window.VanceNwsPublicForecastPanel?.create==='function'&&document.getElementById('studio-nws-public-forecast').hidden&&document.getElementById('studio-nws-public-forecast-panel').hidden")
+                assert js("typeof window.VanceTasksCreateEntryPanel?.create==='function'&&document.getElementById('studio-tasks-create-control').hidden&&document.getElementById('studio-tasks-create-entry-panel').hidden")
                 assert js(
                     "document.getElementById('patience').value==='800'&&calls.some(x=>x[0]==='pace'&&x[1]==='800')"
                 )

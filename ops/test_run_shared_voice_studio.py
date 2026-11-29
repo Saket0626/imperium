@@ -448,7 +448,12 @@ class StudioLauncherTests(unittest.TestCase):
             state = Path(raw).resolve()
             lease = Mock(port=23000, key="x" * 48, closed=False)
             lease.poll.side_effect = lambda: 1 if lease.closed else None
-            lease.liveness_snapshot.return_value = {"state": "active", "reason": "verified", "transient_observations": 0, "recoveries": 0}
+            lease.liveness_snapshot.return_value = {
+                "state": "active",
+                "reason": "verified",
+                "transient_observations": 0,
+                "recoveries": 0,
+            }
 
             def release():
                 lease.closed = True
@@ -505,7 +510,12 @@ class StudioLauncherTests(unittest.TestCase):
             state = Path(raw).resolve()
             lease = Mock(port=23000, key="x" * 48, closed=False)
             lease.poll.side_effect = lambda: 1 if lease.closed else None
-            lease.liveness_snapshot.return_value = {"state": "active", "reason": "verified", "transient_observations": 1, "recoveries": 1}
+            lease.liveness_snapshot.return_value = {
+                "state": "active",
+                "reason": "verified",
+                "transient_observations": 1,
+                "recoveries": 1,
+            }
 
             def release():
                 lease.closed = True
@@ -757,6 +767,58 @@ class StudioLauncherTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(studio.StudioError, "invalid-notion-key-reference"):
                 studio.owner_review_settings(args, state, inherited=source)
+
+    def test_tasks_create_owner_review_exact_independent_profile_and_offline(self):
+        from cryptography.fernet import Fernet
+
+        with TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            config = root / "owner.json"
+            state = root / "state"
+            ref = "VANCE_GOOGLE_TASKS_CREATE_ENCRYPTION_KEY"
+            profile = {
+                "enabled": True,
+                "operations": ["tasks.task.create"],
+                "encryption_key_env": ref,
+                "client_id": "1234567890-fixture.apps.googleusercontent.com",
+                "client_secrets_file": str(root / "separate-client.json"),
+            }
+            config.write_text(
+                json.dumps({"version": 1, "state_directory": "state", "google_tasks_create": profile}),
+                encoding="utf-8",
+            )
+            common = ["--owner-config", str(config), "--owner-account", "owner", "--owner-local-review"]
+            args = studio.parser().parse_args(common)
+            key = Fernet.generate_key().decode()
+            source = {ref: key, "HUME_API_KEY": "not-forwarded"}
+            self.assertEqual(
+                studio.owner_review_settings(args, state, inherited=source),
+                ({"google_tasks_create": profile}, {ref: key}),
+            )
+            self.assertNotIn(ref, studio.isolated_environment(inherited=source))
+            with self.assertRaisesRegex(studio.StudioError, "key-unavailable"):
+                studio.owner_review_settings(args, state, inherited={})
+            with self.assertRaisesRegex(studio.StudioError, "key-unavailable"):
+                studio.owner_review_settings(args, state, inherited={ref: "invalid-key"})
+            offline = studio.parser().parse_args(common + ["--owner-offline"])
+            self.assertEqual(studio.owner_review_settings(offline, state, inherited=source), ({}, {}))
+            peer_key = "VANCE_GOOGLE_ENCRYPTION_KEY"
+            config.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "state_directory": "state",
+                        "google_tasks_create": profile,
+                        "google": {"encryption_key_env": peer_key},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(studio.StudioError, "key-unavailable"):
+                studio.owner_review_settings(args, state, inherited=source | {peer_key: key})
+            self.assertEqual(
+                studio.owner_review_settings(offline, state, inherited=source | {peer_key: key}), ({}, {})
+            )
 
     def test_workspace_owner_review_forwards_only_enabled_profile_and_independent_key(self):
         with TemporaryDirectory() as raw:

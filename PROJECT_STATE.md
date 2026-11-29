@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Reviewed Google Tasks create-only workflow (fixture verified)
+
+- Independent broad-scope disclosure, dedicated OAuth client/key and exact
+  selected lists; local create-only permission never in model/read or
+  carrier/offline/Company routes. Explicit compact literal title/date-only
+  form, genuine owner review, durable both-journal issuing before single
+  POST, encrypted accepted provider ID, exact GET verification. Generic
+  receipt + exact verified ID only in current protected Activity. Same
+  unresolved literal blocked across rejoin; no automatic reissue.
+- Actual authenticated Chrome final seven stages, no request before approval,
+  exactly5 GETs/1 POST and one synthetic task, exact title/date,0 model/carrier;
+  Activity exact ID from protected journal no extra HTTP, compact Edit preview,
+  390px visible review, unsubmitted retirement/offline no replay. Corrected
+  terminal state and Activity write projection after initial runs, preserved
+  reports. `.vance/studio-tasks-create-20261129-4/report.json`.
+- 145 integrated tests47.998s preceding final Activity projection;
+  focused host/fence/adapter/setup, 30 real disposable Windows key wrapper
+  checks, 21 V8 form/wire/receipt and related UI regression. [Contract](docs/google-tasks-create-contract.md),
+  [operator setup](docs/google-tasks-create-setup.md). No actual new Google
+  consent/task, no account count change/spend. Exact package pending.
+- GET-only exact accepted-ID reconciliation implemented at adapter, next
+  explicit authenticated Activity recovery UI/broker; unknown accepted ID
+  remains non-replayable. Dedicated eligible Google OAuth app/client/key +
+  owner consent required for live use, not the existing read grant.
+
 ## Exact sound and voice balance checkpoint package — 9eae47b
 
 - `9eae47bca8a41c41772e69230cc3769e3ce24dbe` pushed and independently

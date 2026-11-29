@@ -14,7 +14,15 @@ from .read_providers import READ_PROVIDERS
 
 
 def build_owner_pilot(
-    config, store, reasoner, account_id, *, daily_model_calls=0, allow_local_only=False, offline=False
+    config,
+    store,
+    reasoner,
+    account_id,
+    *,
+    daily_model_calls=0,
+    allow_local_only=False,
+    offline=False,
+    config_path=None,
 ):
     """Only the exact reviewed local work path may use this connector.
 
@@ -33,7 +41,8 @@ def build_owner_pilot(
         # Explicit, credential-free mode. Never instantiate or inspect any
         # saved provider manager; online grants/journals are not changed.
         if not allow_local_only or any(
-            config.get(key) for key in ("google", *(spec.config_key for spec in READ_PROVIDERS))
+            config.get(key)
+            for key in ("google", "google_tasks_create", *(spec.config_key for spec in READ_PROVIDERS))
         ):
             raise ValueError("offline-owner-requires-provider-free-configuration")
         pilot = Pilot(
@@ -52,7 +61,27 @@ def build_owner_pilot(
     capabilities = configured_provider_capabilities(config)
     services = tuple((spec, build_read_services(config, store, spec)) for spec in READ_PROVIDERS)
     external_configured = any(offered for _, (_, _, offered) in services)
-    if not capabilities and not external_configured and not allow_local_only:
+    create_manager = create_journal = None
+    if "google_tasks_create" in config:
+        from .google_tasks_create_setup import validate_profile
+        from .google_tasks_create_connection import GoogleTasksCreateConnectionStore
+        from .google_tasks_create_journal import TaskCreateJournal
+        from . import tasks_create_admission
+
+        if config_path is None:
+            raise ValueError("tasks-create-profile-path-required")
+        validate_profile(config, config_path, checkout_root=Path.cwd())
+        key = secret(config["google_tasks_create"], "encryption_key_env")
+        directory = state / "google-tasks-create"
+        create_manager = GoogleTasksCreateConnectionStore(
+            directory,
+            key,
+            current_epoch=lambda owner: tasks_create_admission.admission_epoch(store, owner),
+            on_change=lambda *values: tasks_create_admission.apply_change(store, *values),
+            clock=store.clock,
+        )
+        create_journal = TaskCreateJournal(directory, key)
+    if not capabilities and not external_configured and create_manager is None and not allow_local_only:
         raise ValueError("local-owner-google-not-configured")
     token_store = None
     google_connected = False
@@ -73,7 +102,12 @@ def build_owner_pilot(
         )
 
     external_connected = any(read_connected(spec.namespace, manager) for spec, (manager, _, _) in services)
-    if not google_connected and not external_connected and not allow_local_only:
+    if (
+        not google_connected
+        and not external_connected
+        and not allow_local_only
+        and not (create_manager and create_manager.load(account_id))
+    ):
         raise ValueError(
             "local-owner-google-not-connected"
             if capabilities and not external_configured
@@ -121,4 +155,8 @@ def build_owner_pilot(
         **read_options,
     )
     pilot.local_reminders_enabled = True
+    if create_manager is not None:
+        pilot.tasks_create_owner = account_id
+        pilot.tasks_create_manager = create_manager
+        pilot.tasks_create_journal = create_journal
     return pilot

@@ -855,7 +855,16 @@ class LocalVoiceSession:
                     status_intake=intake[1] if intake and intake[0] == event_id else None,
                     background_recheck=background_recheck,
                     **({"local_review": True} if self.local_review_enabled else {}),
-                    **({"local_session": self} if self.local_reminders_enabled or self.owner_offline else {}),
+                    **(
+                        {"local_session": self}
+                        if self.local_reminders_enabled
+                        or self.owner_offline
+                        or (
+                            self.local_review_enabled
+                            and getattr(self.pilot, "tasks_create_manager", None) is not None
+                        )
+                        else {}
+                    ),
                 )
             with self.lock:
                 if not self.current(generation):
@@ -1552,7 +1561,11 @@ class BrowserVoiceLab:
         # ordinary private/no-provider voice harness into a provider worker.
         self.external_reviews = bool(
             local_reviews
-            and (pilot.connector is not None or getattr(pilot, "has_external_read_service", False))
+            and (
+                pilot.connector is not None
+                or getattr(pilot, "has_external_read_service", False)
+                or getattr(pilot, "tasks_create_manager", None) is not None
+            )
         )
         self.local_reminders = bool(
             local_reviews
@@ -2025,6 +2038,7 @@ class BrowserVoiceLab:
             "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
             "/lead-followup-panel.js": ("lead-followup-panel.js", "text/javascript; charset=utf-8"),
             "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
+            "/tasks-create-entry-panel.js": ("tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-activity-panel.js": (
                 "conversation-activity-panel.js",
                 "text/javascript; charset=utf-8",
@@ -3431,6 +3445,8 @@ class BrowserVoiceLab:
             next_status_poll = self.clock()
             next_playback_recovery = self.clock()
             idle_poll = 0.05 if session.crew_profile else (0.1 if self.activity_factory or shadow else 1)
+            from .studio_tasks_create import grant_current as tasks_create_grant_current
+
             studio_ready = studio_snapshot(session, external_execution=external_execution) if studio else None
             voice_settings = validate_communication(
                 self.pilot.store.account(self.account_id)["preferences"].get("communication", {})
@@ -3495,6 +3511,13 @@ class BrowserVoiceLab:
                     **(
                         {
                             "studio": studio_ready,
+                            "studio_tasks_create": bool(
+                                session.local_review_enabled
+                                and not session.crew_profile
+                                and not getattr(session, "owner_offline", False)
+                                and getattr(self.pilot, "tasks_create_manager", None) is not None
+                                and tasks_create_grant_current(self.pilot, self.account_id) is not None
+                            ),
                             "local_review": session.local_review_enabled,
                             "local_reminders": session.local_reminders_enabled,
                             "studio_memory": True,
@@ -4450,6 +4473,41 @@ class BrowserVoiceLab:
                             "reminders": studio_reminders.read(session, scope, offset=offset),
                         }
                     )
+                elif kind == "studio-tasks-create-lists" and studio and session.local_review_enabled:
+                    from . import studio_tasks_create
+
+                    request_id, scope, generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    if (
+                        set(value) != {"type", "request", "scope", "generation"}
+                        or type(request_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                    ):
+                        continue
+                    with work_lock, session.lock:
+                        idle = (
+                            pending_text is None
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        )
+                        view = studio_tasks_create.lists(session, scope, generation) if idle else None
+                        send(
+                            {
+                                "type": kind,
+                                "request": request_id,
+                                "scope": scope,
+                                "generation": generation,
+                                "view": view,
+                            }
+                        )
                 elif kind == "studio-reminder-time-check" and studio and session.local_reminders_enabled:
                     from . import studio_reminder_entry
 
@@ -5539,6 +5597,7 @@ def main(argv=None):
                 daily_model_calls=daily_calls,
                 allow_local_only=True,
                 offline=args.owner_offline,
+                config_path=args.config,
             )
         except (ValueError, ProviderError, OSError):
             parser.error(

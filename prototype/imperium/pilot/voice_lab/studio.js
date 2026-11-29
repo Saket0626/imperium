@@ -20,6 +20,7 @@
   let activityTasks = [], detailSelection = null;
   let remindersEnabled=false, reminderRequest=null, reminderScope=-1, reminderAvailable=false;
   let reminderEntryPanel=null,reminderEntryBinding=null;
+  let tasksCreateEntryPanel=null,tasksCreateEntryBinding=null;
   let dueReminders=[], savedReminders=[], manageReminders=false, reminderOffset=0, reminderListPending=null, reminderMutation=null;
   let memoryEnabled=false, memoryRequest=null, memoryOpen=false, memoryPending=null, memoryOffset=0, memoryMore=false, memoryContextReady=false;
   let memoryEditEnabled=false, memoryWrite=null, memoryWritable=false, memoryEditor=null, memoryMutation=null;
@@ -84,6 +85,7 @@
     if(index<0||index>=steps.length)return;
     conversationActivityPanel?.clear();
     clearNwsPublicForecast();
+    clearTasksCreateEntry();
     clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();
     stopChecks();
     currentStep=index;
@@ -278,7 +280,7 @@
   });
   window.addEventListener('pagehide',stopChecks);
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();conversationActivityPanel?.clear();clearNwsPublicForecast();}syncReminderEntry();conversationActivityPanel?.sync();syncNwsPublicForecast();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();conversationActivityPanel?.clear();clearNwsPublicForecast();clearTasksCreateEntry();}syncReminderEntry();conversationActivityPanel?.sync();syncNwsPublicForecast();syncTasksCreateEntry();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -291,7 +293,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','trello.board.get':'Read Trello board metadata','trello.card.get':'Read Trello card metadata','gitlab.project.get':'Read GitLab project metadata','gitlab.issues.list':'Read GitLab issue metadata page','forms.form.get':'Read Google Forms metadata','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','tasks.task.create':'Create Google task','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','trello.board.get':'Read Trello board metadata','trello.card.get':'Read Trello card metadata','gitlab.project.get':'Read GitLab project metadata','gitlab.issues.list':'Read GitLab issue metadata page','forms.form.get':'Read Google Forms metadata','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -303,6 +305,7 @@
   function clearSummary(message='Account details unavailable.'){
     memoryContextReady=false;
     conversationActivityPanel?.clear();
+    clearTasksCreateEntry();
     // A terminal review can contain literal provider data in its collapsed
     // structured result. Retiring presentation must remove that DOM too;
     // this is not an external cancellation or a claim about work state.
@@ -837,10 +840,11 @@
             details.append(node('p','note',`${stateLabel(value.state)} · Read-only saved activity`));
             details.append(node('p','note','This is not a fresh review or provider check. No action is authorized here.'));
             details.append(exactPayload(value.arguments));
-            if(value.receipt&&!transientOperation(value.operation))details.append(node('p','activity-receipt',value.receipt));
+            if(value.receipt&&!transientOperation(value.operation)&&value.operation!=='tasks.task.create')details.append(node('p','activity-receipt',value.receipt));
             if(value.error)details.append(node('p','note',`Recorded error: ${value.error}`));
             if(value.structured_result_withheld)details.append(node('p','note','Structured result withheld because it exceeds this view’s size limit.'));
-            if(transientOperation(value.operation)){if(value.state==='verified'&&transientAudit(value.result,value.operation))details.append(node('p','note','Read verified. Returned metadata was not retained; a new reviewed read is required to view it.'));}
+            if(value.operation==='tasks.task.create'){if(value.state==='verified'){const receipt=tasksCreateReceipt(value.result);details.append(receipt||node('p','note','Saved creation receipt unavailable in this view. No new provider check was made.'));const reference=receipt?tasksCreateProviderReference(value.provider_reference):null;if(reference)details.append(reference);}}
+            else if(transientOperation(value.operation)){if(value.state==='verified'&&transientAudit(value.result,value.operation))details.append(node('p','note','Read verified. Returned metadata was not retained; a new reviewed read is required to view it.'));}
             else if(value.result!==null&&value.result!==undefined){
               if(value.state==='verified'){const preview=providerReadPreview(value.result,value.operation);if(preview)details.append(preview);}
               const output=node('details','action-result');output.append(node('summary','','Structured result'),node('pre','',JSON.stringify(value.result,null,2)));details.append(output);
@@ -1092,16 +1096,27 @@
     // readable in chronological order rather than serialized key order.
     const windowKeys=['calendar_id','start_at','end_at','max_results'];
     const projectKeys=['project_id','max_results'];
-    const ordered=[windowKeys,projectKeys].find(keys=>Object.keys(args).length===keys.length&&keys.every(k=>Object.hasOwn(args,k)));
+    const tasksKeys=['tasklist_id','title',...(Object.hasOwn(args,'due_date')?['due_date']:[])];
+    const tasksExact=Object.keys(args).length===tasksKeys.length&&tasksKeys.every(k=>Object.hasOwn(args,k));
+    const ordered=[windowKeys,projectKeys,tasksKeys].find(keys=>Object.keys(args).length===keys.length&&keys.every(k=>Object.hasOwn(args,k)));
     const entries=ordered?ordered.map(k=>[k,args[k]]):Object.entries(args);
     for(const [key,value] of entries){
-      const line=node('div');line.append(node('dt','',key.replace(/_/g,' ')));
+      const labels=tasksExact?{tasklist_id:'Task list ID',title:'Literal title',due_date:'Due date (date only)'}:null;
+      const line=node('div');line.append(node('dt','',labels?.[key]||key.replace(/_/g,' ')));
       const display=node('dd');
       if(value!==null&&typeof value==='object')display.append(node('pre','',JSON.stringify(value,null,2)));
       else display.textContent=value===null?'null':String(value);
       line.append(display);section.append(line);
     }
     return section;
+  }
+  function tasksCreateReceipt(value){
+    if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join(',')!=='externally_verified,operation,provider,provider_accepted,retrieved_at,verified'||value.provider!=='google-tasks-create'||value.operation!=='tasks.task.create'||value.verified!==true||value.provider_accepted!==true||value.externally_verified!==true||typeof value.retrieved_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value.retrieved_at)||!Number.isFinite(Date.parse(value.retrieved_at)))return null;
+    const output=node('section','action-result');output.append(node('h4','','Verified creation receipt'),node('p','','Google Tasks accepted creation and the exact new task was independently verified in the approved list.'),node('p','task-meta',`Verified retrieval: ${value.retrieved_at}`),node('p','note','The generic receipt contains no provider task ID. This is saved evidence, not a fresh provider check.'));return output;
+  }
+  function tasksCreateProviderReference(value){
+    if(typeof value!=='string'||value.length>256||/[\r\n]/.test(value)||!/^[A-Za-z0-9_-]{1,254}={0,2}$/.test(value))return null;
+    const output=node('section','action-result');output.append(node('h4','','Provider task ID'),node('p','task-meta','Exact saved task identity from the current protected write grant.'),node('p','reminder-entry-text',value));return output;
   }
   function expires(review){
     if(review.expires_at===undefined||review.expires_at===null)return false;
@@ -1115,7 +1130,8 @@
     region.hidden=false;
     const proposed=review.state==='proposed'&&review.digest&& !expires(review);
     region.append(node('p','eyebrow','ACTION REVIEW'),node('h3','',operationLabel(review.operation)));
-    const note=node('p','note',reviewPending?'Waiting for the session to confirm the requested change.':review.status||stateLabel(review.state));
+    const createReceipt=review.operation==='tasks.task.create'?tasksCreateReceipt(review.result):null;
+    const note=node('p','note',reviewPending?'Waiting for the session to confirm the requested change.':review.operation==='tasks.task.create'&&review.state==='verified'&&!createReceipt?'Saved creation receipt unavailable in this view.':review.status||stateLabel(review.state));
     note.setAttribute('role','status');region.append(note);
     if(review.state==='proposed')region.append(node('p','note','Check the exact arguments below. Approval authorizes only this action and its displayed payload; the spoken request alone does not approve it.'));
     region.append(exactPayload(review.arguments));
@@ -1124,12 +1140,13 @@
     if(review.digest)region.append(node('code','task-id',`Payload digest: ${review.digest}`));
     if(review.error)region.append(node('p','note',`Recorded error: ${String(review.error)}`));
     if(transientOperation(review.operation)&&review.state==='verified'&&transientAudit(review.result,review.operation))region.append(node('p','note','Read verified. Returned metadata is not retained.'));
-    if(!transientOperation(review.operation)&&review.receipt!==undefined&&review.receipt!==null){
+    if(review.operation==='tasks.task.create'&&review.state==='verified'&&createReceipt)region.append(createReceipt);
+    if(review.operation!=='tasks.task.create'&&!transientOperation(review.operation)&&review.receipt!==undefined&&review.receipt!==null){
       const output=node('section','action-result');
       output.append(node('h4','',review.verified===true?(review.operation==='reminder.create'?'Saved local schedule':'Verified receipt'):'Recorded receipt'));
       output.append(typeof review.receipt==='string'?node('p','',review.receipt):node('pre','',JSON.stringify(review.receipt,null,2)));region.append(output);
     }
-    if(!transientOperation(review.operation)&&review.result!==undefined&&review.result!==null){
+    if(review.operation!=='tasks.task.create'&&!transientOperation(review.operation)&&review.result!==undefined&&review.result!==null){
       const output=node('details','action-result');
       output.append(node('summary','','Structured result'));
       output.append(node('pre','',JSON.stringify(review.result,null,2)));region.append(output);
@@ -1227,6 +1244,17 @@
     const b=reminderEntryLive();if(!b&&reminderEntryPanel?.active())clearReminderEntry();else reminderEntryPanel?.sync();
     const button=$('studio-reminder-new');button.disabled=!b;button.setAttribute('aria-expanded',String(!!reminderEntryPanel?.active()));
   }
+  function tasksCreateEntryLive(){return tasksCreateEntryPanel&&ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&typeof tasksCreateEntryBinding==='function'?tasksCreateEntryBinding():null;}
+  function clearTasksCreateEntry(){tasksCreateEntryPanel?.retire();text('studio-tasks-create-status','');$('studio-tasks-create-open').setAttribute('aria-expanded','false');}
+  function syncTasksCreateEntry(){
+    const b=tasksCreateEntryLive();$('studio-tasks-create-control').hidden=!b;$('studio-tasks-create-open').disabled=!b;
+    if(!b&&tasksCreateEntryPanel?.active())clearTasksCreateEntry();else tasksCreateEntryPanel?.sync();
+  }
+  button('studio-tasks-create-open',()=>{
+    const b=tasksCreateEntryLive();if(!b)return;
+    if(tasksCreateEntryPanel.active())clearTasksCreateEntry();else{text('studio-tasks-create-status',b.previousUncertain?'The previous task outcome is uncertain. Start a distinct task only; use Check status for the previous task.':'');tasksCreateEntryPanel.open(b);}
+    syncTasksCreateEntry();
+  });
   button('studio-reminder-new',()=>{
     const b=reminderEntryLive();if(!b)return;
     if(reminderEntryPanel.active())clearReminderEntry();else reminderEntryPanel.open(b.zone,b);
@@ -2422,6 +2450,7 @@
     syncReminderEntry();
     conversationActivityPanel?.sync();
     syncNwsPublicForecast();
+    syncTasksCreateEntry();
   }
   function end(){
     ready=false;ended=true;muted=false;retireStarters();clearReadTargets();localReview=false;remindersEnabled=false;memoryEnabled=false;stopChecks();clearReview();clearReminders();clearSummary('Private session ended.');
@@ -2455,6 +2484,13 @@
       syncReminderEntry();
     },
     clearReminderEntry,
+    setTasksCreateEntry(requestLists,binding,submit){
+      tasksCreateEntryPanel?.retire();tasksCreateEntryBinding=binding;
+      tasksCreateEntryPanel=window.VanceTasksCreateEntryPanel?.create({document,root:$('studio-tasks-create-entry-panel'),requestLists,submit,nonce:connectionNonce,notice:value=>text('studio-tasks-create-status',value),onState:expanded=>$('studio-tasks-create-open').setAttribute('aria-expanded',String(expanded)),current:s=>{const b=tasksCreateEntryLive();return !!b&&b.scope===s.scope&&b.generation===s.generation;}})||null;
+      syncTasksCreateEntry();
+    },
+    clearTasksCreateEntry,
+    tasksCreateNotice(value){text('studio-tasks-create-status',value);},
     setMemory(callback){memoryRequest=callback;renderMemoryControls();},
     setConversationActivity(send,binding){conversationActivityPanel=window.VanceConversationActivity?.create({document,send,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce})||null;conversationActivityPanel?.sync();},
     clearConversationActivity(){conversationActivityPanel?.clear();},
@@ -2516,6 +2552,7 @@
         retireStarters();
         conversationActivityPanel?.clear();
         clearNwsPublicForecast();
+        clearTasksCreateEntry();
         clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();
         clearMemory();
         clearConnectionReview();
@@ -2528,6 +2565,7 @@
       else if(value.type==='studio-reminder-list'){readReminderList(value);}
       else if(value.type==='studio-reminder-result'){reminderResult(value);}
       else if(value.type==='studio-reminder-time-check'){reminderEntryPanel?.receive(value);}
+      else if(value.type==='studio-tasks-create-lists'){tasksCreateEntryPanel?.receive(value);}
       else if(value.type==='studio-memory-list'){readMemory(value);}
       else if(value.type==='studio-conversation-activity'){conversationActivityPanel?.receive(value);}
       else if(value.type==='nws-public-forecast-preview'||value.type==='nws-public-forecast-result'){nwsPublicForecastPanel?.receive(value);}

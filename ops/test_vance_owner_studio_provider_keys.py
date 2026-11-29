@@ -20,6 +20,7 @@ REFS = {
     "google_sheets": "VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_contacts": "VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_tasks": "VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "google_tasks_create": "VANCE_GOOGLE_TASKS_CREATE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "outlook_mail": "VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "discord": "VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "dropbox": "VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY",
@@ -54,6 +55,8 @@ EXTRAS = {
     "VANCE_GOOGLE_CONTACTS_CLIENT_SECRET": "synthetic-contacts-client-secret",
     "VANCE_GOOGLE_TASKS_ACCESS_TOKEN": "synthetic-tasks-access-token",
     "VANCE_GOOGLE_TASKS_CLIENT_SECRET": "synthetic-tasks-client-secret",
+    "VANCE_GOOGLE_TASKS_CREATE_ACCESS_TOKEN": "synthetic-tasks-create-access-token",
+    "VANCE_GOOGLE_TASKS_CREATE_CLIENT_SECRET": "synthetic-tasks-create-client-secret",
     "VANCE_OUTLOOK_MAIL_ACCESS_TOKEN": "synthetic-outlook-token",
     "VANCE_OUTLOOK_MAIL_CLIENT_SECRET": "synthetic-outlook-client-secret",
     "VANCE_DISCORD_STUDIO_FIXTURE_BOT_TOKEN": "synthetic-discord-setup-only-bot-token",
@@ -104,7 +107,7 @@ OS_ENV = (
 )
 PROTECT = r"""
 $ErrorActionPreference='Stop'
-foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CLASSROOM_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_ONENOTE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_TRELLO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GITLAB_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_FORMS_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
+foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_CREATE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CLASSROOM_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_ONENOTE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_TRELLO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GITLAB_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_FORMS_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
   $value=[Environment]::GetEnvironmentVariable($name,'Process')
   if(-not $value){continue}
   $raw=[Text.Encoding]::UTF8.GetBytes($value)
@@ -168,6 +171,8 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         config = {"version": 1, "state_directory": "state"}
         for provider in providers:
             config[provider] = {"enabled": True, "encryption_key_env": REFS[provider]}
+            if provider == "google_tasks_create":
+                config[provider]["operations"] = ["tasks.task.create"]
             if provider in {"google_classroom", "microsoft_onenote", "trello", "gitlab", "google_forms"}:
                 config[provider]["metadata_retention"] = "transient-only"
         if extra:
@@ -219,7 +224,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def recorded(self):
         return json.loads(self.result.read_text(encoding="utf-8"))
 
-    def test_existing_dpapi_nineteen_and_other_provider_process_keys_preserved_no_oauth(self):
+    def test_existing_dpapi_twenty_and_other_provider_process_keys_preserved_no_oauth(self):
         self.write_config(*REFS)
         self.save_keys(
             "notion",
@@ -228,6 +233,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
             "google_sheets",
             "google_contacts",
             "google_tasks",
+            "google_tasks_create",
             "outlook_mail",
             "discord",
             "dropbox",
@@ -253,6 +259,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
                 "google_sheets",
                 "google_contacts",
                 "google_tasks",
+                "google_tasks_create",
                 "outlook_mail",
                 "discord",
                 "dropbox",
@@ -350,6 +357,85 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         result = self.launch(process_keys=KEYS)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.recorded()["key_names"], [REFS["google_tasks"]])
+
+    def test_tasks_create_only_existing_key_and_exact_process_inheritance(self):
+        self.write_config("google_tasks_create")
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("existing-protected-google-tasks-create-key-unavailable", result.stderr)
+        self.assertFalse(self.result.exists())
+        self.save_keys("google_tasks_create")
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["google_tasks_create"]])
+        (self.secrets / (REFS["google_tasks_create"].lower() + ".dpapi")).write_bytes(b"invalid-fixture")
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["google_tasks_create"]])
+
+    def test_tasks_create_normal_profile_and_reserved_reference_refuse(self):
+        own = {
+            "enabled": True,
+            "operations": ["tasks.task.create"],
+            "encryption_key_env": REFS["google_tasks_create"],
+        }
+        for invalid in (
+            "not a profile",
+            own | {"enabled": "true"},
+            own | {"operations": "tasks.task.create"},
+            own | {"operations": ["tasks.tasks.list"]},
+            own | {"operations": ["tasks.task.create", "tasks.task.delete"]},
+            own | {"encryption_key_env": REFS["google_tasks"]},
+            own | {"access_token": "unapproved"},
+        ):
+            self.write_config("google_tasks", extra={"google_tasks_create": invalid})
+            result = self.launch(process_keys=KEYS)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(self.result.exists())
+        for peer in ("google_tasks", "google"):
+            self.write_config(
+                "google_tasks_create",
+                extra={peer: {"enabled": True, "encryption_key_env": REFS["google_tasks_create"]}},
+            )
+            result = self.launch(process_keys=KEYS)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(self.result.exists())
+
+    def test_tasks_create_distinct_key_material_even_noncanonical_base64(self):
+        self.write_config("google_tasks", "google_tasks_create")
+        ref = REFS["google_tasks_create"]
+        peer = REFS["google_tasks"]
+        original = KEYS[peer]
+        # The final Base64 sextet for 32 bytes has two unused bits.
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        index = alphabet.index(original[-2])
+        alias = original[:-2] + alphabet[index ^ 1] + "="
+        self.assertEqual(base64.urlsafe_b64decode(alias), base64.urlsafe_b64decode(original))
+        for value in (original, alias):
+            result = self.launch(process_keys=KEYS | {ref: value})
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("google-tasks-create-key-not-independent", result.stderr)
+            self.assertFalse(self.result.exists())
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], sorted([ref, peer]))
+
+    def test_offline_ignores_even_malformed_tasks_create_profile_and_keys(self):
+        self.write_config(
+            "google_tasks",
+            extra={
+                "google_tasks_create": {
+                    "enabled": "invalid",
+                    "access_token": "synthetic-do-not-use",
+                    "encryption_key_env": REFS["google_tasks_create"],
+                }
+            },
+        )
+        self.reader.unlink()
+        result = self.launch("-Offline", process_keys=KEYS, root=self.state)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [])
+        self.assertIn("--owner-offline", self.recorded()["args"])
 
     def test_outlook_only_existing_protected_key_and_exact_inheritance(self):
         self.write_config("outlook_mail")
@@ -497,7 +583,10 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         self.assertEqual(self.recorded()["key_names"], [REFS["google_classroom"]])
 
     def test_classroom_missing_transient_policy_refuses_before_key_or_worker(self):
-        self.write_config("google_classroom", extra={"google_classroom": {"enabled": True, "encryption_key_env": REFS["google_classroom"]}})
+        self.write_config(
+            "google_classroom",
+            extra={"google_classroom": {"enabled": True, "encryption_key_env": REFS["google_classroom"]}},
+        )
         self.save_keys("google_classroom")
         result = self.launch()
         self.assertNotEqual(result.returncode, 0)
@@ -519,7 +608,10 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         self.assertEqual(self.recorded()["key_names"], [REFS["microsoft_onenote"]])
 
     def test_onenote_missing_transient_policy_refuses_before_key_or_worker(self):
-        self.write_config("microsoft_onenote", extra={"microsoft_onenote": {"enabled": True, "encryption_key_env": REFS["microsoft_onenote"]}})
+        self.write_config(
+            "microsoft_onenote",
+            extra={"microsoft_onenote": {"enabled": True, "encryption_key_env": REFS["microsoft_onenote"]}},
+        )
         self.save_keys("microsoft_onenote")
         result = self.launch()
         self.assertNotEqual(result.returncode, 0)
@@ -585,7 +677,10 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         self.assertEqual(self.recorded()["key_names"], [REFS["google_forms"]])
 
     def test_forms_missing_transient_policy_refuses_before_key_or_worker(self):
-        self.write_config("google_forms", extra={"google_forms": {"enabled": True, "encryption_key_env": REFS["google_forms"]}})
+        self.write_config(
+            "google_forms",
+            extra={"google_forms": {"enabled": True, "encryption_key_env": REFS["google_forms"]}},
+        )
         self.save_keys("google_forms")
         result = self.launch()
         self.assertNotEqual(result.returncode, 0)

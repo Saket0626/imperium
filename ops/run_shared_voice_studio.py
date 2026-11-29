@@ -616,6 +616,27 @@ def owner_review_settings(args, state, *, inherited=None):
             if provider != "google":
                 selected[provider].update(enabled=True, operations=config[provider]["operations"])
             keys[key_env] = key
+        if "google_tasks_create" in config:
+            from imperium.pilot.google_tasks_create_setup import validate_profile, _key_material
+
+            validate_profile(config, args.owner_config, checkout_root=Path(__file__).resolve().parents[1])
+            key_env = config["google_tasks_create"]["encryption_key_env"]
+            key = inherited.get(key_env)
+            material = _key_material(key)
+            if (
+                material is None
+                or key_env in keys
+                or key in keys.values()
+                or any(_key_material(other) == material for other in keys.values())
+            ):
+                raise StudioError("owner-review-protected-google-tasks-create-key-unavailable")
+            selected["google_tasks_create"] = {
+                **config["google_tasks_create"],
+                "client_secrets_file": str(
+                    Path(config["google_tasks_create"]["client_secrets_file"]).resolve()
+                ),
+            }
+            keys[key_env] = key
         if not selected:
             raise StudioError("owner-review-provider-configuration-unavailable")
         return selected, keys

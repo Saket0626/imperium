@@ -520,6 +520,9 @@ class Store:
             repair_checkin_routes(db)
             repair_company_context_queue(db, self.clock())
             self._migrate_read_admissions(db)
+            from .tasks_create_admission import migrate as migrate_tasks_create
+
+            migrate_tasks_create(db)
 
     @contextmanager
     def db(self, *, timeout=None):
@@ -1238,6 +1241,14 @@ class Store:
                 and content.lstrip().upper().startswith("HOME QUEUE ")
             ):
                 content = HOME_DRAFT_REFERENCE
+            elif (
+                for_reasoning
+                and row["role"] == "user"
+                and content.startswith("Create Google task from exact form ")
+            ):
+                # Literal titles and protected list IDs are reviewed data, not
+                # model instructions or reusable connection context.
+                content = "I asked Vance to review an exact Google task in Studio."
             elif for_reasoning and row["role"] == "assistant" and is_overview(row["source_text"]):
                 content = HOME_STATUS_REFERENCE if current and current["context"] else JOURNAL_REFERENCE
             elif is_style_preview_reply(row["source_text"], content):
@@ -1785,6 +1796,14 @@ class Store:
     def canvas_action_current(db, account_id, arguments):
         # Compatibility entry point: both old Canvas and new external bindings.
         name = arguments.get("name")
+        if name == "tasks.task.create":
+            from .tasks_create_admission import current
+
+            return not {"canvas_revision", "external_read", "read_admission_epoch"}.intersection(
+                arguments
+            ) and current(db, account_id, arguments.get("tasks_create_binding"))
+        if "tasks_create_binding" in arguments:
+            return False
         if read_target(name) is None:
             return not {"canvas_revision", "external_read", "read_admission_epoch"}.intersection(arguments)
         binding = Store.external_read_binding(arguments)
@@ -1985,7 +2004,7 @@ class Store:
                     return refusal
             if source_current is not None and not source_current():
                 return "unavailable"
-            deadline = now + APPROVAL_SECONDS
+            deadline = now + (120 if arguments.get("name") == "tasks.task.create" else APPROVAL_SECONDS)
             if "lead_workflow" in arguments:
                 if (
                     source_event_id is not None
@@ -2375,10 +2394,21 @@ class Store:
         local_review=False,
         canvas_revision=None,
         external_read=None,
+        tasks_create_binding=None,
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
         spec = BY_OPERATION.get(name)
+        if name == "tasks.task.create":
+            if not (
+                local_review is True
+                and source == "voice"
+                and messages_binding is None
+                and tasks_create_binding is not None
+            ):
+                return None
+        elif tasks_create_binding is not None:
+            return None
         if (
             spec is not None
             and spec.metadata_retention == "transient-only"
@@ -2401,6 +2431,24 @@ class Store:
                 {"external_read": external_read} if external_read is not None else {}
             )
             self._bind_read_admission(db, account_id, name, canvas_binding)
+            if name == "tasks.task.create":
+                from .studio_tasks_create import arguments as exact_tasks_create_arguments, unresolved_same
+                from .contracts import ProviderError
+
+                source_row = db.execute(
+                    "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+                    (account_id, event_id),
+                ).fetchone()
+                try:
+                    if (
+                        source_row is None
+                        or exact_tasks_create_arguments(source_row[0]) != args
+                        or unresolved_same(db, account_id, args)
+                    ):
+                        return None
+                except ProviderError:
+                    return None
+                canvas_binding["tasks_create_binding"] = tasks_create_binding
             if not self.canvas_action_current(db, account_id, {"name": name, **canvas_binding}):
                 return None
             from .contacts import bind, bind_answer
@@ -3068,6 +3116,7 @@ class Store:
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.state='waiting' AND t.due<=:now AND a.enabled=1 AND a.sms_provider!='local' "
                 "AND json_type(t.args,'$.local_review') IS NULL "
+                "AND (t.kind!='action' OR json_extract(t.args,'$.name') IS NOT 'tasks.task.create') "
                 + (
                     "AND t.account_id=:scope_account AND COALESCE(t.approval_binding,json_extract(t.args,'$.messages_binding'))=:scope_binding "
                     if scoped
@@ -4077,16 +4126,24 @@ class Store:
         return True
 
     def finish(
-        self, task, state, *, result=None, error=None, retry_at=None, reply=None,
-        reply_expires=None, transient_audit=False, _db=None
+        self,
+        task,
+        state,
+        *,
+        result=None,
+        error=None,
+        retry_at=None,
+        reply=None,
+        reply_expires=None,
+        transient_audit=False,
+        _db=None,
     ):
         spec = BY_OPERATION.get(task.get("args", {}).get("name")) if task.get("kind") == "action" else None
         if spec is not None and spec.metadata_retention == "transient-only":
             # Reject even an accidentally supplied raw result or a
             # count-bearing durable success reply at the final write boundary.
-            if (
-                (state == "verified" and (reply is not None or transient_audit is not True))
-                or (state != "verified" and (result is not None or transient_audit is not False))
+            if (state == "verified" and (reply is not None or transient_audit is not True)) or (
+                state != "verified" and (result is not None or transient_audit is not False)
             ):
                 return False
         elif transient_audit is not False:
@@ -4132,6 +4189,15 @@ class Store:
                 if not self.external_read_receipt_current(
                     db, task["account_id"], task["epoch"], task["args"], result
                 ):
+                    return False
+            if (
+                task["kind"] == "action"
+                and task["args"].get("name") == "tasks.task.create"
+                and state == "verified"
+            ):
+                from .studio_tasks_create import central_receipt_matches
+
+                if not self.current(task, _db=db) or not central_receipt_matches(result):
                     return False
             pending = (
                 self._bandwidth_pending(

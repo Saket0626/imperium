@@ -182,6 +182,7 @@ def detail(session, action_id, scope):
         or (
             session.pilot.local_token_store is None
             and not getattr(session.pilot, "has_external_read_service", False)
+            and getattr(session.pilot, "tasks_create_manager", None) is None
         )
         or type(action_id) is not str
         or not _ID.fullmatch(action_id)
@@ -206,6 +207,10 @@ def detail(session, action_id, scope):
             args = task["args"]
 
             def connection_current():
+                if args["name"] == "tasks.task.create":
+                    from .studio_tasks_create import binding_current
+
+                    return binding_current(session.pilot, session.account_id, args)
                 if read_target(args["name"]) is not None:
                     binding = Store.external_read_binding(args)
                     return binding is not None and session.pilot.external_binding_current(
@@ -220,12 +225,20 @@ def detail(session, action_id, scope):
             verified = task["state"] == "verified" and type(result) is dict and result.get("verified") is True
             if (
                 verified
+                and args["name"] != "tasks.task.create"
                 and read_target(args["name"]) is not None
                 and not Store.external_read_receipt_current(
                     db, session.account_id, task["epoch"], args, result
                 )
             ):
                 return None
+            provider_reference = None
+            if verified and args["name"] == "tasks.task.create":
+                from .studio_tasks_create import verified_reference
+
+                provider_reference = verified_reference(session.pilot, task)
+                if provider_reference is None:
+                    return None
             message = None
             if verified:
                 record = db.execute(
@@ -260,6 +273,7 @@ def detail(session, action_id, scope):
                 "receipt": message,
                 "result": result,
                 "read_only": True,
+                **({"provider_reference": provider_reference} if provider_reference is not None else {}),
             }
             if len(encode(value).encode("utf-8")) > _DETAIL_LIMIT:
                 value.update(result=None, structured_result_withheld=True)

@@ -1,4 +1,4 @@
-"""Closed owner-local desktop PKCE consent for Sheets, Contacts, Tasks, Slides, Classroom or Forms online reads.
+"""Closed owner-local desktop PKCE consent for fixed Google read and separate Tasks create profiles.
 
 The default and existing public constants remain Sheets. No caller-supplied
 scope lists, redirect URLs, token endpoints or arbitrary OAuth profiles.
@@ -31,6 +31,7 @@ from .google import TOKEN_URL, _EMAIL, _unique_json_object, _reject_json_constan
 from .google_sheets_provider import SCOPES, _TOKEN
 from .google_contacts_provider import SCOPES as CONTACTS_SCOPES
 from .google_tasks_provider import SCOPES as TASKS_SCOPES
+from .google_tasks_create_provider import SCOPES as TASKS_CREATE_SCOPES
 from .google_slides_provider import SCOPES as SLIDES_SCOPES
 from .google_classroom_provider import SCOPES as CLASSROOM_SCOPES
 from .google_forms_provider import SCOPES as FORMS_SCOPES
@@ -78,6 +79,13 @@ _PROFILES = MappingProxyType(
             "/tasks/oauth/complete",
             b"Google Tasks consent returned. Return to VANCE to review the exact task list admission. Nothing has been saved yet.",
         ),
+        "tasks-create": _Profile(
+            "tasks-create",
+            TASKS_CREATE_SCOPES,
+            "/tasks-create/oauth/callback",
+            "/tasks-create/oauth/complete",
+            b"Google Tasks create consent returned. Review the exact owner and selected lists in VANCE. Google granted broader task access; VANCE admits only reviewed creation. Nothing has been saved or created yet.",
+        ),
         "slides": _Profile(
             "slides",
             SLIDES_SCOPES,
@@ -104,7 +112,7 @@ _PROFILES = MappingProxyType(
 
 
 def assert_classroom_peer_config(config, own_name, *, own_client_id=None):
-    """Prevent mutual Classroom/Forms credential aliasing without reading peer files."""
+    """Prevent independent Classroom/Forms/Tasks-create credential aliasing without peer files."""
     if type(config) is not dict or own_name not in (
         "google_sheets",
         "google_contacts",
@@ -114,6 +122,7 @@ def assert_classroom_peer_config(config, own_name, *, own_client_id=None):
         raise ProviderError("google-oauth-profile-invalid")
     _assert_peer_config(config, own_name, "google_classroom", own_client_id)
     _assert_peer_config(config, own_name, "google_forms", own_client_id)
+    _assert_peer_config(config, own_name, "google_tasks_create", own_client_id)
 
 
 def _assert_peer_config(config, own_name, peer_name, own_client_id):

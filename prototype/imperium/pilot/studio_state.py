@@ -239,8 +239,20 @@ def snapshot(session, *, external_execution=False):
                 if (read_statuses.get(spec.namespace) or {}).get("state") == "connected"
                 and getattr(session.pilot, spec.runtime + "_manager", None) is not None
             ]
+        from .studio_tasks_create import grant_current as tasks_create_grant_current
+
+        create_connected = bool(
+            external_execution
+            and visibility == "normal"
+            and getattr(session, "local_review_enabled", False)
+            and not getattr(session, "owner_offline", False)
+            and tasks_create_grant_current(session.pilot, session.account_id) is not None
+        )
         for task in tasks:
             operation = task["operation"]
+            if operation == "tasks.task.create":
+                task["details_available"] = bool(task["details_available"] and create_connected)
+                continue
             read_spec = read_target(operation)
             provider_info = read_statuses.get(read_spec.namespace) if read_spec else connection_info
             if (
@@ -295,6 +307,7 @@ def snapshot(session, *, external_execution=False):
                 and not session.crew_profile
                 and (
                     connection_info["state"] == "connected"
+                    or create_connected
                     or any(
                         info is not None and info["state"] == "connected" for info in read_statuses.values()
                     )

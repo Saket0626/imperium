@@ -17,10 +17,16 @@ from .privacy import blocked
 from .store import Store, _action_digest, encode
 
 
-REVIEW_OPERATIONS = frozenset(CAPABILITIES) | READ_OPERATIONS | {"reminder.create"}
+REVIEW_OPERATIONS = frozenset(CAPABILITIES) | READ_OPERATIONS | {"reminder.create", "tasks.task.create"}
 
 
 def _read_binding_current(session, args):
+    if args.get("name") == "tasks.task.create":
+        from .studio_tasks_create import binding_current
+
+        return not getattr(session, "owner_offline", False) and binding_current(
+            session.pilot, session.account_id, args
+        )
     if read_target(args.get("name")) is None:
         return True
     binding = Store.external_read_binding(args)

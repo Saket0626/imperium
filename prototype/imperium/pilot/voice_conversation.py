@@ -173,7 +173,10 @@ def _external_voice_review(
 
     spec = BY_PROVIDER[selection.operation.provider]
     if spec.metadata_retention == "transient-only" and not local_review:
-        return f"Open your normal local VANCE Studio to review this {spec.label} read. Its result isn't saved or sent by text.", None
+        return (
+            f"Open your normal local VANCE Studio to review this {spec.label} read. Its result isn't saved or sent by text.",
+            None,
+        )
     provider = "Canvas" if spec.provider == "canvas" else dict(spec.apps).get(selection.app_id, spec.label)
     exact = pilot.exact_owner_read_action(selection, account_id, text)
     if spec.metadata_retention == "transient-only" and exact is None:
@@ -219,7 +222,9 @@ def _external_voice_review(
                 raise ProviderError("voice-turn-interrupted") from None
             if timings is not None:
                 timings["model_error"] = error.code
-            return render_event(MODEL_FAILURE_EVENTS[error.code], preferences=preferences, channel="voice"), None
+            return render_event(
+                MODEL_FAILURE_EVENTS[error.code], preferences=preferences, channel="voice"
+            ), None
         finally:
             if timings is not None:
                 timings["model_ms"] = (time.monotonic() - started) * 1000
@@ -333,6 +338,11 @@ def respond(
             local_session, account, text, event_id, current, cancellation=cancellation, timings=timings
         )
     if local_review:
+        from .studio_tasks_create import respond_exact as respond_tasks_create
+
+        task_request = respond_tasks_create(local_session, account, text, event_id, current, timings=timings)
+        if task_request is not None:
+            return task_request
         from .studio_reminder_entry import respond_exact
 
         # Closed form-language request checks the exact normal Company/session

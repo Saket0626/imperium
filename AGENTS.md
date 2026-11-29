@@ -1,5 +1,18 @@
 # VANCE working agreement
 
+- Google Tasks create-only has separate protected dedicated broad OAuth scope
+  disclosed, exact subject/list IDs, current independent admission and owner
+  epoch CAS. Normal connected owner Studio explicit exact form + standard
+  review only; not read grant, model, carrier, crew/private or offline. Both
+  central and encrypted journal issuing before one POST; exact accepted ID
+  stored before independent GET, no retry or title search. Generic central
+  receipt; provider ID only exact verified current owner Activity; form
+  literal masked from reasoning. Revoke/route change cancel unissued, mark
+  issuing uncertain, never undo; waiting/issuing/uncertain identical literal
+  blocks new submission across sessions. Setup/revoke explicit local operator
+  confirmation, no refresh or server token deletion; no live access enabled
+  without independent configured key/client and owner consent.
+
 - Optional balanced Marius volume is explicit normal-owner session-only,
   off by default, reset on stock/scope/mute/end. Exact active Marius and
   matching bound voice only; complete canonical buffered PCM/WAV linear gain

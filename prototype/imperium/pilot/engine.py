@@ -1664,6 +1664,10 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
+        if args.get("name") == "tasks.task.create":
+            from .studio_tasks_create import dispatch_current
+
+            return dispatch_current(self, task)
         if read_target(args.get("name")) is not None:
             external = self.store.external_read_binding(args)
             if external is None or not self.external_binding_current(
@@ -1705,6 +1709,12 @@ class Pilot:
         validate_dispatch(self.store, task)
         if not self._action_authorized(task):
             raise ProviderError("permission-missing-or-revoked")
+        if name == "tasks.task.create":
+            from .studio_tasks_create import execute
+
+            if transient is not None:
+                raise ProviderError("tasks-create-transient-not-allowed")
+            return execute(self, task)
         validate_arguments(self.capabilities[name]["parameters"], args)
         validate_mail_destination(name, args)
         if name in LOCAL_CAPABILITIES:

@@ -2,6 +2,15 @@
 
 ## Active acceptance gates
 
+[Google Tasks create-only](google-tasks-create-contract.md) now exercises the
+normal owner explicit form → standard exact review → durable dispatch →
+single synthetic provider insert → independently verified exact task ID and
+natural receipt. Actual Chrome seven stages, one POST/five GETs, no model or
+carrier, protected saved Activity ID no extra network, offline no replay,
+compact mobile/Edit. Separate setup/revoke fixture and owner-only operator
+commands; no live consent/create. Unresolved same literal blocked durably;
+user-facing accepted-ID recovery and actual live dedicated app still open.
+
 Exact `9eae47b` archive-only wheel matched all316 runtime files and passed
 78 focused archived tests36.111s, including local voice, offline owner,
 reply wait, audio diagnostics, normalization/gain studies and archive audit.

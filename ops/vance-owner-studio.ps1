@@ -4,7 +4,7 @@
 Start private shared VANCE Studio with exact local owner reviews or offline mode.
 .DESCRIPTION
 Unlocks the existing CurrentUser-protected Google encryption key when configured.
-Configured Notion, Microsoft To Do, Slack, Google Sheets, Contacts, Tasks, Outlook Mail, Discord and Dropbox
+Configured Notion, Microsoft To Do, Slack, Google Sheets, Contacts, Tasks read and separate Tasks create, Outlook Mail, Discord and Dropbox
 use their existing independent CurrentUser DPAPI encryption keys (or the exact process key). Other provider key mechanisms
 are unchanged. No OAuth credentials or unrelated secrets enter Studio. Offline
 mode loads no provider keys. Does not initialize keys or grants, enable
@@ -67,6 +67,31 @@ try {
     $vanceSheetsConfigured = -not $Offline -and $vanceConfig['google_sheets'] -is [Collections.IDictionary] -and $vanceConfig['google_sheets']['enabled'] -eq $true
     $vanceContactsConfigured = -not $Offline -and $vanceConfig['google_contacts'] -is [Collections.IDictionary] -and $vanceConfig['google_contacts']['enabled'] -eq $true
     $vanceTasksConfigured = -not $Offline -and $vanceConfig['google_tasks'] -is [Collections.IDictionary] -and $vanceConfig['google_tasks']['enabled'] -eq $true
+    $vanceTasksCreateConfigured = $false
+    $vanceTasksCreateEnv = $null
+    if (-not $Offline) {
+        if ($vanceConfig.Contains('google_tasks_create')) {
+            $vanceCreateProfile = $vanceConfig['google_tasks_create']
+            if ($vanceCreateProfile -isnot [Collections.IDictionary] -or $vanceCreateProfile['enabled'] -isnot [bool]) { throw 'Invalid Tasks create profile' }
+            foreach ($vanceField in $vanceCreateProfile.Keys) {
+                if ($vanceField -cnotin @('enabled','operations','encryption_key_env','client_id','client_secrets_file')) { throw 'Invalid Tasks create profile field' }
+            }
+            $vanceTasksCreateConfigured = $vanceCreateProfile['enabled'] -eq $true
+            if ($vanceTasksCreateConfigured) {
+                $vanceCreateOperations = $vanceCreateProfile['operations']
+                $vanceTasksCreateEnv = $vanceCreateProfile['encryption_key_env']
+                if ($vanceCreateOperations -isnot [Collections.IList] -or $vanceCreateOperations.Count -ne 1 -or $vanceCreateOperations[0] -cne 'tasks.task.create' -or $vanceTasksCreateEnv -isnot [string] -or $vanceTasksCreateEnv -cnotmatch '^VANCE_GOOGLE_TASKS_CREATE_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Exact Tasks create capability and key required' }
+            }
+        }
+        # The read and general Google patterns are broader. Never let another
+        # provider reuse a reserved create-key reference, even if create is off.
+        foreach ($vancePeerName in $vanceConfig.Keys) {
+            $vancePeer = $vanceConfig[$vancePeerName]
+            if ($vancePeerName -ceq 'google_tasks_create' -or $vancePeer -isnot [Collections.IDictionary]) { continue }
+            $vancePeerRef = $vancePeer['encryption_key_env']
+            if ($vancePeerRef -is [string] -and $vancePeerRef -match '^VANCE_GOOGLE_TASKS_CREATE_') { throw 'Tasks create key reference must be independent' }
+        }
+    }
     $vanceOutlookConfigured = -not $Offline -and $vanceConfig['outlook_mail'] -is [Collections.IDictionary] -and $vanceConfig['outlook_mail']['enabled'] -eq $true
     $vanceDiscordConfigured = -not $Offline -and $vanceConfig['discord'] -is [Collections.IDictionary] -and $vanceConfig['discord']['enabled'] -eq $true
     $vanceDropboxConfigured = -not $Offline -and $vanceConfig['dropbox'] -is [Collections.IDictionary] -and $vanceConfig['dropbox']['enabled'] -eq $true
@@ -85,8 +110,8 @@ try {
     $vanceOneDriveConfigured = -not $Offline -and $vanceConfig['onedrive'] -is [Collections.IDictionary] -and $vanceConfig['onedrive']['enabled'] -eq $true
     $vanceAsanaConfigured = -not $Offline -and $vanceConfig['asana'] -is [Collections.IDictionary] -and $vanceConfig['asana']['enabled'] -eq $true
     $vanceLinearConfigured = -not $Offline -and $vanceConfig['linear'] -is [Collections.IDictionary] -and $vanceConfig['linear']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured) {
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -140,6 +165,11 @@ try {
         $vanceFailure = 'existing-protected-google-tasks-key-unavailable'
         $vanceProviderKeys[$vanceTasksEnv] = Get-VanceProviderSecret $vanceTasksEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceTasksEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Google Tasks key required' }
+    }
+    if ($vanceTasksCreateConfigured) {
+        $vanceFailure = 'existing-protected-google-tasks-create-key-unavailable'
+        $vanceProviderKeys[$vanceTasksCreateEnv] = Get-VanceProviderSecret $vanceTasksCreateEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceTasksCreateEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Google Tasks create key required' }
     }
     if ($vanceOutlookConfigured) {
         $vanceOutlookEnv = $vanceConfig['outlook_mail']['encryption_key_env']
@@ -279,6 +309,26 @@ try {
         $vanceKey = [Convert]::ToBase64String($vanceKeyBytes).Replace('+', '-').Replace('/', '_')
       } elseif ($vanceKey -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Invalid encryption key' }
       $vanceProviderKeys[$vanceKeyEnv] = $vanceKey
+    }
+    if ($vanceTasksCreateConfigured) {
+        # Compare canonical decoded key bytes, not just reference names or
+        # potentially noncanonical Base64 spellings. Only selected keys have
+        # been read; never inspect disabled/unselected peer secrets.
+        $vanceFailure = 'google-tasks-create-key-not-independent'
+        $vanceCreateBytes = [Convert]::FromBase64String($vanceProviderKeys[$vanceTasksCreateEnv].Replace('-','+').Replace('_','/'))
+        try {
+            $vanceCreateCanonical = [Convert]::ToBase64String($vanceCreateBytes)
+            foreach ($vancePeerRef in $vanceProviderKeys.Keys) {
+                if ($vancePeerRef -ieq $vanceTasksCreateEnv) { continue }
+                $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
+                try {
+                    if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Tasks create key material must be independent' }
+                } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
+            }
+        } finally {
+            [Array]::Clear($vanceCreateBytes,0,$vanceCreateBytes.Length)
+            $vanceCreateCanonical = $null
+        }
     }
     $vanceFailure = 'owner-studio-launch-failed'
     $vanceStart = [Diagnostics.ProcessStartInfo]::new($vancePython)
