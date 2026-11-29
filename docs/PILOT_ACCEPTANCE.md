@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+Direct Calendar **Check original event** actual authenticated standalone
+Chrome six stages, original expired approval/uncertain committed timeout,
+selected detail/no HTTP until click/no composer overwrite, one original
+GET, exact same verified action, one cumulative POST/one disposable effect,
+mobile390/no stale repeat, strict11→0. Fixed standalone recheck worker gap.
+Twelve targeted workflows/8 V8, no live provider. $0.
+
 Actual [Studio presentation control](studio-local-presentation.md) nine
 Chromium fixture gates: text-only before own exact acknowledgment and
 next turn, speech restore, manual switch, mixed/material corrections,
@@ -11,6 +18,7 @@ original pending action not cancelled, no new model/provider/SMS/settings.
 fixture tests: one same-ID GET after unknown committed POST, no second
 Calendar write, exact original receipt, wrong identity/scope/evidence
 stays uncertain, no real Google or carrier. $0.
+Exact remote `a414fbcb`, 331 archived runtime byte matches and164 tests56.603s.
 
 Exact reviewed [Calendar entry](google-calendar-exact-entry.md) actual
 authenticated Chrome and disposable Google HTTP fixture: DST gap/fold,

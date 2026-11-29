@@ -17,6 +17,12 @@ or lack of an exact protected operation may make a recheck unavailable. A
 provider mismatch or missing event remains uncertain; it is not proof that no
 write ever occurred.
 
+## Direct Activity check
+
+For an uncertain exact personal Calendar form, open **Activity → View details → Check original event**. This explicit button submits a single genuine local owner `RECHECK <action-id>` turn, not a new event or approval. It is offered only when the historical immutable local review, exact owner source and protected original Google operation can be validated under the current account, scope, subject and Calendar authorization. An old write approval may have expired. Missing or changed proof does not trigger a provider read. The button is scoped to the current selected detail and generation, never overwrites an unsent draft, and retires on use, close, filter, new turn, hidden/private/mute/end or stale state. The same original action is updated only if the read-only exact evidence verifies it. A verified detail no longer offers another check.
+
+Standalone Studio now runs the read-only Google outcome check within the current cancellable owner turn instead of queuing it to a general worker the launcher deliberately does not start. Other supported background paths keep their existing queue. Google authentication may still refresh its authorized token separately; no new Calendar creation, title search or write is used for reconciliation.
+
 ## Existing implementation and proof
 
 - `work_status.capture_recheck`, `queue_spoken_recheck`, `recheck_spoken` and
@@ -61,3 +67,5 @@ $env:PYTHONPATH='prototype;prototype/tests;ops'
 
 These are fixture checks, not a live owner calendar test or a guarantee that an
 SMS/phone session is connected. No real credential or provider access occurred.
+
+**Actual standalone Chromium** `.vance/studio-calendar-outcome-20261129/report.json`: six stages, prior approved committed timeout, fresh browser session after original write approval expiry, current exact detail offer with no HTTP, unsent composer retained and no request, explicit one-button owner turn and exactly one additional GET by stable original external ID. Original action args/digest/approval unchanged, `GET, POST, GET` cumulatively, one disposable event, no model, carrier, external HTTP or general worker/job. Verified detail/no stale replay, 390px mobile, strict owned browser11→0. Twelve focused workflow checks preserve natural, direct, queued, missing journal, tampered digest, private scope, changed identity and late mismatched outcome; eight V8 exact selected-detail/one-use/stale/empty-composer controls. No real owner event was checked or created.

@@ -1243,7 +1243,7 @@ def recheck_spoken(pilot, account, event_id, intake, current):
         pilot,
         account,
         event_id,
-        None,
+        intake.get("studio_calendar_recheck"),
         intake,
         lambda _: current(),
         channel="voice",
@@ -1261,14 +1261,20 @@ def queue_spoken_recheck(pilot, account, event_id, intake, current):
     store, tokens = pilot.store, pilot.local_token_store
     account_id, target = account["id"], intake.get("recheck_target")
     home_draft = intake.get("home_draft_id")
+    explicit = intake.get("studio_calendar_recheck")
     with store.db() as db:
         db.execute("BEGIN IMMEDIATE")
         if not current():
             raise ProviderError("voice-turn-interrupted")
         source = _owner_turn(db, account, event_id, include_company=True)
-        if not _matches_recheck(source["content"], None, home_draft, "voice"):
+        if not _matches_recheck(source["content"], explicit, home_draft, "voice"):
             raise ProviderError("work-status-source-changed")
         task = _scoped_recheck_task(db, account, source, target, home_draft)
+        if explicit is not None:
+            from .studio_calendar_recheck import eligible
+
+            if explicit != target or home_draft is not None or not eligible(pilot, db, account, target):
+                task = None
         if (
             _recheckable(task)
             and account.get("sms_provider") != "local"
@@ -1296,6 +1302,8 @@ def queue_spoken_recheck(pilot, account, event_id, intake, current):
                 args = {"event_id": event_id, "recheck_target": target, "subject_digest": subject_digest}
                 if home_draft is not None:
                     args["home_draft_id"] = home_draft
+                if explicit is not None:
+                    args["studio_calendar_recheck"] = explicit
                 job = store._enqueue(
                     db,
                     account_id,
@@ -1346,7 +1354,7 @@ def run_spoken_recheck(pilot, job):
             pilot,
             store.account(account_id),
             args["event_id"],
-            None,
+            args.get("studio_calendar_recheck"),
             args,
             live,
             channel="voice",
@@ -1410,6 +1418,7 @@ def _recheck(
     store, tokens = pilot.store, pilot.local_token_store
     account_id = account["id"]
     target = explicit if explicit is not None else intake.get("recheck_target")
+    studio_target = intake.get("studio_calendar_recheck")
 
     def authorized_turn(db):
         if not live(db):
@@ -1425,6 +1434,11 @@ def _recheck(
         if source is None:
             return
         original = _scoped_recheck_task(db, account, source, target, home_draft)
+        if studio_target is not None:
+            from .studio_calendar_recheck import eligible
+
+            if studio_target != target or home_draft is not None or not eligible(pilot, db, account, target):
+                original = None
 
     subject = None
     if _recheckable(original) and tokens is not None and pilot.connector is not None:
@@ -1445,6 +1459,11 @@ def _recheck(
             return False
         if home_draft is None and explicit is None and latest_target(db, account_id, target) != target:
             return False
+        if studio_target is not None:
+            from .studio_calendar_recheck import eligible
+
+            if studio_target != target or not eligible(pilot, db, account, target):
+                return False
         return tokens.status(account_id).get("subject") == subject
 
     def current():

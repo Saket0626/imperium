@@ -197,6 +197,7 @@ class OfflineOwnerTests(unittest.TestCase):
         self.assertIsNone(studio_activity.detail(self.session, old, self.session.context_generation()))
         self.assertEqual(studio_state.snapshot(self.session, external_execution=True)["tasks"], [])
         self.assertIn("aren't available", self.turn("STATUS " + old)["text"])
+        self.assertIn("aren't available", self.turn("RECHECK " + old)["text"])
         self.assertIn(
             "can't access connected apps", self.turn("Check my GitHub issue #42 in example/widget")["text"]
         )

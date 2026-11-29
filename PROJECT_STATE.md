@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Direct Calendar outcome check from real Activity
+
+Current normal connected uncertain exact Calendar entry with original
+durable approval/source/digest and protected same-subject operation offers
+**Check original event** from selected exact Activity detail. One explicit
+owner `RECHECK <id>` turn, no new model/write/task, no title search; current
+scope/epoch/grant/source and protected operation checked; expired original
+approval may still be verified read-only. Found standalone Studio had no
+general worker for queued recheck; now uses existing cancellable direct
+read-only recovery, other background paths unchanged. Actual Chromium
+six stages `.vance/studio-calendar-outcome-20261129/report.json`: prior
+committed timeout, fresh session expired original approval, offer no HTTP,
+unsent composer untouched, one exact original GET verified same action,
+one event/one POST cumulatively, mobile390/verified no retry/old button
+retired, no carrier/model/external HTTP, strict Chrome11→0. Twelve focused
+owner workflows, V8 8 + related triage6, Tasks recovery15, Calendar entry10,
+reminder9, Contacts. [Contract](docs/google-calendar-uncertain-recheck.md).
+No live owner Google effect or consent/spend.
+Integrated status benchmark exposed a pre-existing fresh-read fixture
+failure reproduced on exact archived `a414fbcb`: connector-free runtime now
+correctly refuses a live Calendar lookup. The benchmark's fresh-read plan
+case now sets a deliberately non-executable connector presence fixture,
+while other cases stay connector-free and any execution raises; no runtime
+authority changed. Full status benchmark10/10 then passed.
+
 ## Conversational local text/speech switching and Calendar recheck proof
 
 - Normal connected/offline owner Studio explicit `Reply in text here` /
@@ -17,6 +42,11 @@
   listener/native renderer not verified. 4 parser +3 actual workflow +8
   V8 cases; combined new presentation and Calendar recovery14 tests2.502s.
   [Contract](docs/studio-local-presentation.md).
+  Exact remote `a414fbcbf4fe2ac31af75c8116fd3c9876b8be24`, archive-only
+  wheel2,486,744 bytes SHA256
+  `95e6eae43132865fb108f6cb3b327f5ce68962d2e1f4083ba971fba4274aac53`,
+  331 runtime byte matches,164 packaged tests56.603s, exact import.
+  `.vance/archive-studio-presentation-20261129/report.json`.
 - Verified existing exact Calendar unknown outcome recheck: committed POST
   timeout remains uncertain, `Please check Google again` (or fresh session
   `status <id>` then same phrase even after original approval expiry) reads

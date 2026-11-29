@@ -339,7 +339,14 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
     from .revisions import DROP_CONTROLS, control_name
     from .voice_conversation import _propose_review, control_reply
     from .engine import validate_arguments
-    from .work_status import explicit_task_id, home_recheck_id, is_followup, is_overview, is_recheck_followup
+    from .work_status import (
+        explicit_task_id,
+        home_recheck_id,
+        is_followup,
+        is_overview,
+        is_recheck_followup,
+        recheck_task_id,
+    )
 
     pilot, store = session.pilot, session.store
     owner, prefs = session.account_id, account["preferences"]
@@ -475,6 +482,7 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
         or is_followup(text)
         or is_overview(text)
         or is_recheck_followup(text)
+        or recheck_task_id(text)
     ):
         return _STATUS_UNAVAILABLE, None
     control = control_reply(text, account, store.clock, local_memory=True)

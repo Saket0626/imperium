@@ -801,6 +801,7 @@ class LocalVoiceSession:
                         bind_turn(self.store, db, self.account_id, self.event_id, text or "", channel="voice")
                     else:
                         from .studio_calendar_entry import recognizes as calendar_form
+                        from .work_status import recheck_task_id
 
                         followup = None
                         if previous_question is not None and browser_request is not None:
@@ -818,7 +819,22 @@ class LocalVoiceSession:
                             )
                         from .studio_tasks_draft import date_answer_lane
 
-                        if calendar_form(text):
+                        direct_calendar = (
+                            recheck_task_id(text)
+                            if self.local_review_enabled
+                            and browser_request is not None
+                            and self._carrier_live is None
+                            and not self.crew_profile
+                            and not (company and (company["enabled"] or company["muted"]))
+                            else None
+                        )
+                        if direct_calendar is not None:
+                            bind_turn(self.store, db, self.account_id, self.event_id, text, channel="voice")
+                            status_intake = {
+                                "recheck_target": direct_calendar,
+                                "studio_calendar_recheck": direct_calendar,
+                            }
+                        elif calendar_form(text):
                             # Form title is inert owner data; never parse its contents as a correction.
                             bind_turn(self.store, db, self.account_id, self.event_id, text, channel="voice")
                         elif (
@@ -3338,7 +3354,11 @@ class BrowserVoiceLab:
                                 token,
                                 defer_status_playback=True,
                                 analysis_delivery=adapt,
-                                background_recheck=work_results,
+                                # The owner Studio launcher deliberately owns no
+                                # general dispatch worker. Its explicit read-only
+                                # check runs under the current cancellable turn;
+                                # otherwise the queued check could never execute.
+                                background_recheck=work_results and not studio,
                             )
                             if reply["type"] == "playback-pending" and not status_playback:
                                 reply = session.prepare_playback(generation, request_id)

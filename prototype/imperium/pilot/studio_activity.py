@@ -286,6 +286,17 @@ def detail(session, action_id, scope):
                 **({"provider_reference": provider_reference} if provider_reference is not None else {}),
                 **({"receipt_content_erased": True} if receipt_content_erased else {}),
             }
+            if args["name"] == "calendar.create" and task["state"] == "uncertain":
+                from .studio_calendar_recheck import eligible
+
+                if eligible(
+                    session.pilot,
+                    db,
+                    {"id": session.account_id, "epoch": session.epoch},
+                    action_id,
+                    digest=task["action_digest"],
+                ):
+                    value["calendar_recheck_available"] = True
             if len(encode(value).encode("utf-8")) > _DETAIL_LIMIT:
                 value.update(result=None, structured_result_withheld=True)
             if len(encode(value).encode("utf-8")) > _DETAIL_LIMIT:

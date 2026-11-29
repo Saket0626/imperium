@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Current normal connected Activity may offer **Check original event** only
+  for an uncertain exact Calendar entry with original durable approval/
+  source/digest, current context/epoch/subject/scope and protected exact
+  operation. Explicit current selected-detail click submits genuine
+  `RECHECK <id>` owner turn, no new action, write or model. Rechecks original
+  exact ID with existing Google reconciliation and central CAS, independent
+  of expired original approval. Standalone Studio current cancellable turn
+  performs read-only check (no general-worker dependency); other existing
+  background paths unchanged. Stale/filter/hidden/private/end retire offer,
+  retain unsent composer; missing/changed proof cannot start a provider read.
+
 - Exact Studio-local `reply in text here` / `speak aloud again` controls are
   distinct from handset handoff. Normal connected or offline owner browser
   current scope, not Company/crew/carrier/priority/listen-only. Bind raw

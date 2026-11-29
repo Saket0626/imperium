@@ -2,7 +2,9 @@
 
 SeedReasoner supplies declared fixture proposals only. Evaluated turns use the
 explicit caller-provided reasoner. Reports distinguish these two evidence types.
-No owner config, provider credential, SMS adapter, connector or worker is loaded.
+No owner config, provider credential, SMS adapter or worker is loaded. Fresh-read
+planning fixtures have a deliberately non-executable configured connector seam;
+all other cases have no connector. Nothing may call the fixture connector.
 """
 
 import argparse
@@ -260,10 +262,17 @@ def run(
                         with store.db() as db:
                             db.execute("UPDATE accounts SET enabled=1")
                         setup = SeedReasoner()
+
+                        def no_provider_execution(_account):
+                            raise AssertionError("fresh-read planning benchmark attempted provider access")
+
                         pilot = Pilot(
                             store,
                             reasoner=setup,
                             sms_adapter=None,
+                            connector=no_provider_execution
+                            if any(turn.get("mode") == "fresh-read" for turn in case["turns"])
+                            else None,
                             capabilities=CAPABILITIES,
                             daily_model_calls=100,
                         )

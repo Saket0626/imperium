@@ -393,9 +393,24 @@ def respond(
                     tool_ms=(time.perf_counter() - began) * 1000,
                 )
             return reply, None
-    from .work_status import home_recheck_id, is_recheck_followup, queue_spoken_recheck, recheck_spoken
+    from .work_status import (
+        home_recheck_id,
+        is_recheck_followup,
+        queue_spoken_recheck,
+        recheck_spoken,
+        recheck_task_id,
+    )
 
-    if is_recheck_followup(text) or home_recheck_id(text) is not None:
+    explicit_studio = recheck_task_id(text) if local_review and local_session is not None else None
+    if (
+        explicit_studio is not None
+        and (status_intake or {}).get("studio_calendar_recheck") != explicit_studio
+    ):
+        return (
+            "The original Calendar outcome check is only available in a current normal connected Studio turn.",
+            None,
+        )
+    if is_recheck_followup(text) or home_recheck_id(text) is not None or explicit_studio is not None:
         began = time.perf_counter()
         if background_recheck:
             reply, evidence, work = queue_spoken_recheck(

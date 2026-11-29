@@ -1,7 +1,8 @@
 """Existing owner voice Calendar reconciliation on exact form fixture (no live provider)."""
 
 import unittest
-from imperium.pilot import local_review
+from imperium.pilot import local_review, studio_activity
+from unittest.mock import patch
 from imperium.pilot.contracts import ProviderError
 from imperium.pilot.local_voice import LocalVoiceSession
 import test_pilot_studio_calendar_entry_workflow as fixture
@@ -136,6 +137,85 @@ class CalendarUncertainRecheckTests(unittest.TestCase):
         )
         try:
             self.recheck()
+        except ProviderError:
+            pass
+        self.assertEqual(self.store.task(action)["state"], "uncertain")
+        self.assert_only_exact_get(remote_id)
+
+    def direct(self, action, *, background=False):
+        text = "RECHECK " + action
+        with patch.object(self.f.f.model, "respond", side_effect=AssertionError("exact recheck used model")):
+            generation, event_id, token = self.f.session.begin(text, browser_request="1" * 24)
+            return self.f.session.generate(text, generation, event_id, token, background_recheck=background)
+
+    def test_explicit_activity_recheck_background_exact_action_after_rejoin(self):
+        action, remote_id = self.uncertain()
+        original = self.store.task(action)
+        self.f.session.close()
+        self.f.f.now = original["approved_until"] + 1
+        self.f.session = self.f.f.session = LocalVoiceSession(self.pilot, OWNER)
+        self.f.session.local_review_enabled = True
+        self.addCleanup(self.f.session.close)
+        detail = studio_activity.detail(self.f.session, action, 0)
+        self.assertIs(detail.get("calendar_recheck_available"), True, detail)
+        self.assertEqual(self.calls_since_initial(), [])
+        reply = self.direct(action, background=True)
+        work = reply["timing"]["work_recheck"]
+        self.assertEqual(work["target"], action)
+        self.assertEqual(self.calls_since_initial(), [])
+        self.assertTrue(self.pilot.run_once())
+        self.assertEqual(self.store.task(work["job"])["state"], "verified")
+        final = self.store.task(action)
+        self.assertEqual(final["state"], "verified")
+        self.assertEqual(final["args"], original["args"])
+        self.assertEqual(final["approved_until"], original["approved_until"])
+        self.assertNotIn("calendar_recheck_available", studio_activity.detail(self.f.session, action, 0))
+        self.direct(action)
+        self.assert_only_exact_get(remote_id)
+
+    def test_direct_missing_journal_does_not_offer_or_read(self):
+        action, _ = self.uncertain()
+        with self.tokens._db() as db:
+            db.execute("DELETE FROM operations WHERE account=? AND operation_id=?", (OWNER, action))
+        self.assertNotIn("calendar_recheck_available", studio_activity.detail(self.f.session, action, 0))
+        self.direct(action)
+        self.assert_no_recheck(action)
+
+    def test_explicit_direct_wrong_task_digest_no_offer_or_check(self):
+        action, _ = self.uncertain()
+        with self.store.db() as db:
+            db.execute("UPDATE tasks SET action_digest=? WHERE id=?", ("0" * 64, action))
+        self.assertIsNone(studio_activity.detail(self.f.session, action, 0))
+        self.direct(action)
+        self.assert_no_recheck(action)
+
+    def test_direct_private_or_changed_subject_cannot_read(self):
+        action, _ = self.uncertain()
+        original = self.tokens.load(OWNER)
+        self.tokens.save(
+            OWNER, original | {"subject": "different-fixture-subject", "email": "other@example.test"}
+        )
+        try:
+            detail = studio_activity.detail(self.f.session, action, 0)
+            self.assertFalse(detail and detail.get("calendar_recheck_available"))
+            self.direct(action)
+        except ProviderError:
+            pass
+        self.assert_no_recheck(action)
+        # Restore only the synthetic record, then select a private context.
+        self.tokens.save(OWNER, original)
+        self.f.turn("Company on habitat")
+        self.direct(action)
+        self.assert_no_recheck(action)
+
+    def test_direct_changed_subject_during_get_drops_result(self):
+        action, remote_id = self.uncertain()
+        original = self.tokens.load(OWNER)
+        self.http.before = lambda: self.tokens.save(
+            OWNER, original | {"subject": "different-fixture-subject", "email": "other@example.test"}
+        )
+        try:
+            self.direct(action)
         except ProviderError:
             pass
         self.assertEqual(self.store.task(action)["state"], "uncertain")

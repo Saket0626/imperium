@@ -19,6 +19,7 @@
   let transientBinding=null,transientTimer=null,transientRetire=null;
   let activityTasks = [], detailSelection = null;
   let tasksCreateRecoveryRequest=null,tasksCreateRecoveryBinding=null;
+  let calendarOutcomeCheck=null,calendarOutcomeBinding=null;
   let remindersEnabled=false, reminderRequest=null, reminderScope=-1, reminderAvailable=false;
   let reminderEntryPanel=null,reminderEntryBinding=null;
   let calendarEntryPanel=null,calendarEntryBinding=null;
@@ -284,7 +285,7 @@
   });
   window.addEventListener('pagehide',stopChecks);
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();conversationActivityPanel?.clear();clearNwsPublicForecast();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();}syncReminderEntry();conversationActivityPanel?.sync();syncNwsPublicForecast();syncTasksCreateEntry();syncCalendarEntry();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();conversationActivityPanel?.clear();clearNwsPublicForecast();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();clearCalendarOutcomeCheck();}syncReminderEntry();conversationActivityPanel?.sync();syncNwsPublicForecast();syncTasksCreateEntry();syncCalendarEntry();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -840,6 +841,46 @@
     if(!recoveryLive(s)||!s.request||!recoveryHex(s.request,24)||!view||typeof view!=='object'||Array.isArray(view)||Object.keys(view).sort().join(',')!=='generation,token'||!Number.isSafeInteger(view.generation)||view.generation<0||view.generation!==s.generation||!recoveryHex(view.token,32)||!recoveryHex(s.id,32))return null;
     return {action_id:s.id,digest:s.value.digest,scope:s.scope,generation:s.generation,token:view.token};
   }
+  function calendarOutcomeCurrentBinding(){
+    if(!ready||!localReview||muted||ended||typeof calendarOutcomeBinding!=='function'||document.hidden||$('studio-room').hidden)return null;
+    const b=calendarOutcomeBinding();return b&&Number.isSafeInteger(b.scope)&&b.scope>=0&&Number.isSafeInteger(b.generation)&&b.generation>=0?b:null;
+  }
+  function calendarOutcomeLive(s){
+    const b=calendarOutcomeCurrentBinding(),v=s?.value;
+    return !!s&&s===detailSelection&&!!b&&s.scope===latestScope&&s.scope===b.scope&&s.calendarGeneration===b.generation&&s.operation==='calendar.create'&&s.state==='uncertain'&&v?.operation==='calendar.create'&&v.state==='uncertain'&&v.read_only===true&&v.calendar_recheck_available===true&&v.scope===s.scope&&v.action_id===s.id&&recoveryHex(s.id,32)&&recoveryHex(v.digest,64)&&recoveryHex(s.request,24);
+  }
+  function clearCalendarOutcomeCheck(){
+    const s=detailSelection;if(!s||s.operation!=='calendar.create')return;
+    const changed=!!(s.calendarOffer||s.calendarStatus||s.pending||Number.isSafeInteger(s.calendarGeneration));
+    s.calendarOffer=null;s.calendarStatus='';s.calendarGeneration=null;
+    if(s.pending){s.pending=false;s.request=null;}
+    if(changed)renderTasks();
+  }
+  function syncCalendarOutcomeCheck(){
+    const s=detailSelection;if(!s||s.operation!=='calendar.create')return;
+    const b=calendarOutcomeCurrentBinding();
+    if((s.calendarOffer||s.pending&&s.calendarGeneration!==null)&&(!b||s.scope!==latestScope||s.scope!==b.scope||s.calendarGeneration!==b.generation))clearCalendarOutcomeCheck();
+  }
+  function calendarOutcomeOffer(s){
+    if(!calendarOutcomeLive(s)||typeof calendarOutcomeCheck!=='function')return null;
+    return {action_id:s.id,digest:s.value.digest,scope:s.scope,generation:s.calendarGeneration};
+  }
+  function requestCalendarOutcomeCheck(s,offer){
+    if(!calendarOutcomeLive(s)||s.calendarOffer!==offer||typeof calendarOutcomeCheck!=='function')return;
+    s.calendarOffer=null;s.calendarStatus='';
+    let sent=false;try{sent=calendarOutcomeCheck(offer)===true;}catch{}
+    if(detailSelection!==s||s.calendarGeneration!==offer.generation)return;
+    s.calendarStatus=sent?'Read-only check requested in the conversation. Follow that turn for the recorded outcome; no new event creation was requested.':'The read-only check could not be confirmed. Keep any unsent chat draft intact and reopen saved details when ready. No new event creation was requested.';
+    renderTasks();
+  }
+  function renderCalendarOutcomeCheck(details,s){
+    if(s.operation!=='calendar.create'||s.value?.state!=='uncertain')return;
+    details.append(node('p','note','Creation could not be verified. No automatic new event or retry is requested.'));
+    if(s.calendarStatus){const status=node('p','note',s.calendarStatus);status.setAttribute('role','status');details.append(status);}
+    const offer=s.calendarOffer;if(!offer||!calendarOutcomeLive(s))return;
+    details.append(node('p','note','Read-only check of the original event; never creates another event or retries creation.'));
+    const controls=node('div','controls'),control=node('button','','Check original event');control.type='button';control.onclick=()=>{if(control.isConnected)requestCalendarOutcomeCheck(s,offer);};controls.append(control);details.append(controls);
+  }
   function requestTasksCreateRecovery(s,offer){
     if(!recoveryLive(s)||s.recoveryOffer!==offer||s.recoveryPending||typeof tasksCreateRecoveryRequest!=='function')return;
     s.recoveryOffer=null;s.recoveryPending=offer;s.recoveryStatus='Checking the saved accepted task ID…';renderTasks();
@@ -913,8 +954,8 @@
         control.onclick=()=>{
           if(!ready||muted||ended||!visible.includes(task)||!activityTasks.includes(task)||!control.isConnected||!filteredActivityTasks().includes(task))return;
           if(detailSelection?.id===task.id){discardDetailSelection();renderTasks();return;}
-          discardDetailSelection();const request=typeof connectionNonce==='function'?connectionNonce():null,b=recoveryBinding();
-          detailSelection={id:task.id,operation:task.operation,scope:latestScope,generation:b?.scope===latestScope?b.generation:null,request:recoveryHex(request,24)?request:null,state:task.state,updated:task.updated_at,value:null,pending:true};
+          discardDetailSelection();const request=typeof connectionNonce==='function'?connectionNonce():null,b=recoveryBinding(),c=task.operation==='calendar.create'?calendarOutcomeCurrentBinding():null;
+          detailSelection={id:task.id,operation:task.operation,scope:latestScope,generation:b?.scope===latestScope?b.generation:null,calendarGeneration:c?.scope===latestScope?c.generation:null,request:recoveryHex(request,24)?request:null,state:task.state,updated:task.updated_at,value:null,pending:true};
           if(detailRequest({action_id:task.id,scope:latestScope,...(detailSelection.request?{request:detailSelection.request}:{})})===false)detailSelection.pending=false;
           renderTasks();
         };
@@ -937,6 +978,7 @@
               if(value.state==='verified'){const preview=providerReadPreview(value.result,value.operation);if(preview)details.append(preview);}
               const output=node('details','action-result');output.append(node('summary','','Structured result'),node('pre','',JSON.stringify(value.result,null,2)));details.append(output);
             }
+            if(value.operation==='calendar.create')renderCalendarOutcomeCheck(details,detailSelection);
             details.append(node('code','task-id',`Payload digest: ${value.digest}`));
           }
           item.append(details);
@@ -950,7 +992,7 @@
     const payload=value.detail;
     detailSelection.pending=false;
     detailSelection.value=payload&&payload.read_only===true&&payload.action_id===value.action_id&&payload.scope===value.scope&&typeof payload.digest==='string'?{...payload}:null;
-    if(detailSelection.value){const offered=detailSelection.value.tasks_create_recovery;delete detailSelection.value.tasks_create_recovery;detailSelection.recoveryOffer=recoveryOffer(detailSelection,offered);}
+    if(detailSelection.value){const offered=detailSelection.value.tasks_create_recovery;delete detailSelection.value.tasks_create_recovery;detailSelection.recoveryOffer=recoveryOffer(detailSelection,offered);if(detailSelection.operation==='calendar.create')detailSelection.calendarOffer=calendarOutcomeOffer(detailSelection);}
     if(detailSelection.value&&transientOperation(detailSelection.value.operation)){const v=detailSelection.value;detailSelection.value={...v,receipt:null,result:transientAudit(v.result,v.operation)?v.result:null};}
     renderTasks();
   }
@@ -959,7 +1001,7 @@
     refreshTimer=setTimeout(()=>{refreshTimer=null;if(ready&&!ended&&!muted)refresh();},200);
   }
   for(const key of ['all','attention','verified'])button('studio-activity-filter-'+key,()=>selectActivityFilter(key));
-  button('studio-refresh',()=>{clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();clearTasksCreateRecovery();scheduleRefresh();});
+  button('studio-refresh',()=>{clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();clearTasksCreateRecovery();clearCalendarOutcomeCheck();scheduleRefresh();});
   const canSend=()=>ready&&!ended&&!muted&&!$('send').disabled&&typeof sendText==='function';
   // First-turn suggestions are static examples, not account data, saved
   // prompts, service availability claims or a second route to execution.
@@ -2579,6 +2621,7 @@
     syncNwsPublicForecast();
     syncTasksCreateEntry();
     syncTasksCreateRecovery();
+    syncCalendarOutcomeCheck();
     syncCalendarEntry();
   }
   function end(){
@@ -2608,6 +2651,8 @@
     setDetail(callback){detailRequest=callback;renderTasks();},
     setTasksCreateRecovery(send,binding){tasksCreateRecoveryRequest=send;tasksCreateRecoveryBinding=binding;syncTasksCreateRecovery();},
     clearTasksCreateRecovery,
+    setCalendarOutcomeCheck(callback,binding){calendarOutcomeCheck=callback;calendarOutcomeBinding=binding;syncCalendarOutcomeCheck();},
+    clearCalendarOutcomeCheck,
     setReminders(callback){reminderRequest=callback;renderReminders();},
     setReminderEntry(checkTime,binding,submit){
       reminderEntryPanel?.retire();reminderEntryBinding=binding;
@@ -2695,6 +2740,7 @@
         clearNwsPublicForecast();
         clearTasksCreateEntry();
         clearTasksCreateRecovery();
+        clearCalendarOutcomeCheck();
         clearCalendarEntry();
         clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();
         clearMemory();
