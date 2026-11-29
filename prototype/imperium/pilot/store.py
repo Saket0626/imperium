@@ -1158,6 +1158,13 @@ class Store:
         """Project reviews, status and style previews for the model without changing the transcript."""
         from .work_status import is_overview
 
+        def outlook_contact_literal(content):
+            if "outlook contact" not in content.casefold():
+                return False
+            from .outlook_contacts_plan import exact_arguments
+
+            return exact_arguments(content, "outlook-contacts.contact.get") is not None
+
         with self.db() as db:
             current = (
                 db.execute(
@@ -1255,6 +1262,8 @@ class Store:
                 and content.startswith("Create Google calendar event from exact form ")
             ):
                 content = "I asked Vance to review an exact Calendar event in Studio."
+            elif for_reasoning and row["role"] == "user" and outlook_contact_literal(content):
+                content = "I asked Vance to review an exact Outlook contact metadata read in Studio."
             elif for_reasoning and row["role"] == "assistant" and is_overview(row["source_text"]):
                 content = HOME_STATUS_REFERENCE if current and current["context"] else JOURNAL_REFERENCE
             elif is_style_preview_reply(row["source_text"], content):
@@ -1275,6 +1284,8 @@ class Store:
                 "Create Google calendar event from exact form "
             ):
                 entry["content"] = "I asked Vance to review an exact Calendar event in Studio."
+            elif for_reasoning and outlook_contact_literal(current["content"]):
+                entry["content"] = "I asked Vance to review an exact Outlook contact metadata read in Studio."
             history.append(entry)
         return history[-limit:]
 

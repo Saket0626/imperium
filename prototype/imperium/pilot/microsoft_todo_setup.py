@@ -32,6 +32,7 @@ from .external_read_connection import ExternalReadGrantStore
 from . import microsoft_todo_provider as todo
 from . import outlook_mail_provider as outlook
 from . import outlook_calendar_provider as calendar
+from . import outlook_contacts_provider as outlook_contacts
 from . import onedrive_provider as onedrive
 from . import microsoft_onenote_provider as onenote
 from .microsoft_todo_connection import MicrosoftTodoConnectionStore
@@ -70,6 +71,12 @@ _PROFILES = MappingProxyType(
             "outlook_calendar",
             "/vance-outlook-calendar",
             tuple(sorted(calendar.SCOPES)),
+        ),
+        "outlook-contacts": (
+            "outlook-contacts",
+            "outlook_contacts",
+            "/vance-outlook-contacts",
+            tuple(sorted(outlook_contacts.SCOPES)),
         ),
         "onedrive": (
             "onedrive",
@@ -611,6 +618,17 @@ class _MicrosoftReadSetup:
             headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
             if token is not None:
                 headers["Authorization"] = "Bearer " + token
+            # Closed Outlook Contacts profile only: immutable IDs must be
+            # requested on the exact admitted contact GET, never an identity
+            # endpoint or OAuth token exchange. No caller-supplied headers.
+            if (
+                self._PROFILE == "outlook-contacts"
+                and method == "GET"
+                and token is not None
+                and url.startswith(outlook_contacts.API + "/me/contacts/")
+                and params == {"$select": outlook_contacts.CONTACT_FIELDS}
+            ):
+                headers["Prefer"] = outlook_contacts.IMMUTABLE_PREFERENCE
             if isinstance(self._session, requests.Session):
                 self._session.cookies.clear()
             remaining = self._deadline - _clock_value(self._monotonic)

@@ -547,6 +547,8 @@ def default_catalog(
     include_gitlab=False,
     forms_enabled=False,
     include_forms=False,
+    outlook_contacts_enabled=False,
+    include_outlook_contacts=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1623,7 +1625,9 @@ def default_catalog(
             PAGES_LIST,
         )
 
-        app = AppContract("onenote", "microsoft-onenote", "Microsoft OneNote", ("onenote", "microsoft onenote"))
+        app = AppContract(
+            "onenote", "microsoft-onenote", "Microsoft OneNote", ("onenote", "microsoft onenote")
+        )
         apps = (*apps, app)
         common = (
             "notebook_id",
@@ -1659,8 +1663,16 @@ def default_catalog(
             (
                 PAGES_LIST,
                 ("pages from", "page metadata"),
-                (*section, "page_metadata", "page_count", "coverage", "complete",
-                 "partial_reason", "max_results", "pages_response"),
+                (
+                    *section,
+                    "page_metadata",
+                    "page_count",
+                    "coverage",
+                    "complete",
+                    "partial_reason",
+                    "max_results",
+                    "pages_response",
+                ),
             ),
         )
         operations = (
@@ -1687,24 +1699,54 @@ def default_catalog(
         app = AppContract("trello", "trello", "Trello", ("trello",))
         apps = (*apps, app)
         common = (
-            "board_id", "workspace_id", "board", "board_before_response", "board_after_response",
-            "card_retrieved", "account_id", "trello_subject", "grant_namespace", "connection_revision",
-            "admission_epoch", "account_epoch", "task_epoch", "source", "untrusted_content",
-            "metadata_retention", "identity_before", "identity_after", "content_retrieved",
-            "comments_retrieved", "links_retrieved", "attachments_retrieved", "members_retrieved",
-            "recipient_authorized", "auto_import",
+            "board_id",
+            "workspace_id",
+            "board",
+            "board_before_response",
+            "board_after_response",
+            "card_retrieved",
+            "account_id",
+            "trello_subject",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "source",
+            "untrusted_content",
+            "metadata_retention",
+            "identity_before",
+            "identity_after",
+            "content_retrieved",
+            "comments_retrieved",
+            "links_retrieved",
+            "attachments_retrieved",
+            "members_retrieved",
+            "recipient_authorized",
+            "auto_import",
         )
         contracts = (
             (BOARD_GET, ("board metadata",), common),
-            (CARD_GET, ("card metadata",), (*common, "card", "card_id", "list_id", "card_before_response", "card_after_response")),
+            (
+                CARD_GET,
+                ("card metadata",),
+                (*common, "card", "card_id", "list_id", "card_before_response", "card_after_response"),
+            ),
         )
         operations = (
             *operations,
             *(
                 OperationContract.from_capability(
-                    name, app, TRELLO_CAPABILITIES[name],
-                    ReceiptContract(fields, "Verify exact admitted non-enterprise workspace board and regular card/list metadata in memory; local transient display only, generic audit, no content or writes.", True),
-                    aliases, implementation="pilot" if trello_enabled is True else "candidate",
+                    name,
+                    app,
+                    TRELLO_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact admitted non-enterprise workspace board and regular card/list metadata in memory; local transient display only, generic audit, no content or writes.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if trello_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),
@@ -1715,25 +1757,66 @@ def default_catalog(
         app = AppContract("gitlab", "gitlab", "GitLab", ("gitlab",))
         apps = (*apps, app)
         common = (
-            "account_id", "gitlab_subject", "client_id", "project_id", "project_path", "project",
-            "project_before_response", "project_after_response", "issues_retrieved", "token_before",
-            "token_after", "grant_namespace", "connection_revision", "admission_epoch", "account_epoch",
-            "task_epoch", "source", "untrusted_content", "metadata_retention", "membership_verified",
-            "minimum_access_level", "body_retrieved", "comments_retrieved", "links_retrieved",
-            "repository_retrieved", "confidential_retrieved", "recipient_authorized", "auto_import",
+            "account_id",
+            "gitlab_subject",
+            "client_id",
+            "project_id",
+            "project_path",
+            "project",
+            "project_before_response",
+            "project_after_response",
+            "issues_retrieved",
+            "token_before",
+            "token_after",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "source",
+            "untrusted_content",
+            "metadata_retention",
+            "membership_verified",
+            "minimum_access_level",
+            "body_retrieved",
+            "comments_retrieved",
+            "links_retrieved",
+            "repository_retrieved",
+            "confidential_retrieved",
+            "recipient_authorized",
+            "auto_import",
         )
         contracts = (
             (PROJECT_GET, ("project metadata",), common),
-            (ISSUES_LIST, ("issues from", "issue metadata"),
-             (*common, "issues", "issue_count", "coverage", "complete", "partial_reason", "max_results", "issues_response")),
+            (
+                ISSUES_LIST,
+                ("issues from", "issue metadata"),
+                (
+                    *common,
+                    "issues",
+                    "issue_count",
+                    "coverage",
+                    "complete",
+                    "partial_reason",
+                    "max_results",
+                    "issues_response",
+                ),
+            ),
         )
         operations = (
             *operations,
             *(
                 OperationContract.from_capability(
-                    name, app, GITLAB_CAPABILITIES[name],
-                    ReceiptContract(fields, "Verify exact current active regular member, independently admitted project and ordinary nonconfidential issue metadata in memory; local transient display, generic audit, no body/repository or writes.", True),
-                    aliases, implementation="pilot" if gitlab_enabled is True else "candidate",
+                    name,
+                    app,
+                    GITLAB_CAPABILITIES[name],
+                    ReceiptContract(
+                        fields,
+                        "Verify exact current active regular member, independently admitted project and ordinary nonconfidential issue metadata in memory; local transient display, generic audit, no body/repository or writes.",
+                        True,
+                    ),
+                    aliases,
+                    implementation="pilot" if gitlab_enabled is True else "candidate",
                 )
                 for name, aliases, fields in contracts
             ),
@@ -1744,19 +1827,91 @@ def default_catalog(
         app = AppContract("forms", "google-forms", "Google Forms", ("google forms",))
         apps = (*apps, app)
         fields = (
-            "form_id", "form", "account_id", "google_subject", "grant_namespace", "connection_revision",
-            "admission_epoch", "account_epoch", "task_epoch", "untrusted_content", "source", "metadata_retention",
-            "identity_before", "identity_after", "form_before_response", "form_after_response", "ownership_verified",
-            "questions_retrieved", "responses_retrieved", "answers_retrieved", "sharing_retrieved", "links_retrieved",
-            "recipient_authorized", "auto_import",
+            "form_id",
+            "form",
+            "account_id",
+            "google_subject",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "untrusted_content",
+            "source",
+            "metadata_retention",
+            "identity_before",
+            "identity_after",
+            "form_before_response",
+            "form_after_response",
+            "ownership_verified",
+            "questions_retrieved",
+            "responses_retrieved",
+            "answers_retrieved",
+            "sharing_retrieved",
+            "links_retrieved",
+            "recipient_authorized",
+            "auto_import",
         )
         operations = (
             *operations,
             OperationContract.from_capability(
-                FORM_GET, app, FORMS_CAPABILITIES[FORM_GET],
-                ReceiptContract(fields, "Verify exact admitted form access and explicit publication metadata in memory; no ownership, responses, question content or write; one transient local display and generic audit.", True),
+                FORM_GET,
+                app,
+                FORMS_CAPABILITIES[FORM_GET],
+                ReceiptContract(
+                    fields,
+                    "Verify exact admitted form access and explicit publication metadata in memory; no ownership, responses, question content or write; one transient local display and generic audit.",
+                    True,
+                ),
                 ("metadata for form", "form metadata"),
                 implementation="pilot" if forms_enabled is True else "candidate",
+            ),
+        )
+    if outlook_contacts_enabled is True or include_outlook_contacts is True:
+        from .outlook_contacts_provider import CAPABILITIES as OUTLOOK_CONTACTS_CAPABILITIES, CONTACT_GET
+
+        app = AppContract("outlook-contacts", "outlook-contacts", "Outlook Contacts", ("outlook contacts",))
+        apps = (*apps, app)
+        fields = (
+            "contact_id",
+            "contact",
+            "contact_response",
+            "contact_fields",
+            "account_id",
+            "microsoft_subject",
+            "microsoft_tenant_id",
+            "tenant_verification",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "source",
+            "untrusted_content",
+            "identity_before",
+            "identity_after",
+            "metadata_retention",
+            "email_addresses_retrieved",
+            "phone_numbers_retrieved",
+            "postal_addresses_retrieved",
+            "notes_retrieved",
+            "photos_retrieved",
+            "recipient_authorized",
+            "auto_import",
+        )
+        operations = (
+            *operations,
+            OperationContract.from_capability(
+                CONTACT_GET,
+                app,
+                OUTLOOK_CONTACTS_CAPABILITIES[CONTACT_GET],
+                ReceiptContract(
+                    fields,
+                    "Verify exact admitted immutable owner contact and selected name, company and job metadata only; transient display, no destination or import authority.",
+                    True,
+                ),
+                ("metadata for contact", "contact metadata", "metadata for contact id"),
+                implementation="pilot" if outlook_contacts_enabled is True else "candidate",
             ),
         )
     return IntegrationCatalog(apps, operations)

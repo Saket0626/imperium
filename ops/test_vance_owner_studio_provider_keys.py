@@ -26,6 +26,7 @@ REFS = {
     "dropbox": "VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_slides": "VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "outlook_calendar": "VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "outlook_contacts": "VANCE_OUTLOOK_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "linear": "VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "asana": "VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "onedrive": "VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY",
@@ -65,6 +66,9 @@ EXTRAS = {
     "VANCE_GOOGLE_SLIDES_CLIENT_SECRET": "synthetic-slides-client-secret",
     "VANCE_OUTLOOK_CALENDAR_ACCESS_TOKEN": "synthetic-outlook-calendar-token",
     "VANCE_OUTLOOK_CALENDAR_CLIENT_SECRET": "synthetic-outlook-calendar-client-secret",
+    "VANCE_OUTLOOK_CONTACTS_ACCESS_TOKEN": "synthetic-outlook-contacts-token",
+    "VANCE_OUTLOOK_CONTACTS_CLIENT_SECRET": "synthetic-outlook-contacts-client-secret",
+    "VANCE_OUTLOOK_CONTACTS_CLIENT_ID": "synthetic-outlook-contacts-client-id",
     "VANCE_LINEAR_ACCESS_TOKEN": "synthetic-linear-token",
     "VANCE_LINEAR_CLIENT_SECRET": "synthetic-linear-client-secret",
     "VANCE_ASANA_ACCESS_TOKEN": "synthetic-asana-token",
@@ -107,7 +111,7 @@ OS_ENV = (
 )
 PROTECT = r"""
 $ErrorActionPreference='Stop'
-foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_CREATE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CLASSROOM_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_ONENOTE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_TRELLO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GITLAB_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_FORMS_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
+foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_CREATE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CLASSROOM_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_ONENOTE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_TRELLO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GITLAB_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_FORMS_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
   $value=[Environment]::GetEnvironmentVariable($name,'Process')
   if(-not $value){continue}
   $raw=[Text.Encoding]::UTF8.GetBytes($value)
@@ -173,7 +177,14 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
             config[provider] = {"enabled": True, "encryption_key_env": REFS[provider]}
             if provider == "google_tasks_create":
                 config[provider]["operations"] = ["tasks.task.create"]
-            if provider in {"google_classroom", "microsoft_onenote", "trello", "gitlab", "google_forms"}:
+            if provider in {
+                "google_classroom",
+                "microsoft_onenote",
+                "trello",
+                "gitlab",
+                "google_forms",
+                "outlook_contacts",
+            }:
                 config[provider]["metadata_retention"] = "transient-only"
         if extra:
             config.update(extra)
@@ -224,7 +235,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def recorded(self):
         return json.loads(self.result.read_text(encoding="utf-8"))
 
-    def test_existing_dpapi_twenty_and_other_provider_process_keys_preserved_no_oauth(self):
+    def test_existing_dpapi_twenty_one_and_other_provider_process_keys_preserved_no_oauth(self):
         self.write_config(*REFS)
         self.save_keys(
             "notion",
@@ -239,6 +250,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
             "dropbox",
             "google_slides",
             "outlook_calendar",
+            "outlook_contacts",
             "linear",
             "asana",
             "onedrive",
@@ -265,6 +277,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
                 "dropbox",
                 "google_slides",
                 "outlook_calendar",
+                "outlook_contacts",
                 "linear",
                 "asana",
                 "onedrive",
@@ -685,6 +698,44 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         result = self.launch()
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.result.exists())
+
+    def test_outlook_contacts_only_protected_key_not_setup_client_or_token(self):
+        self.write_config("outlook_contacts")
+        missing = self.launch()
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("existing-protected-outlook-contacts-key-unavailable", missing.stderr)
+        self.assertFalse(self.result.exists())
+        self.save_keys("outlook_contacts")
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["outlook_contacts"]])
+        protected = self.secrets / (REFS["outlook_contacts"].lower() + ".dpapi")
+        self.assertNotIn(KEYS[REFS["outlook_contacts"]].encode(), protected.read_bytes())
+        protected.write_bytes(b"fixture-not-dpapi")
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["outlook_contacts"]])
+
+    def test_outlook_contacts_missing_or_durable_policy_refuses_before_key_or_worker(self):
+        self.save_keys("outlook_contacts")
+        base = {"enabled": True, "encryption_key_env": REFS["outlook_contacts"]}
+        for invalid in (base, base | {"metadata_retention": "durable"}):
+            self.write_config("outlook_contacts", extra={"outlook_contacts": invalid})
+            result = self.launch(process_keys=KEYS)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(self.result.exists())
+
+    def test_offline_ignores_malformed_outlook_contacts_policy_and_all_secrets(self):
+        self.write_config(
+            "outlook_contacts",
+            extra={"outlook_contacts": {"enabled": True, "encryption_key_env": REFS["outlook_contacts"]}},
+        )
+        self.reader.unlink()
+        result = self.launch("-Offline", process_keys=KEYS, root=self.state)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        recorded = self.recorded()
+        self.assertEqual(recorded["key_names"], [])
+        self.assertIn("--owner-offline", recorded["args"])
 
     def test_missing_invalid_key_reference_and_protected_path_refuse_before_launch(self):
         result = self.launch()

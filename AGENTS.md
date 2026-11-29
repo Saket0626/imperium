@@ -1,5 +1,17 @@
 # VANCE working agreement
 
+- Outlook Contacts is one independent transient-only exact immutable-ID
+  metadata read: User.Read+Contacts.Read, normal owner Studio exact admitted
+  ID and reviewed operation, fixed `Prefer: IdType="ImmutableId"` and
+  id/name/company/job projection; current subject/tenant/epoch/revision
+  bracket, no email/phone/addresses/notes/photos, no recipient authority,
+  import, discovery, write, model, provider-returned durable metadata or
+  refresh. One-use transient display and generic durable audit; owner
+  literal command masked in reasoning history. Separate existing registered
+  Microsoft client/callback/expected subject, protected independent key,
+  explicit consent/selection/final operator admission. Offline no provider
+  keys, setup tokens excluded from Studio. Real access still gated.
+
 - Current normal connected Activity may offer **Check original event** only
   for an uncertain exact Calendar entry with original durable approval/
   source/digest, current context/epoch/subject/scope and protected exact

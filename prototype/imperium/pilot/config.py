@@ -32,6 +32,7 @@ from .read_providers import (
     TRELLO,
     GITLAB,
     FORMS,
+    OUTLOOK_CONTACTS,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -418,6 +419,10 @@ def configured_forms_capabilities(config):
     return configured_read_capabilities(config, FORMS)
 
 
+def configured_outlook_contacts_capabilities(config):
+    return configured_read_capabilities(config, OUTLOOK_CONTACTS)
+
+
 def _build_independent_read_services(config, store, spec):
     """Separate optional read services; no provider traffic or consent."""
     capabilities = _configured_independent_read_capabilities(config, spec)
@@ -544,6 +549,10 @@ def build_gitlab_services(config, store):
 
 def build_forms_services(config, store):
     return build_read_services(config, store, FORMS)
+
+
+def build_outlook_contacts_services(config, store):
+    return build_read_services(config, store, OUTLOOK_CONTACTS)
 
 
 def build(config, *, with_reasoning=True, rbm_role=None):

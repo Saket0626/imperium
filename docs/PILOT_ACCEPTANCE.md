@@ -2,12 +2,21 @@
 
 ## Active acceptance gates
 
+Independent [Outlook Contacts](outlook-contacts-portable-read.md) exact
+immutable contact metadata: actual Chrome six stages3 reads15 fixture
+GETs, transient literal view, no SQL/model or recipient import, private/
+revoke/rejoin/peer/390px; strict11→0. Independent protected OAuth/setup
+8 fixture checks,7 Windows setup launcher,5 owner-key launcher and63 peer
+setup checks; no live Microsoft account or new consent. Directory24
+implemented surfaces/23 independent read families,45 read operations.
+
 Direct Calendar **Check original event** actual authenticated standalone
 Chrome six stages, original expired approval/uncertain committed timeout,
 selected detail/no HTTP until click/no composer overwrite, one original
 GET, exact same verified action, one cumulative POST/one disposable effect,
 mobile390/no stale repeat, strict11→0. Fixed standalone recheck worker gap.
 Twelve targeted workflows/8 V8, no live provider. $0.
+Exact remote `416afcfd`, 332 archived runtime byte matches and165 tests65.645s.
 
 Actual [Studio presentation control](studio-local-presentation.md) nine
 Chromium fixture gates: text-only before own exact acknowledgment and

@@ -25,6 +25,7 @@ from .read_providers import (
     TRELLO,
     GITLAB,
     FORMS,
+    OUTLOOK_CONTACTS,
 )
 from .studio_connections import _current
 
@@ -47,6 +48,7 @@ SUPPORTED = frozenset(
         TRELLO.namespace,
         GITLAB.namespace,
         FORMS.namespace,
+        OUTLOOK_CONTACTS.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -405,15 +407,27 @@ def _choices(namespace, grant):
                 *(
                     (
                         value,
-                        ((BOARD_GET, "Prepare board metadata", f'Read Trello board metadata for board ID "{value}"'),),
+                        (
+                            (
+                                BOARD_GET,
+                                "Prepare board metadata",
+                                f'Read Trello board metadata for board ID "{value}"',
+                            ),
+                        ),
                     )
                     for value in grant.boards
                 ),
                 *(
                     (
                         binding.card_id,
-                        ((CARD_GET, "Prepare card metadata", f'Read Trello card metadata for board ID "{binding.board_id}" '
-                          f'card ID "{binding.card_id}"'),),
+                        (
+                            (
+                                CARD_GET,
+                                "Prepare card metadata",
+                                f'Read Trello card metadata for board ID "{binding.board_id}" '
+                                f'card ID "{binding.card_id}"',
+                            ),
+                        ),
                     )
                     for binding in grant.cards
                 ),
@@ -429,8 +443,16 @@ def _choices(namespace, grant):
                 (
                     binding.full_path,
                     (
-                        (PROJECT_GET, "Prepare project metadata", f'Read GitLab project metadata for project path "{binding.full_path}"'),
-                        (ISSUES_LIST, "Prepare 10-issue metadata", f'Read GitLab issues from project path "{binding.full_path}" limit 10'),
+                        (
+                            PROJECT_GET,
+                            "Prepare project metadata",
+                            f'Read GitLab project metadata for project path "{binding.full_path}"',
+                        ),
+                        (
+                            ISSUES_LIST,
+                            "Prepare 10-issue metadata",
+                            f'Read GitLab issues from project path "{binding.full_path}" limit 10',
+                        ),
                     ),
                 )
                 for binding in grant.projects
@@ -445,9 +467,35 @@ def _choices(namespace, grant):
             tuple(
                 (
                     value,
-                    ((FORM_GET, "Prepare form metadata", f'Read Google Forms metadata for form ID "{value}"'),),
+                    (
+                        (
+                            FORM_GET,
+                            "Prepare form metadata",
+                            f'Read Google Forms metadata for form ID "{value}"',
+                        ),
+                    ),
                 )
                 for value in grant.form_ids
+            ),
+        )
+    if namespace == OUTLOOK_CONTACTS.namespace:
+        from .outlook_contacts_provider import CONTACT_GET
+
+        return (
+            OUTLOOK_CONTACTS,
+            "Contact record",
+            tuple(
+                (
+                    value,
+                    (
+                        (
+                            CONTACT_GET,
+                            "Prepare contact metadata",
+                            f'Read Outlook Contacts metadata for contact ID "{value}"',
+                        ),
+                    ),
+                )
+                for value in grant.contact_ids
             ),
         )
     raise ValueError("unsupported-local-targets")

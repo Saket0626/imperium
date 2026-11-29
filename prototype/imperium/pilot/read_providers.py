@@ -494,6 +494,27 @@ FORMS = ReadProvider(
     catalog_flag="forms",
     metadata_retention="transient-only",
 )
+OUTLOOK_CONTACTS = ReadProvider(
+    "outlook-contacts-read",
+    "outlook-contacts",
+    "outlook_contacts",
+    "outlook_contacts",
+    "outlook_contacts_provider",
+    "OutlookContactsConnector",
+    "outlook_contacts_connection",
+    "OutlookContactsConnectionStore",
+    frozenset({"outlook-contacts.contact.get"}),
+    (("outlook-contacts", "Outlook Contacts"),),
+    "Connected Outlook Contacts account",
+    ("outlook contacts account",),
+    "outlook-contacts",
+    "microsoft_subject",
+    ("outlook-contacts", "outlook-contacts-read"),
+    ("outlook-contacts:%", "outlook-contacts-read:%"),
+    "outlook_contacts_plan",
+    ("subject", "tenant_id"),
+    metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -517,6 +538,7 @@ READ_PROVIDERS = (
     TRELLO,
     GITLAB,
     FORMS,
+    OUTLOOK_CONTACTS,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

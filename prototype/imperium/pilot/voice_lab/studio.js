@@ -298,7 +298,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','tasks.task.create':'Create Google task','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','trello.board.get':'Read Trello board metadata','trello.card.get':'Read Trello card metadata','gitlab.project.get':'Read GitLab project metadata','gitlab.issues.list':'Read GitLab issue metadata page','forms.form.get':'Read Google Forms metadata','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','tasks.task.create':'Create Google task','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-contacts.contact.get':'Read Outlook Contacts metadata','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','trello.board.get':'Read Trello board metadata','trello.card.get':'Read Trello card metadata','gitlab.project.get':'Read GitLab project metadata','gitlab.issues.list':'Read GitLab issue metadata page','forms.form.get':'Read Google Forms metadata','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -1094,7 +1094,9 @@
   const gitlabTransient=Object.freeze({provider:'gitlab',namespace:'gitlab-read',title:'GitLab'});
   const formsOperation=operation=>operation==='forms.form.get';
   const formsTransient=Object.freeze({provider:'google-forms',namespace:'google-forms-read',title:'Google Forms'});
-  const transientProfile=operation=>classroomOperation(operation)?classroomTransient:onenoteOperation(operation)?onenoteTransient:trelloOperation(operation)?trelloTransient:gitlabOperation(operation)?gitlabTransient:formsOperation(operation)?formsTransient:null;
+  const outlookContactsOperation=operation=>operation==='outlook-contacts.contact.get';
+  const outlookContactsTransient=Object.freeze({provider:'outlook-contacts',namespace:'outlook-contacts-read',title:'Outlook Contacts'});
+  const transientProfile=operation=>classroomOperation(operation)?classroomTransient:onenoteOperation(operation)?onenoteTransient:trelloOperation(operation)?trelloTransient:gitlabOperation(operation)?gitlabTransient:formsOperation(operation)?formsTransient:outlookContactsOperation(operation)?outlookContactsTransient:null;
   const transientOperation=operation=>transientProfile(operation)!==null;
   const transientKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===keys;
   const transientUtcStamp=value=>typeof value==='string'&&value.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|\+00:00)$/.test(value)&&Number.isFinite(Date.parse(value));
@@ -1181,6 +1183,18 @@
     }
     content.append(node('p','task-meta','Publication: '+(f.published===null?'Not reported':f.published?'Published':'Not published')),node('p','task-meta','Response acceptance: '+(f.accepting_responses===null?'Not reported':f.accepting_responses?'Accepting responses':'Not accepting responses')),node('p','note','Exact form access, not verified ownership or sharing authority. No questions, answers, responses, links or writes.'));
   }
+  function outlookContactsProjection(value,operation){
+    if(!outlookContactsOperation(operation)||!transientKeys(value,'auto_import,contact,metadata_retention,recipient_authorized')||value.metadata_retention!=='transient-only'||value.recipient_authorized!==false||value.auto_import!==false||!transientKeys(value.contact,'company_name,display_name,given_name,job_title,surname'))return null;
+    const literal=v=>v===null||typeof v==='string'&&Array.from(v).length<=512&&Array.from(v).every(c=>c==='\u200c'||c==='\u200d'||!/\p{C}/u.test(c));
+    return Object.values(value.contact).every(literal)?value:null;
+  }
+  function renderOutlookContactsTransient(content,data){
+    const c=data.contact;
+    for(const [label,value] of [['Display name',c.display_name],['Given name',c.given_name],['Surname',c.surname],['Company',c.company_name],['Job title',c.job_title]]){
+      content.append(node('h4','',label),node('p','reminder-entry-text',value===null?'Not reported':value===''?'(Blank text)':value));
+    }
+    content.append(node('p','note','Basic contact metadata only. No email addresses, phone numbers, notes, addresses or photos were retrieved. No recipient was selected or authorized; nothing was imported.'));
+  }
   function clearTransientRead(notify=true){
     const prior=transientBinding;transientBinding=null;clearTimeout(transientTimer);transientTimer=null;
     $('studio-transient-read').hidden=true;$('studio-transient-content').replaceChildren();$('studio-transient-title').textContent='Temporary read';
@@ -1197,12 +1211,13 @@
     if(frame.type==='studio-transient-retired'){if(transientKeys(frame,'action_id,digest,generation,scope,type'))clearTransientRead(false);return;}
     if(!transientKeys(frame,'action_id,digest,generation,operation,projection,scope,ttl_ms,type')||frame.type!=='studio-transient-read')return;
     if(b.seen||frame.operation!==b.operation||!Number.isSafeInteger(frame.ttl_ms)||frame.ttl_ms<1||frame.ttl_ms>60000||currentReview?.action_id!==b.action_id||currentReview.digest!==b.digest||currentReview.state!=='verified'||currentReview.verified!==true||!transientAudit(currentReview.result,b.operation))return;
-    const profile=transientProfile(b.operation),data=classroomOperation(b.operation)?classroomProjection(frame.projection,b.operation):onenoteOperation(b.operation)?onenoteProjection(frame.projection,b.operation):trelloOperation(b.operation)?trelloProjection(frame.projection,b.operation):gitlabOperation(b.operation)?gitlabProjection(frame.projection,b.operation):formsProjection(frame.projection,b.operation);if(!data){clearTransientRead();return;}
+    const profile=transientProfile(b.operation),data=classroomOperation(b.operation)?classroomProjection(frame.projection,b.operation):onenoteOperation(b.operation)?onenoteProjection(frame.projection,b.operation):trelloOperation(b.operation)?trelloProjection(frame.projection,b.operation):gitlabOperation(b.operation)?gitlabProjection(frame.projection,b.operation):formsOperation(b.operation)?formsProjection(frame.projection,b.operation):outlookContactsProjection(frame.projection,b.operation);if(!data){clearTransientRead();return;}
     b.seen=true;clearTimeout(transientTimer);const content=$('studio-transient-content');content.replaceChildren();$('studio-transient-title').textContent=profile.title;
     if(onenoteOperation(b.operation))renderOneNoteTransient(content,data);
     else if(trelloOperation(b.operation))renderTrelloTransient(content,data);
     else if(gitlabOperation(b.operation))renderGitLabTransient(content,data);
     else if(formsOperation(b.operation))renderFormsTransient(content,data);
+    else if(outlookContactsOperation(b.operation))renderOutlookContactsTransient(content,data);
     else renderClassroomTransient(content,data);
     $('studio-transient-read').hidden=false;transientTimer=setTimeout(()=>{if(transientBinding===b)clearTransientRead();},frame.ttl_ms);
   }
@@ -1694,6 +1709,17 @@
       command:'.\\ops\\vance-outlook-calendar-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <app-guid> -TenantId consumer -DiscoverCalendars',
       note:'Use -ExactCalendarIds for exact IDs already known, and an organization tenant GUID for work. For event reads, specify both start and end timestamps with offsets, seconds, and a maximum 31-day interval; no availability inference, bodies, attendee data or writes. Read docs/outlook-calendar-portable-read.md.',
     },
+    'outlook-contacts':{
+      title:'Connect Outlook Contacts',
+      intro:'Admit exact immutable personal Outlook contact IDs in a separate private owner-local setup. This does not discover contacts, infer identities or add recipients.',
+      steps:[
+        'Use an existing eligible Outlook mailbox and independently registered Microsoft Entra public desktop app with exact redirect http://localhost/vance-outlook-contacts. The delegated permission pair is User.Read and Contacts.Read, plus OIDC identity; no write, application permission or refresh access.',
+        'Configure the actual independent client GUID, tenant, expected Microsoft object ID and protected Outlook Contacts key in the ignored private owner configuration. Use consumer for a personal account or your exact work/school tenant GUID. Keep credentials out of chat.',
+        'Close Studio and use the local private terminal setup with known immutable IDs. Review the signed Microsoft identity and exact admitted records before saving. No search or picker, email/phone data, import, recipient authority or automatic consent.',
+      ],
+      command:'.\\ops\\vance-outlook-contacts-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <public-guid> -TenantId consumer -ExactContactIds',
+      note:'Use -TenantId <organization-tenant-guid> for work/school. Only use an existing eligible account and app; do not upgrade or enable a paid resource. Metadata is temporary and independently reviewed; no email, phone, notes, recipient authorization or writes. Read docs/outlook-contacts-owner-setup.md.',
+    },
   };
   const directoryState=value=>Object.hasOwn(directoryStateLabels,value)?value:'unavailable';
   function legacyDirectory(studio){
@@ -1718,6 +1744,7 @@
     add('google-forms-read','work','Google Forms','Exact temporary form and publication metadata','GF',studio.google_forms,[['forms','Google Forms']]);
     add('google-slides-read','work','Google Slides','Exact presentation metadata and admitted direct slide text','GL',studio.google_slides,[['slides','Google Slides']]);
     add('outlook-calendar-read','work','Outlook Calendar','Exact calendar metadata and bounded event window','OC',studio.outlook_calendar,[['outlook-calendar','Outlook Calendar']]);
+    add('outlook-contacts-read','work','Outlook Contacts','Exact immutable contact metadata; temporary display','CT',studio.outlook_contacts,[['outlook-contacts','Outlook Contacts']]);
     add('linear-read','work','Linear','Exact project and bounded issue metadata','L',studio.linear,[['linear','Linear']]);
     add('asana-read','work','Asana','Exact project and bounded task metadata','A',studio.asana,[['asana','Asana']]);
     add('trello-read','work','Trello','Exact board/card metadata; temporary display','TR',studio.trello,[['trello','Trello']]);
@@ -1746,7 +1773,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':raw.namespace==='microsoft-onenote-read'&&raw.setup_guide==='microsoft-onenote'?'microsoft-onenote':raw.namespace==='trello-read'&&raw.setup_guide==='trello'?'trello':raw.namespace==='gitlab-read'&&raw.setup_guide==='gitlab'?'gitlab':raw.namespace==='google-forms-read'&&raw.setup_guide==='google-forms'?'google-forms':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='outlook-contacts-read'&&raw.setup_guide==='outlook-contacts'?'outlook-contacts':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':raw.namespace==='microsoft-onenote-read'&&raw.setup_guide==='microsoft-onenote'?'microsoft-onenote':raw.namespace==='trello-read'&&raw.setup_guide==='trello'?'trello':raw.namespace==='gitlab-read'&&raw.setup_guide==='gitlab'?'gitlab':raw.namespace==='google-forms-read'&&raw.setup_guide==='google-forms'?'google-forms':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup,setup_dependency:directorySetupDependency(raw.namespace,raw.setup_dependency)});
     }
     return {visibility:'normal',entries,groups};
@@ -1894,7 +1921,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides,studio.outlook_calendar,studio.linear,studio.asana,studio.onedrive,studio.google_classroom,studio.microsoft_onenote,studio.trello,studio.gitlab,studio.google_forms].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides,studio.outlook_calendar,studio.outlook_contacts,studio.linear,studio.asana,studio.onedrive,studio.google_classroom,studio.microsoft_onenote,studio.trello,studio.gitlab,studio.google_forms].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
@@ -1970,6 +1997,9 @@
     ]},
     'outlook-calendar-read':{title:'Outlook Calendar',kind:'Calendar',validId:value=>/[A-Za-z0-9]/.test(value)&&!['calendar','calendars','default','primary','me','mycalendar','calendarview'].includes(value.toLowerCase()),commands:[
       {label:'Prepare calendar metadata',pattern:/^Read Outlook Calendar metadata for calendar ID "([A-Za-z0-9_+/-]{1,510}={0,2})"$/},
+    ]},
+    'outlook-contacts-read':{title:'Outlook Contacts',kind:'Contact record',validId:value=>/[A-Za-z0-9]/.test(value),commands:[
+      {label:'Prepare contact metadata',pattern:/^Read Outlook Contacts metadata for contact ID "([A-Za-z0-9_+/-]{1,510}={0,2})"$/},
     ]},
     'linear-read':{title:'Linear',kind:'Project',validId:value=>value!=='00000000-0000-0000-0000-000000000000',commands:[
       {label:'Prepare project metadata',pattern:/^Read Linear metadata for project ID ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/},

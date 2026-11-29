@@ -48,6 +48,7 @@ CATALOG_FLAGS = {
     "trello-read": "trello",
     "gitlab-read": "gitlab",
     "google-forms-read": "forms",
+    "outlook-contacts-read": "outlook_contacts",
 }
 
 

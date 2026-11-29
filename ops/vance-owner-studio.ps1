@@ -4,7 +4,7 @@
 Start private shared VANCE Studio with exact local owner reviews or offline mode.
 .DESCRIPTION
 Unlocks the existing CurrentUser-protected Google encryption key when configured.
-Configured Notion, Microsoft To Do, Slack, Google Sheets, Contacts, Tasks read and separate Tasks create, Outlook Mail, Discord and Dropbox
+Configured Notion, Microsoft To Do, Slack, Google Sheets, Contacts, Tasks read and separate Tasks create, Outlook Mail, Outlook Contacts, Discord and Dropbox
 use their existing independent CurrentUser DPAPI encryption keys (or the exact process key). Other provider key mechanisms
 are unchanged. No OAuth credentials or unrelated secrets enter Studio. Offline
 mode loads no provider keys. Does not initialize keys or grants, enable
@@ -107,11 +107,13 @@ try {
     if ($vanceGitLabConfigured -and $vanceConfig['gitlab']['metadata_retention'] -cne 'transient-only') { throw 'GitLab transient-only runtime required' }
     $vanceFormsConfigured = -not $Offline -and $vanceConfig['google_forms'] -is [Collections.IDictionary] -and $vanceConfig['google_forms']['enabled'] -eq $true
     if ($vanceFormsConfigured -and $vanceConfig['google_forms']['metadata_retention'] -cne 'transient-only') { throw 'Forms transient-only runtime required' }
+    $vanceOutlookContactsConfigured = -not $Offline -and $vanceConfig['outlook_contacts'] -is [Collections.IDictionary] -and $vanceConfig['outlook_contacts']['enabled'] -eq $true
+    if ($vanceOutlookContactsConfigured -and $vanceConfig['outlook_contacts']['metadata_retention'] -cne 'transient-only') { throw 'Outlook Contacts transient-only runtime required' }
     $vanceOneDriveConfigured = -not $Offline -and $vanceConfig['onedrive'] -is [Collections.IDictionary] -and $vanceConfig['onedrive']['enabled'] -eq $true
     $vanceAsanaConfigured = -not $Offline -and $vanceConfig['asana'] -is [Collections.IDictionary] -and $vanceConfig['asana']['enabled'] -eq $true
     $vanceLinearConfigured = -not $Offline -and $vanceConfig['linear'] -is [Collections.IDictionary] -and $vanceConfig['linear']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured) {
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured -and -not $vanceOutlookContactsConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured -or $vanceOutlookContactsConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -261,6 +263,13 @@ try {
         $vanceFailure = 'existing-protected-forms-key-unavailable'
         $vanceProviderKeys[$vanceFormsEnv] = Get-VanceProviderSecret $vanceFormsEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceFormsEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Forms read key required' }
+    }
+    if ($vanceOutlookContactsConfigured) {
+        $vanceOutlookContactsEnv = $vanceConfig['outlook_contacts']['encryption_key_env']
+        if ($vanceOutlookContactsEnv -cnotmatch '^VANCE_OUTLOOK_CONTACTS_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Invalid Outlook Contacts key reference' }
+        $vanceFailure='existing-protected-outlook-contacts-key-unavailable'
+        $vanceProviderKeys[$vanceOutlookContactsEnv] = Get-VanceProviderSecret $vanceOutlookContactsEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceOutlookContactsEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Outlook Contacts read key required' }
     }
     if ($vanceGitHubConfigured) {
         $vanceGitHubEnv = $vanceConfig['github']['encryption_key_env']

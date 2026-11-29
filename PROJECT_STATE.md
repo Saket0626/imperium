@@ -1,5 +1,28 @@
 # VANCE project state
 
+## Independent Outlook Contacts exact temporary read
+
+New Outlook Contacts directory/chooser, explicit known immutable admitted
+contact ID, normal owner exact review, transient name/company/job only,
+literal markup and null/blank distinguished; scope/epoch/subject/tenant/
+revision brackets, no email/phone/recipient authority/import or provider
+data in model/durable history. Protected separate `User.Read`+`Contacts.Read`
+grant, no refresh or write. Actual Chrome and disposable HTTP six stages,
+three exact reads15 GETs/12 identity, no auto dispatch, generic Activity,
+scope/revoke/rejoin retirement, 390px mobile, strict11→0, no model or real
+provider. `.vance/studio-outlook-contacts-20261129-fixture-1/report.json`.
+11 provider/grant,8 OAuth,6 workflow,6 V8,63 peer shared setup,7 DPAPI
+setup wrapper,5 normal Studio key launcher focused.
+Integrated source110 tests52.019s passed (provider, setup, host, registry,
+Studio, offline and shared Microsoft regressions). Exact registry now
+23 independent read families/45 host read operations/24 directory surfaces
+including grouped Gmail/Calendar; these are implemented not live accounts.
+Separate eligible existing client/subject/tenant/exact immutable IDs and
+owner consent required, no actual Microsoft consent or spend. [Read contract](docs/outlook-contacts-portable-read.md)
+and [setup](docs/outlook-contacts-owner-setup.md). Todoist prior identity
+gate unchanged; Zoom documented credential-bearing profile/host-start
+responses excluded, [negative study](docs/zoom-meeting-identity-gate.md).
+
 ## Direct Calendar outcome check from real Activity
 
 Current normal connected uncertain exact Calendar entry with original
@@ -24,6 +47,11 @@ correctly refuses a live Calendar lookup. The benchmark's fresh-read plan
 case now sets a deliberately non-executable connector presence fixture,
 while other cases stay connector-free and any execution raises; no runtime
 authority changed. Full status benchmark10/10 then passed.
+Exact remote `416afcfd0f2879c9195b2c99c07deda32f52c7e5`, archive-only
+wheel2,489,358 bytes SHA256
+`12a49d7f96a5cd323a4326edbe39645d7794b44aefd367286b647ed8150d16c8`,
+332 runtime matches,165 packaged tests65.645s, exact import.
+`.vance/archive-calendar-outcome-20261129/report.json`.
 
 ## Conversational local text/speech switching and Calendar recheck proof
 

@@ -51,11 +51,27 @@ _CARDS = {
     "linear-read": ("work", "Linear", "Exact project and bounded issue metadata", "L"),
     "asana-read": ("work", "Asana", "Exact project and bounded task metadata", "A"),
     "onedrive-read": ("work", "OneDrive", "Exact owned file/folder metadata and bounded folder page", "OD"),
-    "google-classroom-read": ("school", "Google Classroom", "Exact student course and transient coursework metadata", "CL"),
-    "microsoft-onenote-read": ("work", "Microsoft OneNote", "Exact notebook, section and temporary page metadata", "ON"),
+    "google-classroom-read": (
+        "school",
+        "Google Classroom",
+        "Exact student course and transient coursework metadata",
+        "CL",
+    ),
+    "microsoft-onenote-read": (
+        "work",
+        "Microsoft OneNote",
+        "Exact notebook, section and temporary page metadata",
+        "ON",
+    ),
     "trello-read": ("work", "Trello", "Exact board and card temporary metadata", "TR"),
     "gitlab-read": ("developer", "GitLab", "Exact member project and temporary issue metadata", "GL"),
     "google-forms-read": ("work", "Google Forms", "Exact temporary form and publication metadata", "GF"),
+    "outlook-contacts-read": (
+        "work",
+        "Outlook Contacts",
+        "Exact temporary contact name, company and job metadata",
+        "OX",
+    ),
 }
 _SETUP_GUIDES = {
     "notion-read": "notion",
@@ -76,6 +92,7 @@ _SETUP_GUIDES = {
     "trello-read": "trello",
     "gitlab-read": "gitlab",
     "google-forms-read": "google-forms",
+    "outlook-contacts-read": "outlook-contacts",
 }
 _STATES = {"connected", "disconnected", "not-configured", "unavailable"}
 _SETUP_DEPENDENCIES = {
@@ -84,6 +101,7 @@ _SETUP_DEPENDENCIES = {
     "trello-read": "provider-policy-and-admission",
     "gitlab-read": "provider-policy-and-admission",
     "google-forms-read": "provider-policy-and-admission",
+    "outlook-contacts-read": "provider-policy-and-admission",
     "discord-read": "signed-interaction-relay",
     "slack-read": "private-https-redirect",
 }

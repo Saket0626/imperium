@@ -42,7 +42,7 @@ try {
     if ($vanceConfig.version -ne 1 -or $vanceConfig['onedrive'] -isnot [Collections.IDictionary]) { throw 'OneDrive profile required' }
     $vanceProfile = $vanceConfig['onedrive']
     if (-not $vanceProfile['client_id'] -or $vanceProfile['client_id'] -ne $ClientId) { throw 'Configured client application must match' }
-    foreach ($vancePeer in @('microsoft_todo','outlook_mail','outlook_calendar','microsoft_onenote')) {
+    foreach ($vancePeer in @('microsoft_todo','outlook_mail','outlook_calendar','microsoft_onenote','outlook_contacts')) {
         $vancePeerProfile = $vanceConfig[$vancePeer]
         if ($vancePeerProfile -is [Collections.IDictionary]) {
             $vancePeerClient = $vancePeerProfile['client_id']
