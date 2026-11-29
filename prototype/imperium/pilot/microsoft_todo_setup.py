@@ -30,6 +30,7 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from .contracts import ProviderError
 from .external_read_connection import ExternalReadGrantStore
 from . import microsoft_todo_provider as todo
+from . import microsoft_todo_create_provider as todo_create
 from . import outlook_mail_provider as outlook
 from . import outlook_calendar_provider as calendar
 from . import outlook_contacts_provider as outlook_contacts
@@ -61,6 +62,12 @@ _KID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 _PROFILES = MappingProxyType(
     {
         "todo": ("microsoft-todo", "microsoft_todo", CALLBACK_PATH, READ_SCOPES),
+        "todo-create": (
+            "microsoft-todo-create",
+            "microsoft_todo_create",
+            "/vance-microsoft-todo-create",
+            tuple(sorted(todo_create.SCOPES)),
+        ),
         "outlook-mail": (
             "outlook-mail",
             "outlook_mail",

@@ -1,5 +1,27 @@
 # VANCE project state
 
+## Microsoft To Do — independently reviewed create and recovery
+
+Normal authenticated Studio now offers Activity → New To Do task, using
+only separately write-admitted masked list choices. Prepare puts an exact
+literal in the composer; Send requests a separate review, not a provider
+write. Only exact owner approval can reserve dispatch. A protected journal
+and central admission fence enforce one POST, an exact private-list/task
+read-back and truthful uncertainty; lost acceptance identity cannot be
+retried or searched. A separate explicit read-only Check accepted To Do task
+can reconcile the originally saved ID after write approval expires, never
+create another task. Generic receipts mask provider IDs. The live setup is
+hard-gated; independent fixture-signed grant only, no real account or spend.
+17 adapter, 11 setup, 6 central workflow, 3 admission, 25 UI checks; separate
+Windows key/peer launcher coverage. Native Chromium disposable Graph
+verified one POST/eight HTTP requests, no repeat after a lost response
+(one POST/four HTTP), fresh recovery one POST/11 total HTTP, no model/SMS.
+One missing independent Activity manager gate was fixed and covered by a
+host regression; browser recovery must refresh the recorded state before
+offering recovery. See [contract](docs/microsoft-todo-create.md) and
+[setup boundary](docs/microsoft-todo-create-setup.md).
+
+
 ## Fast sourced local date/time — normal, text and Offline
 
 Expanded existing deterministic quick fact path (not ordinary-chat scripts)
@@ -27,6 +49,18 @@ before script loaded; repaired fixture only. Final
 .vance/studio-clock-native-20261130-2/report.json, source hashes unchanged,
 owned Chrome13→0, native Pocket and relay ports closed. $0.
 [Evidence](docs/fast-local-clock.md).
+Exact remote `d84374ea1d5a44b9b8d850b26642ec818931d873`, archive347
+runtime matches,41 tests36.517s, wheel2,549,593 bytes SHA256
+`7e2a276a6ece4d755e99399068189b3ef0393d4413957b45a5b2620d53d73eca`.
+.vance/archive-local-clock-20261130/report.json.
+Latest local Showcase 02 refreshed to exact Google Chat archive,
+26 connection surfaces,21 embedded actual screenshots and4 copied
+voice WAVs; actual Chrome six gates across desktop/mobile/zoom/keyboard/
+filter/reduced motion and normal/direct audio. Final SHA256
+`50531edca12702b1911278917b4038ebf1fd6c7fd3a637a24bd517593dcef44c`,
+outside checkout VANCE Showcase 02/preview-privacy-chat/report.json.
+No physical listening claim.
+
 
 ## Independent Google Chat exact temporary managed named-space read
 

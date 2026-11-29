@@ -820,6 +820,115 @@ class StudioLauncherTests(unittest.TestCase):
                 studio.owner_review_settings(offline, state, inherited=source | {peer_key: key}), ({}, {})
             )
 
+    def test_todo_create_owner_review_strict_profile_key_and_offline(self):
+        from cryptography.fernet import Fernet
+        import base64
+
+        with TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            config = root / "owner.json"
+            state = root / "state"
+            ref = "VANCE_MICROSOFT_TODO_CREATE_ENCRYPTION_KEY"
+            peer_ref = "VANCE_MICROSOFT_TODO_ENCRYPTION_KEY"
+            profile = {
+                "enabled": True,
+                "operations": ["microsoft.todo.task.create"],
+                "client_id": "acacacac-1234-1234-1234-abcdefabcdef",
+                "tenant_id": "23456789-2345-2345-2345-2345678901bc",
+                "expected_subject": "12345678-1234-1234-1234-1234567890ab",
+                "encryption_key_env": ref,
+            }
+            peer = {
+                "enabled": True,
+                "operations": ["microsoft.todo.tasks.list"],
+                "client_id": "bcbcbcbc-1234-1234-1234-abcdefabcdef",
+                "encryption_key_env": peer_ref,
+            }
+
+            def write(**extra):
+                config.write_text(
+                    json.dumps(
+                        {"version": 1, "state_directory": "state", "microsoft_todo_create": profile} | extra
+                    ),
+                    encoding="utf8",
+                )
+
+            common = ["--owner-config", str(config), "--owner-account", "owner", "--owner-local-review"]
+            args = studio.parser().parse_args(common)
+            offline = studio.parser().parse_args(common + ["--owner-offline"])
+            key = Fernet.generate_key().decode()
+            peer_key = Fernet.generate_key().decode()
+            write()
+            self.assertEqual(
+                studio.owner_review_settings(args, state, inherited={ref: key}),
+                ({"microsoft_todo_create": profile}, {ref: key}),
+            )
+            self.assertNotIn(ref, studio.isolated_environment(inherited={ref: key}))
+            for invalid in ({}, {ref: "not-key"}):
+                with self.assertRaisesRegex(studio.StudioError, "key-unavailable"):
+                    studio.owner_review_settings(args, state, inherited=invalid)
+            write(microsoft_todo=peer)
+            selected, keys = studio.owner_review_settings(
+                args, state, inherited={ref: key, peer_ref: peer_key, "TOKEN": "not-forwarded"}
+            )
+            self.assertEqual(selected, {"microsoft_todo_create": profile, "microsoft_todo": peer})
+            self.assertEqual(keys, {ref: key, peer_ref: peer_key})
+            alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+            alias = peer_key[:-2] + alphabet[alphabet.index(peer_key[-2]) ^ 1] + "="
+            self.assertEqual(base64.urlsafe_b64decode(alias), base64.urlsafe_b64decode(peer_key))
+            for bad in (peer_key, alias):
+                with self.assertRaisesRegex(studio.StudioError, "key-unavailable"):
+                    studio.owner_review_settings(args, state, inherited={ref: bad, peer_ref: peer_key})
+            write(microsoft_todo=peer | {"client_id": profile["client_id"]})
+            with self.assertRaisesRegex(studio.StudioError, "configuration-unavailable"):
+                studio.owner_review_settings(args, state, inherited={ref: key, peer_ref: peer_key})
+            write(microsoft_todo_create={"enabled": "malformed", "access_token": "synthetic"})
+            self.assertEqual(
+                studio.owner_review_settings(offline, state, inherited={ref: key, peer_ref: peer_key}),
+                ({}, {}),
+            )
+
+    def test_transient_read_child_config_preserves_only_required_host_metadata(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            state = root / "state"
+            config = root / "owner.json"
+            profiles = {
+                "google_forms": {
+                    "enabled": True,
+                    "operations": ["forms.form.get"],
+                    "encryption_key_env": "VANCE_GOOGLE_FORMS_ENCRYPTION_KEY",
+                    "metadata_retention": "transient-only",
+                },
+                "google_chat": {
+                    "enabled": True,
+                    "operations": ["chat.space.get"],
+                    "encryption_key_env": "VANCE_GOOGLE_CHAT_ENCRYPTION_KEY",
+                    "metadata_retention": "transient-only",
+                    "account_context": "workspace-managed",
+                    "client_id": "chat-fixture.apps.googleusercontent.com",
+                },
+                "microsoft_teams": {
+                    "enabled": True,
+                    "operations": ["microsoft-teams.channel.get"],
+                    "encryption_key_env": "VANCE_MICROSOFT_TEAMS_ENCRYPTION_KEY",
+                    "metadata_retention": "transient-only",
+                    "client_id": "acacacac-1234-1234-1234-abcdefabcdef",
+                    "tenant_id": "23456789-2345-2345-2345-2345678901bc",
+                    "expected_subject": "12345678-1234-1234-1234-1234567890ab",
+                },
+            }
+            config.write_text(
+                json.dumps({"version": 1, "state_directory": "state"} | profiles), encoding="utf8"
+            )
+            args = studio.parser().parse_args(
+                ["--owner-config", str(config), "--owner-account", "owner", "--owner-local-review"]
+            )
+            inherited = {value["encryption_key_env"]: "fixture-" + name for name, value in profiles.items()}
+            selected, keys = studio.owner_review_settings(args, state, inherited=inherited)
+            self.assertEqual(selected, profiles)
+            self.assertEqual(keys, inherited)
+
     def test_workspace_owner_review_forwards_only_enabled_profile_and_independent_key(self):
         with TemporaryDirectory() as raw:
             root = Path(raw).resolve()

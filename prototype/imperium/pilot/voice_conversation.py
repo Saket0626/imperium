@@ -342,6 +342,17 @@ def respond(
                 None,
             )
         return respond_calendar_form(local_session, account, text, event_id, current, timings=timings)
+    from .microsoft_todo_create_plan import PREFIX as todo_create_prefix
+
+    if text.startswith(todo_create_prefix):
+        if not local_review or getattr(pilot, "owner_offline", False):
+            return (
+                "Creating a Microsoft To Do task requires your normal connected Studio review. Nothing was created.",
+                None,
+            )
+        from .studio_todo_create import respond_exact as respond_todo_create
+
+        return respond_todo_create(local_session, account, text, event_id, current, timings=timings)
     if getattr(pilot, "owner_offline", False):
         from .offline_owner import respond as offline_respond
 

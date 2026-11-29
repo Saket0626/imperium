@@ -1050,6 +1050,13 @@ class Pilot:
             raise ProviderError("text-authority-changed")
         text = revisions.control_text(text)
         account = self.store.account(account_id)
+        from .microsoft_todo_create_plan import PREFIX as todo_create_prefix
+
+        if text.startswith(todo_create_prefix):
+            return self._reply(
+                task,
+                "Creating a Microsoft To Do task requires your normal connected Studio review. Nothing was created.",
+            )
         ignored_contact_update = task["args"].get("preference_update_ignored")
         if ignored_contact_update == "expired":
             return self._reply(task, "Your text arrived after that pause would have ended.")
@@ -1700,6 +1707,10 @@ class Pilot:
 
             if not grant_ready(self, task["account_id"]):
                 return False
+        if args.get("name") == "microsoft.todo.task.create":
+            from .studio_todo_create import dispatch_current
+
+            return dispatch_current(self, task)
         if args.get("name") == "tasks.task.create":
             from .studio_tasks_create import dispatch_current
 
@@ -1745,6 +1756,12 @@ class Pilot:
         validate_dispatch(self.store, task)
         if not self._action_authorized(task):
             raise ProviderError("permission-missing-or-revoked")
+        if name == "microsoft.todo.task.create":
+            from .studio_todo_create import execute
+
+            if transient is not None:
+                raise ProviderError("todo-create-transient-not-allowed")
+            return execute(self, task)
         if name == "tasks.task.create":
             from .studio_tasks_create import execute
 

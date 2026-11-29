@@ -231,6 +231,31 @@
               <p id="studio-tasks-create-status" class="note" role="status"></p>
               <section id="studio-tasks-create-entry-panel" class="reminder-entry-panel" aria-label="New Google task exact form" hidden></section>
             </section>
+            <section id="studio-todo-create-control" class="lead-queue-control" hidden aria-labelledby="studio-todo-create-heading">
+              <div class="side-heading"><div><p class="eyebrow">REVIEWED WORK</p><h3 id="studio-todo-create-heading">Microsoft To Do · create</h3></div><button id="studio-todo-create-open" type="button" aria-expanded="false" aria-controls="studio-todo-create-entry-panel" disabled>New To Do task</button></div>
+              <p class="note">Choose a separately write-admitted list. Read-only access does not authorize creating a task.</p>
+              <p id="studio-todo-create-status" class="note" role="status" aria-live="polite"></p>
+              <section id="studio-todo-create-entry-panel" class="reminder-entry-panel" aria-label="New Microsoft To Do task exact form" hidden>
+                <h3>New Microsoft To Do task</h3>
+                <p id="studio-todo-create-list-status" class="note" role="status"></p>
+                <div id="studio-todo-create-fields" hidden>
+                  <label class="reminder-entry-field stacked-label">Saved task list <select id="studio-todo-create-list" autocomplete="off"></select></label>
+                  <label class="reminder-entry-field stacked-label">Task title (up to 200 characters) <textarea id="studio-todo-create-title" rows="3" maxlength="400" autocomplete="off" spellcheck="false"></textarea></label>
+                  <label class="reminder-entry-field stacked-label">Due time in UTC (optional) <input id="studio-todo-create-due" type="text" maxlength="20" placeholder="YYYY-MM-DDTHH:MM:SSZ" autocomplete="off" spellcheck="false"></label>
+                  <p class="note">Use an exact UTC date and time, including seconds and Z, or leave it blank. No reminder, notes, recurrence or notification is added.</p>
+                  <div class="controls"><button id="studio-todo-create-preview" class="primary" type="button">Preview exact task</button><button id="studio-todo-create-cancel-entry" type="button">Cancel</button></div>
+                </div>
+                <div id="studio-todo-create-review" class="reminder-entry-result" hidden>
+                  <h4>Exact task to prepare</h4>
+                  <p class="task-meta">Exact list ID</p><p id="studio-todo-create-reviewed-list" class="reminder-entry-text"></p>
+                  <p class="task-meta">Literal title</p><p id="studio-todo-create-reviewed-title" class="reminder-entry-text"></p>
+                  <p id="studio-todo-create-reviewed-due" class="task-meta"></p>
+                  <p class="note">Prepare fills your empty chat composer. You still need to send the request, review the exact action and approve before anything is created.</p>
+                  <div class="controls"><button id="studio-todo-create-prepare" class="primary" type="button">Prepare in chat</button><button id="studio-todo-create-edit" type="button">Edit</button><button id="studio-todo-create-cancel-review" type="button">Cancel</button></div>
+                </div>
+                <button id="studio-todo-create-close" class="text-button" type="button">Close</button>
+              </section>
+            </section>
             <section id="studio-activity-triage" class="activity-triage" aria-label="Filter recent work" data-filter="all" hidden>
               <div class="activity-filters" role="group" aria-label="Filter by recorded status">
                 <button id="studio-activity-filter-all" type="button" data-activity-filter="all" aria-pressed="true" aria-controls="studio-tasks"><span>All</span><strong>0</strong></button>

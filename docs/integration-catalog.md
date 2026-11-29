@@ -29,7 +29,7 @@ local protected admission and scope/revocation evidence.
 | Workspace (Drive / Docs) | Search, exact file metadata, exact document read | Fixture |
 | GitHub | Exact admitted repository, issue and pull metadata | Fixture |
 | Notion | Exact admitted page text | Fixture |
-| Microsoft To Do | Admitted lists and bounded task page | Fixture |
+| Microsoft To Do | Admitted lists and bounded task page; separate reviewed create with exact accepted-ID recovery | Fixture; live write setup hard-gated |
 | Slack | Exact admitted public member channel metadata and bounded text page | Fixture |
 | Google Sheets | Exact file metadata and bounded entered-value GRID range | Fixture |
 | Google Contacts | Exact admitted CONTACT resource | Fixture; no recipient binding |

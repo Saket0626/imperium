@@ -248,6 +248,15 @@ def snapshot(session, *, external_execution=False):
             and not getattr(session, "owner_offline", False)
             and tasks_create_grant_current(session.pilot, session.account_id) is not None
         )
+        from .studio_todo_create import grant_current as todo_create_grant_current
+
+        todo_connected = bool(
+            external_execution
+            and visibility == "normal"
+            and getattr(session, "local_review_enabled", False)
+            and not getattr(session, "owner_offline", False)
+            and todo_create_grant_current(session.pilot, session.account_id) is not None
+        )
         from .studio_calendar_entry import available as calendar_entry_available
 
         calendar_entry_connected = bool(
@@ -255,6 +264,9 @@ def snapshot(session, *, external_execution=False):
         )
         for task in tasks:
             operation = task["operation"]
+            if operation == "microsoft.todo.task.create":
+                task["details_available"] = bool(task["details_available"] and todo_connected)
+                continue
             if operation == "tasks.task.create":
                 task["details_available"] = bool(task["details_available"] and create_connected)
                 continue
@@ -305,6 +317,7 @@ def snapshot(session, *, external_execution=False):
             },
             "tasks": tasks,
             "tasks_create_available": create_connected,
+            "todo_create_available": todo_connected,
             "lead_queue_available": visibility == "normal",
             "briefing_controls_available": visibility == "normal",
             "calendar_entry_available": calendar_entry_connected,
@@ -315,6 +328,7 @@ def snapshot(session, *, external_execution=False):
                 and (
                     connection_info["state"] == "connected"
                     or create_connected
+                    or todo_connected
                     or any(
                         info is not None and info["state"] == "connected" for info in read_statuses.values()
                     )

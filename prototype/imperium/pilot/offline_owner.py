@@ -56,6 +56,8 @@ def runtime_current(pilot):
         and not pilot.external_read_managers
         and not pilot.external_capabilities
         and getattr(pilot, "tasks_create_manager", None) is None
+        and getattr(pilot, "todo_create_manager", None) is None
+        and getattr(pilot, "todo_create_journal", None) is None
         and getattr(pilot, "tasks_create_journal", None) is None
         and set(pilot.capabilities) <= _LOCAL_OPERATIONS
     )

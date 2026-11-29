@@ -523,6 +523,9 @@ class Store:
             from .tasks_create_admission import migrate as migrate_tasks_create
 
             migrate_tasks_create(db)
+            from .todo_create_admission import migrate as migrate_todo_create
+
+            migrate_todo_create(db)
 
     @contextmanager
     def db(self, *, timeout=None):
@@ -1278,6 +1281,10 @@ class Store:
                 and content.startswith("Create Google calendar event from exact form ")
             ):
                 content = "I asked Vance to review an exact Calendar event in Studio."
+            elif (
+                for_reasoning and row["role"] == "user" and content.startswith("Create Microsoft To Do task ")
+            ):
+                content = "I asked Vance to review an exact Microsoft To Do task in Studio."
             elif for_reasoning and row["role"] == "user" and chat_literal(content):
                 content = "I asked Vance to review exact Google Chat space metadata in Studio."
             elif for_reasoning and row["role"] == "user" and teams_literal(content):
@@ -1304,6 +1311,8 @@ class Store:
                 "Create Google calendar event from exact form "
             ):
                 entry["content"] = "I asked Vance to review an exact Calendar event in Studio."
+            elif for_reasoning and current["content"].startswith("Create Microsoft To Do task "):
+                entry["content"] = "I asked Vance to review an exact Microsoft To Do task in Studio."
             elif for_reasoning and chat_literal(current["content"]):
                 entry["content"] = "I asked Vance to review exact Google Chat space metadata in Studio."
             elif for_reasoning and teams_literal(current["content"]):
@@ -1842,6 +1851,17 @@ class Store:
     def canvas_action_current(db, account_id, arguments):
         # Compatibility entry point: both old Canvas and new external bindings.
         name = arguments.get("name")
+        if name == "microsoft.todo.task.create":
+            from .todo_create_admission import current
+
+            return not {
+                "canvas_revision",
+                "external_read",
+                "read_admission_epoch",
+                "tasks_create_binding",
+            }.intersection(arguments) and current(db, account_id, arguments.get("todo_create_binding"))
+        if "todo_create_binding" in arguments:
+            return False
         if name == "tasks.task.create":
             from .tasks_create_admission import current
 
@@ -2052,7 +2072,11 @@ class Store:
                     return refusal
             if source_current is not None and not source_current():
                 return "unavailable"
-            deadline = now + (120 if arguments.get("name") == "tasks.task.create" else APPROVAL_SECONDS)
+            deadline = now + (
+                120
+                if arguments.get("name") in {"tasks.task.create", "microsoft.todo.task.create"}
+                else APPROVAL_SECONDS
+            )
             if "lead_workflow" in arguments:
                 if (
                     source_event_id is not None
@@ -2443,11 +2467,24 @@ class Store:
         canvas_revision=None,
         external_read=None,
         tasks_create_binding=None,
+        todo_create_binding=None,
         calendar_entry=None,
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
         spec = BY_OPERATION.get(name)
+        if name == "microsoft.todo.task.create":
+            if not (
+                local_review is True
+                and source == "voice"
+                and messages_binding is None
+                and todo_create_binding is not None
+                and tasks_create_binding is None
+                and revision_id is None
+            ):
+                return None
+        elif todo_create_binding is not None:
+            return None
         if name == "tasks.task.create":
             if not (
                 local_review is True
@@ -2524,6 +2561,26 @@ class Store:
                 except ProviderError:
                     return None
                 canvas_binding["tasks_create_binding"] = tasks_create_binding
+            if name == "microsoft.todo.task.create":
+                from .studio_todo_create import arguments as exact_todo_arguments, unresolved_same
+                from .contracts import ProviderError
+
+                source_row = db.execute(
+                    "SELECT m.content FROM messages m JOIN local_voice_turns t ON t.account_id=m.account_id AND t.event_id=m.event_id "
+                    "JOIN studio_session_origins o ON o.session_id=t.session_id AND o.mode='normal' "
+                    "WHERE m.account_id=? AND m.event_id=? AND m.role='user' AND t.state='generating'",
+                    (account_id, event_id),
+                ).fetchone()
+                try:
+                    if (
+                        source_row is None
+                        or exact_todo_arguments(source_row[0]) != args
+                        or unresolved_same(db, account_id, args)
+                    ):
+                        return None
+                except ProviderError:
+                    return None
+                canvas_binding["todo_create_binding"] = todo_create_binding
             if not self.canvas_action_current(db, account_id, {"name": name, **canvas_binding}):
                 return None
             from .contacts import bind, bind_answer
@@ -3233,7 +3290,8 @@ class Store:
                 "FROM tasks t JOIN accounts a ON a.id=t.account_id "
                 "WHERE t.state='waiting' AND t.due<=:now AND a.enabled=1 AND a.sms_provider!='local' "
                 "AND json_type(t.args,'$.local_review') IS NULL "
-                "AND (t.kind!='action' OR json_extract(t.args,'$.name') IS NOT 'tasks.task.create') "
+                "AND (t.kind!='action' OR (json_extract(t.args,'$.name') IS NOT 'tasks.task.create' "
+                "AND json_extract(t.args,'$.name') IS NOT 'microsoft.todo.task.create')) "
                 + (
                     "AND t.account_id=:scope_account AND COALESCE(t.approval_binding,json_extract(t.args,'$.messages_binding'))=:scope_binding "
                     if scoped
@@ -4314,6 +4372,15 @@ class Store:
                 and state == "verified"
             ):
                 from .studio_tasks_create import central_receipt_matches
+
+                if not self.current(task, _db=db) or not central_receipt_matches(result):
+                    return False
+            if (
+                task["kind"] == "action"
+                and task["args"].get("name") == "microsoft.todo.task.create"
+                and state == "verified"
+            ):
+                from .studio_todo_create import central_receipt_matches
 
                 if not self.current(task, _db=db) or not central_receipt_matches(result):
                     return False

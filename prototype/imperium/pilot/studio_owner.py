@@ -1,6 +1,7 @@
 """Explicit owner-local connector construction, with no carrier/outbox worker."""
 
 from pathlib import Path
+import os
 
 from .config import (
     build_read_services,
@@ -42,7 +43,12 @@ def build_owner_pilot(
         # saved provider manager; online grants/journals are not changed.
         if not allow_local_only or any(
             config.get(key)
-            for key in ("google", "google_tasks_create", *(spec.config_key for spec in READ_PROVIDERS))
+            for key in (
+                "google",
+                "google_tasks_create",
+                "microsoft_todo_create",
+                *(spec.config_key for spec in READ_PROVIDERS),
+            )
         ):
             raise ValueError("offline-owner-requires-provider-free-configuration")
         pilot = Pilot(
@@ -81,7 +87,41 @@ def build_owner_pilot(
             clock=store.clock,
         )
         create_journal = TaskCreateJournal(directory, key)
-    if not capabilities and not external_configured and create_manager is None and not allow_local_only:
+    todo_manager = todo_journal = todo_profile = None
+    if "microsoft_todo_create" in config:
+        from .microsoft_todo_create_setup import validate_runtime_profile
+        from .microsoft_todo_create_connection import MicrosoftTodoCreateConnectionStore
+        from .microsoft_todo_create_journal import TodoCreateJournal
+        from . import todo_create_admission
+        from .google_tasks_create_setup import _key_material
+
+        todo_profile = validate_runtime_profile(config)
+        key = secret(config["microsoft_todo_create"], "encryption_key_env")
+        material = _key_material(key)
+        if material is None:
+            raise ValueError("todo-create-key-unavailable")
+        for name in ("google", "google_tasks_create", *(spec.config_key for spec in READ_PROVIDERS)):
+            peer = config.get(name)
+            if type(peer) is dict and peer.get("enabled", True) is not False:
+                ref = peer.get("encryption_key_env")
+                if type(ref) is str and _key_material(os.environ.get(ref)) == material:
+                    raise ValueError("todo-create-key-not-independent")
+        directory = state / "microsoft-todo-create"
+        todo_manager = MicrosoftTodoCreateConnectionStore(
+            directory,
+            key,
+            current_epoch=lambda owner: todo_create_admission.admission_epoch(store, owner),
+            on_change=lambda *values: todo_create_admission.apply_change(store, *values),
+            clock=store.clock,
+        )
+        todo_journal = TodoCreateJournal(directory, key)
+    if (
+        not capabilities
+        and not external_configured
+        and create_manager is None
+        and todo_manager is None
+        and not allow_local_only
+    ):
         raise ValueError("local-owner-google-not-configured")
     token_store = None
     google_connected = False
@@ -102,9 +142,22 @@ def build_owner_pilot(
         )
 
     external_connected = any(read_connected(spec.namespace, manager) for spec, (manager, _, _) in services)
+    todo_connected = False
+    if todo_manager is not None and todo_profile is not None:
+        grant = todo_manager.load(account_id)
+        if (
+            grant is not None
+            and (grant.subject, grant.tenant_id) == (todo_profile.expected_subject, todo_profile.tenant_id)
+            and grant.expires_at > store.clock()
+        ):
+            with store.read_db() as db:
+                todo_connected = todo_create_admission.current(
+                    db, account_id, {"revision": grant.revision, "admission_epoch": grant.account_epoch}
+                )
     if (
         not google_connected
         and not external_connected
+        and not todo_connected
         and not allow_local_only
         and not (create_manager and create_manager.load(account_id))
     ):
@@ -159,4 +212,9 @@ def build_owner_pilot(
         pilot.tasks_create_owner = account_id
         pilot.tasks_create_manager = create_manager
         pilot.tasks_create_journal = create_journal
+    if todo_manager is not None and todo_profile is not None:
+        pilot.todo_create_owner = account_id
+        pilot.todo_create_manager = todo_manager
+        pilot.todo_create_journal = todo_journal
+        pilot.todo_create_expected_identity = (todo_profile.expected_subject, todo_profile.tenant_id)
     return pilot

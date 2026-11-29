@@ -22,3 +22,5 @@ $env:PYTHONPATH='prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m unittest test_pilot_quick_replies test_pilot_offline_reference_projection test_pilot_offline_science_reference
 .\.venv\Scripts\python.exe ops/test_voice_studio_clock_native.py --output .vance/<new-disposable-output>
 ```
+
+Exact committed archive d84374ea1d5a44b9b8d850b26642ec818931d873: 347 runtime file matches,41 fixture tests36.517s, report .vance/archive-local-clock-20261130/report.json.

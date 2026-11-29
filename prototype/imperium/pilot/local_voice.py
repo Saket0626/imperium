@@ -1732,6 +1732,7 @@ class BrowserVoiceLab:
                 pilot.connector is not None
                 or getattr(pilot, "has_external_read_service", False)
                 or getattr(pilot, "tasks_create_manager", None) is not None
+                or getattr(pilot, "todo_create_manager", None) is not None
             )
         )
         self.local_reminders = bool(
@@ -3698,6 +3699,9 @@ class BrowserVoiceLab:
                     **(
                         {
                             "studio": studio_ready,
+                            "studio_todo_create": bool(
+                                studio_ready and studio_ready.get("todo_create_available")
+                            ),
                             "studio_tasks_create": bool(
                                 session.local_review_enabled
                                 and not session.crew_profile
@@ -4782,8 +4786,16 @@ class BrowserVoiceLab:
                                 session._tasks_draft_answer = None
                                 session._tasks_draft_preview = None
                                 session._tasks_draft_retired_generation = retired_generation
-                elif kind == "studio-tasks-create-lists" and studio and session.local_review_enabled:
-                    from . import studio_tasks_create
+                elif (
+                    kind in {"studio-tasks-create-lists", "studio-todo-create-lists"}
+                    and studio
+                    and session.local_review_enabled
+                ):
+                    from . import studio_tasks_create, studio_todo_create
+
+                    create_module = (
+                        studio_todo_create if kind == "studio-todo-create-lists" else studio_tasks_create
+                    )
 
                     request_id, scope, generation = (
                         value.get("request"),
@@ -4807,7 +4819,7 @@ class BrowserVoiceLab:
                             and finishing_capture is None
                             and not local_work_busy
                         )
-                        view = studio_tasks_create.lists(session, scope, generation) if idle else None
+                        view = create_module.lists(session, scope, generation) if idle else None
                         send(
                             {
                                 "type": kind,
@@ -5015,10 +5027,17 @@ class BrowserVoiceLab:
                             if (
                                 current_detail
                                 and detail
-                                and detail.get("operation") == "tasks.task.create"
+                                and detail.get("operation")
+                                in {"tasks.task.create", "microsoft.todo.task.create"}
                                 and detail.get("state") == "uncertain"
                             ):
-                                from . import tasks_create_recovery
+                                from . import tasks_create_recovery, todo_create_recovery
+
+                                recovery_module = (
+                                    todo_create_recovery
+                                    if detail["operation"] == "microsoft.todo.task.create"
+                                    else tasks_create_recovery
+                                )
 
                                 with work_lock, session.lock:
                                     generation = session.generation
@@ -5030,7 +5049,7 @@ class BrowserVoiceLab:
                                         or worker_busy
                                         or session.busy
                                     )
-                                    if idle and tasks_create_recovery.eligible(
+                                    if idle and recovery_module.eligible(
                                         session, self.pilot.store.task(action_id), scope, generation
                                     ):
                                         token = secrets.token_hex(16)
@@ -5041,6 +5060,7 @@ class BrowserVoiceLab:
                                             generation,
                                             token,
                                             time.monotonic() + 60,
+                                            detail["operation"],
                                         )
                                         detail["tasks_create_recovery"] = {
                                             "token": token,
@@ -5062,7 +5082,7 @@ class BrowserVoiceLab:
                     and studio
                     and session.local_review_enabled
                 ):
-                    from . import tasks_create_recovery
+                    from . import tasks_create_recovery, todo_create_recovery
 
                     action_id, digest, scope, generation, token = (
                         value.get(k) for k in ("action_id", "digest", "scope", "generation", "token")
@@ -5123,7 +5143,14 @@ class BrowserVoiceLab:
                         send(fields | {"status": "busy" if valid else "unavailable"})
                         continue
 
+                    recovery_module = (
+                        todo_create_recovery
+                        if offer[6] == "microsoft.todo.task.create"
+                        else tasks_create_recovery
+                    )
+
                     def run_tasks_recovery(
+                        selected_module=recovery_module,
                         action=action_id,
                         expected=digest,
                         selected_scope=scope,
@@ -5146,7 +5173,7 @@ class BrowserVoiceLab:
                             )
 
                         try:
-                            status = tasks_create_recovery.reconcile(
+                            status = selected_module.reconcile(
                                 session,
                                 action,
                                 expected,

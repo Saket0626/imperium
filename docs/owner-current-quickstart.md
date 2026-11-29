@@ -7,6 +7,15 @@ an external provider, or a human listening test.
 
 ## Open the assistant
 
+With a separately admitted Microsoft To Do write grant, Activity can show
+**New To Do task**: choose a masked list, enter the title and optional exact
+UTC due timestamp, preview, prepare, then Send and review. A verified receipt
+means exact task read-back; an uncertain result cannot be retried. Refresh
+Activity and open details to look for **Check accepted To Do task** only if
+an accepted identity was protected. This is currently fixture-verified,
+not a live connected option; actual write setup remains disabled.
+
+
 On the configured Windows owner machine use the Start Menu:
 
 - **VANCE Studio - Quick start Offline** — no connected-provider credentials;

@@ -17,7 +17,11 @@ from .privacy import blocked
 from .store import Store, _action_digest, encode
 
 
-REVIEW_OPERATIONS = frozenset(CAPABILITIES) | READ_OPERATIONS | {"reminder.create", "tasks.task.create"}
+REVIEW_OPERATIONS = (
+    frozenset(CAPABILITIES)
+    | READ_OPERATIONS
+    | {"reminder.create", "tasks.task.create", "microsoft.todo.task.create"}
+)
 
 
 def _read_binding_current(session, args):
@@ -25,6 +29,12 @@ def _read_binding_current(session, args):
         from .studio_calendar_entry import available
 
         return available(session)
+    if args.get("name") == "microsoft.todo.task.create":
+        from .studio_todo_create import binding_current
+
+        return not getattr(session, "owner_offline", False) and binding_current(
+            session.pilot, session.account_id, args
+        )
     if args.get("name") == "tasks.task.create":
         from .studio_tasks_create import binding_current
 
@@ -351,6 +361,7 @@ def run_approved(pilot, account_id, action_id, *, transient=None):
         pilot.connector is None
         and not getattr(pilot, "has_external_read_service", False)
         and not getattr(pilot, "local_reminders_enabled", False)
+        and getattr(pilot, "todo_create_manager", None) is None
     ):
         return False
     from .read_providers import BY_OPERATION

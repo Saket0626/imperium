@@ -580,6 +580,16 @@ def owner_review_settings(args, state, *, inherited=None):
             return {}, {}
         selected: dict[str, Any] = {}
         keys: dict[str, str] = {}
+        todo_create_profile = None
+        if "microsoft_todo_create" in config:
+            from imperium.pilot.microsoft_todo_create_setup import validate_runtime_profile
+            from imperium.pilot.contracts import ProviderError
+
+            try:
+                todo_create_profile = validate_runtime_profile(config)
+            except ProviderError:
+                raise StudioError("owner-review-microsoft-todo-create-configuration-unavailable") from None
+        read_specs = {spec.config_key: spec for spec in READ_PROVIDERS}
         profiles = (
             ("google", bool(config.get("google"))),
             *(
@@ -607,7 +617,11 @@ def owner_review_settings(args, state, *, inherited=None):
                 if provider == "google_workspace"
                 else rf"VANCE_{provider.upper()}_[A-Z0-9_]*ENCRYPTION_KEY"
             )
-            if not isinstance(key_env, str) or not re.fullmatch(namespace, key_env):
+            if (
+                not isinstance(key_env, str)
+                or not re.fullmatch(namespace, key_env)
+                or key_env.startswith("VANCE_MICROSOFT_TODO_CREATE_")
+            ):
                 raise StudioError(f"owner-review-invalid-{label}-key-reference")
             key = inherited.get(key_env)
             if not key:
@@ -615,6 +629,26 @@ def owner_review_settings(args, state, *, inherited=None):
             selected[provider] = {"encryption_key_env": key_env}
             if provider != "google":
                 selected[provider].update(enabled=True, operations=config[provider]["operations"])
+                # The minimized child profile must retain fields which the
+                # already-validated transient host requires, never credentials.
+                if read_specs[provider].metadata_retention == "transient-only":
+                    selected[provider]["metadata_retention"] = "transient-only"
+                if provider == "microsoft_teams":
+                    for field in ("client_id", "tenant_id", "expected_subject"):
+                        selected[provider][field] = config[provider][field]
+                elif provider == "google_chat":
+                    for field in ("client_id", "account_context"):
+                        selected[provider][field] = config[provider][field]
+                if todo_create_profile is not None and provider in {
+                    "microsoft_todo",
+                    "outlook_mail",
+                    "outlook_calendar",
+                    "outlook_contacts",
+                    "onedrive",
+                    "microsoft_onenote",
+                    "microsoft_teams",
+                }:
+                    selected[provider]["client_id"] = config[provider]["client_id"]
             keys[key_env] = key
         if "google_tasks_create" in config:
             from imperium.pilot.google_tasks_create_setup import validate_profile, _key_material
@@ -635,6 +669,30 @@ def owner_review_settings(args, state, *, inherited=None):
                 "client_secrets_file": str(
                     Path(config["google_tasks_create"]["client_secrets_file"]).resolve()
                 ),
+            }
+            keys[key_env] = key
+        if todo_create_profile is not None:
+            from imperium.pilot.google_tasks_create_setup import _key_material
+
+            key_env = todo_create_profile.key_ref
+            key = inherited.get(key_env)
+            material = _key_material(key)
+            if (
+                not isinstance(key, str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{43}=", key)
+                or material is None
+                or key_env in keys
+                or key in keys.values()
+                or any(_key_material(other) == material for other in keys.values())
+            ):
+                raise StudioError("owner-review-protected-microsoft-todo-create-key-unavailable")
+            selected["microsoft_todo_create"] = {
+                "enabled": True,
+                "operations": list(todo_create_profile.operations),
+                "client_id": todo_create_profile.client_id,
+                "tenant_id": todo_create_profile.tenant_id,
+                "expected_subject": todo_create_profile.expected_subject,
+                "encryption_key_env": key_env,
             }
             keys[key_env] = key
         if not selected:

@@ -16,6 +16,7 @@ READER = ROOT / "ops/vance-provider-secret-reader.ps1"
 REFS = {
     "notion": "VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "microsoft_todo": "VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY",
+    "microsoft_todo_create": "VANCE_MICROSOFT_TODO_CREATE_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "slack": "VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_sheets": "VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY",
     "google_contacts": "VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY",
@@ -90,6 +91,8 @@ EXTRAS = {
     "VANCE_GITLAB_CLIENT_SECRET": "synthetic-gitlab-client-secret",
     "VANCE_GOOGLE_CHAT_ACCESS_TOKEN": "synthetic-chat-token",
     "VANCE_GOOGLE_CHAT_CLIENT_SECRET": "synthetic-chat-client-secret",
+    "VANCE_MICROSOFT_TODO_CREATE_ACCESS_TOKEN": "synthetic-todo-create-token",
+    "VANCE_MICROSOFT_TODO_CREATE_CLIENT_SECRET": "synthetic-todo-create-client-secret",
     "VANCE_GOOGLE_FORMS_ACCESS_TOKEN": "synthetic-forms-token",
     "VANCE_GOOGLE_FORMS_CLIENT_SECRET": "synthetic-forms-client-secret",
     "VANCE_NOTION_ACCESS_TOKEN": "synthetic-notion-access-token",
@@ -118,7 +121,7 @@ OS_ENV = (
 )
 PROTECT = r"""
 $ErrorActionPreference='Stop'
-foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_CREATE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TEAMS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CLASSROOM_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_ONENOTE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_TRELLO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GITLAB_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_FORMS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CHAT_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
+foreach($name in @('VANCE_NOTION_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TODO_CREATE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_SLACK_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SHEETS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_TASKS_CREATE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_MAIL_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DISCORD_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_DROPBOX_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_SLIDES_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CALENDAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_OUTLOOK_CONTACTS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_TEAMS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_LINEAR_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ASANA_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_ONEDRIVE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CLASSROOM_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_MICROSOFT_ONENOTE_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_TRELLO_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GITLAB_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_FORMS_STUDIO_FIXTURE_ENCRYPTION_KEY','VANCE_GOOGLE_CHAT_STUDIO_FIXTURE_ENCRYPTION_KEY')) {
   $value=[Environment]::GetEnvironmentVariable($name,'Process')
   if(-not $value){continue}
   $raw=[Text.Encoding]::UTF8.GetBytes($value)
@@ -182,6 +185,25 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
         config = {"version": 1, "state_directory": "state"}
         for provider in providers:
             config[provider] = {"enabled": True, "encryption_key_env": REFS[provider]}
+            if provider in (
+                "microsoft_todo",
+                "outlook_mail",
+                "outlook_calendar",
+                "outlook_contacts",
+                "onedrive",
+                "microsoft_onenote",
+                "microsoft_teams",
+            ):
+                config[provider]["client_id"] = (
+                    f"{list(REFS).index(provider) + 1:08x}-1234-1234-1234-abcdefabcdef"
+                )
+            if provider == "microsoft_todo_create":
+                config[provider].update(
+                    operations=["microsoft.todo.task.create"],
+                    client_id="acacacac-1234-1234-1234-abcdefabcdef",
+                    tenant_id="23456789-2345-2345-2345-2345678901bc",
+                    expected_subject="12345678-1234-1234-1234-1234567890ab",
+                )
             if provider == "google_chat":
                 config[provider]["account_context"] = "workspace-managed"
             if provider == "google_tasks_create":
@@ -246,11 +268,12 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
     def recorded(self):
         return json.loads(self.result.read_text(encoding="utf-8"))
 
-    def test_existing_dpapi_twenty_three_and_other_provider_process_keys_preserved_no_oauth(self):
+    def test_existing_dpapi_twenty_four_and_other_provider_process_keys_preserved_no_oauth(self):
         self.write_config(*REFS)
         self.save_keys(
             "notion",
             "microsoft_todo",
+            "microsoft_todo_create",
             "slack",
             "google_sheets",
             "google_contacts",
@@ -280,6 +303,7 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
             not in {
                 "notion",
                 "microsoft_todo",
+                "microsoft_todo_create",
                 "slack",
                 "google_sheets",
                 "google_contacts",
@@ -456,6 +480,91 @@ class OwnerStudioProviderKeyLauncherTests(unittest.TestCase):
                     "enabled": "invalid",
                     "access_token": "synthetic-do-not-use",
                     "encryption_key_env": REFS["google_tasks_create"],
+                }
+            },
+        )
+        self.reader.unlink()
+        result = self.launch("-Offline", process_keys=KEYS, root=self.state)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [])
+        self.assertIn("--owner-offline", self.recorded()["args"])
+
+    def test_todo_create_only_existing_key_and_exact_process_inheritance(self):
+        self.write_config("microsoft_todo_create")
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("existing-protected-microsoft-todo-create-key-unavailable", result.stderr)
+        self.assertFalse(self.result.exists())
+        self.save_keys("microsoft_todo_create")
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["microsoft_todo_create"]])
+        (self.secrets / (REFS["microsoft_todo_create"].lower() + ".dpapi")).write_bytes(b"invalid-fixture")
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], [REFS["microsoft_todo_create"]])
+
+    def test_todo_create_normal_profile_and_reserved_reference_refuse(self):
+        own = {
+            "enabled": True,
+            "operations": ["microsoft.todo.task.create"],
+            "encryption_key_env": REFS["microsoft_todo_create"],
+            "client_id": "acacacac-1234-1234-1234-abcdefabcdef",
+            "tenant_id": "23456789-2345-2345-2345-2345678901bc",
+            "expected_subject": "12345678-1234-1234-1234-1234567890ab",
+        }
+        for invalid in (
+            "not a profile",
+            own | {"enabled": "true"},
+            own | {"operations": "microsoft.todo.task.create"},
+            own | {"operations": ["microsoft.todo.tasks.list"]},
+            own | {"operations": ["microsoft.todo.task.create", "microsoft.todo.task.delete"]},
+            own | {"encryption_key_env": REFS["microsoft_todo"]},
+            own | {"access_token": "unapproved"},
+            own | {"tenant_id": "consumer"},
+            own | {"client_id": "not-guid"},
+            own | {"expected_subject": "name@example.test"},
+        ):
+            self.write_config("microsoft_todo", extra={"microsoft_todo_create": invalid})
+            result = self.launch(process_keys=KEYS)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(self.result.exists())
+        for peer in ("microsoft_todo", "google"):
+            self.write_config(
+                "microsoft_todo_create",
+                extra={peer: {"enabled": True, "encryption_key_env": REFS["microsoft_todo_create"]}},
+            )
+            result = self.launch(process_keys=KEYS)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(self.result.exists())
+
+    def test_todo_create_distinct_key_material_even_noncanonical_base64(self):
+        self.write_config("microsoft_todo", "microsoft_todo_create")
+        ref = REFS["microsoft_todo_create"]
+        peer = REFS["microsoft_todo"]
+        original = KEYS[peer]
+        # The final Base64 sextet for 32 bytes has two unused bits.
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        index = alphabet.index(original[-2])
+        alias = original[:-2] + alphabet[index ^ 1] + "="
+        self.assertEqual(base64.urlsafe_b64decode(alias), base64.urlsafe_b64decode(original))
+        for value in (original, alias):
+            result = self.launch(process_keys=KEYS | {ref: value})
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("microsoft-todo-create-key-not-independent", result.stderr)
+            self.assertFalse(self.result.exists())
+        result = self.launch(process_keys=KEYS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["key_names"], sorted([ref, peer]))
+
+    def test_offline_ignores_even_malformed_todo_create_profile_and_keys(self):
+        self.write_config(
+            "microsoft_todo",
+            extra={
+                "microsoft_todo_create": {
+                    "enabled": "invalid",
+                    "access_token": "synthetic-do-not-use",
+                    "encryption_key_env": REFS["microsoft_todo_create"],
                 }
             },
         )

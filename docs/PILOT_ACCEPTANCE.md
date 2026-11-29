@@ -2,6 +2,16 @@
 
 ## Active acceptance gates
 
+[Microsoft To Do create](microsoft-todo-create.md) normal marked owner-only
+explicit separate review, private admitted list/optional exact UTC, separate
+read/write grant and secure durable issuing, one POST with no retry. Chrome
+verified 8 fixture HTTP, uncertain lost acceptance 4, protected accepted-ID
+fresh GET-only recovery after expiry 11 total; no model/SMS/live/spend.
+Actual Activity detail gate fixed; stale list refreshed before checking.
+17 adapter, 11 setup, 6 workflow, 3 fence, 25 V8 (including Google recovery),
+Windows peer/decoded-key isolation; no live grant or actual Microsoft effects.
+
+
 [Local date/time](fast-local-clock.md) exact saved zone/own alias/UTC,
 whole-turn date or time, source timestamps and profile, no model action.
 33 related fixture checks. Actual pinned Pocket and Chromium six synthetic
@@ -9,6 +19,7 @@ typed requests: median text reply352.65ms/p95 823.5, first native rendered
 PCM1945.9ms/p95 2712.1, complete stream, strict13→0/native/relay closed.
 No intelligibility, physical listening or microphone latency claim;
 subsecond first audio target still unmet. $0.
+Exact `d84374ea` archive347 runtime matches/41 tests36.517s.
 
 [Google Chat](google-chat-portable-read.md) managed named-space exact temporary
 metadata only, four fixed GETs/independent identity/scope and two identical

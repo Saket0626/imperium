@@ -24,6 +24,7 @@
   let reminderEntryPanel=null,reminderEntryBinding=null;
   let calendarEntryPanel=null,calendarEntryBinding=null;
   let tasksCreateEntryPanel=null,tasksCreateEntryBinding=null;
+  let todoCreateRequest=null,todoCreateBinding=null,todoCreatePrepare=null,todoCreateSelection=null,todoCreateTimer=null;
   let tasksCreateDraftCandidate=null,tasksCreateDraftBinding=null;
   let dueReminders=[], savedReminders=[], manageReminders=false, reminderOffset=0, reminderListPending=null, reminderMutation=null;
   let memoryEnabled=false, memoryRequest=null, memoryOpen=false, memoryPending=null, memoryOffset=0, memoryMore=false, memoryContextReady=false;
@@ -299,7 +300,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','tasks.task.create':'Create Google task','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-contacts.contact.get':'Read Outlook Contacts metadata','microsoft-teams.channel.get':'Read Microsoft Teams channel metadata','chat.space.get':'Read Google Chat space metadata','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','trello.board.get':'Read Trello board metadata','trello.card.get':'Read Trello card metadata','gitlab.project.get':'Read GitLab project metadata','gitlab.issues.list':'Read GitLab issue metadata page','forms.form.get':'Read Google Forms metadata','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','microsoft.todo.task.create':'Create Microsoft To Do task','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','tasks.task.create':'Create Google task','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-contacts.contact.get':'Read Outlook Contacts metadata','microsoft-teams.channel.get':'Read Microsoft Teams channel metadata','chat.space.get':'Read Google Chat space metadata','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','trello.board.get':'Read Trello board metadata','trello.card.get':'Read Trello card metadata','gitlab.project.get':'Read GitLab project metadata','gitlab.issues.list':'Read GitLab issue metadata page','forms.form.get':'Read Google Forms metadata','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -820,19 +821,20 @@
     return section;
   }
   function recoveryHex(value,length){return typeof value==='string'&&value.length===length&&!/[^a-f0-9]/.test(value);}
-  function recoveryBinding(){return typeof tasksCreateRecoveryBinding==='function'?tasksCreateRecoveryBinding():null;}
+  const recoveryOperation=operation=>operation==='tasks.task.create'||operation==='microsoft.todo.task.create';
+  function recoveryBinding(operation){return recoveryOperation(operation)&&typeof tasksCreateRecoveryBinding==='function'?tasksCreateRecoveryBinding(operation):null;}
   function recoveryLive(s){
-    const binding=recoveryBinding();return !!s&&s===detailSelection&&ready&&localReview&&!muted&&!ended&&!!binding&&s.scope===latestScope&&s.scope===binding.scope&&s.generation===binding.generation&&s.operation==='tasks.task.create'&&s.state==='uncertain'&&s.value?.operation==='tasks.task.create'&&s.value.receipt_content_erased!==true&&s.value.state==='uncertain'&&s.value.stage==='issuing'&&s.value.action_id===s.id&&recoveryHex(s.value.digest,64);
+    const binding=recoveryBinding(s?.operation);return !!s&&s===detailSelection&&ready&&localReview&&!muted&&!ended&&!!binding&&s.scope===latestScope&&s.scope===binding.scope&&s.generation===binding.generation&&recoveryOperation(s.operation)&&s.state==='uncertain'&&s.value?.operation===s.operation&&(s.operation!=='microsoft.todo.task.create'||todoCreateArgs(s.value.arguments))&&s.value.receipt_content_erased!==true&&s.value.state==='uncertain'&&s.value.stage==='issuing'&&s.value.action_id===s.id&&recoveryHex(s.value.digest,64);
   }
   function retireRecoveryToken(s){
     if(!s)return;const token=s.recoveryOffer||s.recoveryPending;
-    if(token&&typeof tasksCreateRecoveryRequest==='function'){try{tasksCreateRecoveryRequest({type:'studio-tasks-create-reconcile-retire',...token});}catch{}}
+    if(token&&typeof tasksCreateRecoveryRequest==='function'){try{tasksCreateRecoveryRequest({type:'studio-tasks-create-reconcile-retire',...token},s.operation);}catch{}}
     if(s.recoveryTimer!==undefined&&s.recoveryTimer!==null)clearTimeout(s.recoveryTimer);
     s.recoveryOffer=null;s.recoveryPending=null;s.recoveryTimer=null;s.recoveryStatus='';
   }
   function discardDetailSelection(){retireRecoveryToken(detailSelection);detailSelection=null;}
   function clearTasksCreateRecovery(){
-    const s=detailSelection;if(!s||s.operation!=='tasks.task.create')return;
+    const s=detailSelection;if(!s||!recoveryOperation(s.operation))return;
     const changed=!!(s.recoveryOffer||s.recoveryPending||s.recoveryStatus||s.pending);
     retireRecoveryToken(s);if(s.pending){s.pending=false;s.request=null;}
     if(changed)renderTasks();
@@ -884,8 +886,8 @@
   }
   function requestTasksCreateRecovery(s,offer){
     if(!recoveryLive(s)||s.recoveryOffer!==offer||s.recoveryPending||typeof tasksCreateRecoveryRequest!=='function')return;
-    s.recoveryOffer=null;s.recoveryPending=offer;s.recoveryStatus='Checking the saved accepted task ID…';renderTasks();
-    let sent=false;try{sent=tasksCreateRecoveryRequest({type:'studio-tasks-create-reconcile',...offer})===true;}catch{}
+    s.recoveryOffer=null;s.recoveryPending=offer;s.recoveryStatus=s.operation==='microsoft.todo.task.create'?'Checking the saved accepted Microsoft To Do task…':'Checking the saved accepted task ID…';renderTasks();
+    let sent=false;try{sent=tasksCreateRecoveryRequest({type:'studio-tasks-create-reconcile',...offer},s.operation)===true;}catch{}
     if(!sent){retireRecoveryToken(s);s.recoveryStatus='The read-only recheck could not be confirmed. Reopen saved details to check current status. No creation was requested.';renderTasks();return;}
     s.recoveryTimer=setTimeout(()=>{if(detailSelection===s&&s.recoveryPending===offer){retireRecoveryToken(s);s.recoveryStatus='The recheck could not be confirmed. Refresh saved Activity; no automatic retry or creation.';renderTasks();}},40000);
   }
@@ -893,8 +895,9 @@
     if(s.value?.state==='uncertain')details.append(node('p','note','Creation could not be verified. I won\'t submit the same task again.'));
     if(s.recoveryStatus){const status=node('p','note',s.recoveryStatus);status.setAttribute('role','status');details.append(status);}
     const offer=s.recoveryOffer;if(!offer||!recoveryLive(s)){if(s.value?.state==='uncertain'&&!s.recoveryStatus)details.append(node('p','note','No exact saved-ID check is available in this view.'));return;}
-    details.append(node('p','note','Checks only the saved provider task ID; never creates/imports or retries.'));
-    const controls=node('div','controls'),control=node('button','','Check accepted task');control.type='button';control.onclick=()=>{if(control.isConnected)requestTasksCreateRecovery(s,offer);};controls.append(control);details.append(controls);
+    const microsoft=s.operation==='microsoft.todo.task.create';
+    details.append(node('p','note',microsoft?'Checks only the saved accepted Microsoft To Do task identity; never creates, imports or retries a task.':'Checks only the saved provider task ID; never creates/imports or retries.'));
+    const controls=node('div','controls'),control=node('button','',microsoft?'Check accepted To Do task':'Check accepted task');control.type='button';control.onclick=()=>{if(control.isConnected)requestTasksCreateRecovery(s,offer);};controls.append(control);details.append(controls);
   }
   function readTasksCreateRecoveryResult(value){
     const s=detailSelection,offer=s?.recoveryPending;if(!offer||!recoveryLive(s)||!value||value.type!=='studio-tasks-create-reconcile-result'||value.action_id!==offer.action_id||value.digest!==offer.digest||value.scope!==offer.scope||value.generation!==offer.generation||value.token!==offer.token)return;
@@ -955,7 +958,7 @@
         control.onclick=()=>{
           if(!ready||muted||ended||!visible.includes(task)||!activityTasks.includes(task)||!control.isConnected||!filteredActivityTasks().includes(task))return;
           if(detailSelection?.id===task.id){discardDetailSelection();renderTasks();return;}
-          discardDetailSelection();const request=typeof connectionNonce==='function'?connectionNonce():null,b=recoveryBinding(),c=task.operation==='calendar.create'?calendarOutcomeCurrentBinding():null;
+          discardDetailSelection();const request=typeof connectionNonce==='function'?connectionNonce():null,b=recoveryBinding(task.operation),c=task.operation==='calendar.create'?calendarOutcomeCurrentBinding():null;
           detailSelection={id:task.id,operation:task.operation,scope:latestScope,generation:b?.scope===latestScope?b.generation:null,calendarGeneration:c?.scope===latestScope?c.generation:null,request:recoveryHex(request,24)?request:null,state:task.state,updated:task.updated_at,value:null,pending:true};
           if(detailRequest({action_id:task.id,scope:latestScope,...(detailSelection.request?{request:detailSelection.request}:{})})===false)detailSelection.pending=false;
           renderTasks();
@@ -969,11 +972,12 @@
           else{
             details.append(node('p','note',`${stateLabel(value.state)} · Read-only saved activity`));
             details.append(node('p','note','This is not a fresh review or provider check. No action is authorized here.'));
-            details.append(exactPayload(value.arguments));
-            if(value.receipt&&!transientOperation(value.operation)&&value.operation!=='tasks.task.create')details.append(node('p','activity-receipt',value.receipt));
+            details.append(exactPayload(todoCreateOperation(value.operation)&&!todoCreateArgs(value.arguments)?{}:value.arguments));
+            if(value.receipt&&!transientOperation(value.operation)&&value.operation!=='tasks.task.create'&&!todoCreateOperation(value.operation))details.append(node('p','activity-receipt',value.receipt));
             if(value.error)details.append(node('p','note',`Recorded error: ${value.error}`));
             if(value.structured_result_withheld)details.append(node('p','note','Structured result withheld because it exceeds this view’s size limit.'));
             if(value.operation==='tasks.task.create'){if(value.receipt_content_erased===true){details.append(node('p','note','Protected receipt content was removed locally. Only the historical action status remains; no provider task ID or fresh verification is available here.'));if(value.state==='uncertain')details.append(node('p','note','The original outcome remains uncertain. I won\'t submit the same task again.'));}else if(value.state==='verified'){const receipt=tasksCreateReceipt(value.result);details.append(receipt||node('p','note','Saved creation receipt unavailable in this view. No new provider check was made.'));const reference=receipt?tasksCreateProviderReference(value.provider_reference):null;if(reference)details.append(reference);}else renderTasksCreateRecovery(details,detailSelection);}
+            else if(todoCreateOperation(value.operation)){if(value.receipt_content_erased===true)details.append(node('p','note','Protected receipt content was removed locally. No fresh verification is available here.'));else if(value.state==='verified')details.append(todoCreateReceipt(value.result)||node('p','note','Saved creation receipt unavailable in this view. No new provider check was made.'));else if(value.state==='uncertain')renderTasksCreateRecovery(details,detailSelection);}
             else if(transientOperation(value.operation)){if(value.state==='verified'&&transientAudit(value.result,value.operation))details.append(node('p','note','Read verified. Returned metadata was not retained; a new reviewed read is required to view it.'));}
             else if(value.result!==null&&value.result!==undefined){
               if(value.state==='verified'){const preview=providerReadPreview(value.result,value.operation);if(preview)details.append(preview);}
@@ -994,6 +998,7 @@
     detailSelection.pending=false;
     detailSelection.value=payload&&payload.read_only===true&&payload.action_id===value.action_id&&payload.scope===value.scope&&typeof payload.digest==='string'?{...payload}:null;
     if(detailSelection.value){const offered=detailSelection.value.tasks_create_recovery;delete detailSelection.value.tasks_create_recovery;detailSelection.recoveryOffer=recoveryOffer(detailSelection,offered);if(detailSelection.operation==='calendar.create')detailSelection.calendarOffer=calendarOutcomeOffer(detailSelection);}
+    if(detailSelection.value&&todoCreateOperation(detailSelection.value.operation)){const v=detailSelection.value;detailSelection.value={...v,arguments:todoCreateArgs(v.arguments)?v.arguments:{},receipt:null,result:todoCreateReceipt(v.result)?v.result:null,provider_reference:null};}
     if(detailSelection.value&&transientOperation(detailSelection.value.operation)){const v=detailSelection.value;detailSelection.value={...v,receipt:null,result:transientAudit(v.result,v.operation)?v.result:null};}
     renderTasks();
   }
@@ -1290,6 +1295,15 @@
     if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join(',')!=='externally_verified,operation,provider,provider_accepted,retrieved_at,verified'||value.provider!=='google-tasks-create'||value.operation!=='tasks.task.create'||value.verified!==true||value.provider_accepted!==true||value.externally_verified!==true||typeof value.retrieved_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value.retrieved_at)||!Number.isFinite(Date.parse(value.retrieved_at)))return null;
     const output=node('section','action-result');output.append(node('h4','','Verified creation receipt'),node('p','','Google Tasks accepted creation and the exact new task was independently verified in the approved list.'),node('p','task-meta',`Verified retrieval: ${value.retrieved_at}`),node('p','note','The generic receipt contains no provider task ID. This is saved evidence, not a fresh provider check.'));return output;
   }
+  const todoCreateOperation=operation=>operation==='microsoft.todo.task.create';
+  const todoCreateId=value=>typeof value==='string'&&value.length<=512&&/^[A-Za-z0-9_+/-]{1,510}={0,2}$/.test(value)&&!/[\r\n]/.test(value)&&/[A-Za-z0-9]/.test(value);
+  const todoCreateTitle=value=>typeof value==='string'&&!!value.trim()&&Array.from(value).length<=200&&Array.from(value).every(c=>c==='\u200c'||c==='\u200d'||!/\p{C}/u.test(c));
+  const todoCreateDue=value=>typeof value==='string'&&value.length===20&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\dZ$/.test(value)&&value.slice(0,4)!=='0000'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().replace('.000Z','Z')===value;
+  function todoCreateArgs(value){return !!value&&typeof value==='object'&&!Array.isArray(value)&&['list_id,title','due_utc,list_id,title'].includes(Object.keys(value).sort().join(','))&&todoCreateId(value.list_id)&&todoCreateTitle(value.title)&&(!Object.hasOwn(value,'due_utc')||todoCreateDue(value.due_utc));}
+  function todoCreateReceipt(value){
+    if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join(',')!=='externally_verified,operation,provider,provider_accepted,retrieved_at,verified'||value.provider!=='microsoft-todo-create'||!todoCreateOperation(value.operation)||value.verified!==true||value.provider_accepted!==true||value.externally_verified!==true||typeof value.retrieved_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(value.retrieved_at)||!Number.isFinite(Date.parse(value.retrieved_at))||new Date(value.retrieved_at).toISOString().slice(0,19)!==value.retrieved_at.slice(0,19))return null;
+    const output=node('section','action-result');output.append(node('h4','','Verified creation receipt'),node('p','','Microsoft To Do accepted creation and the exact new task was independently verified in the approved list.'),node('p','task-meta',`Verified retrieval: ${value.retrieved_at}`),node('p','note','The generic receipt contains no provider task ID. This is saved evidence, not a fresh provider check.'));return output;
+  }
   function tasksCreateProviderReference(value){
     if(typeof value!=='string'||value.length>256||/[\r\n]/.test(value)||!/^[A-Za-z0-9_-]{1,254}={0,2}$/.test(value))return null;
     const output=node('section','action-result');output.append(node('h4','','Provider task ID'),node('p','task-meta','Exact saved task identity from the current protected write grant.'),node('p','reminder-entry-text',value));return output;
@@ -1306,23 +1320,23 @@
     region.hidden=false;
     const proposed=review.state==='proposed'&&review.digest&& !expires(review);
     region.append(node('p','eyebrow','ACTION REVIEW'),node('h3','',operationLabel(review.operation)));
-    const createReceipt=review.operation==='tasks.task.create'?tasksCreateReceipt(review.result):null;
-    const note=node('p','note',reviewPending?'Waiting for the session to confirm the requested change.':review.operation==='tasks.task.create'&&review.state==='verified'&&!createReceipt?'Saved creation receipt unavailable in this view.':review.status||stateLabel(review.state));
+    const createReceipt=review.operation==='tasks.task.create'?tasksCreateReceipt(review.result):todoCreateOperation(review.operation)?todoCreateReceipt(review.result):null;
+    const note=node('p','note',reviewPending?'Waiting for the session to confirm the requested change.':(review.operation==='tasks.task.create'||todoCreateOperation(review.operation))&&review.state==='verified'&&!createReceipt?'Saved creation receipt unavailable in this view.':review.status||stateLabel(review.state));
     note.setAttribute('role','status');region.append(note);
     if(review.state==='proposed')region.append(node('p','note','Check the exact arguments below. Approval authorizes only this action and its displayed payload; the spoken request alone does not approve it.'));
-    region.append(exactPayload(review.arguments));
+    region.append(exactPayload(todoCreateOperation(review.operation)&&!todoCreateArgs(review.arguments)?{}:review.arguments));
     const detail=node('p','note',`Action ID: ${review.action_id}${review.expires_at?` · Review expires ${formatDate(review.expires_at)}`:''}`);
     region.append(detail);
     if(review.digest)region.append(node('code','task-id',`Payload digest: ${review.digest}`));
     if(review.error)region.append(node('p','note',`Recorded error: ${String(review.error)}`));
     if(transientOperation(review.operation)&&review.state==='verified'&&transientAudit(review.result,review.operation))region.append(node('p','note','Read verified. Returned metadata is not retained.'));
-    if(review.operation==='tasks.task.create'&&review.state==='verified'&&createReceipt)region.append(createReceipt);
-    if(review.operation!=='tasks.task.create'&&!transientOperation(review.operation)&&review.receipt!==undefined&&review.receipt!==null){
+    if((review.operation==='tasks.task.create'||todoCreateOperation(review.operation))&&review.state==='verified'&&createReceipt)region.append(createReceipt);
+    if(review.operation!=='tasks.task.create'&&!todoCreateOperation(review.operation)&&!transientOperation(review.operation)&&review.receipt!==undefined&&review.receipt!==null){
       const output=node('section','action-result');
       output.append(node('h4','',review.verified===true?(review.operation==='reminder.create'?'Saved local schedule':'Verified receipt'):'Recorded receipt'));
       output.append(typeof review.receipt==='string'?node('p','',review.receipt):node('pre','',JSON.stringify(review.receipt,null,2)));region.append(output);
     }
-    if(review.operation!=='tasks.task.create'&&!transientOperation(review.operation)&&review.result!==undefined&&review.result!==null){
+    if(review.operation!=='tasks.task.create'&&!todoCreateOperation(review.operation)&&!transientOperation(review.operation)&&review.result!==undefined&&review.result!==null){
       const output=node('details','action-result');
       output.append(node('summary','','Structured result'));
       output.append(node('pre','',JSON.stringify(review.result,null,2)));region.append(output);
@@ -1356,7 +1370,7 @@
     // the current turn; retain the same generation fence at this renderer
     // after scope retirement. Results also need the still-current action.
     if(!Number.isSafeInteger(value.generation)||value.generation!==latestTurnGeneration||value.generation<=reviewGenerationFloor)return;
-    if(!review||typeof review.action_id!=='string'||typeof review.digest!=='string'||review.state!=='proposed'){
+    if(!review||typeof review.action_id!=='string'||typeof review.digest!=='string'||review.state!=='proposed'||todoCreateOperation(review.operation)&&!todoCreateArgs(review.arguments)){
       clearReview();const region=$('studio-action-region');region.hidden=false;
       region.append(node('p','note','Exact in-app review is unavailable. Do not assume the action ran. Refresh recent work to check its recorded state.'));return;
     }
@@ -1367,6 +1381,7 @@
     let activity=value.activity;
     const unavailable=value.status==='temporary-view-unavailable';
     if(unavailable)clearTransientRead();
+    if(todoCreateOperation(currentReview.operation)&&activity){if(activity.operation!==currentReview.operation||!todoCreateArgs(activity.arguments)||!todoCreateArgs(currentReview.arguments)||activity.arguments.list_id!==currentReview.arguments.list_id||activity.arguments.title!==currentReview.arguments.title||activity.arguments.due_utc!==currentReview.arguments.due_utc||activity.state==='verified'&&!todoCreateReceipt(activity.result))return;activity={...activity,receipt:null,result:todoCreateReceipt(activity.result)?activity.result:null,provider_reference:null};}
     if(transientOperation(currentReview.operation)&&activity){activity={...activity,receipt:null,result:transientAudit(activity.result,currentReview.operation)?activity.result:null};if(activity.state!=='verified'&&!['waiting','running','proposed'].includes(activity.state))clearTransientRead();}
     // Activity data is host-supplied; without it retain the recorded state
     // and never imply a verified outcome from a generic status string.
@@ -1431,6 +1446,43 @@
     if(calendarEntryPanel.active())clearCalendarEntry();else{text('studio-calendar-entry-status','');calendarEntryPanel.open(b);}
     syncCalendarEntry();
   });
+  // Normal owner-only explicit To Do form. IDs stay in one current RAM slot;
+  // option labels and values never disclose the complete opaque ID.
+  const todoField=id=>$('studio-todo-create-'+id);
+  function todoCreateLive(){return ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&typeof todoCreateBinding==='function'?todoCreateBinding():null;}
+  function todoCreateCurrent(s,b=todoCreateLive()){return !!s&&s===todoCreateSelection&&!!b&&s.scope===b.scope&&s.generation===b.generation;}
+  function clearTodoCreateEntry(message=''){
+    todoCreateSelection=null;clearTimeout(todoCreateTimer);todoCreateTimer=null;
+    todoField('entry-panel').hidden=true;todoField('fields').hidden=true;todoField('review').hidden=true;todoField('open').setAttribute('aria-expanded','false');
+    todoField('list').replaceChildren();todoField('list').value='';todoField('title').value='';todoField('due').value='';todoField('reviewed-list').textContent='';todoField('reviewed-title').textContent='';todoField('reviewed-due').textContent='';text('studio-todo-create-list-status','');text('studio-todo-create-status',message);
+  }
+  function syncTodoCreateEntry(){const b=todoCreateLive();todoField('control').hidden=!b;todoField('open').disabled=!b;if(todoCreateSelection&&!todoCreateCurrent(todoCreateSelection,b))clearTodoCreateEntry();}
+  function todoCreateOpen(){
+    const b=todoCreateLive();if(!b)return;
+    if(todoCreateSelection){clearTodoCreateEntry();return;}
+    clearTasksCreateEntry();const request=connectionNonce();if(typeof request!=='string'||request.length!==24||/[^a-f0-9]/.test(request))return;
+    const s={scope:b.scope,generation:b.generation,request,phase:'loading',ids:[],reviewed:null};todoCreateSelection=s;todoField('entry-panel').hidden=false;todoField('open').setAttribute('aria-expanded','true');text('studio-todo-create-list-status','Reading saved, separately write-admitted list IDs…');
+    if(b.previousUncertain)text('studio-todo-create-status','The previous task outcome is uncertain. Do not repeat an identical task.');
+    if(todoCreateRequest({scope:s.scope,generation:s.generation,request})!==true){clearTodoCreateEntry('Saved lists are unavailable. Nothing was prepared.');return;}
+    todoCreateTimer=setTimeout(()=>{if(todoCreateSelection===s&&s.phase==='loading')clearTodoCreateEntry('Saved lists could not be confirmed. Nothing was prepared.');},8000);
+  }
+  function todoCreateReceive(frame){
+    const s=todoCreateSelection;if(!todoCreateCurrent(s)||s.phase!=='loading'||!frame||Object.keys(frame).sort().join(',')!=='generation,request,scope,type,view'||frame.type!=='studio-todo-create-lists'||frame.scope!==s.scope||frame.generation!==s.generation||frame.request!==s.request)return;
+    clearTimeout(todoCreateTimer);todoCreateTimer=null;s.request=null;
+    const ids=frame.view?.list_ids;if(!frame.view||Object.keys(frame.view).sort().join(',')!=='list_ids'||!Array.isArray(ids)||ids.length<1||ids.length>8||!ids.every(todoCreateId)||new Set(ids).size!==ids.length){clearTodoCreateEntry('No exact write-admitted To Do list could be confirmed. Nothing was prepared.');return;}
+    s.ids=[...ids];s.phase='entry';const select=todoField('list'),choose=node('option','','Choose a saved list');choose.value='';choose.disabled=true;choose.selected=true;select.replaceChildren(choose);
+    ids.forEach((value,i)=>{const option=node('option','',`List ${i+1} · …${value.length>6?value.slice(-6):'•••'}`);option.value=String(i+1);select.append(option);});select.value='';todoField('fields').hidden=false;text('studio-todo-create-list-status',`${ids.length} saved write-admitted ${ids.length===1?'list':'lists'} · local metadata, not a live read`);select.focus();
+  }
+  function todoCreateInput(s){const index=todoField('list').value,title=todoField('title').value,due=todoField('due').value;if(!/^[1-8]$/.test(index))return null;const args={list_id:s.ids[Number(index)-1],title,...(due!==''?{due_utc:due}:{})};return todoCreateArgs(args)?args:null;}
+  function todoCreateEdit(){const s=todoCreateSelection;if(!todoCreateCurrent(s)||s.phase!=='review')return;s.phase='entry';s.reviewed=null;todoField('review').hidden=true;todoField('fields').hidden=false;todoField('reviewed-list').textContent='';todoField('reviewed-title').textContent='';todoField('reviewed-due').textContent='';todoField('title').focus();}
+  function todoCreatePreview(){const s=todoCreateSelection;if(!todoCreateCurrent(s)||s.phase!=='entry')return;const args=todoCreateInput(s);if(!args){text('studio-todo-create-status','Choose a saved list, enter a nonblank literal title and a valid optional exact UTC date-time.');return;}s.reviewed=args;s.phase='review';todoField('fields').hidden=true;todoField('review').hidden=false;todoField('reviewed-list').textContent=args.list_id;todoField('reviewed-title').textContent=args.title;todoField('reviewed-due').textContent=args.due_utc?'Due UTC: '+args.due_utc:'No due time';text('studio-todo-create-status','');todoField('prepare').focus();}
+  function todoCreatePrepareCommand(){const s=todoCreateSelection;if(!todoCreateCurrent(s)||s.phase!=='review')return;const args=todoCreateInput(s);if(!args||JSON.stringify(args)!==JSON.stringify(s.reviewed)){todoCreateEdit();return;}
+    const command='Create Microsoft To Do task '+JSON.stringify(s.reviewed);if(todoCreatePrepare(command)!==true){text('studio-todo-create-status','Nothing was prepared. Keep the unsent composer draft or clear it before preparing this task.');return;}
+    clearTodoCreateEntry('Exact task prepared in chat. Review the composer and send only when ready.');
+  }
+  button('studio-todo-create-open',todoCreateOpen);button('studio-todo-create-preview',todoCreatePreview);button('studio-todo-create-prepare',todoCreatePrepareCommand);button('studio-todo-create-edit',todoCreateEdit);
+  for(const id of ['close','cancel-entry','cancel-review'])button('studio-todo-create-'+id,()=>clearTodoCreateEntry());
+  for(const id of ['list','title','due'])todoField(id).addEventListener('input',()=>{if(todoCreateSelection?.phase==='review')todoCreateEdit();});
   function tasksCreateEntryLive(){return tasksCreateEntryPanel&&ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&typeof tasksCreateEntryBinding==='function'?tasksCreateEntryBinding():null;}
   function tasksCreateDraftLive(){return tasksCreateEntryPanel&&ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&typeof tasksCreateDraftBinding==='function'?tasksCreateDraftBinding():null;}
   function clearTasksCreateDraft(){tasksCreateDraftCandidate=null;const root=$('studio-tasks-create-draft');if(root){root.replaceChildren();root.hidden=true;}}
@@ -1455,7 +1507,7 @@
     const controls=node('div','controls');controls.append(edit,dismiss);
     root.replaceChildren(node('p','eyebrow','SUGGESTED TASK'),node('h3','','Google Tasks draft'),node('p','reminder-entry-text',draft.title),node('p','task-meta',draft.due_date===null?'No due date suggested':`Suggested due date: ${draft.due_date} (date only)`),node('p','note','Nothing has been created. Edit the wording or date, choose an admitted list, and request a separate exact review.'),controls);root.hidden=false;syncTasksCreateDraft();
   }
-  function clearTasksCreateEntry(){clearTasksCreateDraft();tasksCreateEntryPanel?.retire();text('studio-tasks-create-status','');$('studio-tasks-create-open').setAttribute('aria-expanded','false');}
+  function clearTasksCreateEntry(){clearTodoCreateEntry();clearTasksCreateDraft();tasksCreateEntryPanel?.retire();text('studio-tasks-create-status','');$('studio-tasks-create-open').setAttribute('aria-expanded','false');}
   function syncTasksCreateEntry(){
     const b=tasksCreateEntryLive();$('studio-tasks-create-control').hidden=!b;$('studio-tasks-create-open').disabled=!b;
     if(!b&&tasksCreateEntryPanel?.active())clearTasksCreateEntry();else tasksCreateEntryPanel?.sync();
@@ -2698,6 +2750,7 @@
     conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();
     syncNwsPublicForecast();
     syncTasksCreateEntry();
+    syncTodoCreateEntry();
     syncTasksCreateRecovery();
     syncCalendarOutcomeCheck();
     syncCalendarEntry();
@@ -2751,6 +2804,8 @@
       syncTasksCreateEntry();
     },
     clearTasksCreateEntry,
+    setTodoCreateEntry(request,binding,prepare){clearTodoCreateEntry();todoCreateRequest=request;todoCreateBinding=binding;todoCreatePrepare=prepare;syncTodoCreateEntry();},
+    clearTodoCreateEntry,
     setTasksCreateDraftBinding(binding){clearTasksCreateDraft();tasksCreateDraftBinding=binding;},
     offerTasksCreateDraft,
     clearTasksCreateDraft,
@@ -2838,6 +2893,7 @@
       else if(value.type==='studio-reminder-time-check'){reminderEntryPanel?.receive(value);}
       else if(value.type==='studio-calendar-entry-check'){calendarEntryPanel?.receive(value);}
       else if(value.type==='studio-tasks-create-lists'){tasksCreateEntryPanel?.receive(value);}
+      else if(value.type==='studio-todo-create-lists'){todoCreateReceive(value);}
       else if(value.type==='studio-memory-list'){readMemory(value);}
       else if(value.type==='studio-conversation-activity'){conversationActivityPanel?.receive(value);}
       else if(value.type==='studio-recent-dialogue'){recentDialoguePanel?.receive(value);}

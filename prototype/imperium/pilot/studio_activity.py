@@ -183,6 +183,7 @@ def detail(session, action_id, scope):
             session.pilot.local_token_store is None
             and not getattr(session.pilot, "has_external_read_service", False)
             and getattr(session.pilot, "tasks_create_manager", None) is None
+            and getattr(session.pilot, "todo_create_manager", None) is None
         )
         or type(action_id) is not str
         or not _ID.fullmatch(action_id)
@@ -207,6 +208,10 @@ def detail(session, action_id, scope):
             args = task["args"]
 
             def connection_current():
+                if args["name"] == "microsoft.todo.task.create":
+                    from .studio_todo_create import binding_current
+
+                    return binding_current(session.pilot, session.account_id, args)
                 if args["name"] == "tasks.task.create":
                     from .studio_tasks_create import binding_current
 
@@ -232,6 +237,11 @@ def detail(session, action_id, scope):
                 )
             ):
                 return None
+            if args["name"] == "microsoft.todo.task.create" and verified:
+                from .studio_todo_create import central_receipt_matches
+
+                if not central_receipt_matches(result):
+                    return None
             provider_reference = None
             receipt_content_erased = False
             if args["name"] == "tasks.task.create":

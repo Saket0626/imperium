@@ -1,5 +1,16 @@
 # VANCE working agreement
 
+- Microsoft To Do create is separate from read. Only positive authenticated
+  marked normal Studio owner exact list/title/optional UTC command and
+  separate digest-bound review; private owned unshared regular/default list.
+  Independent protected `User.Read` + `Tasks.ReadWrite` grant/client/key;
+  fixture-only setup. Persist central and protected issuing before one POST,
+  never retry unknown outcomes, no title lookup, generic receipt after exact
+  read-back. Explicit fresh read-only known accepted-ID reconciliation under
+  same current grant/owner/list after original approval expires; no raw task
+  ID in ordinary conversation/Activity. Offline/SMS/model/general worker denied.
+
+
 - Versioned local clock/date lane extends existing quick exact facts
   through whole-turn plain/polite owner local saved IANA or its own
   exact alias / explicit UTC. Current host clock source has captured

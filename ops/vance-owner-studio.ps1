@@ -92,6 +92,39 @@ try {
             if ($vancePeerRef -is [string] -and $vancePeerRef -match '^VANCE_GOOGLE_TASKS_CREATE_') { throw 'Tasks create key reference must be independent' }
         }
     }
+    $vanceTodoCreateConfigured = $false
+    $vanceTodoCreateEnv = $null
+    if (-not $Offline) {
+        $vanceGuidPattern = '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$'
+        if ($vanceConfig.Contains('microsoft_todo_create')) {
+            $vanceTodoCreateProfile = $vanceConfig['microsoft_todo_create']
+            if ($vanceTodoCreateProfile -isnot [Collections.IDictionary] -or $vanceTodoCreateProfile.Count -ne 6 -or $vanceTodoCreateProfile['enabled'] -isnot [bool] -or -not $vanceTodoCreateProfile['enabled']) { throw 'Invalid To Do create profile' }
+            foreach ($vanceField in $vanceTodoCreateProfile.Keys) {
+                if ($vanceField -cnotin @('enabled','operations','encryption_key_env','client_id','tenant_id','expected_subject')) { throw 'Invalid To Do create profile field' }
+            }
+            $vanceTodoCreateOperations = $vanceTodoCreateProfile['operations']
+            $vanceTodoCreateEnv = $vanceTodoCreateProfile['encryption_key_env']
+            if ($vanceTodoCreateOperations -isnot [Collections.IList] -or $vanceTodoCreateOperations.Count -ne 1 -or $vanceTodoCreateOperations[0] -cne 'microsoft.todo.task.create' -or $vanceTodoCreateEnv -isnot [string] -or $vanceTodoCreateEnv -cnotmatch '^VANCE_MICROSOFT_TODO_CREATE_[A-Z0-9_]*ENCRYPTION_KEY$') { throw 'Exact To Do create capability and key required' }
+            foreach ($vanceGuidField in @('client_id','tenant_id','expected_subject')) {
+                $vanceGuidValue = $vanceTodoCreateProfile[$vanceGuidField]
+                if ($vanceGuidValue -isnot [string] -or $vanceGuidValue -notmatch $vanceGuidPattern -or $vanceGuidValue -eq [Guid]::Empty.ToString()) { throw 'Exact To Do create identity required' }
+            }
+            foreach ($vancePeerName in @('microsoft_todo','outlook_mail','outlook_calendar','outlook_contacts','onedrive','microsoft_onenote','microsoft_teams')) {
+                if (-not $vanceConfig.Contains($vancePeerName)) { continue }
+                $vancePeer = $vanceConfig[$vancePeerName]
+                if ($vancePeer -isnot [Collections.IDictionary]) { throw 'Invalid Microsoft peer profile' }
+                $vancePeerClient = $vancePeer['client_id']
+                if (($vancePeer['enabled'] -eq $true -and -not $vancePeerClient) -or ($null -ne $vancePeerClient -and ($vancePeerClient -isnot [string] -or $vancePeerClient -notmatch $vanceGuidPattern -or $vancePeerClient -eq [Guid]::Empty.ToString() -or $vancePeerClient -ieq $vanceTodoCreateProfile['client_id']))) { throw 'Independent Microsoft client required' }
+            }
+            $vanceTodoCreateConfigured = $true
+        }
+        foreach ($vancePeerName in $vanceConfig.Keys) {
+            $vancePeer = $vanceConfig[$vancePeerName]
+            if ($vancePeerName -ceq 'microsoft_todo_create' -or $vancePeer -isnot [Collections.IDictionary]) { continue }
+            $vancePeerRef = $vancePeer['encryption_key_env']
+            if ($vancePeerRef -is [string] -and $vancePeerRef -match '^VANCE_MICROSOFT_TODO_CREATE_') { throw 'To Do create key reference must be independent' }
+        }
+    }
     $vanceOutlookConfigured = -not $Offline -and $vanceConfig['outlook_mail'] -is [Collections.IDictionary] -and $vanceConfig['outlook_mail']['enabled'] -eq $true
     $vanceDiscordConfigured = -not $Offline -and $vanceConfig['discord'] -is [Collections.IDictionary] -and $vanceConfig['discord']['enabled'] -eq $true
     $vanceDropboxConfigured = -not $Offline -and $vanceConfig['dropbox'] -is [Collections.IDictionary] -and $vanceConfig['dropbox']['enabled'] -eq $true
@@ -116,8 +149,8 @@ try {
     $vanceOneDriveConfigured = -not $Offline -and $vanceConfig['onedrive'] -is [Collections.IDictionary] -and $vanceConfig['onedrive']['enabled'] -eq $true
     $vanceAsanaConfigured = -not $Offline -and $vanceConfig['asana'] -is [Collections.IDictionary] -and $vanceConfig['asana']['enabled'] -eq $true
     $vanceLinearConfigured = -not $Offline -and $vanceConfig['linear'] -is [Collections.IDictionary] -and $vanceConfig['linear']['enabled'] -eq $true
-    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured -and -not $vanceOutlookContactsConfigured -and -not $vanceTeamsConfigured -and -not $vanceChatConfigured) { throw 'Owner provider configuration required' }
-    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured -or $vanceOutlookContactsConfigured -or $vanceTeamsConfigured -or $vanceChatConfigured) {
+    if (-not $Offline -and -not $vanceGoogleConfigured -and -not $vanceCanvasConfigured -and -not $vanceWorkspaceConfigured -and -not $vanceGitHubConfigured -and -not $vanceNotionConfigured -and -not $vanceTodoConfigured -and -not $vanceSlackConfigured -and -not $vanceSheetsConfigured -and -not $vanceContactsConfigured -and -not $vanceTasksConfigured -and -not $vanceTasksCreateConfigured -and -not $vanceOutlookConfigured -and -not $vanceDiscordConfigured -and -not $vanceDropboxConfigured -and -not $vanceSlidesConfigured -and -not $vanceOutlookCalendarConfigured -and -not $vanceLinearConfigured -and -not $vanceAsanaConfigured -and -not $vanceOneDriveConfigured -and -not $vanceClassroomConfigured -and -not $vanceOneNoteConfigured -and -not $vanceTrelloConfigured -and -not $vanceGitLabConfigured -and -not $vanceFormsConfigured -and -not $vanceOutlookContactsConfigured -and -not $vanceTeamsConfigured -and -not $vanceChatConfigured -and -not $vanceTodoCreateConfigured) { throw 'Owner provider configuration required' }
+    if ($vanceNotionConfigured -or $vanceTodoConfigured -or $vanceSlackConfigured -or $vanceSheetsConfigured -or $vanceContactsConfigured -or $vanceTasksConfigured -or $vanceTasksCreateConfigured -or $vanceOutlookConfigured -or $vanceDiscordConfigured -or $vanceDropboxConfigured -or $vanceSlidesConfigured -or $vanceOutlookCalendarConfigured -or $vanceLinearConfigured -or $vanceAsanaConfigured -or $vanceOneDriveConfigured -or $vanceClassroomConfigured -or $vanceOneNoteConfigured -or $vanceTrelloConfigured -or $vanceGitLabConfigured -or $vanceFormsConfigured -or $vanceOutlookContactsConfigured -or $vanceTeamsConfigured -or $vanceChatConfigured -or $vanceTodoCreateConfigured) {
         # Match the owner setup wrappers' DPAPI format and default names.
         # Offline mode never imports the reader, inspects a file or loads a key.
         . (Join-Path $PSScriptRoot 'vance-provider-secret-reader.ps1')
@@ -176,6 +209,11 @@ try {
         $vanceFailure = 'existing-protected-google-tasks-create-key-unavailable'
         $vanceProviderKeys[$vanceTasksCreateEnv] = Get-VanceProviderSecret $vanceTasksCreateEnv $vanceProviderRoot
         if ($vanceProviderKeys[$vanceTasksCreateEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Google Tasks create key required' }
+    }
+    if ($vanceTodoCreateConfigured) {
+        $vanceFailure = 'existing-protected-microsoft-todo-create-key-unavailable'
+        $vanceProviderKeys[$vanceTodoCreateEnv] = Get-VanceProviderSecret $vanceTodoCreateEnv $vanceProviderRoot
+        if ($vanceProviderKeys[$vanceTodoCreateEnv] -cnotmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Existing Microsoft To Do create key required' }
     }
     if ($vanceOutlookConfigured) {
         $vanceOutlookEnv = $vanceConfig['outlook_mail']['encryption_key_env']
@@ -350,6 +388,26 @@ try {
                 $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
                 try {
                     if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'Tasks create key material must be independent' }
+                } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
+            }
+        } finally {
+            [Array]::Clear($vanceCreateBytes,0,$vanceCreateBytes.Length)
+            $vanceCreateCanonical = $null
+        }
+    }
+    if ($vanceTodoCreateConfigured) {
+        # Compare canonical decoded key bytes, not just reference names or
+        # potentially noncanonical Base64 spellings. Only selected keys have
+        # been read; never inspect disabled/unselected peer secrets.
+        $vanceFailure = 'microsoft-todo-create-key-not-independent'
+        $vanceCreateBytes = [Convert]::FromBase64String($vanceProviderKeys[$vanceTodoCreateEnv].Replace('-','+').Replace('_','/'))
+        try {
+            $vanceCreateCanonical = [Convert]::ToBase64String($vanceCreateBytes)
+            foreach ($vancePeerRef in $vanceProviderKeys.Keys) {
+                if ($vancePeerRef -ieq $vanceTodoCreateEnv) { continue }
+                $vancePeerBytes = [Convert]::FromBase64String($vanceProviderKeys[$vancePeerRef].Replace('-','+').Replace('_','/'))
+                try {
+                    if ([Convert]::ToBase64String($vancePeerBytes) -ceq $vanceCreateCanonical) { throw 'To Do create key material must be independent' }
                 } finally { [Array]::Clear($vancePeerBytes,0,$vancePeerBytes.Length) }
             }
         } finally {
