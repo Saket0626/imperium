@@ -222,6 +222,14 @@
               <p id="studio-tasks-create-status" class="note" role="status"></p>
               <section id="studio-tasks-create-entry-panel" class="reminder-entry-panel" aria-label="New Google task exact form" hidden></section>
             </section>
+            <section id="studio-activity-triage" class="activity-triage" aria-label="Filter recent work" data-filter="all" hidden>
+              <div class="activity-filters" role="group" aria-label="Filter by recorded status">
+                <button id="studio-activity-filter-all" type="button" data-activity-filter="all" aria-pressed="true" aria-controls="studio-tasks"><span>All</span><strong>0</strong></button>
+                <button id="studio-activity-filter-attention" type="button" data-activity-filter="attention" aria-pressed="false" aria-controls="studio-tasks"><span>Needs attention</span><strong>0</strong></button>
+                <button id="studio-activity-filter-verified" type="button" data-activity-filter="verified" aria-pressed="false" aria-controls="studio-tasks"><span>Verified</span><strong>0</strong></button>
+              </div>
+              <p id="studio-activity-filter-status" class="note activity-filter-status" role="status" aria-live="polite"></p>
+            </section>
             <ul id="studio-tasks" class="task-list" aria-live="polite"></ul>
             <section id="studio-briefing-control" class="lead-queue-control" hidden aria-labelledby="studio-briefing-heading">
               <div class="side-heading"><div><p class="eyebrow">SCHEDULES</p><h3 id="studio-briefing-heading">Daily briefing</h3></div><button id="studio-briefing-open" type="button" aria-expanded="false" aria-controls="studio-briefing-panel" disabled>Inspect</button></div>

@@ -2,6 +2,11 @@
 
 ## Active acceptance gates
 
+Activity triage actual Chromium fixture five stages; All/Attention/Verified
+bounded counts, desktop and mobile360, keyboard filter, exact detail recovery
+retirement, stale/private/offline/mute/end and no action/provider/model calls.
+V8 six triage and15 recovery + Contacts regression; no live account evidence.
+
 Polite voice-only “could you text me instead?” now routes to the existing
 exact owner handoff, not unrelated pending work correction. Actual fixture
 unchanged Calendar row, one waiting outbox/reuse, no model/send, honest

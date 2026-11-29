@@ -324,7 +324,7 @@
     text('studio-connection-note','');
     text('studio-execution','Action availability depends on the authenticated session.');
     text('studio-task-note','Task history unavailable.');$('studio-tasks').replaceChildren();
-    activityTasks=[];discardDetailSelection();
+    activityTasks=[];discardDetailSelection();clearActivityTriage();
     lastProfile=null;
     lastSpeed=null;text('studio-voice-speed-status','Saved speed not yet verified.');
     $('studio-pronunciation-name').value='';$('studio-pronunciation-guide').value='';
@@ -368,9 +368,15 @@
     briefingAvailable=studio.briefing_controls_available===true&&studio.account_kind==='owner'&&studio.offline!==true&&directoryVisibility==='normal';syncBriefingControls();
     const review=localReview?'Exact in-app review available.':'Actions require a configured review channel.';
     text('studio-execution',`${studio.offline===true?'Offline: local facts and this private session only; no external execution.':studio.external_execution===true?'External execution available.':studio.external_execution===false?'No external execution in this session.':'Execution availability unverified.'} ${review}`);
-    if(!Array.isArray(studio.tasks)){text('studio-task-note','Task history unavailable.');activityTasks=[];discardDetailSelection();renderTasks();return;}
+    if(!Array.isArray(studio.tasks)){text('studio-task-note','Task history unavailable.');activityTasks=[];discardDetailSelection();clearActivityTriage();renderTasks();return;}
     text('studio-task-note',studio.tasks.length?'Current session scope. Refresh to check the latest recorded status.':'No work recorded in the current scope.');
     activityTasks=studio.tasks.slice(0,15).filter(task=>task&&typeof task.id==='string');
+    const triage=activityTriageRoot();
+    if(triage){
+      const directory=studio.connection_directory;
+      if(studio.account_kind==='owner'&&directory?.version==='vance-connections-v1'&&['normal','offline'].includes(directory.visibility)&&activityTasks.length)triage.dataset.scope=String(scope);
+      else clearActivityTriage();
+    }
     if(detailSelection&&!activityTasks.some(task=>task.id===detailSelection.id&&task.details_available===true&&task.updated_at===detailSelection.updated&&task.state===detailSelection.state))discardDetailSelection();
     renderTasks();
   }
@@ -857,9 +863,37 @@
     else s.recoveryStatus='The read-only recheck is unavailable or could not be confirmed. Refresh saved Activity. No new task was created.';
     renderTasks();
   }
+  function activityTriageRoot(){const root=$('studio-activity-triage');return root?.id==='studio-activity-triage'?root:null;}
+  function activityMatch(task,filter){return filter==='all'||filter==='attention'&&['proposed','uncertain','failed'].includes(task.state)||filter==='verified'&&task.state==='verified';}
+  function clearActivityTriage(){
+    const root=activityTriageRoot();if(!root)return;
+    root.hidden=true;delete root.dataset.scope;root.dataset.filter='all';
+    for(const control of root.querySelectorAll('[data-activity-filter]')){control.disabled=true;control.setAttribute('aria-pressed',String(control.dataset.activityFilter==='all'));control.querySelector('strong').textContent='0';}
+    $('studio-activity-filter-status').textContent='';
+  }
+  function activityTriageLive(root){return !!root&&ready&&!muted&&!ended&&Number.isSafeInteger(latestScope)&&root.dataset.scope===String(latestScope)&&activityTasks.length>0;}
+  function filteredActivityTasks(){
+    const root=activityTriageRoot();if(!root)return activityTasks;
+    if(!activityTriageLive(root)){clearActivityTriage();return activityTasks;}
+    const filter=['all','attention','verified'].includes(root.dataset.filter)?root.dataset.filter:'all';root.dataset.filter=filter;root.hidden=false;
+    for(const control of root.querySelectorAll('[data-activity-filter]')){
+      const key=control.dataset.activityFilter;control.disabled=false;control.setAttribute('aria-pressed',String(key===filter));control.querySelector('strong').textContent=String(activityTasks.filter(task=>activityMatch(task,key)).length);
+    }
+    const visible=activityTasks.filter(task=>activityMatch(task,filter));
+    const count=`${visible.length} of ${activityTasks.length} recent ${activityTasks.length===1?'record':'records'} shown`;
+    const status=visible.length===0?(filter==='attention'?'No records awaiting review, uncertain or failed in this view.':'No verified records in this view.'):`${count} · up to 15 in the current scope.`;
+    $('studio-activity-filter-status').textContent=status;
+    return visible;
+  }
+  function selectActivityFilter(filter){
+    const root=activityTriageRoot();if(!activityTriageLive(root)||!['all','attention','verified'].includes(filter)||root.dataset.filter===filter)return;
+    root.dataset.filter=filter;renderTasks();
+  }
   function renderTasks(){
     const list=$('studio-tasks');list.replaceChildren();
-    for(const task of activityTasks){
+    const visible=filteredActivityTasks();
+    if(detailSelection&&!visible.some(task=>task.id===detailSelection.id))discardDetailSelection();
+    for(const task of visible){
       if(!task||typeof task.id!=='string')continue;
       const item=node('li'),line=node('div','task-line');
       line.append(node('span','task-name',operationLabel(task.operation)));
@@ -875,7 +909,7 @@
         const control=node('button','task-detail-toggle',selected?'Close details':'View details');
         control.type='button';control.setAttribute('aria-expanded',String(selected));
         control.onclick=()=>{
-          if(!ready||muted||ended||!activityTasks.includes(task))return;
+          if(!ready||muted||ended||!visible.includes(task)||!activityTasks.includes(task)||!control.isConnected||!filteredActivityTasks().includes(task))return;
           if(detailSelection?.id===task.id){discardDetailSelection();renderTasks();return;}
           discardDetailSelection();const request=typeof connectionNonce==='function'?connectionNonce():null,b=recoveryBinding();
           detailSelection={id:task.id,operation:task.operation,scope:latestScope,generation:b?.scope===latestScope?b.generation:null,request:recoveryHex(request,24)?request:null,state:task.state,updated:task.updated_at,value:null,pending:true};
@@ -922,6 +956,7 @@
     if(!ready||ended||muted||typeof refresh!=='function'||refreshTimer!==null)return;
     refreshTimer=setTimeout(()=>{refreshTimer=null;if(ready&&!ended&&!muted)refresh();},200);
   }
+  for(const key of ['all','attention','verified'])button('studio-activity-filter-'+key,()=>selectActivityFilter(key));
   button('studio-refresh',()=>{clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();clearTasksCreateRecovery();scheduleRefresh();});
   const canSend=()=>ready&&!ended&&!muted&&!$('send').disabled&&typeof sendText==='function';
   // First-turn suggestions are static examples, not account data, saved

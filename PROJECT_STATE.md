@@ -1,5 +1,20 @@
 # VANCE project state
 
+## Activity triage in the actual Studio
+
+All / Needs attention / Verified filters now group the bounded recent
+current-scope Activity projection. Attention = proposed, uncertain or
+failed; Verified = exact verified state. No implication of complete work
+history; no model, provider, or action calls from filter. Filtering out
+an open protected detail retires the existing one-use recovery offer;
+late frames refused, private/mute/end counts cleared. Actual Chromium
+synthetic authenticated rendering seam five stages passed, desktop and
+360px mobile controls fit below sticky nav, real Space key activation,
+same-scope refresh, truthful empty and exact detail retirement. Strict
+owned Chrome11→0 closed. `.vance/studio-activity-triage-20261129-4/`.
+V8 6 triage,15 recovery and existing Contacts detail regression (old mock
+missing isConnected amended). No data from a real external account. $0.
+
 ## Polite owner text handoff without a work correction
 
 Actual pending Calendar fixture: “Actually, could you text me instead?”

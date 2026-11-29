@@ -9,7 +9,7 @@ const section=(source,start,end)=>{
 };
 
 class Element {
-  constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.dataset={};this.className='';this.hidden=false;this.value='';this._text='';}
+  constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.dataset={};this.className='';this.hidden=false;this.value='';this._text='';this.isConnected=true;}
   set textContent(value){this._text=String(value);this.children=[];}
   get textContent(){return this._text+this.children.map(x=>x.textContent).join(' ');}
   set innerHTML(_){throw new Error('markup interpreter forbidden in literal contact renderer');}

@@ -356,6 +356,16 @@ input[type="number"] { width: 86px !important; min-width: 72px; padding-inline: 
 .state-list dd[data-good="true"] { color: #4a6242; font-weight: 500; }
 .task-list { list-style: none; padding: 0; margin: 10px 0 0; }
 .task-list:empty { display: none; }
+.activity-triage { margin: 16px 0 2px; }
+.activity-triage[hidden] { display: none; }
+.activity-filters { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 5px; background: #f4f1eb; }
+.activity-filters button { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 4px; min-height: 44px; padding: 7px 8px; border: 0; background: transparent; color: #625c51; font-size: 11px; line-height: 1.25; text-align: left; white-space: normal; }
+.activity-filters button strong { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.activity-filters button[aria-pressed="true"] { color: var(--ink); background: #fdfcf9; box-shadow: 0 0 0 1px #d4cfc5; }
+.activity-filters button:focus-visible { outline: 2px solid #9a511f; outline-offset: 1px; }
+.activity-filters button:not(:disabled):hover { background: #e8e4da; }
+.activity-filter-status { margin: 7px 0 0; }
+@media (max-width: 420px) { .activity-filters button { grid-template-columns: 1fr; gap: 2px; padding: 5px; text-align: center; min-height: 48px; } }
 .task-list li { border-top: 1px solid var(--line); padding: 12px 0 9px; }
 .task-list li:first-child { border-top: 0; }
 .task-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
