@@ -1,5 +1,7 @@
 # VANCE project state
 
+Exact archive of independently verified origin/main `09a5f318ebd4341b6bb9192a42a97eb725cff87a`: 53/53 tests (28.877 s), 401 byte-matched packaged runtime paths, exact wheel import, SHA-256 `d7a53698b1d825b3ae4eb6d8ebf84edfa82b6d19adf7fda8e236df6f0d7ec6c7`, report `.vance/archive-studio-reschedule-noise-20261201/report.json`. Command `python ops/verify_pilot_archive.py --revision 09a5f318ebd4341b6bb9192a42a97eb725cff87a --output .vance/archive-studio-reschedule-noise-20261201 --test test_pilot_studio_tasks_reschedule --test test_pilot_tasks_reschedule_admission --test test_pilot_google_tasks_reschedule --test test_pilot_google_tasks_reschedule_setup --test test_pilot_voice_noise_floor --test test_pilot_studio_state --test test_verify_pilot_archive`.
+
 Final related source regression: 82/82 tests in 35.355 s, including the final Stop-work separation.
 
 Latest integrated owner Studio checkpoint: actual Activity-only Google Tasks date correction with separate protected grant and historical verified-create source, explicit preview/approval, one conditional PATCH, independent read-back and GET-only uncertainty recovery. No production service configuration; live provider semantics and consent still gated. Browser evidence `.vance/studio-tasks-reschedule-20261201-3/report.json` passed five stages including actual Stop speech during held PATCH preserving approved work, one effect, and no replay. [Exact Studio contract](docs/studio-tasks-reschedule.md).
