@@ -66,12 +66,14 @@
       if(!live(s))return retire();if(s.phase==='dispatching')return retire('Forecast request retired. No verified result.');
       retireHost(s);stopTimer();s.phase='entry';s.args=null;s.reviewId=null;s.confirmRequest=null;s.result.replaceChildren();enable(s,true);
     }
-    function open(){
+    function open(initial){
+      if(initial!==undefined&&(!keys(initial,'latitude,longitude,periods')||!argsEqual(initial,argumentsFor(initial.latitude,initial.longitude,initial.periods))))return false;
       if(active)retire();const b=current();if(!b)return false;
       const latitude=node('input'),longitude=node('input'),periods=node('select');
       for(const field of [latitude,longitude]){field.type='text';field.inputMode='decimal';field.maxLength=9;field.autocomplete='off';field.spellcheck=false;}
       const ref=node('option','', 'Choose');ref.value='';ref.disabled=true;ref.selected=true;periods.append(ref);
       for(let n=1;n<=4;n++){const item=node('option','',`${n} ${n===1?'period':'periods'}`);item.value=String(n);periods.append(item);}periods.value='';
+      if(initial!==undefined){latitude.value=initial.latitude;longitude.value=initial.longitude;periods.value=String(initial.periods);}
       const result=node('div','nws-forecast-result');result.setAttribute('role','status');
       const s={scope:b.scope,generation:b.generation,phase:'entry',latitude,longitude,periods,result,args:null,previewRequest:null,reviewId:null,confirmRequest:null};active=s;
       s.preview=button('Check exact coordinates','',()=>preview(s));

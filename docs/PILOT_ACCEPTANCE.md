@@ -2,6 +2,17 @@
 
 ## Active acceptance gates
 
+Explicit typed public research in ordinary composer opens exact local
+DOI/Wikipedia/NWS review (literal canonical args, unchanged original draft
+until successful open); no model/journal/provider before separate consent.
+Normal scope only, invalid/unavailable/stale no effect. 51 related17.166s,
+55 V8 groups, actual final Chrome11 stages including all three prefill
+contracts, one exact Wikipedia fixture GET, ordinary model fixture1/public0,
+private/Offline local and raw-frame denial, mobile390 and strict closures.
+Expanded earlier fixture count raced preceding Company ACK; waited exact
+host settled, final unchanged counts. No actual provider/voice command/$0.
+[Evidence](studio-public-research-intent.md).
+
 Bare explicit correction openers “I meant”, “Wait, I meant”, “No, I meant”,
 “Make that” now receive existing +800ms unfinished-phrase advisory hold
 default1900ms/cap3s rather than premature1100ms cutoff. Complete/lexical

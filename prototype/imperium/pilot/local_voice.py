@@ -2315,6 +2315,10 @@ class BrowserVoiceLab:
                 "wikipedia-public-article-panel.js",
                 "text/javascript; charset=utf-8",
             ),
+            "/public-research-intent.js": (
+                "public-research-intent.js",
+                "text/javascript; charset=utf-8",
+            ),
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
             "/buffered-stock-gain.js": ("buffered-stock-gain.js", "text/javascript; charset=utf-8"),
@@ -4032,6 +4036,7 @@ class BrowserVoiceLab:
                             "studio_nws_public_forecast": public_forecast is not None,
                             "studio_crossref_public_doi": public_doi is not None,
                             "studio_wikipedia_public_article": public_article is not None,
+                            "studio_public_research_intent": not session.crew_profile,
                             "studio_word_game": session.studio_word_game_enabled,
                             "studio_memory_edit": not session.crew_profile,
                             "studio_read_connection_controls": not session.crew_profile
@@ -4339,6 +4344,56 @@ class BrowserVoiceLab:
                     # Any new substantive input, including another shelf
                     # request, Stop or close, cancels a pending extraction.
                     retire_reference_extract()
+                if kind == "studio-public-research-prepare" and studio:
+                    from . import studio_public_research_intent
+
+                    # Explicit owner composer request. This is local metadata,
+                    # not a conversation turn and cannot start provider work.
+                    request_id, scope, intent_generation, text = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                        value.get("text"),
+                    )
+                    if (
+                        set(value) != {"type", "request", "scope", "generation", "text"}
+                        or type(request_id) is not str
+                        or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int
+                        or not 0 <= scope <= 2**53 - 1
+                        or type(intent_generation) is not int
+                        or not 0 <= intent_generation <= 2**53 - 1
+                        or type(text) is not str
+                    ):
+                        continue
+                    try:
+                        bounded = len(text.encode("utf-8")) <= studio_public_research_intent.MAX_TEXT_BYTES
+                    except UnicodeError:
+                        bounded = False
+                    if not bounded:
+                        continue
+                    with work_lock:
+                        admitted = current_public_forecast(scope, intent_generation) and session.reply is None
+                        if admitted:
+                            retire_transient()
+                        suggestion = studio_public_research_intent.prepare(
+                            text,
+                            available={
+                                "crossref-doi": bool(admitted and public_doi is not None),
+                                "wikipedia-article": bool(admitted and public_article is not None),
+                                "nws-forecast": bool(admitted and public_forecast is not None),
+                            },
+                        )
+                        send(
+                            {
+                                "type": "studio-public-research-prepared",
+                                "request": request_id,
+                                "scope": scope,
+                                "generation": intent_generation,
+                                "suggestion": suggestion,
+                            }
+                        )
+                    continue
                 if public_article is not None and kind not in {
                     "studio-state",
                     "wikipedia-public-article-preview",

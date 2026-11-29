@@ -56,9 +56,11 @@
       if(!live(s))return retire();if(s.phase==='dispatching')return retire('DOI request retired. The reviewed DOI may already have reached Crossref. No verified result.');
       retireHost(s);stopTimer();s.expiresAt=null;s.phase='entry';s.args=null;s.reviewId=null;s.digest=null;s.confirmRequest=null;s.result.replaceChildren();s.input.disabled=false;s.preview.disabled=false;
     }
-    function open(){
+    function open(initial){
+      if(initial!==undefined&&(!keys(initial,'doi')||!argsEqual(initial,argumentsFor(initial.doi))))return false;
       if(active)retire();const b=current();if(!b)return false;
       const input=node('input');input.type='text';input.maxLength=213;input.autocomplete='off';input.spellcheck=false;
+      if(initial!==undefined)input.value=initial.doi;
       const result=node('div','reminder-entry-panel');result.setAttribute('role','status');
       const s={scope:b.scope,generation:b.generation,phase:'entry',input,result,args:null,previewRequest:null,reviewId:null,digest:null,confirmRequest:null,expiresAt:null};active=s;
       s.preview=button('Review exact DOI','',()=>preview(s));

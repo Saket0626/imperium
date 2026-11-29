@@ -32,7 +32,7 @@
   let conversationActivityPanel=null;
   let recentDialoguePanel=null,dialogueErasurePanel=null,conversationFocusPanel=null,conversationLanesPanel=null,conversationLaneBadge=null,referenceShelfPanel=null,localChecklistPanel=null;
   let nwsPublicForecastPanel=null,nwsPublicForecastBinding=null;
-  let crossrefPublicDoiPanel=null,wikipediaPublicArticlePanel=null,wikipediaPublicArticleBinding=null,wikipediaPublicArticleVisibility=null,wikipediaPublicArticleConfigured=null,crossrefPublicDoiBinding=null;
+  let crossrefPublicDoiPanel=null,wikipediaPublicArticlePanel=null,publicResearchIntent=null,wikipediaPublicArticleBinding=null,wikipediaPublicArticleVisibility=null,wikipediaPublicArticleConfigured=null,crossrefPublicDoiBinding=null;
   let connectionControlsEnabled=false, connectionRequest=null, connectionEntries=[], connectionSelection=null, connectionTimer=null;
   let readTargetRequest=null, readTargetBinding=null, readTargetSelection=null, readTargetTimer=null;
   let leadQueueAvailable=false,leadQueueRequest=null,leadQueueBinding=null,leadQueueSelection=null,leadQueueTimer=null;
@@ -289,7 +289,7 @@
   });
   window.addEventListener('pagehide',stopChecks);
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){conversationLaneBadge?.clear();clearReminderEntry();reminderSeriesPanel?.clear();conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();clearNwsPublicForecast();clearCrossrefPublicDoi();clearWikipediaPublicArticle();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();clearCalendarOutcomeCheck();}syncReminderEntry();reminderSeriesPanel?.sync();conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();syncNwsPublicForecast();syncCrossrefPublicDoi();syncWikipediaPublicArticle();syncTasksCreateEntry();syncCalendarEntry();if(!document.hidden)scheduleRefresh();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){publicResearchIntent?.clear();conversationLaneBadge?.clear();clearReminderEntry();reminderSeriesPanel?.clear();conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();clearNwsPublicForecast();clearCrossrefPublicDoi();clearWikipediaPublicArticle();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();clearCalendarOutcomeCheck();}syncReminderEntry();reminderSeriesPanel?.sync();conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();syncNwsPublicForecast();syncCrossrefPublicDoi();syncWikipediaPublicArticle();syncTasksCreateEntry();syncCalendarEntry();if(!document.hidden)scheduleRefresh();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -313,6 +313,7 @@
   }
   function clearSummary(message='Account details unavailable.'){
     memoryContextReady=false;
+    publicResearchIntent?.clear();
     conversationLaneBadge?.clear();
     conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();
     clearTasksCreateEntry();
@@ -1450,6 +1451,20 @@
   function clearWikipediaPublicArticle(){wikipediaPublicArticlePanel?.retire();text('studio-wikipedia-public-article-status','');}
   function syncWikipediaPublicArticle(){const visible=ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&wikipediaPublicArticleVisibility?.()===true;const b=wikipediaPublicArticleLive();$('studio-wikipedia-public-article').hidden=!visible;$('studio-wikipedia-public-article-open').disabled=!b;$('studio-wikipedia-public-article-availability').hidden=!visible||wikipediaPublicArticleConfigured?.()===true;if(!b&&wikipediaPublicArticlePanel?.active())clearWikipediaPublicArticle();else wikipediaPublicArticlePanel?.sync();}
   button('studio-wikipedia-public-article-open',()=>{if(!wikipediaPublicArticleLive())return;if(wikipediaPublicArticlePanel.active())clearWikipediaPublicArticle();else{clearCrossrefPublicDoi();clearNwsPublicForecast();text('studio-wikipedia-public-article-status','');wikipediaPublicArticlePanel.open();}syncWikipediaPublicArticle();});
+  function openPublicResearchReview(details){
+    const selected={
+      'crossref-doi':{panel:crossrefPublicDoiPanel,binding:crossrefPublicDoiLive,section:'studio-crossref-public-doi'},
+      'wikipedia-article':{panel:wikipediaPublicArticlePanel,binding:wikipediaPublicArticleLive,section:'studio-wikipedia-public-article'},
+      'nws-forecast':{panel:nwsPublicForecastPanel,binding:nwsPublicForecastLive,section:'studio-nws-public-forecast'}
+    }[details?.kind];
+    const b=selected?.binding();if(!b||!selected.panel||b.scope!==details.scope||b.generation!==details.generation)return false;
+    // Only fill the already-reviewed public panel entry. Review and explicit
+    // public-target consent remain separate owner clicks.
+    clearNwsPublicForecast();clearCrossrefPublicDoi();clearWikipediaPublicArticle();
+    const opened=selected.panel.open(details.args)===true;
+    if(opened){$(selected.section).scrollIntoView({block:'center',behavior:'auto'});syncNwsPublicForecast();syncCrossrefPublicDoi();syncWikipediaPublicArticle();}
+    return opened;
+  }
   function syncReminderEntry(){
     const b=reminderEntryLive();if(!b&&reminderEntryPanel?.active())clearReminderEntry();else reminderEntryPanel?.sync();
     const button=$('studio-reminder-new');button.disabled=!b;button.setAttribute('aria-expanded',String(!!reminderEntryPanel?.active()));
@@ -2769,7 +2784,7 @@
     syncWorkspaceNavigation();syncLeadQueueControls();syncBriefingControls();
     syncReminderEntry();reminderSeriesPanel?.sync();
     conversationActivityPanel?.sync();recentDialoguePanel?.sync();dialogueErasurePanel?.sync();conversationFocusPanel?.sync();conversationLanesPanel?.sync();conversationLaneBadge?.sync();referenceShelfPanel?.sync();localChecklistPanel?.sync();
-    syncNwsPublicForecast();syncCrossrefPublicDoi();syncWikipediaPublicArticle();
+    syncNwsPublicForecast();syncCrossrefPublicDoi();syncWikipediaPublicArticle();publicResearchIntent?.sync();
     syncTasksCreateEntry();
     syncTodoCreateEntry();
     syncTasksCreateRecovery();
@@ -2855,6 +2870,10 @@
       syncNwsPublicForecast();syncCrossrefPublicDoi();syncWikipediaPublicArticle();
     },
     clearNwsPublicForecast,
+    setPublicResearchIntent(request,binding){publicResearchIntent=window.VancePublicResearchIntent?.create({document,root:$('studio-public-research-suggestion'),request,binding:()=>ready&&!ended&&!muted?binding():null,nonce:connectionNonce,getComposer:()=>$('text').value,onOpen:openPublicResearchReview,consumeComposer:original=>{const input=$('text');if(input.value!==original)return false;input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));return true;}})||null;publicResearchIntent?.sync();},
+    preparePublicResearch(text){if(!window.VancePublicResearchIntent?.recognize(text))return false;clearNwsPublicForecast();clearCrossrefPublicDoi();clearWikipediaPublicArticle();return publicResearchIntent?.prepare(text)===true;},
+    clearPublicResearchIntent(){publicResearchIntent?.clear();},
+    syncPublicResearchIntent(){publicResearchIntent?.sync();},
     setWikipediaPublicArticle(send,binding,visibility,configured){wikipediaPublicArticleBinding=binding;wikipediaPublicArticleVisibility=visibility;wikipediaPublicArticleConfigured=configured;wikipediaPublicArticlePanel=window.VanceWikipediaPublicArticlePanel?.create({document,send,binding:wikipediaPublicArticleLive,nonce:connectionNonce,notice:value=>text('studio-wikipedia-public-article-status',value),onState:open=>$('studio-wikipedia-public-article-open').setAttribute('aria-expanded',String(open))})||null;syncWikipediaPublicArticle();},
     clearWikipediaPublicArticle,
     setCrossrefPublicDoi(send,binding){
@@ -2915,7 +2934,7 @@
         }
         retireStarters();
         conversationActivityPanel?.clear();recentDialoguePanel?.clear();dialogueErasurePanel?.clear();conversationFocusPanel?.clear();conversationLanesPanel?.clear();referenceShelfPanel?.clear();localChecklistPanel?.clear();
-        clearNwsPublicForecast();clearCrossrefPublicDoi();clearWikipediaPublicArticle();
+        clearNwsPublicForecast();clearCrossrefPublicDoi();clearWikipediaPublicArticle();publicResearchIntent?.clear();
         clearTasksCreateEntry();
         clearTasksCreateRecovery();
         clearCalendarOutcomeCheck();
@@ -2948,6 +2967,7 @@
       else if(value.type==='nws-public-forecast-preview'||value.type==='nws-public-forecast-result'){nwsPublicForecastPanel?.receive(value);}
       else if(value.type==='crossref-public-doi-preview'||value.type==='crossref-public-doi-result'){crossrefPublicDoiPanel?.receive(value);}
       else if(value.type==='wikipedia-public-article-preview'||value.type==='wikipedia-public-article-result'){wikipediaPublicArticlePanel?.receive(value);}
+      else if(value.type==='studio-public-research-prepared'){publicResearchIntent?.receive(value);}
       else if(value.type==='studio-memory-result'){memoryResult(value);}
       else if(value.type==='studio-read-connection-review'){readConnectionReview(value);}
       else if(value.type==='studio-read-connection-result'){connectionResult(value);}

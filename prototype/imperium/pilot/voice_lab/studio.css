@@ -269,6 +269,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .status-block { min-width: 0; }
 button.lane-current-button { color: var(--ink); white-space: normal; max-width: 100%; padding: 5px 0; text-align: left; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
 button.lane-current-button:not(:disabled):hover { color: var(--accent); text-decoration: underline; }
+#studio-wikipedia-public-article-panel a { color: var(--ink); font-weight: 600; text-decoration-color: var(--accent); text-underline-offset: .16em; overflow-wrap: anywhere; }
+#studio-wikipedia-public-article-panel a:hover { color: var(--accent); }
+#studio-wikipedia-public-article-panel a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (pointer: coarse) { button.lane-current-button { min-height: 44px; } }
 #status { font-size: 15px; font-weight: 500; line-height: 1.4; text-wrap: balance; }
 .outline-danger { color: #963b20; border-color: #c79786; background: transparent; }
@@ -277,6 +280,11 @@ button.lane-current-button:not(:disabled):hover { color: var(--accent); text-dec
 #thread { display: flex; flex-direction: column; gap: 14px; min-height: 250px; height: clamp(250px,36vh,460px); max-height: unset; padding: 24px 22px; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; scrollbar-color: #c4beb3 transparent; }
 #thread:empty::before { content: "Start with a message or turn on your microphone."; color: #80796f; font-size: 15px; max-width: 265px; margin: auto; text-align: center; }
 .conversation-stage { position: relative; }
+.public-research-suggestion { border-top: 1px solid var(--line); padding: 15px 22px; background: #f7f4ed; min-width: 0; overflow-wrap: anywhere; }
+.public-research-suggestion h3 { font-size: 16px; margin: 0 0 6px; }
+.public-research-suggestion .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.public-research-suggestion .controls button { flex: 0 1 auto; min-height: 42px; padding: 8px 16px; }
+.public-research-suggestion p { margin: 6px 0; }
 .pending-reply { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 22px; border-top:1px solid var(--line); background:#f7f4ed; min-width:0; }
 .pending-reply-copy { display:flex; align-items:flex-start; gap:10px; min-width:0; }
 .pending-reply-mark { width:8px; height:8px; flex:0 0 8px; margin-top:6px; border-radius:50%; background:#aa8260; }

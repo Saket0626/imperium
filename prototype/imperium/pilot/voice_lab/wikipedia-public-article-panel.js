@@ -78,9 +78,11 @@
       retireHost(s);stopTimer();s.expiresAt=null;s.phase='entry';s.args=null;s.reviewId=null;s.digest=null;s.confirmRequest=null;
       s.result.replaceChildren();s.input.disabled=false;s.preview.disabled=false;
     }
-    function open(){
+    function open(initial){
+      if(initial!==undefined&&(!keys(initial,'title')||!argsEqual(initial,argumentsFor(initial.title))))return false;
       if(active)retire();const b=current();if(!b)return false;
       const input=node('input');input.type='text';input.autocomplete='off';input.spellcheck=false;
+      if(initial!==undefined)input.value=initial.title;
       const result=node('div','reminder-entry-panel');result.setAttribute('role','status');
       const s={scope:b.scope,generation:b.generation,phase:'entry',input,result,args:null,previewRequest:null,reviewId:null,digest:null,confirmRequest:null,expiresAt:null};active=s;
       s.preview=button('Review exact article title','',()=>preview(s));

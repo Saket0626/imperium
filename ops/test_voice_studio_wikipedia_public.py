@@ -37,6 +37,11 @@ SOURCES = (
             "studio_wikipedia_public.py",
             "local_voice.py",
             "voice_lab/wikipedia-public-article-panel.js",
+            "studio_public_research_intent.py",
+            "voice_lab/public-research-intent.js",
+            "voice_lab/crossref-public-doi-panel.js",
+            "voice_lab/nws-public-forecast-panel.js",
+            "voice_lab/studio.css",
             "voice_lab/index.html",
             "voice_lab/studio.js",
             "voice_lab/voice.js",
@@ -75,10 +80,11 @@ def pins():
     return {p: sha256((ROOT / p).read_bytes()).hexdigest() for p in SOURCES}
 
 
-def run(chrome, output):
+def run(chrome, output, composer_intent=False):
     output.mkdir(parents=True, exist_ok=False)
     report = {
         "complete": False,
+        "composer_intent": composer_intent,
         "spend": 0,
         "real_provider_calls": 0,
         "model_calls": 0,
@@ -219,7 +225,7 @@ def run(chrome, output):
                         if js("!el('studio-onboarding').hidden"):
                             click("#setup-skip")
                         js(
-                            "el('speak').checked=false;el('speak').dispatchEvent(new Event('change'));window.articleFrames=[];ws.addEventListener('message',e=>{try{let v=JSON.parse(e.data);if(v.type.startsWith('wikipedia-public-article-'))articleFrames.push(v)}catch{}});true"
+                            "el('speak').checked=false;el('speak').dispatchEvent(new Event('change'));window.articleFrames=[];window.intentFrames=[];window.publicWire=[];ws.addEventListener('message',e=>{try{let v=JSON.parse(e.data);if(v.type.startsWith('wikipedia-public-article-'))articleFrames.push(v);if(v.type==='studio-public-research-prepared')intentFrames.push(v)}catch{}});const oldPublicSend=WebSocket.prototype.send;WebSocket.prototype.send=function(raw){try{let v=JSON.parse(raw);if(v.type.startsWith('studio-public-research-')||v.type.startsWith('crossref-public-doi-')||v.type.startsWith('nws-public-forecast-')||v.type.startsWith('wikipedia-public-article-')||v.type==='text')publicWire.push(v)}catch{}return oldPublicSend.call(this,raw)};true"
                         )
 
                     def leave():
@@ -227,6 +233,64 @@ def run(chrome, output):
                         until(
                             lambda: js("el('studio-header-state').textContent==='Session ended'"), seconds=10
                         )
+
+                    wiki_command = 'Read English Wikipedia introduction for title "' + ARGS["title"] + '"'
+                    doi_command = 'Read Crossref metadata for DOI "10.5555/example"'
+                    nws_command = "Read NWS forecast for public coordinates 39.7456, -97.0892 for 2 periods"
+                    suggestion = "el('studio-public-research-suggestion')"
+
+                    def edit_composer(text):
+                        js(
+                            f"el('text').value={json.dumps(text)};el('text').dispatchEvent(new Event('input',{{bubbles:true}}));true"
+                        )
+
+                    def composer_prepare(text, expected, *, wire=True):
+                        before = js("intentFrames.length")
+                        count = js("publicWire.length")
+                        edit_composer(text)
+                        click("#send")
+                        until(
+                            lambda: js(
+                                f"!{suggestion}.hidden&&{suggestion}.textContent.includes({json.dumps(expected)})"
+                            ),
+                            seconds=10,
+                        )
+                        assert js("el('text').value") == text
+                        assert not report["http_fixture_calls"]
+                        if wire:
+                            assert js("intentFrames.length") > before
+                            frame = js("intentFrames.at(-1)")
+                            assert js("publicWire.filter(v=>v.type==='text').length===0")
+                            return frame
+                        assert js("intentFrames.length") == before and js("publicWire.length") == count
+                        return None
+
+                    def open_prefill(kind, section, inputs):
+                        frame = js("intentFrames.at(-1)")
+                        assert (
+                            frame["suggestion"]["kind"] == kind and frame["suggestion"]["status"] == "ready"
+                        )
+                        before = js("publicWire.filter(v=>v.type.endsWith('-preview')).length")
+                        click("#studio-public-research-open")
+                        root_exp = f"el({json.dumps(section)})"
+                        until(
+                            lambda: js(f"!{root_exp}.hidden&&el('text').value===''&&{suggestion}.hidden"),
+                            seconds=10,
+                        )
+                        assert (
+                            js(
+                                f"Array.from({root_exp}.querySelectorAll('input[type=text],select'),v=>v.value)"
+                            )
+                            == inputs
+                        )
+                        assert js("publicWire.filter(v=>v.type.endsWith('-preview')).length") == before
+                        assert not report["http_fixture_calls"]
+                        return root_exp
+
+                    def panel_button(root_exp, label):
+                        expr = f"Array.from({root_exp}.querySelectorAll('button')).find(b=>b.textContent==={json.dumps(label)})"
+                        until(lambda: js(f"!!{expr}&&!{expr}.disabled"), seconds=8)
+                        js(expr + ".click();true")
 
                     info = {}
                     report["sessions"].append(info)
@@ -239,6 +303,16 @@ def run(chrome, output):
                             seconds=12,
                         )
                         assert not report["http_fixture_calls"]
+                        if composer_intent:
+                            frame = composer_prepare(wiki_command, "review is unavailable in this session")
+                            assert (
+                                frame["suggestion"]["status"] == "unavailable"
+                                and frame["suggestion"]["args"] is None
+                            )
+                            assert counts() == baseline and report["model_calls"] == 0
+                            click("#studio-public-research-cancel")
+                            edit_composer("")
+                            save("composer-missing-operator-contact-preserves-text-no-journal")
                         leave()
                     save("operator-contact-missing-visible-unavailable-no-http")
                     info = {}
@@ -251,6 +325,64 @@ def run(chrome, output):
                             ),
                             seconds=12,
                         )
+                        if composer_intent:
+                            composer_prepare(
+                                'Read Crossref metadata for DOI "https://doi.org/10.5555/example"',
+                                "not a supported exact public research request",
+                                wire=False,
+                            )
+                            click("#studio-public-research-cancel")
+                            edit_composer("")
+                            composer_prepare(doi_command, "Ready to open the exact local review")
+                            js(f"{suggestion}.scrollIntoView({{block:'center'}});true")
+                            shot("00-composer-exact-doi-suggestion")
+                            rpc(
+                                "Emulation.setDeviceMetricsOverride",
+                                width=390,
+                                height=844,
+                                mobile=False,
+                                deviceScaleFactor=1,
+                            )
+                            js(f"{suggestion}.scrollIntoView({{block:'center'}});true")
+                            assert js("document.documentElement.scrollWidth<=innerWidth")
+                            shot("00b-mobile-composer-exact-doi-suggestion")
+                            rpc("Emulation.clearDeviceMetricsOverride")
+                            doi_root = open_prefill(
+                                "crossref-doi", "studio-crossref-public-doi-panel", ["10.5555/example"]
+                            )
+                            panel_button(doi_root, "Review exact DOI")
+                            until(
+                                lambda: js(
+                                    f"{doi_root}.textContent.includes('Review exact public DOI')||{doi_root}.textContent.includes('Confirm public DOI read')"
+                                ),
+                                seconds=10,
+                            )
+                            panel_button(doi_root, "Close")
+                            assert not report["http_fixture_calls"]
+                            composer_prepare(nws_command, "Ready to open the exact local review")
+                            forecast_root = open_prefill(
+                                "nws-forecast",
+                                "studio-nws-public-forecast-panel",
+                                ["39.7456", "-97.0892", "2"],
+                            )
+                            panel_button(forecast_root, "Check exact coordinates")
+                            until(
+                                lambda: js(
+                                    f"{forecast_root}.textContent.includes('Review exact public location')"
+                                ),
+                                seconds=10,
+                            )
+                            panel_button(forecast_root, "Close")
+                            assert not report["http_fixture_calls"] and counts() == baseline
+                            composer_prepare(wiki_command, "Ready to open the exact local review")
+                            js("window.retiredResearchOpen=el('studio-public-research-open');true")
+                            edit_composer("A different unsent draft")
+                            assert js(f"{suggestion}.hidden")
+                            js("retiredResearchOpen.click();true")
+                            assert js(
+                                "el('studio-wikipedia-public-article-panel').hidden&&el('text').value==='A different unsent draft'"
+                            )
+                            save("composer-doi-nws-prefill-review-only-malformed-and-edited-stale-refusal")
                         root = "el('studio-wikipedia-public-article-panel')"
 
                         def by_text(label):
@@ -262,10 +394,18 @@ def run(chrome, output):
                             js(expr + ".click();true")
 
                         def review():
-                            click("#" + BASE + "open")
-                            js(
-                                f"{root}.querySelector('input[type=text]').value={json.dumps(ARGS['title'])};{root}.querySelector('input[type=text]').dispatchEvent(new Event('input',{{bubbles:true}}));true"
-                            )
+                            if composer_intent:
+                                composer_prepare(wiki_command, "Ready to open the exact local review")
+                                open_prefill(
+                                    "wikipedia-article",
+                                    "studio-wikipedia-public-article-panel",
+                                    [ARGS["title"]],
+                                )
+                            else:
+                                click("#" + BASE + "open")
+                                js(
+                                    f"{root}.querySelector('input[type=text]').value={json.dumps(ARGS['title'])};{root}.querySelector('input[type=text]').dispatchEvent(new Event('input',{{bubbles:true}}));true"
+                                )
                             button("Review exact article title")
                             until(lambda: js(f"!!{by_text('Confirm public article read')}"), seconds=10)
                             value = js(
@@ -382,6 +522,105 @@ def run(chrome, output):
                         save("exact-one-fixture-get-literal-attribution-generic-audit-mobile")
                         click("#stop")
                         until(lambda: js(f"{root}.hidden&&{root}.children.length===0"), seconds=10)
+                        if composer_intent:
+                            # Ordinary conversation still uses the actual normal model route.
+                            ordinary = "What is an echo?"
+                            ordinary_reply = "An echo is reflected sound."
+                            original = model.respond
+
+                            def ordinary_fixture(**context):
+                                report["ordinary_fixture_model_calls"] = (
+                                    report.get("ordinary_fixture_model_calls", 0) + 1
+                                )
+                                assert context["history"][-1]["content"] == ordinary
+                                return {"reply": ordinary_reply, "action": None}, {"total_tokens": 12}
+
+                            model.respond = ordinary_fixture
+                            try:
+                                edit_composer(ordinary)
+                                click("#send")
+                                until(
+                                    lambda: js(
+                                        f"el('thread').textContent.includes({json.dumps(ordinary_reply)})&&!el('send').disabled"
+                                    ),
+                                    seconds=15,
+                                )
+                            finally:
+                                model.respond = original
+                            assert report.get("ordinary_fixture_model_calls") == 1
+                            assert not report["model_calls"]
+                            with store.read_db() as db:
+                                journal = "\n".join(db.iterdump())
+                            assert all(
+                                t not in journal
+                                for t in (wiki_command, doi_command, nws_command, ARGS["title"])
+                            )
+                            until(
+                                lambda: (
+                                    lab.session is not None
+                                    and not lab.session.busy
+                                    and lab.session.reply is None
+                                ),
+                                seconds=12,
+                            )
+                            baseline = counts()
+                            save("ordinary-composer-still-routes-real-model-contract")
+                            edit_composer("Company on workshop")
+                            click("#send")
+                            until(lambda: js("studioCompanyActive===true&&!el('send').disabled"), seconds=12)
+                            until(
+                                lambda: (
+                                    lab.session is not None
+                                    and not lab.session.busy
+                                    and lab.session.reply is None
+                                ),
+                                seconds=12,
+                            )
+                            private_before = counts()
+                            wire_before = js("publicWire.length")
+                            edit_composer(doi_command)
+                            click("#send")
+                            until(
+                                lambda: js(
+                                    f"!{suggestion}.hidden&&{suggestion}.textContent.includes('unavailable in this session')"
+                                ),
+                                seconds=10,
+                            )
+                            assert (
+                                js("el('text').value") == doi_command
+                                and js("publicWire.length") == wire_before
+                                and counts() == private_before
+                            )
+                            # Even an exact raw forged local frame cannot reveal args or authorize a read in Company.
+                            js(
+                                f"send({{type:'studio-public-research-prepare',request:'{'b' * 24}',scope:companyScope,generation,text:{json.dumps(doi_command)}}});true"
+                            )
+                            until(
+                                lambda: js(
+                                    "intentFrames.some(v=>v.request==='bbbbbbbbbbbbbbbbbbbbbbbb'&&v.suggestion?.status==='unavailable'&&v.suggestion.args===null)"
+                                ),
+                                seconds=10,
+                            )
+                            report["company_no_effect_counts"] = {
+                                "before": private_before,
+                                "after": counts(),
+                                "http": len(report["http_fixture_calls"]),
+                            }
+                            save()
+                            assert counts() == private_before and len(report["http_fixture_calls"]) == 1
+                            edit_composer("Company off")
+                            click("#send")
+                            until(lambda: js("studioCompanyActive===false&&!el('send').disabled"), seconds=12)
+                            until(
+                                lambda: (
+                                    lab.session is not None
+                                    and not lab.session.busy
+                                    and lab.session.reply is None
+                                ),
+                                seconds=12,
+                            )
+                            baseline = counts()
+                            save("company-local-denial-and-host-raw-frame-unavailable")
                         leave()
                     info = {}
                     report["sessions"].append(info)
@@ -390,6 +629,33 @@ def run(chrome, output):
                         assert js(
                             "el('studio-wikipedia-public-article').hidden&&el('studio-wikipedia-public-article-open').disabled"
                         )
+                        if composer_intent:
+                            before = counts()
+                            edit_composer(doi_command)
+                            click("#send")
+                            until(
+                                lambda: js(
+                                    f"!{suggestion}.hidden&&{suggestion}.textContent.includes('unavailable in this session')"
+                                ),
+                                seconds=10,
+                            )
+                            assert (
+                                js("el('text').value") == doi_command
+                                and js("publicWire.length===0")
+                                and counts() == before
+                            )
+                            js(
+                                f"send({{type:'studio-public-research-prepare',request:'{'c' * 24}',scope:companyScope,generation,text:{json.dumps(doi_command)}}});true"
+                            )
+                            until(
+                                lambda: js(
+                                    "intentFrames.some(v=>v.request==='cccccccccccccccccccccccc'&&v.suggestion?.status==='unavailable'&&v.suggestion.args===null)"
+                                ),
+                                seconds=10,
+                            )
+                            assert counts() == before and len(report["http_fixture_calls"]) == 1
+                            edit_composer("")
+                            save("offline-composer-refusal-no-wire-no-journal")
                         leave()
                     assert (
                         counts() == baseline
@@ -423,5 +689,6 @@ if __name__ == "__main__":
         "--chrome", type=Path, default=Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
     )
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--composer-intent", action="store_true")
     a = p.parse_args()
-    print(json.dumps(run(a.chrome, a.output), indent=2))
+    print(json.dumps(run(a.chrome, a.output, a.composer_intent), indent=2))

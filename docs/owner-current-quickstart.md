@@ -7,6 +7,8 @@ an external provider, or a human listening test.
 
 ## Open the assistant
 
+Type **Read Crossref metadata for DOI "10.1103/PhysRev.47.777"**, or an exact Wikimedia title/public NWS coordinate request, and Send. VANCE offers a temporary local source review. Open the prefilled form, review and explicitly consent before any internet request. This typed shortcut does not use the ordinary model or save the lookup text to chat. [Examples and evidence](studio-public-research-intent.md).
+
 For bounded public knowledge, normal Studio’s **Connections → Public knowledge** can review one exact English Wikipedia article title and show the attributed intro temporarily. It needs an explicitly configured project contact/User-Agent before requests are available; no account connection or inferred personal data. The source is community-edited, not independently verified, and is unavailable offline.
 
 For an immediately preceding reviewed Calendar event in normal Studio, a precise correction like **“No, I meant Friday December 4, 2026, same time.”** uses the existing revision contract, keeps the exact other details, and requires fresh approval. A possibly accepted event is reconciled before changing it; a stopped voice reply is not cancellation.
