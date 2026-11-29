@@ -2,6 +2,16 @@
 
 ## Active acceptance gates
 
+[Microsoft Teams](microsoft-teams-portable-read.md): exact independently
+admitted standard channel metadata only, work/school tenant and separate
+protected limited scopes, no member/recipient/import/write authority. Actual
+Chrome seven stages3 reads15 fixture GETs, temporary literal/unknown view,
+generic SQL audit, rejoin/private/revoke/offline/peer/mobile, strict8→0.
+14 provider/host,8 setup,7 DPAPI setup,36 owner launcher,6 V8,
+14 registry/related workflow and16 capability/offline tests. No eligible
+live tenant/app/owner consent verified, no real provider or spend. Directory25
+surfaces/24 read families/46 operations, not live connections.
+
 [Recent dialogue](studio-recent-dialogue.md) actual authenticated Chrome
 five stages: previous positive Studio rejoin and disposable authenticated
 Telegram text/recorded vs delivery evidence, literal content/refresh/no
@@ -9,6 +19,7 @@ provider/model/task, unsent composer, private/scope/offline/rejoin and mobile.
 Eight host tests across all four synthetic text routes, interrupted prefix,
 legacy/erasure/current epoch/content integrity;7 V8, strict browser closure.
 Not a full transcript or actual handset/human read/hearing claim. $0.
+Exact `c2a7b435` archived338 runtime byte matches/82 tests39.942s.
 
 [Company lexical grounding](company-lexical-grounding-research.md) actual
 native negative: both reflection0/4, controls6/6, candidate more mechanical

@@ -164,6 +164,17 @@ connectors demonstrated with fixtures, not live account connections. Their
 temporary result panels cannot be reopened from Activity; closing them or
 changing session context discards the returned material. Live setup is
 deliberately disabled pending registration, applicable policy and consent.
+Outlook Contacts and Microsoft Teams also offer temporary exact reviewed
+metadata reads through independent owner-local setup; no contact destination
+or channel membership authority. Teams requires an eligible work/school
+tenant, an existing independent public app and an exact selected standard
+team/channel pair. Neither is a live owner connection by default. Start in
+Connections for the relevant setup guide. **Recent dialogue** in Activity
+can display an explicit bounded slice of eligible current-scope saved
+ordinary Studio or authenticated text replies; it is not a complete
+transcript or proof of physical hearing/handset read. The reply-mode control
+by the composer also lets you switch between local speech and text.
+
 The **Unavailable** filter in Connections shows separate live setup
 dependencies and verification-unavailable entries. Saved authorization, if
 present, is not a live connectivity check; connection-surface counts are not

@@ -1158,6 +1158,13 @@ class Store:
         """Project reviews, status and style previews for the model without changing the transcript."""
         from .work_status import is_overview
 
+        def teams_literal(content):
+            if "microsoft teams" not in content.casefold():
+                return False
+            from .microsoft_teams_plan import exact_arguments
+
+            return exact_arguments(content, "microsoft-teams.channel.get") is not None
+
         def outlook_contact_literal(content):
             if "outlook contact" not in content.casefold():
                 return False
@@ -1262,6 +1269,8 @@ class Store:
                 and content.startswith("Create Google calendar event from exact form ")
             ):
                 content = "I asked Vance to review an exact Calendar event in Studio."
+            elif for_reasoning and row["role"] == "user" and teams_literal(content):
+                content = "I asked Vance to review exact Microsoft Teams channel metadata in Studio."
             elif for_reasoning and row["role"] == "user" and outlook_contact_literal(content):
                 content = "I asked Vance to review an exact Outlook contact metadata read in Studio."
             elif for_reasoning and row["role"] == "assistant" and is_overview(row["source_text"]):
@@ -1284,6 +1293,8 @@ class Store:
                 "Create Google calendar event from exact form "
             ):
                 entry["content"] = "I asked Vance to review an exact Calendar event in Studio."
+            elif for_reasoning and teams_literal(current["content"]):
+                entry["content"] = "I asked Vance to review exact Microsoft Teams channel metadata in Studio."
             elif for_reasoning and outlook_contact_literal(current["content"]):
                 entry["content"] = "I asked Vance to review an exact Outlook contact metadata read in Studio."
             history.append(entry)

@@ -299,7 +299,7 @@
   };
   function operationLabel(value) {
     if(typeof value!=='string'||!value)return 'Action';
-    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','tasks.task.create':'Create Google task','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-contacts.contact.get':'Read Outlook Contacts metadata','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','trello.board.get':'Read Trello board metadata','trello.card.get':'Read Trello card metadata','gitlab.project.get':'Read GitLab project metadata','gitlab.issues.list':'Read GitLab issue metadata page','forms.form.get':'Read Google Forms metadata','reminder.create':'Create local reminder'};
+    const names={'calendar.availability':'Calendar availability','calendar.create':'Create calendar event','calendar.update':'Update calendar event','gmail.send':'Send email','gmail.reply':'Reply to email','canvas.courses.list':'List Canvas courses','canvas.assignments.list':'List Canvas assignments','drive.search':'Search Drive','drive.metadata.get':'Read Drive file details','docs.read':'Read Google document','github.repository.get':'Read GitHub repository details','github.issue.get':'Read GitHub issue','github.pull.get':'Read GitHub pull request','notion.page.read':'Read Notion page text','microsoft.todo.lists.list':'List Microsoft To Do lists','microsoft.todo.tasks.list':'Read Microsoft To Do tasks','slack.channel.get':'Read Slack channel metadata','slack.messages.recent':'Read recent Slack messages','sheets.metadata.get':'Read spreadsheet metadata','sheets.range.read':'Read entered cell values','people.contact.get':'Read Google contact record','tasks.tasklist.get':'Read Google Tasks list details','tasks.tasks.list':'Read Google Tasks page','tasks.task.create':'Create Google task','outlook.folder.get':'Read Outlook Mail folder metadata','outlook.messages.list':'Read Outlook Mail message metadata page','discord.channel.get':'Read Discord channel metadata','discord.messages.list':'Read Discord recent message text','dropbox.metadata.get':'Read Dropbox item metadata','dropbox.folder.list':'Read Dropbox folder page','slides.presentation.get':'Read Google Slides presentation metadata','slides.page.read':'Read Google Slides direct page text','outlook-contacts.contact.get':'Read Outlook Contacts metadata','microsoft-teams.channel.get':'Read Microsoft Teams channel metadata','outlook-calendar.calendar.get':'Read Outlook Calendar metadata','outlook-calendar.events.list':'Read Outlook Calendar event metadata','linear.project.get':'Read Linear project metadata','linear.issues.list':'Read Linear issue metadata page','asana.project.get':'Read Asana project metadata','asana.tasks.list':'Read Asana task metadata page','onedrive.item.get':'Read OneDrive item metadata','onedrive.folder.list':'Read OneDrive folder metadata page','classroom.course.get':'Read Google Classroom course metadata','classroom.coursework.list':'Read Google Classroom coursework metadata page','onenote.notebook.get':'Read OneNote notebook metadata','onenote.section.get':'Read OneNote section metadata','onenote.pages.list':'Read OneNote page metadata','trello.board.get':'Read Trello board metadata','trello.card.get':'Read Trello card metadata','gitlab.project.get':'Read GitLab project metadata','gitlab.issues.list':'Read GitLab issue metadata page','forms.form.get':'Read Google Forms metadata','reminder.create':'Create local reminder'};
     return names[value]||value.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
   }
   function stateLabel(value){return stateLabels[value]|| (typeof value==='string'&&value?value.replace(/_/g,' '):'Unknown');}
@@ -1097,7 +1097,9 @@
   const formsTransient=Object.freeze({provider:'google-forms',namespace:'google-forms-read',title:'Google Forms'});
   const outlookContactsOperation=operation=>operation==='outlook-contacts.contact.get';
   const outlookContactsTransient=Object.freeze({provider:'outlook-contacts',namespace:'outlook-contacts-read',title:'Outlook Contacts'});
-  const transientProfile=operation=>classroomOperation(operation)?classroomTransient:onenoteOperation(operation)?onenoteTransient:trelloOperation(operation)?trelloTransient:gitlabOperation(operation)?gitlabTransient:formsOperation(operation)?formsTransient:outlookContactsOperation(operation)?outlookContactsTransient:null;
+  const microsoftTeamsOperation=operation=>operation==='microsoft-teams.channel.get';
+  const microsoftTeamsTransient=Object.freeze({provider:'microsoft-teams',namespace:'microsoft-teams-read',title:'Microsoft Teams'});
+  const transientProfile=operation=>classroomOperation(operation)?classroomTransient:onenoteOperation(operation)?onenoteTransient:trelloOperation(operation)?trelloTransient:gitlabOperation(operation)?gitlabTransient:formsOperation(operation)?formsTransient:outlookContactsOperation(operation)?outlookContactsTransient:microsoftTeamsOperation(operation)?microsoftTeamsTransient:null;
   const transientOperation=operation=>transientProfile(operation)!==null;
   const transientKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===keys;
   const transientUtcStamp=value=>typeof value==='string'&&value.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|\+00:00)$/.test(value)&&Number.isFinite(Date.parse(value));
@@ -1196,6 +1198,16 @@
     }
     content.append(node('p','note','Basic contact metadata only. No email addresses, phone numbers, notes, addresses or photos were retrieved. No recipient was selected or authorized; nothing was imported.'));
   }
+  function microsoftTeamsProjection(value,operation){
+    if(!microsoftTeamsOperation(operation)||!transientKeys(value,'auto_import,channel,metadata_retention,recipient_authorized,user_membership_verified')||value.metadata_retention!=='transient-only'||value.user_membership_verified!==false||value.recipient_authorized!==false||value.auto_import!==false||!transientKeys(value.channel,'created_at,display_name,is_archived,membership_type'))return null;
+    const c=value.channel,name=c.display_name;
+    if(c.membership_type!=='standard'||typeof name!=='string'||!name.trim()||Array.from(name).length>512||Array.from(name).some(x=>x!=='\u200c'&&x!=='\u200d'&&/\p{C}/u.test(x))||c.is_archived!==null&&typeof c.is_archived!=='boolean'||c.created_at!==null&&!transientUtcStamp(c.created_at))return null;
+    return value;
+  }
+  function renderMicrosoftTeamsTransient(content,data){
+    const c=data.channel;
+    content.append(node('h4','','Channel name'),node('p','reminder-entry-text',c.display_name),node('p','task-meta','Channel type: Standard channel'),node('p','task-meta','Archive state: '+(c.is_archived===null?'Not reported':c.is_archived?'Archived':'Not archived')),node('p','task-meta','Created: '+(c.created_at===null?'Not reported':c.created_at)),node('p','note','Channel access is not proof of user membership. No messages, members, descriptions, links, email, recipient authority or imports.'));
+  }
   function clearTransientRead(notify=true){
     const prior=transientBinding;transientBinding=null;clearTimeout(transientTimer);transientTimer=null;
     $('studio-transient-read').hidden=true;$('studio-transient-content').replaceChildren();$('studio-transient-title').textContent='Temporary read';
@@ -1212,13 +1224,14 @@
     if(frame.type==='studio-transient-retired'){if(transientKeys(frame,'action_id,digest,generation,scope,type'))clearTransientRead(false);return;}
     if(!transientKeys(frame,'action_id,digest,generation,operation,projection,scope,ttl_ms,type')||frame.type!=='studio-transient-read')return;
     if(b.seen||frame.operation!==b.operation||!Number.isSafeInteger(frame.ttl_ms)||frame.ttl_ms<1||frame.ttl_ms>60000||currentReview?.action_id!==b.action_id||currentReview.digest!==b.digest||currentReview.state!=='verified'||currentReview.verified!==true||!transientAudit(currentReview.result,b.operation))return;
-    const profile=transientProfile(b.operation),data=classroomOperation(b.operation)?classroomProjection(frame.projection,b.operation):onenoteOperation(b.operation)?onenoteProjection(frame.projection,b.operation):trelloOperation(b.operation)?trelloProjection(frame.projection,b.operation):gitlabOperation(b.operation)?gitlabProjection(frame.projection,b.operation):formsOperation(b.operation)?formsProjection(frame.projection,b.operation):outlookContactsProjection(frame.projection,b.operation);if(!data){clearTransientRead();return;}
+    const profile=transientProfile(b.operation),data=classroomOperation(b.operation)?classroomProjection(frame.projection,b.operation):onenoteOperation(b.operation)?onenoteProjection(frame.projection,b.operation):trelloOperation(b.operation)?trelloProjection(frame.projection,b.operation):gitlabOperation(b.operation)?gitlabProjection(frame.projection,b.operation):formsOperation(b.operation)?formsProjection(frame.projection,b.operation):outlookContactsOperation(b.operation)?outlookContactsProjection(frame.projection,b.operation):microsoftTeamsProjection(frame.projection,b.operation);if(!data){clearTransientRead();return;}
     b.seen=true;clearTimeout(transientTimer);const content=$('studio-transient-content');content.replaceChildren();$('studio-transient-title').textContent=profile.title;
     if(onenoteOperation(b.operation))renderOneNoteTransient(content,data);
     else if(trelloOperation(b.operation))renderTrelloTransient(content,data);
     else if(gitlabOperation(b.operation))renderGitLabTransient(content,data);
     else if(formsOperation(b.operation))renderFormsTransient(content,data);
     else if(outlookContactsOperation(b.operation))renderOutlookContactsTransient(content,data);
+    else if(microsoftTeamsOperation(b.operation))renderMicrosoftTeamsTransient(content,data);
     else renderClassroomTransient(content,data);
     $('studio-transient-read').hidden=false;transientTimer=setTimeout(()=>{if(transientBinding===b)clearTransientRead();},frame.ttl_ms);
   }
@@ -1721,6 +1734,17 @@
       command:'.\\ops\\vance-outlook-contacts-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <public-guid> -TenantId consumer -ExactContactIds',
       note:'Use -TenantId <organization-tenant-guid> for work/school. Only use an existing eligible account and app; do not upgrade or enable a paid resource. Metadata is temporary and independently reviewed; no email, phone, notes, recipient authorization or writes. Read docs/outlook-contacts-owner-setup.md.',
     },
+    'microsoft-teams':{
+      title:'Connect Microsoft Teams',
+      intro:'Admit exact standard team/channel pairs from an existing eligible work or school account. This is a separate owner-local read-only setup, not channel discovery or membership verification.',
+      steps:[
+        'Use an independently registered Microsoft Entra public desktop app in your intended work/school tenant, with the exact redirect http://localhost/vance-microsoft-teams. Request delegated User.Read and Channel.ReadBasic.All plus OIDC sign-in; no message, roster, write or application scopes.',
+        'Configure the actual independent client GUID, work/school tenant GUID, expected Microsoft object ID and protected Teams key in the ignored private owner configuration. Personal/consumer accounts are not supported; existing account eligibility and consent may be required.',
+        'Close Studio and run the private local terminal template with known exact standard-channel and team IDs. Review the signed identity and exact pairs before saving. No picker, automatic consent, membership claim or recipient selection.',
+      ],
+      command:'.\\ops\\vance-microsoft-teams-setup.ps1 -Config <local-config> -Account <owner-id> -ClientId <existing-client-guid> -TenantId <work-school-tenant-guid> -ExactChannelPairs',
+      note:'Use an existing eligible app and work/school account only; do not upgrade or enable paid resources. Basic channel metadata is temporary. No messages, members, descriptions, links, email, imports or writes. Read docs/microsoft-teams-setup.md.',
+    },
   };
   const directoryState=value=>Object.hasOwn(directoryStateLabels,value)?value:'unavailable';
   function legacyDirectory(studio){
@@ -1746,6 +1770,7 @@
     add('google-slides-read','work','Google Slides','Exact presentation metadata and admitted direct slide text','GL',studio.google_slides,[['slides','Google Slides']]);
     add('outlook-calendar-read','work','Outlook Calendar','Exact calendar metadata and bounded event window','OC',studio.outlook_calendar,[['outlook-calendar','Outlook Calendar']]);
     add('outlook-contacts-read','work','Outlook Contacts','Exact immutable contact metadata; temporary display','CT',studio.outlook_contacts,[['outlook-contacts','Outlook Contacts']]);
+    add('microsoft-teams-read','work','Microsoft Teams','Exact standard-channel metadata; temporary display','MT',studio.microsoft_teams,[['microsoft-teams','Microsoft Teams']]);
     add('linear-read','work','Linear','Exact project and bounded issue metadata','L',studio.linear,[['linear','Linear']]);
     add('asana-read','work','Asana','Exact project and bounded task metadata','A',studio.asana,[['asana','Asana']]);
     add('trello-read','work','Trello','Exact board/card metadata; temporary display','TR',studio.trello,[['trello','Trello']]);
@@ -1774,7 +1799,7 @@
         appIds.add(app.id);apps.push({id:app.id,label:app.label,authorization:directoryState(app.authorization)});
       }
       if(!apps.length)continue;
-      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='outlook-contacts-read'&&raw.setup_guide==='outlook-contacts'?'outlook-contacts':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':raw.namespace==='microsoft-onenote-read'&&raw.setup_guide==='microsoft-onenote'?'microsoft-onenote':raw.namespace==='trello-read'&&raw.setup_guide==='trello'?'trello':raw.namespace==='gitlab-read'&&raw.setup_guide==='gitlab'?'gitlab':raw.namespace==='google-forms-read'&&raw.setup_guide==='google-forms'?'google-forms':null;
+      const setup=raw.namespace==='notion-read'&&raw.setup_guide==='notion'?'notion':raw.namespace==='microsoft-todo-read'&&raw.setup_guide==='microsoft-todo'?'microsoft-todo':raw.namespace==='google-sheets-read'&&raw.setup_guide==='google-sheets'?'google-sheets':raw.namespace==='google-contacts-read'&&raw.setup_guide==='google-contacts'?'google-contacts':raw.namespace==='google-tasks-read'&&raw.setup_guide==='google-tasks'?'google-tasks':raw.namespace==='outlook-mail-read'&&raw.setup_guide==='outlook-mail'?'outlook-mail':raw.namespace==='discord-read'&&raw.setup_guide==='discord'?'discord':raw.namespace==='dropbox-read'&&raw.setup_guide==='dropbox'?'dropbox':raw.namespace==='google-slides-read'&&raw.setup_guide==='google-slides'?'google-slides':raw.namespace==='outlook-calendar-read'&&raw.setup_guide==='outlook-calendar'?'outlook-calendar':raw.namespace==='outlook-contacts-read'&&raw.setup_guide==='outlook-contacts'?'outlook-contacts':raw.namespace==='microsoft-teams-read'&&raw.setup_guide==='microsoft-teams'?'microsoft-teams':raw.namespace==='linear-read'&&raw.setup_guide==='linear'?'linear':raw.namespace==='asana-read'&&raw.setup_guide==='asana'?'asana':raw.namespace==='onedrive-read'&&raw.setup_guide==='onedrive'?'onedrive':raw.namespace==='google-classroom-read'&&raw.setup_guide==='google-classroom'?'google-classroom':raw.namespace==='microsoft-onenote-read'&&raw.setup_guide==='microsoft-onenote'?'microsoft-onenote':raw.namespace==='trello-read'&&raw.setup_guide==='trello'?'trello':raw.namespace==='gitlab-read'&&raw.setup_guide==='gitlab'?'gitlab':raw.namespace==='google-forms-read'&&raw.setup_guide==='google-forms'?'google-forms':null;
       ids.add(raw.namespace);entries.push({namespace:raw.namespace,group:raw.group,label:raw.label,summary:raw.summary,mark:raw.mark,authorization:directoryState(raw.authorization),reachability:'not-checked',apps,removable:raw.removable===true,setup_guide:setup,setup_dependency:directorySetupDependency(raw.namespace,raw.setup_dependency)});
     }
     return {visibility:'normal',entries,groups};
@@ -1922,7 +1947,7 @@
     if(signature!==directorySignature){directorySignature=signature;renderConnectionDirectory();}
     const messaging=studio.channel?.available===false?'No messaging transport is available to this session.':'';
     const reason=meta.visibility==='offline'?'Provider credentials and earlier connected work are not loaded.':meta.visibility==='private'?'Connections are hidden in this private context.':meta.visibility==='normal'?'Saved authorization is not a live provider check.':'Authorization could not be verified.';
-    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides,studio.outlook_calendar,studio.outlook_contacts,studio.linear,studio.asana,studio.onedrive,studio.google_classroom,studio.microsoft_onenote,studio.trello,studio.gitlab,studio.google_forms].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
+    const legacy=Object.hasOwn(studio,'connection_directory')?'':[studio.google,studio.canvas,studio.workspace,studio.github,studio.notion,studio.microsoft_todo,studio.slack,studio.google_sheets,studio.google_contacts,studio.google_tasks,studio.outlook_mail,studio.discord,studio.dropbox,studio.google_slides,studio.outlook_calendar,studio.outlook_contacts,studio.microsoft_teams,studio.linear,studio.asana,studio.onedrive,studio.google_classroom,studio.microsoft_onenote,studio.trello,studio.gitlab,studio.google_forms].map(provider=>typeof provider?.reason==='string'?provider.reason:'').filter(Boolean).join(' ');
     text('studio-connection-note',[reason,legacy,messaging].filter(Boolean).join(' '));
     renderConnectionControls();
   }
@@ -2002,6 +2027,9 @@
     'outlook-contacts-read':{title:'Outlook Contacts',kind:'Contact record',validId:value=>/[A-Za-z0-9]/.test(value),commands:[
       {label:'Prepare contact metadata',pattern:/^Read Outlook Contacts metadata for contact ID "([A-Za-z0-9_+/-]{1,510}={0,2})"$/},
     ]},
+    'microsoft-teams-read':{title:'Microsoft Teams',kind:'Saved target',maxTargets:20,pair:true,pairMax:256,validParentId:value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)&&value!=='00000000-0000-0000-0000-000000000000',validChildId:value=>/^19:[A-Za-z0-9_-]{1,200}@thread\.tacv2$/.test(value),tailSource:value=>value.slice(0,-'@thread.tacv2'.length),commands:[
+      {label:'Prepare channel metadata',pattern:/^Read Microsoft Teams channel metadata for team ID "([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})" channel ID "(19:[A-Za-z0-9_-]{1,200}@thread\.tacv2)"$/,childPair:true},
+    ]},
     'linear-read':{title:'Linear',kind:'Project',validId:value=>value!=='00000000-0000-0000-0000-000000000000',commands:[
       {label:'Prepare project metadata',pattern:/^Read Linear metadata for project ID ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/},
       {label:'Prepare issue metadata',pattern:/^Read Linear issues from project ID ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}) limit 10$/},
@@ -2074,21 +2102,22 @@
   // treated as one-ID rows or unrelated secondary pages.
   function pairedTargetProjection(page,spec){
     const rows=[],seenTargets=new Set(),seenNumbers=new Set(),counts={parent:0,child:0};
+    const validParent=spec.validParentId||spec.validId,validChild=spec.validChildId||spec.validId;
     for(const raw of page.targets){
-      if(!raw||Object.keys(raw).sort().join(',')!=='commands,label'||typeof raw.label!=='string'||!Array.isArray(raw.commands)||raw.commands.length<1||raw.commands.length>2)return null;
+      if(!raw||Object.keys(raw).sort().join(',')!=='commands,label'||typeof raw.label!=='string'||!Array.isArray(raw.commands)||raw.commands.length<1||raw.commands.length>Math.min(2,spec.commands.length))return null;
       const label=/^Saved target ([1-9]|[1-3][0-9]|40) · …(.{1,6})$/.exec(raw.label);
-      if(!label||label[0]!==raw.label||seenNumbers.has(label[1]))return null;
+      if(!label||label[0]!==raw.label||Number(label[1])>(spec.maxTargets||40)||seenNumbers.has(label[1]))return null;
       const commands=[],seen=new Set();let parent=null,child=null,kind=null;
       for(const item of raw.commands){
         if(!item||Object.keys(item).sort().join(',')!=='label,text'||typeof item.label!=='string'||typeof item.text!=='string'||seen.has(item.label))return null;
         const op=spec.commands.find(command=>command.label===item.label),match=op?.pattern.exec(item.text),isChild=op?.childPair===true;
-        if(!match||match[0]!==item.text||!spec.validId(match[1])||(isChild&&(!match[2]||!spec.validId(match[2])||match[1].length+match[2].length>spec.pairMax)))return null;
+        if(!match||match[0]!==item.text||!validParent(match[1])||(isChild&&(!match[2]||!validChild(match[2])||match[1].length+match[2].length>spec.pairMax)))return null;
         const nextKind=isChild?'child':'parent',nextChild=isChild?match[2]:null;
         if(kind!==null&&(kind!==nextKind||parent!==match[1]||child!==nextChild))return null;
         kind=nextKind;parent=match[1];child=nextChild;seen.add(item.label);commands.push({label:item.label,text:item.text});
       }
-      const identifier=child||parent,key=kind+':'+identifier;
-      if(!identifier||seenTargets.has(key)||++counts[kind]>20||label[2]!== (identifier.length>6?identifier.slice(-6):'•••'))return null;
+      const identifier=child||parent,key=kind+':'+identifier,tail=identifier&&spec.tailSource?spec.tailSource(identifier):identifier;
+      if(!identifier||!tail||seenTargets.has(key)||++counts[kind]>20||label[2]!== (tail.length>6?tail.slice(-6):'•••'))return null;
       seenNumbers.add(label[1]);seenTargets.add(key);rows.push({label:raw.label,commands});
     }
     return rows;

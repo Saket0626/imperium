@@ -98,15 +98,22 @@ class ConnectionDirectoryTests(unittest.TestCase):
             "discord-read": {"state": "not-configured"},
             "notion-read": {"state": "connected", "setup_dependency": "provider-policy-and-admission"},
         }
-        result = directory.project({}, raw, [{"namespace": "trello-read"}], visibility="normal", guided_setup=True)
+        result = directory.project(
+            {}, raw, [{"namespace": "trello-read"}], visibility="normal", guided_setup=True
+        )
         rows = {entry["namespace"]: entry for entry in result["entries"]}
         self.assertEqual(
-            {key: entry["setup_dependency"] for key, entry in rows.items() if entry["setup_dependency"] is not None},
+            {
+                key: entry["setup_dependency"]
+                for key, entry in rows.items()
+                if entry["setup_dependency"] is not None
+            },
             {
                 "trello-read": "provider-policy-and-admission",
                 "gitlab-read": "provider-policy-and-admission",
                 "google-forms-read": "provider-policy-and-admission",
                 "outlook-contacts-read": "provider-policy-and-admission",
+                "microsoft-teams-read": "provider-policy-and-admission",
                 "microsoft-onenote-read": "provider-policy-and-admission",
                 "google-classroom-read": "provider-policy-and-admission",
                 "discord-read": "signed-interaction-relay",

@@ -49,6 +49,7 @@ CATALOG_FLAGS = {
     "gitlab-read": "gitlab",
     "google-forms-read": "forms",
     "outlook-contacts-read": "outlook_contacts",
+    "microsoft-teams-read": "microsoft_teams",
 }
 
 
@@ -57,7 +58,9 @@ class ReadProviderRegistryContractTests(unittest.TestCase):
         for configured in READ_PROVIDERS:
             with self.subTest(namespace=configured.namespace):
                 catalog = default_catalog(**{configured.catalog_enable_key: True})
-                active = {operation.name for operation in catalog.operations if operation.implementation == "pilot"}
+                active = {
+                    operation.name for operation in catalog.operations if operation.implementation == "pilot"
+                }
                 self.assertEqual(active & READ_OPERATIONS, configured.operations)
 
     def test_every_closed_operation_has_one_adapter_catalog_and_runtime_owner(self):

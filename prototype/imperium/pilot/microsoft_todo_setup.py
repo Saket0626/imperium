@@ -35,6 +35,7 @@ from . import outlook_calendar_provider as calendar
 from . import outlook_contacts_provider as outlook_contacts
 from . import onedrive_provider as onedrive
 from . import microsoft_onenote_provider as onenote
+from . import microsoft_teams_provider as teams
 from .microsoft_todo_connection import MicrosoftTodoConnectionStore
 
 LOGIN = "https://login.microsoftonline.com"
@@ -83,6 +84,12 @@ _PROFILES = MappingProxyType(
             "onedrive",
             "/vance-onedrive",
             tuple(sorted(onedrive.SCOPES)),
+        ),
+        "microsoft-teams": (
+            "microsoft-teams",
+            "microsoft_teams",
+            "/vance-microsoft-teams",
+            tuple(sorted(teams.SCOPES)),
         ),
         "onenote": (
             "microsoft-onenote",
@@ -142,6 +149,8 @@ class PublicClient:
         try:
             object.__setattr__(self, "client_id", todo.principal_id(self.client_id))
             object.__setattr__(self, "tenant_id", todo.principal_id(self.tenant_id))
+            if self.profile == "microsoft-teams" and self.tenant_id == todo.PERSONAL_TENANT:
+                raise _fault("client-configuration", self.profile)
         except ProviderError:
             raise _fault("client-configuration", self.profile) from None
 

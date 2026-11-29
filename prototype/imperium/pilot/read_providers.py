@@ -515,6 +515,27 @@ OUTLOOK_CONTACTS = ReadProvider(
     ("subject", "tenant_id"),
     metadata_retention="transient-only",
 )
+TEAMS = ReadProvider(
+    "microsoft-teams-read",
+    "microsoft-teams",
+    "microsoft_teams",
+    "microsoft_teams",
+    "microsoft_teams_provider",
+    "MicrosoftTeamsConnector",
+    "microsoft_teams_connection",
+    "MicrosoftTeamsConnectionStore",
+    frozenset({"microsoft-teams.channel.get"}),
+    (("microsoft-teams", "Microsoft Teams"),),
+    "Connected Microsoft Teams account",
+    ("microsoft teams account",),
+    "microsoft-teams",
+    "microsoft_subject",
+    ("microsoft-teams", "microsoft-teams-read"),
+    ("microsoft-teams:%", "microsoft-teams-read:%"),
+    "microsoft_teams_plan",
+    ("subject", "tenant_id"),
+    metadata_retention="transient-only",
+)
 READ_PROVIDERS = (
     CANVAS,
     WORKSPACE,
@@ -539,6 +560,7 @@ READ_PROVIDERS = (
     GITLAB,
     FORMS,
     OUTLOOK_CONTACTS,
+    TEAMS,
 )
 BY_NAMESPACE = {spec.namespace: spec for spec in READ_PROVIDERS}
 BY_PROVIDER = {spec.provider: spec for spec in READ_PROVIDERS}

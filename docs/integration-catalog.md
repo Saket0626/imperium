@@ -8,17 +8,17 @@ results fail closed. No MCP account, production adapter or additional app
 is counted. Actual provider authorization and entitlement remain separate.
 
 The [Studio connection directory](studio-connection-directory.md) now groups
-and searches the twenty-three implemented connection surfaces, with honest
+and searches the twenty-five implemented connection surfaces, with honest
 saved/needs-setup/unavailable states, exact local removal and inert guided
 setup. Actual desktop/mobile Chromium passed. A directory listing is not
 a live connection or a blanket operation grant; current scope controls
 what appears and provider reachability is not automatically checked.
 
-## Current coverage — November 28
+## Current coverage — November 29
 
 Implemented families are not independent owner-connected accounts. Gmail and
 Calendar share one Google action family; Google Drive and Docs share the
-separate Workspace read family. The twenty-two independent read families
+separate Workspace read family. The twenty-four independent read families
 have closed contracts, explicit review, provider-shaped loopback reads,
 local protected admission and scope/revocation evidence.
 
@@ -47,10 +47,12 @@ local protected admission and scope/revocation evidence.
 | Trello | Exact admitted non-enterprise board and normal board/card/list metadata | Temporary fixture only; separate live app/token endpoint/policy gated, no mirror/body/comments/links/writes |
 | GitLab | Exact admitted active human member project and bounded normal nonconfidential issue metadata | Temporary fixture only; live app/schema/consent/retention gated, no repository content/comments/links/mutations |
 | Google Forms | Exact admitted form title/document title and documented publication/acceptance flags | Temporary fixture only; current access not ownership; live app/consent/managed policy/retention gated, no questions, responses or shares |
+| Outlook Contacts | Exact admitted immutable contact name, company and role | Temporary fixture only; separate app and consent, no email/phone/import or recipient authority |
+| Microsoft Teams | Exact admitted standard channel metadata from known team/channel pair | Temporary fixture only; work/school tenant, separate app/consent, no membership/messages/links/write or recipient authority |
 
-The twenty-two read families require separately admitted configuration and
+The twenty-four read families (46 independent operations) require separately admitted configuration and
 actual owner access for live use; the same scoped operation review applies
-before any provider read. Seven connection surfaces have explicit setup
+before any provider read. Nine connection surfaces have explicit setup
 dependencies unavailable in the current owner environment; the other guides
 are not proof of actual consent, reachability or entitlement. The expansion
 remains far from 100+ proven apps and does not count these as connected accounts.

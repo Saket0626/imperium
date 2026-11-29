@@ -549,6 +549,8 @@ def default_catalog(
     include_forms=False,
     outlook_contacts_enabled=False,
     include_outlook_contacts=False,
+    microsoft_teams_enabled=False,
+    include_microsoft_teams=False,
 ):
     """Only a configured pilot executor can promote the candidate contracts."""
     from dataclasses import replace
@@ -1912,6 +1914,53 @@ def default_catalog(
                 ),
                 ("metadata for contact", "contact metadata", "metadata for contact id"),
                 implementation="pilot" if outlook_contacts_enabled is True else "candidate",
+            ),
+        )
+    if microsoft_teams_enabled is True or include_microsoft_teams is True:
+        from .microsoft_teams_provider import CAPABILITIES as TEAMS_CAPABILITIES, CHANNEL_GET
+
+        app = AppContract("microsoft-teams", "microsoft-teams", "Microsoft Teams", ("microsoft teams",))
+        apps = (*apps, app)
+        fields = (
+            "team_id",
+            "channel_id",
+            "channel",
+            "channel_response",
+            "channel_fields",
+            "account_id",
+            "microsoft_subject",
+            "microsoft_tenant_id",
+            "tenant_verification",
+            "grant_namespace",
+            "connection_revision",
+            "admission_epoch",
+            "account_epoch",
+            "task_epoch",
+            "source",
+            "untrusted_content",
+            "identity_before",
+            "identity_after",
+            "metadata_retention",
+            "user_membership_verified",
+            "messages_retrieved",
+            "members_retrieved",
+            "links_retrieved",
+            "email_retrieved",
+            "description_retrieved",
+            "recipient_authorized",
+            "auto_import",
+        )
+        operations = (
+            *operations,
+            OperationContract.from_capability(
+                CHANNEL_GET,
+                app,
+                TEAMS_CAPABILITIES[CHANNEL_GET],
+                ReceiptContract(
+                    fields, "Exact reviewed standard channel metadata for transient display only.", True
+                ),
+                ("channel metadata", "channel metadata for team"),
+                implementation="pilot" if microsoft_teams_enabled is True else "candidate",
             ),
         )
     return IntegrationCatalog(apps, operations)

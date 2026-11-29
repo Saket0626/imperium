@@ -26,6 +26,7 @@ from .read_providers import (
     GITLAB,
     FORMS,
     OUTLOOK_CONTACTS,
+    TEAMS,
 )
 from .studio_connections import _current
 
@@ -49,6 +50,7 @@ SUPPORTED = frozenset(
         GITLAB.namespace,
         FORMS.namespace,
         OUTLOOK_CONTACTS.namespace,
+        TEAMS.namespace,
     )
 )
 MAX_TARGETS = 20
@@ -476,6 +478,26 @@ def _choices(namespace, grant):
                     ),
                 )
                 for value in grant.form_ids
+            ),
+        )
+    if namespace == TEAMS.namespace:
+        from .microsoft_teams_provider import CHANNEL_GET
+
+        return (
+            TEAMS,
+            "Saved target",
+            tuple(
+                (
+                    pair.channel_id.split("@")[0],
+                    (
+                        (
+                            CHANNEL_GET,
+                            "Prepare channel metadata",
+                            f'Read Microsoft Teams channel metadata for team ID "{pair.team_id}" channel ID "{pair.channel_id}"',
+                        ),
+                    ),
+                )
+                for pair in grant.channels
             ),
         )
     if namespace == OUTLOOK_CONTACTS.namespace:

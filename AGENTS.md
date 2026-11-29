@@ -1,5 +1,17 @@
 # VANCE working agreement
 
+- Microsoft Teams is an independent exact temporary standard-channel read,
+  work/school tenant only, separate User.Read + Channel.ReadBasic.All grant.
+  Known exact admitted team GUID/case-sensitive standard channel ID pair,
+  normal owner Studio reviewed read only. Five fixed identity/org/channel
+  GETs, exact tenant/subject/revision/epoch bracket; no member or recipient
+  proof, messages/members/links/description/email, discovery/import/write/
+  refresh/model data. Display literal name/standard type/archive/UTC creation
+  only; unknown optional fields remain unknown. One-use transient output,
+  generic durable audit, masked owner exact command in reasoning. Protected
+  independent key/client, explicit eligible tenant/owner consent/pair review.
+  Offline excludes provider keys and returns truthful unavailable.
+
 - Recent dialogue is explicit normal owner current-scope/epoch idle read
   of existing ordinary message pairs only; no duplicate transcript or
   model/provider/worker/action. Future authenticated Studio origin marker

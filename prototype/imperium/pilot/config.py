@@ -33,6 +33,7 @@ from .read_providers import (
     GITLAB,
     FORMS,
     OUTLOOK_CONTACTS,
+    TEAMS,
     READ_PROVIDERS,
 )
 from .store import Store
@@ -322,6 +323,22 @@ def _configured_independent_read_capabilities(config, spec):
         )
     ):
         raise ValueError(error)
+    if spec == TEAMS:
+        from . import microsoft_teams_provider as teams
+
+        try:
+            if (
+                any(
+                    teams.principal_id(profile.get(name)) != profile.get(name)
+                    for name in ("client_id", "tenant_id", "expected_subject")
+                )
+                or profile["tenant_id"] == teams.PERSONAL_TENANT
+            ):
+                raise ValueError(error)
+        except teams.ProviderError:
+            raise ValueError(error) from None
+        if not key_name.startswith("VANCE_MICROSOFT_TEAMS_") or not key_name.endswith("ENCRYPTION_KEY"):
+            raise ValueError(error)
     if "rbm" in config:
         raise ValueError(spec.error_prefix + "-rbm-profile-not-supported")
     return {name: capabilities[name] for name in operations}
@@ -419,6 +436,10 @@ def configured_forms_capabilities(config):
     return configured_read_capabilities(config, FORMS)
 
 
+def configured_microsoft_teams_capabilities(config):
+    return configured_read_capabilities(config, TEAMS)
+
+
 def configured_outlook_contacts_capabilities(config):
     return configured_read_capabilities(config, OUTLOOK_CONTACTS)
 
@@ -446,6 +467,11 @@ def _build_independent_read_services(config, store, spec):
     connector_class = getattr(spec.contract(), spec.connector)
 
     def connector(account_id, grant):
+        if spec == TEAMS and (
+            grant.subject != config[spec.config_key]["expected_subject"]
+            or grant.tenant_id != config[spec.config_key]["tenant_id"]
+        ):
+            raise ValueError("microsoft-teams-configured-identity-mismatch")
         return connector_class(
             account_id,
             *(getattr(grant, field) for field in spec.connector_identity_fields),
@@ -549,6 +575,10 @@ def build_gitlab_services(config, store):
 
 def build_forms_services(config, store):
     return build_read_services(config, store, FORMS)
+
+
+def build_microsoft_teams_services(config, store):
+    return build_read_services(config, store, TEAMS)
 
 
 def build_outlook_contacts_services(config, store):

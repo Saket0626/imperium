@@ -85,6 +85,7 @@ EXACT_OWNER_READ_OPERATIONS = frozenset(
         "gitlab.issues.list",
         "forms.form.get",
         "outlook-contacts.contact.get",
+        "microsoft-teams.channel.get",
     }
 )
 
@@ -239,6 +240,9 @@ class Pilot:
         google_forms_manager=None,
         google_forms_connector=None,
         google_forms_capabilities=None,
+        microsoft_teams_manager=None,
+        microsoft_teams_connector=None,
+        microsoft_teams_capabilities=None,
         outlook_contacts_manager=None,
         outlook_contacts_connector=None,
         outlook_contacts_capabilities=None,
@@ -317,6 +321,11 @@ class Pilot:
             outlook_contacts_connector,
         )
         self.outlook_contacts_capabilities = dict(outlook_contacts_capabilities or {})
+        self.microsoft_teams_manager, self.microsoft_teams_connector = (
+            microsoft_teams_manager,
+            microsoft_teams_connector,
+        )
+        self.microsoft_teams_capabilities = dict(microsoft_teams_capabilities or {})
         self.owner_offline = owner_offline is True
         if self.owner_offline and (
             connector is not None

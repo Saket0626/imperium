@@ -20,6 +20,11 @@ class CapabilityTruthTests(unittest.TestCase):
             ("Read Notion page ID 1234", "notion"),
             ("Read Microsoft To Do tasks", "microsoft"),
             ("Read Slack channel updates", "slack"),
+            ('Read Outlook Contacts metadata for contact ID "opaque-fixture"', "outlook-contacts"),
+            (
+                'Read Microsoft Teams channel metadata for team ID "fixture-team" channel ID "fixture-channel"',
+                "microsoft-teams",
+            ),
         ):
             intent = truth.classify_direct(text)
             self.assertIsNotNone(intent, text)

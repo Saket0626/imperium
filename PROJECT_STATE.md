@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Independent Microsoft Teams exact temporary standard-channel read
+
+Normal connected owner Studio directory, masked exact team/channel pair
+chooser, one reviewed channel metadata operation with separate protected
+User.Read + Channel.ReadBasic.All grant for work/school tenant only.
+Transient-only exact display name, standard type and unknown-or-verified
+archive/UTC creation; no membership, messages, members, links, recipient
+identity, import, write, refresh or model authority. Identity/organization
+bracket before/after exact GET, owner scope/epoch/revision/tenant proof,
+generic durable audit. Exact command targets masked in reasoning history.
+Actual Chrome report .vance/studio-teams-transient-20261129/report.json:
+seven stages,3 reviewed reads/15 disposable GETs (12 identity/3 channel),
+literal one-use view, nullable metadata, no raw returned literals in SQL,
+private/rejoin/revoke/offline, peer grant unchanged, mobile390, strict8→0,
+no automatic dispatch or model/live provider. Provider+workflow14 checks,
+8 setup,7 Windows setup launcher,36 all-provider Windows Studio launcher,
+6 V8 Teams plus prior chooser/transient regression,14 registry/directory/
+Contacts workflow and16 capability/offline tests. Initial exact offline
+direct-intent failure corrected; no wider plan or action authority.
+Registry24 independent read families/46 independent read operations/25
+directory surfaces including grouped Gmail/Calendar, not live accounts.
+Separate pre-existing eligible registered public app, work/school tenant,
+consent and reviewed exact standard channel pairs still required. $0.
+[Contract](docs/microsoft-teams-portable-read.md) · [Setup](docs/microsoft-teams-setup.md).
+
 ## Explicit recent dialogue across authenticated channels and Studio joins
 
 New positive future Studio origin marker (normal/offline; no old-session
@@ -17,6 +42,16 @@ literal DOM, no model/provider/task on inspect/Refresh, unsent draft intact,
 strict11→0. Eight host tests covering all four synthetic text channels,
 54 related local/metadata checks,7 V8 + prior metadata10/Contacts/reminder9.
 No live handset/audio/Google. [Contract](docs/studio-recent-dialogue.md).
+Exact remote `c2a7b43537c6579a958b5e05d0ddf2fc004f8f31`, archived338
+runtime byte matches,82 tests39.942s, wheel2,510,302 bytes SHA256
+`5b9f2f59255a1a68c3a6b34f09b4029b338d49c7b773e62b6748328c14fc28d1`.
+`.vance/archive-recent-dialogue-20261129/report.json`. Updated local
+Showcase 02 includes current read directory24, reply mode, recent dialogue,
+and Outlook Contacts verified screenshots. Actual muted Chromium6 stages,
+17 embedded screenshots, four exact WAV decodes and direct links,
+profile/catalog filtering, 390/320px reduced motion; no physical hearing.
+Outside repository `VANCE Showcase 02/preview-latest/report.json`.
+
 
 ## Rejected native Company reflection lexical constraint
 
