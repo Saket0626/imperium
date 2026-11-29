@@ -1,5 +1,19 @@
 # VANCE project state
 
+## Actual small Kitten v0.2 voice candidate — rejected
+
+Distinct official GitHub Sherpa repack26,586,708 bytes,26 exact206 ranges
+379.16s, publisher full hash verified, safe extracted closure68,404,666
+bytes including archive, existing Sherpa1.12.40/no install. Actual stock
+CPU2 native whole phrase24k PCM, short3.880s, long13.557s, time6.882s,
+decimal3.802s, ratios0.72–0.82 realtime; fresh recovery short549ms marked
+variance. Local Vosk exact word screen1/5, time extra token and short/long
+semantic recognition misses, not subjective hearing. Owned Stop before
+complete closed process10.8ms/no late PCM, fresh recovery/close pass.
+Reject configuration, no runtime/default change or true streaming claim;
+distinct newer v0.8 isolated official bundle may be evaluated within $0.
+[Candidate evidence](docs/local-kitten-nano-candidate.md).
+
 ## Natural local checklist status without durable literal copies
 
 Exact explicit all/open/completed/next normal/Offline owner text/voice

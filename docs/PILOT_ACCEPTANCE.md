@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+Kitten Nano v0.2 distinct official Sherpa repack: actual 26 exact ranges,
+full publisher hash/68.4MB closure and existing runtime. Actual local
+whole-phrase PCM valid but screen only1/5 exact, variable warm 3.8–13.6s,
+no robust realtime; process Stop/recovery passed. Configuration rejected,
+no voice/default promotion or human hearing. Strict $0.
+
 Exact natural local checklist all/open/completed/next current owner status,
 bounded literal presentation-only, actual display/played counters retained
 but generic journal marker (no copied titles/date, model/Repeat/copy
