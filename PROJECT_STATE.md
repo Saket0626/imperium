@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Polite owner text handoff without a work correction
+
+Actual pending Calendar fixture: “Actually, could you text me instead?”
+previously entered work revision and held the unrelated proposal. Closed
+voice-only polite wrappers of the explicit literal handoff now use the
+existing authenticated owner handoff route, retain the raw source, and
+leave exact Calendar work unchanged. An admitted disposable transport
+queues one outbox row and repeated variants reuse it; no dispatch/model,
+and unavailable/offline replies do not claim delivery. 61 focused checks
+8.945s, no real message or expense. Local browser text-only preference
+remains a separate presentation choice, not a handset send.
+
 ## Natural task date follow-up and conversational pause
 
 - Actual Chrome fixture now carries the fully presented date question into
@@ -24,6 +36,11 @@
 - Final combined source167 checks33.883s, new exact browser handoff V8 7,
   hidden8/draft8/entry23/copy28/mic recovery15 and pending UI regression.
   Actual native Chrome11→0 verified closed, no forced job termination.
+- Exact `4298f1dfacb7923ea8fedbd9d544ac7b0345b25a` pushed and remote
+  independently matched. Archive-only wheel2,470,965 bytes SHA256
+  `54d2cdb63b059a62131520475bd32b538c605797358ff9f652bdf5852b1ab7c3`;
+  328 runtime byte matches,167 archived tests42.247s, exact import.
+  `.vance/archive-task-date-followup-20261129/report.json`.
 
 ## Polite slower-speech controls without unintended work revision
 

@@ -36,7 +36,7 @@ class VoicePauseControlTests(unittest.TestCase):
             "Give me a second to explain.",
             'What does "hold on, please" mean?',
             "Actually, give me a second and move the event to Friday.",
-            "Please text me instead.",
+            "Please text Joe instead.",
             "Could we drop it?",
             "Actually, Friday at 2 PM.",
         ):
@@ -44,6 +44,11 @@ class VoicePauseControlTests(unittest.TestCase):
                 self.assertEqual(revisions.control_text(text, channel="voice"), text)
         self.assertTrue(revisions.spoken_correction("Actually, give me a second and move it to Friday."))
         self.assertTrue(revisions.spoken_correction("Actually, Friday at 2 PM."))
+        # The newly admitted explicit owner handoff remains a distinct
+        # control, not a request to pause conversation.
+        self.assertEqual(
+            revisions.control_text("Please text me instead.", channel="voice"), "text me instead"
+        )
 
     def test_pending_calendar_review_remains_exact_and_unheld(self):
         fixture = existing_revision_fixture.RevisionTests()

@@ -2,6 +2,11 @@
 
 ## Active acceptance gates
 
+Polite voice-only “could you text me instead?” now routes to the existing
+exact owner handoff, not unrelated pending work correction. Actual fixture
+unchanged Calendar row, one waiting outbox/reuse, no model/send, honest
+offline/unavailable result. 61 targeted tests; not carrier verification.
+
 Exact natural task date follow-up now passed actual authenticated Chrome
 and native local model (3.813s, Send→draft3.984s, separate cold canary25.907s).
 One reviewed disposable insert, five GET/one POST, exact host date, no
@@ -10,6 +15,7 @@ Store reproduced and repaired prior defect. Visible question may hand off
 only to exact current answer; manual microphone lifecycle source-tested,
 no physical mic/phone/human hearing or live Google grant. Polite speech
 pause no longer holds Calendar work. See [contract](google-tasks-model-draft.md).
+Exact remote `4298f1d`, 328 archived runtime matches and167 tests42.247s.
 
 Closed polite slower-speech voice command now changes saved speed rather
 than pausing a pending Calendar action (actual disposable reproduction/fix).

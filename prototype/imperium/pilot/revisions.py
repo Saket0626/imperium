@@ -145,6 +145,9 @@ _VOICE_PAUSE_REQUEST = re.compile(
     r"(?:(?:please )|(?:(?:could|can|would) you(?: please)? ))?"
     r"(?:give me (?:a second|a moment)|hold on)(?:,? please)?|one second,? please"
 )
+_VOICE_TEXT_HANDOFF_REQUEST = re.compile(
+    r"(?:(?:please )|(?:(?:could|can|would) you(?: please)? ))?text me instead(?:,? please)?"
+)
 
 
 def _voice_presentation_control(wording):
@@ -157,6 +160,15 @@ def _voice_presentation_control(wording):
     # explicit whole-turn polite variants of a reversible speech pause.
     if len(phrase) <= 96 and control_name(wording) not in CONTROLS and _VOICE_PAUSE_REQUEST.fullmatch(phrase):
         return "give me a second"
+    # Preserve the literal existing handoff phrase in every admitted alias:
+    # earlier-message reconciliation recognizes that exact substring.
+    # No alternative recipient, message body, route or inferred authority.
+    if (
+        len(phrase) <= 96
+        and control_name(wording) not in CONTROLS
+        and _VOICE_TEXT_HANDOFF_REQUEST.fullmatch(phrase)
+    ):
+        return "text me instead"
     return None
 
 
