@@ -5,13 +5,14 @@ or automatic extension. Each reviewed civil date has one durable occurrence.
 """
 
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 import hmac
 import json
 import re
 import secrets
 import threading
+from zoneinfo import ZoneInfo
 
 from .store import encode, parse_provider_time, utc
 from .studio_reference_shelf import (
@@ -28,6 +29,7 @@ from .studio_reference_shelf import (
 from .studio_reminder_entry import wall_time
 from .studio_reminders import _session_lock, _session_state, MAX_LATE_SECONDS
 from .privacy import _table
+from .studio_dialogue_erase import _no_concurrent_owner_context
 
 VERSION = "studio-reminder-series-v1"
 MAX_DAYS = 31
@@ -340,6 +342,114 @@ def _rows(db, session):
     if len(rows) > MAX_RETAINED:
         raise ValueError("series-capacity-invalid")
     return rows
+
+
+def has_current_series(db, session):
+    """Presence is metadata-only; no title or plan is read here."""
+    return bool(
+        _table(db, "studio_reminder_series")
+        and db.execute(
+            "SELECT 1 FROM studio_reminder_series WHERE account_id=? AND epoch=? LIMIT 1",
+            (session.account_id, session.epoch),
+        ).fetchone()
+    )
+
+
+def status_occurrences(session, db, scope, kind, now, timezone, *, selected_day=None, selected_end=None):
+    """Return bounded verified active occurrences in the caller's read snapshot.
+
+    No tick, catch-up, notice creation, cancellation, model or provider work.
+    ``complete`` means all current saved recurrence records were checkable;
+    a damaged/zone-stale record is omitted and reported as incomplete.
+    """
+    if not has_current_series(db, session):
+        return {"items": [], "complete": True, "allowed": True}
+    items = []
+    complete = True
+    allowed = False
+    try:
+        if kind not in {"active", "day", "due", "upcoming", "next"}:
+            raise ValueError("series-status-kind")
+        state = _notice_state(session, db, now, scope)
+        if (
+            state is None
+            or not state["normal"]
+            or state["timezone"] != timezone
+            or not _no_concurrent_owner_context(db, session, now)
+        ):
+            return {"items": [], "complete": False, "allowed": False}
+        zone = ZoneInfo(timezone)
+        allowed = state["allowed"]
+        if kind == "day" and (
+            type(selected_day) is not date
+            or selected_end is not None
+            and (type(selected_end) is not date or selected_end < selected_day)
+        ):
+            raise ValueError("series-status-date")
+        for row in _rows(db, session):
+            item = _loaded(db, row)
+            if item is None or parse_provider_time(item["created_at"]) > now:
+                complete = False
+                continue
+            if item["state"] not in {"active", "stopped"}:
+                continue
+            if item["plan"]["timezone"] != timezone or (
+                item["settled_at"] is not None and parse_provider_time(item["settled_at"]) > now
+            ):
+                complete = False
+                continue
+            for occurrence in item["occurrences"]:
+                stored = occurrence["state"]
+                if stored not in {"scheduled", "due"} or item["state"] == "stopped" and stored != "due":
+                    continue
+                due, expiry = (
+                    parse_provider_time(occurrence["utc_at"]),
+                    parse_provider_time(occurrence["notify_until"]),
+                )
+                if not _time(due) or not _time(expiry) or not due < expiry:
+                    complete = False
+                    continue
+                if now >= expiry:
+                    continue  # Ended window is not an active/catch-up notice.
+                if stored == "due":
+                    recorded = parse_provider_time(occurrence["due_recorded_at"])
+                    if not _time(recorded) or not due <= recorded <= now < expiry:
+                        complete = False
+                        continue
+                    status = "due"
+                else:
+                    status = "due-unposted" if due <= now else "scheduled"
+                if (
+                    kind == "due"
+                    and status not in {"due", "due-unposted"}
+                    or kind in {"upcoming", "next"}
+                    and status != "scheduled"
+                ):
+                    continue
+                actual_day = datetime.fromtimestamp(due, zone).date()
+                if actual_day.isoformat() != occurrence["date"]:
+                    complete = False
+                    continue
+                if kind == "day" and not selected_day <= actual_day <= (selected_end or selected_day):
+                    continue
+                items.append(
+                    (
+                        {
+                            "recurring": True,
+                            "series_stopped": item["state"] == "stopped",
+                            "action_id": occurrence["id"],
+                            "due_at": due,
+                            "day_order": due,
+                            "snoozed_until": None,
+                            "day_snooze_resume": None,
+                        },
+                        item["plan"]["text"],
+                        status,
+                    )
+                )
+        return {"items": items, "complete": complete, "allowed": allowed}
+    except _ERRORS + (AttributeError, TimeoutError):
+        return {"items": [], "complete": False, "allowed": False}
 
 
 def browse(session, scope, generation):
@@ -674,7 +784,7 @@ def projection(session):
             state = _notice_state(session, db, now)
             if state is None:
                 return None
-            notices = None if not state["normal"] else []
+            notices: list[dict] | None = None if not state["normal"] else []
             if notices is not None and state["allowed"]:
                 for row in _rows(db, session):
                     if row["state"] not in {"active", "stopped"}:

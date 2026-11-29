@@ -255,6 +255,7 @@ def _scoped_input(session, event_id):
     from .presence import current_db
     from .studio_conversation_focus import reasoning_serial
     from .studio_local_checklist import CHECKLIST_HISTORY_REFERENCE
+    from .studio_reminders import SERIES_HISTORY_REFERENCE
 
     account = session.account_id
     with session.store.read_db() as db:
@@ -313,8 +314,8 @@ def _scoped_input(session, event_id):
                     "role": row["role"],
                     "created": row["created"],
                     "content": (
-                        CHECKLIST_HISTORY_REFERENCE
-                        if row["content"] == CHECKLIST_HISTORY_REFERENCE
+                        row["content"]
+                        if row["content"] in {CHECKLIST_HISTORY_REFERENCE, SERIES_HISTORY_REFERENCE}
                         else "Earlier local reminder update. Ask for the current local reminders."
                     )
                     if row["role"] == "assistant" and row["journal_reply"]
@@ -470,14 +471,14 @@ def respond(session, account, text, event_id, current, *, cancellation=None, tim
     if context and studio_reminders.reminder_request(text) is not None:
         return "Normal reminders stay outside this private Company context.", None
     if not context and session.local_reminders_enabled:
-        reply = studio_reminders.status_reply(session, session.context_generation(), text)
+        reply = studio_reminders.status_reply(session, session.context_generation(), text, timings=timings)
         if reply is not None:
             if timings is not None:
                 timings.update(local_reminder_status=True, tool_state="saved-local-reminder-status")
             return reply, None
         if _LOCAL_BRIEFING.fullmatch(normalized):
             reply = studio_reminders.status_reply(
-                session, session.context_generation(), "List my active local reminders"
+                session, session.context_generation(), "List my active local reminders", timings=timings
             )
             if timings is not None:
                 timings.update(local_reminder_status=True, tool_state="saved-local-briefing")

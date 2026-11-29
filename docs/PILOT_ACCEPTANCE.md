@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+Combined current recurring/one-time natural reminder agenda and scoped
+polite listening controls accepted for local synthetic owner Studio. Actual
+Chrome7 +4 gates, exact generic journal and waiting-action boundaries,
+strict closure and zero provider calls/$0; no live handset or physical hearing.
+[Agenda](local-reminder-agenda.md) · [Listening](studio-listen-controls.md).
+
 Newer Kitten v0.8 official distinct export acquisition terminal range-blocked
 at24,117,248/31,220,690 archive bytes after exact23 checkpoints; no private
 wheel installation/native model, preserve partial and no retry/default claim.
@@ -12,7 +18,7 @@ identity/notice window and no catch-up burst. Stop future only, exact Mark
 read, settled deletion/tombstone. Eight focused/18 related and six V8;
 actual Chrome normal/Offline five stages mobile, quiet/private, one due
 event and no carrier/model/work effects, strict closure. No OS background,
-physical outage or handset claim; separate from one-time agenda.
+physical outage or handset claim; management separate from one-time journal.
 Exact recurring release archive `460ed683`:370 runtime paths,35 tests76.828s,
 SHA256 `f996ab987c6802327d15ee58dc999f60edf36c2e4bf7b3d81a0ec6c705a77696`.
 

@@ -419,7 +419,7 @@ def respond(
         from .studio_reminders import status_reply
 
         began = time.perf_counter()
-        reply = status_reply(local_session, local_session.context_generation(), text)
+        reply = status_reply(local_session, local_session.context_generation(), text, timings=timings)
         if reply is not None:
             if not current():
                 raise ProviderError("voice-turn-interrupted")

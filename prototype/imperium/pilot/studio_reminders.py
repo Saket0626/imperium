@@ -555,7 +555,7 @@ def _spoken_date(value, zone):
     return f"{local:%A, %B} {local.day}, {local.year} at {clock}"
 
 
-def _status_items(session, db, kind, now, *, selected_day=None, selected_end=None, zone=None):
+def _status_items(session, db, kind, now, *, selected_day=None, selected_end=None, zone=None, coverage=None):
     # Bound the active scan to the same capacity as the schedule table. For
     # history, inspect only the newest 25 exact records; never claim total
     # counts over older pages that were not inspected.
@@ -578,12 +578,17 @@ def _status_items(session, db, kind, now, *, selected_day=None, selected_end=Non
         rows = db.execute(
             "SELECT * FROM studio_reminders WHERE account_id=? AND epoch=? AND state IN ('scheduled','due') "
             "ORDER BY due_at,action_id LIMIT ?",
-            (session.account_id, session.epoch, MAX_ACTIVE),
+            (session.account_id, session.epoch, MAX_ACTIVE + int(coverage is not None)),
         ).fetchall()
+        if coverage is not None and len(rows) > MAX_ACTIVE:
+            coverage["complete"] = False
+            rows = rows[:MAX_ACTIVE]
     items = []
     for row in rows:
         text = _payload(db, row)
         if text is None:
+            if coverage is not None:
+                coverage["complete"] = False
             continue
         state = row["state"]
         snooze = snoozing.current(db, row, now)
@@ -639,6 +644,115 @@ def _status_items(session, db, kind, now, *, selected_day=None, selected_end=Non
 _LOCAL_DAY_LIMIT = (
     "This is only your local reminder list; I haven't checked your connected calendar or external tasks."
 )
+SERIES_HISTORY_REFERENCE = "Earlier local reminder status. Open Reminders > Manage or Manage recurring reminders for the current exact lists."
+_SERIES_ROUTE = "Open Reminders, then Manage for one-time reminders or Manage recurring reminders for the exact saved series."
+_SEPARATE_SERIES = "This result covers one-time reminders only. Recurring reminder history and controls are in Reminders > Manage recurring reminders; they are not included here. Recurring occurrences do not have a snooze control."
+
+
+def _combined_status_wording(
+    one_time,
+    recurring,
+    kind,
+    profile,
+    zone,
+    allowed,
+    *,
+    selected_day=None,
+    selected_end=None,
+    one_time_complete=True,
+):
+    series_items = recurring["items"]
+    complete = recurring["complete"] and one_time_complete
+    items = sorted(
+        one_time + series_items,
+        key=lambda item: (
+            item[0].get("day_order", item[0]["due_at"])
+            if kind == "day"
+            else item[0]["snoozed_until"] or item[0]["due_at"],
+            bool(item[0].get("recurring")),
+            item[0]["action_id"],
+        ),
+    )
+    count = len(items)
+    label = "active" if kind == "day" else "upcoming" if kind == "next" else kind
+    interval = ""
+    if kind == "day":
+        start = f"{selected_day:%A, %B} {selected_day.day}, {selected_day.year}"
+        if selected_end is not None and selected_end != selected_day:
+            end = f"{selected_end:%A, %B} {selected_end.day}, {selected_end.year}"
+            interval = f" from {start} through {end} (inclusive)"
+        else:
+            interval = " for " + start
+    if kind == "next":
+        intro = (
+            "Here is the earliest verified upcoming local reminder across both lists."
+            if complete and items
+            else "No upcoming local reminders were found across both lists."
+            if complete
+            else "I couldn't verify which local reminder is next across both lists."
+        )
+        if items and not complete:
+            intro += " Here is the earliest verified upcoming entry I found."
+    else:
+        noun = "entry" if count == 1 else "entries"
+        intro = {
+            "friend": f"I found {count} {label} local reminder {noun}{interval}.",
+            "butler": f"I found {count} {label} local reminder {noun}{interval}.",
+            "robotic": f"{label.capitalize()} local reminder {noun}{interval}: {count}.",
+        }[profile]
+    parts = [
+        intro,
+        f"{len(one_time)} one-time reminder{'s' if len(one_time) != 1 else ''}; {len(series_items)} recurring occurrence{'s' if len(series_items) != 1 else ''} verified for this selection.",
+    ]
+    if not recurring["complete"]:
+        parts.append(
+            "Some recurring reminder records could not be verified in this session or the current timezone. The combined result may be incomplete."
+        )
+    if not one_time_complete:
+        parts.append(
+            "Some one-time reminder records could not be verified. The combined result may be incomplete."
+        )
+    visible = items[: 1 if kind == "next" else 3]
+    descriptions = {
+        "scheduled": "Scheduled",
+        "due": "A due notice is saved; not marked read",
+        "due-unposted": "Due; no notice has been posted yet",
+        "snoozed": "Snoozed",
+    }
+    for index, (row, text, state) in enumerate(visible, 1):
+        recurring_item = row.get("recurring") is True
+        source = "Recurring occurrence" if recurring_item else "One-time reminder"
+        content = (
+            f'Reminder text: "{text}"'
+            if len(text) <= 140
+            else (
+                "A longer reminder text is saved; read the exact text in Manage recurring reminders."
+                if recurring_item
+                else "A longer reminder text is saved; read the exact text in Manage reminders."
+            )
+        )
+        description = descriptions[state]
+        if row.get("series_stopped"):
+            description += "; series stopped, this previously saved due notice only"
+        if state == "snoozed":
+            description += f"; the same local notice can return at {_spoken_date(row['snoozed_until'], zone)}"
+        elif kind == "day" and row.get("day_snooze_resume") is not None:
+            description += f"; the saved snooze ended at {_spoken_date(row['day_snooze_resume'], zone)}"
+        parts.append(
+            f"{index}. {source}. Original due: {_spoken_date(row['due_at'], zone)}. {content}. {description}."
+        )
+    if any(
+        state in {"due", "due-unposted", "snoozed"}
+        and not (recurring["allowed"] if row.get("recurring") else allowed)
+        for row, _, state in visible
+    ):
+        parts.append(
+            "Automatic local notices are currently held by your contact settings or session boundary."
+        )
+    if kind != "next" and count > len(visible):
+        parts.append(f"Showing the first {len(visible)} of {count} matching verified entries.")
+    parts.extend((_SERIES_ROUTE, _LOCAL_DAY_LIMIT))
+    return "\n".join(parts)
 
 
 def _status_wording(items, kind, profile, zone, allowed, *, selected_day=None, selected_end=None):
@@ -738,7 +852,7 @@ def _status_wording(items, kind, profile, zone, allowed, *, selected_day=None, s
     return "\n".join(parts)
 
 
-def status_reply(session, scope, text):
+def status_reply(session, scope, text, *, timings=None):
     """Answer an explicit local reminder question from one scoped snapshot.
 
     ``None`` means this is not a reminder status request. An unavailable or
@@ -765,8 +879,11 @@ def status_reply(session, scope, text):
                 return _UNAVAILABLE[profile]
             preferences = json.loads(account["preferences"])
             profile = effective_profile(preferences, "voice")
+            from . import studio_reminder_series
+
+            has_series = studio_reminder_series.has_current_series(db, session)
             if kind == "manage":
-                return _MANAGE[profile]
+                return _MANAGE[profile] + (" " + _SEPARATE_SERIES if has_series else "")
             zone = ZoneInfo(account["timezone"])
             selected_day = None
             selected_end = None
@@ -794,10 +911,45 @@ def status_reply(session, scope, text):
                             + _LOCAL_DAY_LIMIT
                         )
                 kind = "day"
+            combined = has_series and kind in {"active", "day", "due", "upcoming", "next"}
+            coverage = {"complete": True} if combined else None
             items = _status_items(
-                session, db, kind, now, selected_day=selected_day, selected_end=selected_end, zone=zone
+                session,
+                db,
+                kind,
+                now,
+                selected_day=selected_day,
+                selected_end=selected_end,
+                zone=zone,
+                coverage=coverage,
             )
-            return _status_wording(
+            if combined:
+                recurring = studio_reminder_series.status_occurrences(
+                    session,
+                    db,
+                    scope,
+                    kind,
+                    now,
+                    account["timezone"],
+                    selected_day=selected_day,
+                    selected_end=selected_end,
+                )
+                if timings is not None:
+                    # The exact combined literal presentation must not become
+                    # a durable duplicate of the separately deletable series.
+                    timings["local_reminder_series_status"] = True
+                return _combined_status_wording(
+                    items,
+                    recurring,
+                    kind,
+                    profile,
+                    zone,
+                    state["allowed"],
+                    selected_day=selected_day,
+                    selected_end=selected_end,
+                    one_time_complete=coverage is not None and coverage["complete"],
+                )
+            wording = _status_wording(
                 items,
                 kind,
                 profile,
@@ -806,5 +958,6 @@ def status_reply(session, scope, text):
                 selected_day=selected_day,
                 selected_end=selected_end,
             )
+            return wording + ("\n" + _SEPARATE_SERIES if has_series else "")
     except (sqlite3.Error, ProviderError, OSError, ValueError, KeyError, TimeoutError, OverflowError):
         return _UNAVAILABLE.get(profile, _UNAVAILABLE["friend"])

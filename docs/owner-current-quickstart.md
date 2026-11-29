@@ -7,12 +7,18 @@ an external provider, or a human listening test.
 
 ## Open the assistant
 
+In normal Studio, **“Could you just listen?”** enters listening-only mode.
+**“You can speak now”** or **“Resume conversation”** leaves it. While listening,
+VANCE does not store the ignored utterances or start new work; existing approved
+work is separate and is not cancelled. These polite forms are local Studio
+controls, not new carrier commands.
+
 Ask **“What local reminders do I have today?”**, **“Show my local reminders
  tomorrow”**, or **“Show my local reminders for 2026-12-02”** for the actual
 local agenda without connecting Google or running the model. It uses your
 saved timezone, includes only active reviewed reminders, and does not
 claim to check your external calendar or tasks.
-The existing local agenda reads one-time reminders. For recurring routines,
+The local agenda combines one-time and recurring reminders. For recurring routines,
 open **Reminders → Manage recurring reminders**; this is a distinct visual
 reminder list available in normal and Offline Studio. Review exact daily or
 weekday occurrences for up to 31 days, including timezone and DST choices,

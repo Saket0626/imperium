@@ -1,5 +1,17 @@
 # VANCE project state
 
+## Combined reminder agenda and natural Studio listening controls
+
+Normal/Offline explicit local reminders include reviewed current recurring
+occurrences and one-time reminders, exact chronological next/date windows,
+no expired replay or writes. Recurring titles presentation-only, generic
+journal reference; no model/Repeat/copy. 25 related source checks54.157s;
+actual Chrome7 stages, ten hashes and strict closure. Polite whole-turn
+listen/resume controls route only local Studio, ignore mixed work and private
+utterances without history; actual Chrome4 gates, approved waiting fixture
+unchanged, nine hashes and strict closure. Zero provider calls/$0.
+[Agenda](docs/local-reminder-agenda.md) · [Listening](docs/studio-listen-controls.md).
+
 ## Newer Kitten v0.8 isolated transport remains blocked
 
 Distinct official GitHub export + exact CP311 Sherpa1.13.2 private target

@@ -26,6 +26,7 @@ BASE = "studio-reminder-series-"
 CLOCK = epoch("2026-11-16T16:59:00Z")
 FIRST = "Synthetic recurring café <img src=x>"
 SECOND = "Synthetic offline weekday routine"
+ONE_OFF = "Synthetic one-time planning item"
 SOURCES = [
     ROOT / "prototype/imperium/pilot" / p
     for p in (
@@ -37,14 +38,22 @@ SOURCES = [
         "voice_lab/studio.js",
         "voice_lab/voice.js",
         "voice_lab/reminder-series-panel.js",
+        "voice_conversation.py",
+        "offline_owner.py",
     )
 ]
 
 
-def run(chrome, output):
+def run(chrome, output, combined_status=False):
     output.mkdir(parents=True, exist_ok=False)
     hashes = {p.name: sha256(p.read_bytes()).hexdigest() for p in SOURCES}
-    report = {"complete": False, "spend": 0, "stages": [], "source_sha256": hashes}
+    report = {
+        "complete": False,
+        "spend": 0,
+        "combined_status": combined_status,
+        "stages": [],
+        "source_sha256": hashes,
+    }
     now = [CLOCK]
 
     def mark(stage, **extra):
@@ -143,7 +152,9 @@ def run(chrome, output):
                     if js("!el('studio-onboarding').hidden"):
                         click("#setup-skip")
                     js("""el('speak').checked=false;el('speak').dispatchEvent(new Event('change'));
-                        window.seriesFrames=[];ws.addEventListener('message',e=>{try{const v=JSON.parse(e.data);if(v.type?.startsWith('studio-reminder-series-'))seriesFrames.push(v);}catch{}});true""")
+                        window.seriesFrames=[];window.chatRequests=[];window.chatReplies=[];window.reviewFrames=[];
+                        ws.addEventListener('message',e=>{try{const v=JSON.parse(e.data);if(v.type?.startsWith('studio-reminder-series-'))seriesFrames.push(v);if(v.type==='reply')chatReplies.push(v);if(v.type==='local-review')reviewFrames.push(v);}catch{}});
+                        const old=WebSocket.prototype.send;WebSocket.prototype.send=function(raw){try{const v=JSON.parse(raw);if(v.type==='text')chatRequests.push(v);}catch{}return old.call(this,raw);};true""")
                     until(
                         lambda: js(
                             "!el('studio-reminder-series-control').hidden&&!el('studio-reminder-series-open').disabled"
@@ -246,6 +257,82 @@ def run(chrome, output):
                     click("#leave")
                     until(lambda: js("el('studio-header-state').textContent==='Session ended'"), seconds=12)
 
+                def chat(text):
+                    before = js("chatRequests.length")
+                    js(
+                        f"el('text').value={json.dumps(text)};el('text').dispatchEvent(new Event('input',{{bubbles:true}}));true"
+                    )
+                    click("#send")
+                    until(lambda: js(f"chatRequests.length>{before}"), seconds=10)
+                    request = js("chatRequests.at(-1).request")
+                    until(
+                        lambda: js(
+                            f"chatReplies.some(v=>v.request==={json.dumps(request)})&&!el('send').disabled"
+                        ),
+                        seconds=15,
+                    )
+                    return js(f"chatReplies.find(v=>v.request==={json.dumps(request)})")
+
+                def create_one_time():
+                    frame = chat(
+                        "Create local reminder at 2026-11-19T12:00:00-06:00 in America/Chicago with exact text "
+                        + json.dumps(ONE_OFF)
+                    )
+                    assert frame["timing"]["model_ms"] == 0
+                    until(
+                        lambda: js(
+                            "!!document.querySelector('.action-controls button.primary')&&!document.querySelector('.action-controls button.primary').disabled"
+                        ),
+                        seconds=15,
+                    )
+                    review = js("reviewFrames.at(-1).review")
+                    assert review["arguments"] == {"at": "2026-11-19T12:00:00-06:00", "text": ONE_OFF}
+                    click(".action-controls button.primary")
+                    until(
+                        lambda: js(
+                            "document.querySelector('.action-result h4')?.textContent==='Saved local schedule'"
+                        ),
+                        seconds=15,
+                    )
+                    assert store.task(review["action_id"])["state"] == "verified"
+
+                def agenda(query, expected, absent=()):
+                    marker = studio_reminders.SERIES_HISTORY_REFERENCE
+
+                    def marks():
+                        return read(
+                            "SELECT event_id,journal_reply FROM messages WHERE role='assistant' AND account_id='owner' AND content=? ORDER BY id",
+                            (marker,),
+                        )
+
+                    before = len(marks())
+                    saved_series = series_rows()
+                    saved_occ = read(
+                        "SELECT * FROM studio_reminder_series_occurrences ORDER BY account_id,id"
+                    )
+                    frame = chat(query)
+                    reply = frame["text"]
+                    assert (
+                        frame["timing"].get("local_reminder_series_status") is True
+                        and frame["timing"].get("model_ms", 0) == 0
+                    )
+                    assert frame["action_id"] is None and all(v in reply for v in expected), reply
+                    assert all(v not in reply for v in absent), reply
+                    until(lambda: len(marks()) > before, seconds=10)
+                    event, journal = marks()[-1]
+                    assert journal == 1 and read(
+                        "SELECT state,heard,reply FROM local_voice_turns WHERE event_id=?", (event,)
+                    ) == [("displayed", 0, None)]
+                    assert not any(
+                        FIRST in m[0] or SECOND in m[0]
+                        for m in read("SELECT content FROM messages WHERE role='assistant'")
+                    )
+                    assert saved_series == series_rows() and saved_occ == read(
+                        "SELECT * FROM studio_reminder_series_occurrences ORDER BY account_id,id"
+                    )
+                    assert unrelated() == baseline and len(model.contexts) == 0
+                    return reply
+
                 with room(normal, lifetime=600) as lab:
                     enter(lab)
                     assert show()["series"] == []
@@ -291,10 +378,18 @@ def run(chrome, output):
                     )
                     rpc("Emulation.clearDeviceMetricsOverride")
                     mark("reviewed-exact-finite-series-cancel-replay-and-mobile")
+                    if combined_status:
+                        create_one_time()
+                        baseline = unrelated()
+                        day = agenda("Show my local reminders for 2026-11-19", (FIRST, ONE_OFF))
+                        assert day.index(FIRST) < day.index(ONE_OFF)
+                        agenda("When is my next local reminder?", (FIRST,), absent=(ONE_OFF,))
+                        mark("combined-exact-day-and-global-next-redacted-journal")
                     refresh_to("2026-11-16T17:00:01Z")
                     first_due = notice(FIRST)
                     assert first_due["series_id"] == sid and not first_due["series_stopped"]
                     assert js(f"!el('{BASE}due-list').querySelector('img,script')")
+                    js(f"el('{BASE}due').scrollIntoView({{block:'center'}});true")
                     shot("02-first-due-local-notice")
                     assert occurrences(sid)[0] == ("2026-11-16", "due")
                     show()
@@ -357,7 +452,16 @@ def run(chrome, output):
                         )
                         == 1
                     )
+                    js(f"el('{BASE}due').scrollIntoView({{block:'center'}});true")
                     shot("03-offline-no-catchup-burst")
+                    if combined_status:
+                        today = agenda(
+                            "What local reminders do I have today?", (SECOND, ONE_OFF), absent=(FIRST,)
+                        )
+                        assert today.index(SECOND) < today.index(ONE_OFF)
+                        refresh_to()
+                        assert notice(SECOND)["occurrence_id"] == due["occurrence_id"]
+                        mark("offline-combined-day-without-replayed-expired-occurrences")
                     js(
                         "el('text').value='Company on workshop';el('text').dispatchEvent(new Event('input',{bubbles:true}));true"
                     )
@@ -406,5 +510,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chrome", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--combined-status", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(run(args.chrome, args.output), indent=2))
+    print(json.dumps(run(args.chrome, args.output, args.combined_status), indent=2))

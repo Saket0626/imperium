@@ -1,0 +1,5 @@
+# Natural, explicit Studio listening controls
+
+Normal local Studio recognizes whole-turn polite requests such as “Could you just listen?”, “Please just listen”, “You can speak now”, “Could you answer now?” and “Resume conversation.” Existing listening-only state, wording profiles and canonical controls remain authoritative. Quoted, mixed or material-change instructions are not mapped; carrier routing is unchanged. Listening-only is scoped to the session, not a cancellation of existing external work. Ignored conversation is not written to the ordinary thread. Explicit resume restores ordinary model-driven dialogue.
+
+Seven focused parser/host/carrier regression tests passed. Actual authenticated browser `.vance/studio-listen-controls-20261130/report.json` passed four gates: polite enter without model or work change, ignored mixed/private/work utterances without history, polite resume without model or work change, ordinary dialogue restored with the exact approved waiting Calendar fixture unchanged. Nine source hashes unchanged; relay, worker and owned Chrome closed; zero provider calls, $0. Fixture model only, no physical listening or actual Calendar dispatch.

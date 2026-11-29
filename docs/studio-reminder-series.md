@@ -32,9 +32,8 @@ is one-use, 90 seconds, with an atomic current plan/occurrence digest;
 changed time, state, zone or expired confirmation fails closed.
 
 The original one-time local reminder journal and provider schedules remain
-separate. Their existing conversational agenda/status does not enumerate
-recurring series; use the explicit recurring list for those dates until an
-integrated conversational agenda is verified.
+separate. The conversational agenda now combines intact current one-time and
+recurring occurrences in normal and Offline Studio. See [combined agenda](local-reminder-agenda.md).
 
 ## Verification
 
