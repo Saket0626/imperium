@@ -2,6 +2,12 @@
 
 ## Active acceptance gates
 
+Exact gratitude checkpoint `42a87bd` archived31 tests7.333s and324
+runtime byte matches, remote independently verified. Explicit protected
+[Tasks receipt erasure](google-tasks-create-receipt-erasure.md) verified
+10 focused fixtures and actual historical-only Activity with zero provider
+HTTP after disposable erasure, no new external effect/owner data deletion.
+
 Exact `d28bfbc` archive includes accepted-ID recovery and offline drop:
 324 runtime path byte matches, 88 tests45.168s; remote main matched.
 Actual onboarding26 views and all12 mobile arrivals verified. Standalone

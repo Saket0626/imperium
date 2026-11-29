@@ -233,12 +233,22 @@ def detail(session, action_id, scope):
             ):
                 return None
             provider_reference = None
-            if verified and args["name"] == "tasks.task.create":
-                from .studio_tasks_create import verified_reference
+            receipt_content_erased = False
+            if args["name"] == "tasks.task.create":
+                from .studio_tasks_create import verified_reference, central_receipt_matches
+                from .tasks_create_receipt_erase import receipt_erased
 
-                provider_reference = verified_reference(session.pilot, task)
-                if provider_reference is None:
-                    return None
+                receipt_content_erased = receipt_erased(
+                    db, session.pilot.tasks_create_journal, session.account_id, action_id
+                )
+                if verified:
+                    if receipt_content_erased:
+                        if not central_receipt_matches(result):
+                            return None
+                    else:
+                        provider_reference = verified_reference(session.pilot, task)
+                        if provider_reference is None:
+                            return None
             message = None
             if verified:
                 record = db.execute(
@@ -274,6 +284,7 @@ def detail(session, action_id, scope):
                 "result": result,
                 "read_only": True,
                 **({"provider_reference": provider_reference} if provider_reference is not None else {}),
+                **({"receipt_content_erased": True} if receipt_content_erased else {}),
             }
             if len(encode(value).encode("utf-8")) > _DETAIL_LIMIT:
                 value.update(result=None, structured_result_withheld=True)
@@ -286,6 +297,17 @@ def detail(session, action_id, scope):
                 or not connection_current()
             ):
                 return None
+            if args["name"] == "tasks.task.create":
+                if (
+                    receipt_erased(db, session.pilot.tasks_create_journal, session.account_id, action_id)
+                    != receipt_content_erased
+                ):
+                    return None
+                if (
+                    provider_reference is not None
+                    and verified_reference(session.pilot, task) != provider_reference
+                ):
+                    return None
         return value
     except (ProviderError, sqlite3.Error, ValueError, TypeError, KeyError, OSError):
         return None

@@ -811,7 +811,7 @@
   function recoveryHex(value,length){return typeof value==='string'&&value.length===length&&!/[^a-f0-9]/.test(value);}
   function recoveryBinding(){return typeof tasksCreateRecoveryBinding==='function'?tasksCreateRecoveryBinding():null;}
   function recoveryLive(s){
-    const binding=recoveryBinding();return !!s&&s===detailSelection&&ready&&localReview&&!muted&&!ended&&!!binding&&s.scope===latestScope&&s.scope===binding.scope&&s.generation===binding.generation&&s.operation==='tasks.task.create'&&s.state==='uncertain'&&s.value?.operation==='tasks.task.create'&&s.value.state==='uncertain'&&s.value.stage==='issuing'&&s.value.action_id===s.id&&recoveryHex(s.value.digest,64);
+    const binding=recoveryBinding();return !!s&&s===detailSelection&&ready&&localReview&&!muted&&!ended&&!!binding&&s.scope===latestScope&&s.scope===binding.scope&&s.generation===binding.generation&&s.operation==='tasks.task.create'&&s.state==='uncertain'&&s.value?.operation==='tasks.task.create'&&s.value.receipt_content_erased!==true&&s.value.state==='uncertain'&&s.value.stage==='issuing'&&s.value.action_id===s.id&&recoveryHex(s.value.digest,64);
   }
   function retireRecoveryToken(s){
     if(!s)return;const token=s.recoveryOffer||s.recoveryPending;
@@ -894,7 +894,7 @@
             if(value.receipt&&!transientOperation(value.operation)&&value.operation!=='tasks.task.create')details.append(node('p','activity-receipt',value.receipt));
             if(value.error)details.append(node('p','note',`Recorded error: ${value.error}`));
             if(value.structured_result_withheld)details.append(node('p','note','Structured result withheld because it exceeds this view’s size limit.'));
-            if(value.operation==='tasks.task.create'){if(value.state==='verified'){const receipt=tasksCreateReceipt(value.result);details.append(receipt||node('p','note','Saved creation receipt unavailable in this view. No new provider check was made.'));const reference=receipt?tasksCreateProviderReference(value.provider_reference):null;if(reference)details.append(reference);}else renderTasksCreateRecovery(details,detailSelection);}
+            if(value.operation==='tasks.task.create'){if(value.receipt_content_erased===true){details.append(node('p','note','Protected receipt content was removed locally. Only the historical action status remains; no provider task ID or fresh verification is available here.'));if(value.state==='uncertain')details.append(node('p','note','The original outcome remains uncertain. I won\'t submit the same task again.'));}else if(value.state==='verified'){const receipt=tasksCreateReceipt(value.result);details.append(receipt||node('p','note','Saved creation receipt unavailable in this view. No new provider check was made.'));const reference=receipt?tasksCreateProviderReference(value.provider_reference):null;if(reference)details.append(reference);}else renderTasksCreateRecovery(details,detailSelection);}
             else if(transientOperation(value.operation)){if(value.state==='verified'&&transientAudit(value.result,value.operation))details.append(node('p','note','Read verified. Returned metadata was not retained; a new reviewed read is required to view it.'));}
             else if(value.result!==null&&value.result!==undefined){
               if(value.state==='verified'){const preview=providerReadPreview(value.result,value.operation);if(preview)details.append(preview);}

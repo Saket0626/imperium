@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Protected receipt erasure and exact gratitude archive
+
+- `42a87bda552170a8e31f2cf9b3bea627241f7e4a` pushed/remote matched.
+  Exact archive wheel2,451,074 bytes SHA256
+  `57d6dd7461101970caf1c8cb3a0f5270f3ebe66434ba3a2e5daea45d30e90b9d`,
+  all324 runtime bytes,31 archived checks7.333s, exact wheel import.
+  `.vance/archive-gratitude-20261129/report.json`.
+- Explicit private operator-local protected Tasks receipt erasure, exact
+  original owner terminal action + confirmation, no grant/provider access
+  even after revoke/expiry. Encrypted content removed, durable replay fences
+  and unresolved duplicate protection retained, original outcome/messages
+  unchanged, one idempotent generic deletion audit. Current normal Activity
+  shows historical-only exact tombstone note, no provider ID or check;
+  missing/corrupt proof not described erased. Actual Chrome disposable
+  verified original and explicit erase, zero provider HTTP after erase,
+  strict11→0. 10 focused tests8.450s incl copied Windows DPAPI launcher.
+  [Guide](docs/google-tasks-create-receipt-erasure.md). No real owner data
+  deleted, no provider task deletion or complete conversation/backups wipe.
+  $0. Next inert model-assisted draft.
+
 ## Exact recovery package and natural gratitude endings
 
 - `d28bfbc560f1b10d48d0d4f56d925681789ba22a` pushed, remote exactly matched
