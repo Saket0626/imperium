@@ -226,6 +226,8 @@ class LocalVoiceSession:
         self._reply_wait = ReplyWait()
         self._reply_wait_origin = None
         self.local_review_enabled = False
+        self.studio_presentation_enabled = False
+        self._studio_presentation_turn = None
         self._tasks_draft_preview = None
         self._tasks_draft_question = None
         self._tasks_draft_answer = None
@@ -362,6 +364,7 @@ class LocalVoiceSession:
 
     def interrupt(self, *, preserve_repeat=False):
         with self.lock:
+            self._studio_presentation_turn = None
             self._tasks_draft_preview = None
             self._tasks_draft_question = None
             self._tasks_draft_answer = None
@@ -773,11 +776,28 @@ class LocalVoiceSession:
                             "VALUES(?,?,'user',?,?,?,?)",
                             (self.account_id, self.event_id, text, received_at, *intake_context),
                         )
+                    from .studio_presentation import admit as admit_presentation
+
+                    company = db.execute(
+                        "SELECT enabled,muted FROM company_state WHERE account_id=?", (self.account_id,)
+                    ).fetchone()
+                    mode = admit_presentation(
+                        text,
+                        studio=self.studio_presentation_enabled and browser_request is not None,
+                        crew=bool(self.crew_profile),
+                        carrier=self._carrier_live is not None,
+                        company_active=bool(company and company["enabled"]),
+                        muted=bool(company and company["muted"]),
+                        priority_pending=bool(self.crew_profile and expected_priority),
+                        listening_only=self.listening_only(expected_context),
+                    )
+                    if mode is not None:
+                        self._studio_presentation_turn = (self.event_id, generation, expected_context, mode)
                     if self.owner_offline:
                         from .offline_owner import bind_turn as bind_offline_turn
 
                         bind_offline_turn(self.store, db, self.account_id, self.event_id, text or "")
-                    elif text is None or command in _LISTEN_CONTROLS:
+                    elif text is None or command in _LISTEN_CONTROLS or mode is not None:
                         bind_turn(self.store, db, self.account_id, self.event_id, text or "", channel="voice")
                     else:
                         from .studio_calendar_entry import recognizes as calendar_form
@@ -837,6 +857,7 @@ class LocalVoiceSession:
                     if command == "resume company":
                         self._check_crew_priority(db, expected_priority)
             except Exception as error:
+                self._studio_presentation_turn = None
                 self._tasks_draft_answer = None
                 self._tasks_draft_lane_generation = None
                 self._tasks_draft_question = None
@@ -885,7 +906,20 @@ class LocalVoiceSession:
         try:
             account = self.store.account(self.account_id)
             command = control_name(control_text(text, channel="voice")) if text is not None else None
-            if command in _LISTEN_CONTROLS:
+            presentation = self._studio_presentation_turn
+            if presentation is not None and presentation[:2] == (event_id, generation):
+                from .studio_presentation import acknowledgment
+
+                reply, action_id = acknowledgment(presentation[3]), None
+                timings.update(
+                    model_ms=0.0,
+                    proposal_ms=0.0,
+                    tool_ms=None,
+                    tool_state="not-dispatched",
+                    suppress_work_progress=True,
+                    planning_path="studio-local-presentation-control",
+                )
+            elif command in _LISTEN_CONTROLS:
                 reply = render_event(
                     "listen_only_started" if command in _LISTEN_START else "listen_only_resumed",
                     preferences=account["preferences"],
@@ -960,6 +994,18 @@ class LocalVoiceSession:
                         **timings,
                     },
                 }
+                if (
+                    presentation is not None
+                    and presentation == self._studio_presentation_turn
+                    and presentation[:2] == (event_id, generation)
+                    and action_id is None
+                    and value["company"].get("scope") == presentation[2]
+                    and value["company"].get("active") is False
+                    and value["company"].get("muted", False) is False
+                ):
+                    from .studio_presentation import presentation_frame
+
+                    value["studio_presentation"] = presentation_frame(presentation[3], presentation[2])
                 question = self._tasks_draft_question
                 if question is not None and action_id is None:
                     from .studio_tasks_draft import DATE_QUESTION
@@ -1008,6 +1054,7 @@ class LocalVoiceSession:
                 self._remember_home_status(event_id, status)
                 return value | {"text": reply}
         except Exception:
+            self._studio_presentation_turn = None
             self._tasks_draft_preview = None
             self._tasks_draft_question = None
             self._tasks_draft_answer = None
@@ -1391,6 +1438,7 @@ class LocalVoiceSession:
 
     def close(self):
         with self.lock:
+            self._studio_presentation_turn = None
             self._tasks_draft_preview = None
             self._tasks_draft_question = None
             self._tasks_draft_answer = None
@@ -3417,6 +3465,7 @@ class BrowserVoiceLab:
                 browser_live=lambda: connection.state is State.OPEN,
             )
             session.local_review_enabled = bool(studio and self.local_reviews and not session.crew_profile)
+            session.studio_presentation_enabled = bool(studio and not session.crew_profile)
             if (
                 session.local_review_enabled
                 and not session.owner_offline

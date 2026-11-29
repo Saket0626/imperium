@@ -1,5 +1,30 @@
 # VANCE project state
 
+## Conversational local text/speech switching and Calendar recheck proof
+
+- Normal connected/offline owner Studio explicit `Reply in text here` /
+  `Speak aloud again` (including polite whole-turn corrections) now toggles
+  actual session speech controls before acknowledgment, no model, no
+  persistent setting, no handset or cancellation. Exact current source,
+  generation/request/scope; hidden text safely mutes; hidden/retired
+  speech cannot enable playback. Company/crew/carrier/listen-only excluded.
+  Actual authenticated Chrome/worklet/fixture renderer nine gates, exact
+  displayed text and next ordinary reply heard0, restored speech played60
+  chars, manual checkbox/mixed and material work correction preserved.
+  Original Calendar proposal unchanged until genuine correction, no HTTP/
+  SMS/external effect, strict Chrome12→0 and relay closed. Report
+  `.vance/studio-presentation-20261129-2/report.json`; physical microphone/
+  listener/native renderer not verified. 4 parser +3 actual workflow +8
+  V8 cases; combined new presentation and Calendar recovery14 tests2.502s.
+  [Contract](docs/studio-local-presentation.md).
+- Verified existing exact Calendar unknown outcome recheck: committed POST
+  timeout remains uncertain, `Please check Google again` (or fresh session
+  `status <id>` then same phrase even after original approval expiry) reads
+  original stable ID once, no new POST/model, exact receipt updates same
+  action. Seven disposable tests cover missing protected journal/private/
+  mismatched event/replaced subject/change during GET and no duplicate.
+  Existing auth may refresh token separately. [Recheck](docs/google-calendar-uncertain-recheck.md).
+
 ## Exact reviewed Calendar entry with real browser/Google fixture
 
 Activity → New Calendar event: saved IANA zone, exact literal title/time,
@@ -14,6 +39,10 @@ stages, exact second DST fold, one POST and two GETs, one disposable event,
 zero model/carrier/external HTTP, 390px mobile, strict Chrome11→0. Pure6,
 workflow9, V8 ten + related Contacts/reminder9/Activity6/Tasks entry23/
 recovery15, source integrated255 checks49.439s plus new workflow9.
+[Exact archive](.vance/archive-calendar-entry-20261129/report.json)
+`683e90d7f974d5d728ea191ffa8013e367b29bd4` remote matched, 330 runtime
+byte matches,257 packaged tests53.839s, wheel2,484,221 SHA256
+`b28b20df2b432ab83d3cdf1e77e4956e143281e3d9272b381fd428c1647f44b2`.
 [Contract and exact evidence](docs/google-calendar-exact-entry.md). No
 live owner Calendar action or new consent/spend.
 

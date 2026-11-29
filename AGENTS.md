@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Exact Studio-local `reply in text here` / `speak aloud again` controls are
+  distinct from handset handoff. Normal connected or offline owner browser
+  current scope, not Company/crew/carrier/priority/listen-only. Bind raw
+  turn before work revision, no action/model/persistent settings. Exact
+  current reply request/generation/scope and closed presentation marker;
+  text mutes local replies, speech resumes only with available local audio
+  and never from hidden/retired request. No microphone autostart, external
+  cancel or SMS. Ordinary mixed corrections and manual switch unchanged.
+
 - Explicit normal connected owner Studio Calendar form is personal primary
   create only, literal title, saved IANA zone and exact offset-bearing start/
   end, explicit fold, reject gap/non-increasing/>7d actual duration, no

@@ -2,12 +2,23 @@
 
 ## Active acceptance gates
 
+Actual [Studio presentation control](studio-local-presentation.md) nine
+Chromium fixture gates: text-only before own exact acknowledgment and
+next turn, speech restore, manual switch, mixed/material corrections,
+original pending action not cancelled, no new model/provider/SMS/settings.
+4 parser/3 real Store/8 V8; no physical listening or mic. Existing exact
+[Calendar uncertain recheck](google-calendar-uncertain-recheck.md) seven
+fixture tests: one same-ID GET after unknown committed POST, no second
+Calendar write, exact original receipt, wrong identity/scope/evidence
+stays uncertain, no real Google or carrier. $0.
+
 Exact reviewed [Calendar entry](google-calendar-exact-entry.md) actual
 authenticated Chrome and disposable Google HTTP fixture: DST gap/fold,
 exact saved zone, no model/provider on preview, one POST/two GET/one
 verified event after separate approval, no guest/notification, mobile390,
 strict process closure. Source/zone/grant/approval/uncertain duplicate
 fail-closed tested. Not live owner Calendar evidence; $0.
+Exact remote `683e90d7` archive 330 runtime byte matches and257 tests53.839s.
 
 Activity triage actual Chromium fixture five stages; All/Attention/Verified
 bounded counts, desktop and mobile360, keyboard filter, exact detail recovery

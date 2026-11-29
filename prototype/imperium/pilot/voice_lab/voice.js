@@ -457,6 +457,23 @@ function showWaitAudio(value){
   catch{if(waitPlayback===owned)stopWaitAudio();}
 }
 function suspendSpeech(){speechRequested=false;el('speak').checked=false;stopStockPreview();stopWorkSpeech();retireWaitClip();}
+function applyStudioPresentation(frame){
+  const mode=frame?.studio_presentation?.mode,control=frame?.studio_presentation;
+  if(!window.VanceStudio||!control||Object.keys(control).sort().join(',')!=='mode,protocol,scope'||control.protocol!=='vance-studio-presentation-v1'||!['text','speech'].includes(mode)||control.scope!==companyScope||frame.generation!==generation||!studioReviewHex(frame.request,24)||frame.request!==submittedRequest?.id||frame.action_id!==null||frame.work_action_id!=null||frame.replayed===true||!connected||closed||studioCompanyActive!==false||companyMuted||browserMute||priorityPending!==null)return false;
+  if(mode==='text'){
+    // Muting local reply playback is safe even if the window has just hidden.
+    // No interrupt or cancellation frame: pending external work is independent.
+    suspendSpeech();if(workProgressTarget)workProgressTarget.eligible=false;
+    return true;
+  }
+  // Do not unexpectedly enable audible output from a hidden/retired request.
+  if(document.hidden||submittedRequest.presentationRetired===true||submittedRequest.draftAllowed!==true)return false;
+  speechRequested=true;
+  const supported=voices.length>0||!!(neuralKey&&el('neural').checked);
+  el('speak').disabled=!supported;el('speak').checked=supported;
+  if(supported)prepareNeuralStream();
+  return true;
+}
 function clearHomeEditor(){
   homeDraft=null;
   for(const id of ['home-to','home-subject','home-body'])el(id).value='';
@@ -1884,7 +1901,7 @@ ws.onmessage=({data})=>{
     if(typeof workAction==='string'&&/^[a-f0-9]{32}$/.test(workAction))
       workProgressTarget={generation,action:workAction,request:value.request??null,speed:value.voice?.speed||1,voice:value.voice||{},
         offeredAt:null,preparedAt:null,eligible:false,played:false};
-    clearPendingReply();pending=false;reply=value.text;companyPreference(value.company);studioMessage(value);studioRefresh();
+    clearPendingReply();pending=false;reply=value.text;companyPreference(value.company);applyStudioPresentation(value);studioMessage(value);studioRefresh();
     if(studioLocalReview&&typeof value.action_id==='string'&&/^[a-f0-9]{32}$/.test(value.action_id)){
       studioActionId=value.action_id;studioActionReview=null;send({type:'local-review-prepare',action_id:studioActionId});
     }
@@ -1993,5 +2010,5 @@ el('stock-voice-apply').onclick=()=>applyStockVoice(el('stock-voice').value);
 el('stock-voice-reset').onclick=()=>applyStockVoice('pocket-george');
 el('leave').onclick=()=>{retireSession(true);ws.close();};
 window.addEventListener('pagehide',()=>{retireSession();ws.close();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){retireHiddenTasksDraftFollowup();retireWaitClip();stopStockPreview();retireReplyCopy();clearPendingReply();clearOfflineReference();retireTasksCreateDraftRequest();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearCalendarEntry?.();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(submittedRequest)submittedRequest.presentationRetired=true;retireHiddenTasksDraftFollowup();retireWaitClip();stopStockPreview();retireReplyCopy();clearPendingReply();clearOfflineReference();retireTasksCreateDraftRequest();window.VanceStudio?.clearTransientRead?.();window.VanceStudio?.clearConversationActivity?.();window.VanceStudio?.clearNwsPublicForecast?.();window.VanceStudio?.clearTasksCreateEntry?.();window.VanceStudio?.clearTasksCreateRecovery?.();window.VanceStudio?.clearCalendarEntry?.();}});
 el('export').onclick=()=>{const blob=new Blob([JSON.stringify({version:2,evidence:'browser-events-only; acoustic output and hearing unverified',samples,local_speech_timing:activitySamples,end_checks:endpointSamples},null,2)],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='vance-local-voice-timings.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);};
