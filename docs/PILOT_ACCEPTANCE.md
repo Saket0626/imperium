@@ -2,12 +2,19 @@
 
 ## Active acceptance gates
 
+[Pocket prebuffer frontier](pocket-prebuffer-frontier.md) 16 archived real
+arrival traces and four deterministic tests; even perfect hindsight fails
+≤1s added-onset gap objective on 2/3 slow wire traces. No adaptive strategy,
+runtime change, native rerun or listening claim. Faster producer needed.
+
 [Local checklist](studio-local-checklist.md) owner normal/Offline exact
 reviewed CRUD and completed/reopen status, one-use CAS/provenance; date
 planning-only, no model/action/notification/provider. Five focused/14
 related Python checks and seven V8 groups. Actual Chrome six stages with
 mobile, exact revisions, private stale denial and Offline deletion, peer/
 work/facts/reminders unchanged, zero model/provider/spend and strict close.
+Exact `32499dd8` archive368 runtime byte matches,73 tests143.816s, SHA256
+`5b9892fc82a0dc2ef03b34d2cf2681b639475bfcea24e81c205e4e6651d09dcb`.
 
 Actual numeric/time speech segmentation: exact original range preservation
 and two versus five native requests for the same dotted-time/decimal phrase

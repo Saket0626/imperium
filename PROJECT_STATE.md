@@ -1,5 +1,16 @@
 # VANCE project state
 
+## Pocket prebuffer frontier — no new runtime knob
+
+Exact existing 16 actual arrival traces (12 direct,4 wire), hindsight
+oracle128-sample quantum one-time startup tradeoff. Four tests pass.
+At ≤1s extra onset 2/3 slow browser traces fail material/starvation gate
+even with future arrival knowledge. Uninterrupted extra start long/default
+3.280s, long/int8 2.267s, slow direct up to11.765s. Fixed arrivals move
+starvation before start, no drain gain. No causal adaptive buffer promotion,
+new native run or spend; faster/stabler producer remains dependency.
+[Study](docs/pocket-prebuffer-frontier.md).
+
 ## Actual owner-local checklist, normal and Offline
 
 Activity exact title240 UTF8 and optional ISO planning date, up to32 items,
@@ -13,6 +24,8 @@ literal edit revision2, completed3/reopened4, private stale delete denied,
 Offline same row and exact reviewed deletion; independent task/fact/peer/
 reminders/schedules untouched, zero model/provider/$0, strict closed and
 seven hashes unchanged. [Checklist](docs/studio-local-checklist.md).
+Exact combined archive `32499dd8`:368 runtime paths,73 tests143.816s,
+SHA256 `5b9892fc82a0dc2ef03b34d2cf2681b639475bfcea24e81c205e4e6651d09dcb`.
 
 ## Voice sentence boundaries preserve numbers and dotted times
 

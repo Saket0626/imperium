@@ -44,6 +44,11 @@ independent saved fact, task, peer checklist, local reminders and schedules
 unchanged. Zero model/provider requests and $0. Strict owned Chrome closure
 and seven runtime source hashes unchanged. No actual owner data was touched.
 
+Exact source-only combined checklist/voice release `32499dd83f81f833170e8b459acae05a72b2387d`:
+368 runtime byte matches, 73 related tests 143.816s, exact wheel import;
+SHA256 `5b9892fc82a0dc2ef03b34d2cf2681b639475bfcea24e81c205e4e6651d09dcb`.
+Report `.vance/archive-checklist-voice-20261130/report.json`.
+
 ```powershell
 $env:PYTHONPATH='prototype;prototype/tests;ops'
 .\.venv\Scripts\python.exe -m unittest test_pilot_studio_local_checklist test_pilot_studio_reference_shelf test_pilot_studio_conversation_focus
