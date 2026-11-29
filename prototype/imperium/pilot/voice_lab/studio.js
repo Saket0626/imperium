@@ -2902,7 +2902,7 @@
       else if(value.type==='studio-recent-dialogue'){recentDialoguePanel?.receive(value);}
       else if(value.type==='studio-dialogue-erase-preview'||value.type==='studio-dialogue-erase-result'){dialogueErasurePanel?.receive(value);}
       else if(value.type==='studio-conversation-focus-preview'||value.type==='studio-conversation-focus-result'){conversationFocusPanel?.receive(value);}
-      else if(['studio-reference-shelf-browse','studio-reference-shelf-get','studio-reference-shelf-preview','studio-reference-shelf-result'].includes(value.type)){referenceShelfPanel?.receive(value);}
+      else if(['studio-reference-shelf-browse','studio-reference-shelf-get','studio-reference-shelf-preview','studio-reference-shelf-result','studio-reference-shelf-extract'].includes(value.type)){referenceShelfPanel?.receive(value);}
       else if(value.type==='nws-public-forecast-preview'||value.type==='nws-public-forecast-result'){nwsPublicForecastPanel?.receive(value);}
       else if(value.type==='studio-memory-result'){memoryResult(value);}
       else if(value.type==='studio-read-connection-review'){readConnectionReview(value);}

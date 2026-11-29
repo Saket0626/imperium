@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Reference extract is explicit selected exact current note + owner question,
+  owned numeric-loopback local ChatReasoner only; source6k/question500/quote600
+  UTF8, no trim/truncation, schema sole exact contiguous quote or null; no tools,
+  actions, other context or durable note/question/quote logs. Reserve shared
+  model budget, recheck exact source and generation, serialize claim retirement
+  vs publication; Stop/other input/Company/hidden/End retires. Quote membership
+  is not semantic truth or independent verification.
+
+
 - Reference shelf is distinct owner-authored normal/Offline local knowledge.
   Exact marked scope/idle/epoch, title-only browse or literal query, explicit
   selected revision read, separately reviewed one-use90s create/replace/delete

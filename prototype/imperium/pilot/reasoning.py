@@ -537,7 +537,16 @@ class ChatReasoner:
         metrics=None,
         catalog_capabilities=None,
         calendar_reference=None,
+        reference_source=None,
     ):
+        extracting = conversation_mode == "reference-extract"
+        if extracting:
+            from . import reference_extract
+
+            if not self.owns_session or not reference_extract.local_endpoint(self.endpoint):
+                raise ProviderError("reasoning-invalid-input")
+        elif reference_source is not None:
+            raise ProviderError("reasoning-invalid-input")
         generation = self._ready_generation()
         if generation is None:
             raise ProviderError("reasoning-not-ready", retryable=True)
@@ -567,7 +576,25 @@ class ChatReasoner:
                 "acknowledgment",
                 "tasks-draft",
                 "tasks-draft-followup",
+                "reference-extract",
             }:
+                raise ValueError()
+            if extracting and (
+                channel != "voice"
+                or type(capabilities) is not dict
+                or capabilities
+                or type(memories) is not list
+                or memories
+                or type(history) is not list
+                or len(history) != 1
+                or type(history[0]) is not dict
+                or set(history[0]) != {"role", "content"}
+                or history[0]["role"] != "user"
+                or not reference_extract.valid_inputs(reference_source, history[0]["content"])
+                or catalog_capabilities is not None
+                or calendar_reference is not None
+                or (cancellation is not None and type(cancellation) is not Cancellation)
+            ):
                 raise ValueError()
             if acknowledgment and (
                 not local
@@ -654,7 +681,9 @@ class ChatReasoner:
                 # and parser admit no action from this opening.
                 capabilities, scope = {}, None
             prompt = (
-                tasks_draft.instruction(draft_intent)
+                reference_extract.INSTRUCTION + "\nInstruction version: " + reference_extract.VERSION
+                if extracting
+                else tasks_draft.instruction(draft_intent)
                 + "\nInstruction version: "
                 + tasks_draft.VERSION
                 + (
@@ -685,14 +714,15 @@ class ChatReasoner:
                 }
                 for name, value in catalog.items()
             }
-            prompt += "\nAvailable capabilities: " + json.dumps(
-                compact_capabilities, ensure_ascii=False, allow_nan=False, separators=(",", ":")
-            )
-            # Keep the common tool catalog ahead of variable delivery settings.
-            # Prefix caching must never substitute for explicit history/context.
-            prompt += "\n" + profile_instruction(
-                {"communication": {"version": 1, "wording_profile": wording_profile}}, channel
-            )
+            if not extracting:
+                prompt += "\nAvailable capabilities: " + json.dumps(
+                    compact_capabilities, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+                )
+                # Keep the common tool catalog ahead of variable delivery settings.
+                # Prefix caching must never substitute for explicit history/context.
+                prompt += "\n" + profile_instruction(
+                    {"communication": {"version": 1, "wording_profile": wording_profile}}, channel
+                )
             messages = [{"role": "system", "content": prompt}]
             if memories:
                 messages.append(_memory_message(memories))
@@ -709,6 +739,11 @@ class ChatReasoner:
             # prefix. Keep the clock in its own host instruction, never in owner
             # content or a saved memory. The current owner turn remains last.
             latest = retained.pop() if retained and retained[-1]["role"] == "user" else None
+            if extracting:
+                latest = {
+                    "role": "user",
+                    "content": reference_extract.envelope(reference_source, history[0]["content"]),
+                }
             if topic_body is not None:
                 if (
                     latest is None
@@ -733,7 +768,7 @@ class ChatReasoner:
                         + json.dumps(scope, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
                     }
                 )
-            if not acknowledgment and not composition and not drafting:
+            if not acknowledgment and not composition and not drafting and not extracting:
                 clock = (
                     _compact_late_clock(now, timezone, conversation=latest is not None and not greeting)
                     if local_clock
@@ -830,16 +865,24 @@ class ChatReasoner:
                 "messages": _with_system_mode(messages, self.system_message_mode),
                 "max_tokens": min(self.max_tokens, 96)
                 if reply_only
+                else min(self.max_tokens, 512)
+                if extracting
                 else min(self.max_tokens, 256)
                 if composition or drafting
                 else self.max_tokens,
-                "temperature": 0.4,
+                "temperature": 0.0 if extracting else 0.4,
                 "response_format": {
                     "type": "json_schema",
                     "json_schema": {
-                        "name": "vance_tasks_draft" if drafting else "vance_plan",
+                        "name": "vance_reference_extract"
+                        if extracting
+                        else "vance_tasks_draft"
+                        if drafting
+                        else "vance_plan",
                         "strict": True,
-                        "schema": tasks_draft.response_schema(draft_intent)
+                        "schema": reference_extract.response_schema()
+                        if extracting
+                        else tasks_draft.response_schema(draft_intent)
                         if drafting
                         else _plan_schema(capabilities),
                     },
@@ -880,6 +923,8 @@ class ChatReasoner:
             if cancellation or self.owns_session and local:
                 signal = cancellation or Cancellation()
                 try:
+                    if extracting:
+                        signal.check()
                     response = _stream_local(self.endpoint, request, headers, timeout, signal, budget=budget)
                 except ProviderError as error:
                     if (
@@ -888,6 +933,7 @@ class ChatReasoner:
                         or context_reduced
                         or topic_body is not None
                         or drafting
+                        or extracting
                     ):
                         raise
                     reduced = _reduced_messages(messages, history_start, retained, memories, latest)
@@ -936,10 +982,14 @@ class ChatReasoner:
                 or len(choices) != 1
                 or choices[0].get("finish_reason") not in (None, "stop")
                 or choices[0]["message"].get("tool_calls")
+                or (extracting and choices[0]["message"].get("function_call"))
             ):
                 raise ValueError()
             value = _strict_json(choices[0]["message"]["content"])
-            if drafting:
+            if extracting:
+                quote = reference_extract.validate(reference_source, value)
+                value = {"reply": "Reference passage selection.", "action": None, "reference_quote": quote}
+            elif drafting:
                 composed = tasks_draft.validate(draft_intent, value)
                 # The model has only a literal wording output. This internal
                 # marker is never used for user-facing completion language.
@@ -977,6 +1027,8 @@ class ChatReasoner:
             budget.check()
             if self._ready_generation() != generation:
                 raise ProviderError("reasoning-not-ready", retryable=True)
+            if extracting and cancellation is not None:
+                cancellation.check()
             _record_model_metrics(data, metrics)
             budget.mark("complete_ms")
             if topic_body is not None:

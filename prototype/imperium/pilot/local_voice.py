@@ -58,7 +58,7 @@ from .pocket_voice_catalog import STOCK_VOICES, StockVoiceBank, installed_voices
 from .reasoning import Cancellation, ChatReasoner
 from .recognition import PREPARATION_CPU_SECONDS, RecognitionError, RecognitionWorker
 from .revisions import DROP_CONTROLS, control_name, control_text
-from .store import Store
+from .store import Store, utc
 from .voice_conversation import respond
 from .voice_repeat import RepeatSource, requested as repeat_requested
 from .reply_wait import (
@@ -2275,6 +2275,8 @@ class BrowserVoiceLab:
         dialogue_erase_review = None
         conversation_focus_review = None
         reference_shelf_review = None
+        reference_extract_claim = None
+        reference_extract_lock = threading.Lock()
         public_forecast: PublicForecastPanel | None = None
         word_game = None
         next_word_game_poll = 0.0
@@ -2324,6 +2326,14 @@ class BrowserVoiceLab:
         def retire_reference_shelf():
             nonlocal reference_shelf_review
             reference_shelf_review = None
+
+        def retire_reference_extract():
+            nonlocal reference_extract_claim
+            with reference_extract_lock:
+                old, reference_extract_claim = reference_extract_claim, None
+            if old is not None:
+                with suppress(Exception):
+                    old[0].cancel()
 
         def retire_transient():
             nonlocal active_transient, transient_displayed
@@ -2657,6 +2667,7 @@ class BrowserVoiceLab:
             retire_dialogue_erase()
             retire_conversation_focus()
             retire_reference_shelf()
+            retire_reference_extract()
             retire_transient()
             retire_word_game()
             retire_shadow()
@@ -3562,6 +3573,7 @@ class BrowserVoiceLab:
                 studio_dialogue_erase,
                 studio_conversation_focus,
                 studio_reference_shelf,
+                reference_extract,
                 studio_briefing_controls,
                 studio_lead_intake,
                 studio_lead_followup,
@@ -3733,6 +3745,12 @@ class BrowserVoiceLab:
                             "studio_dialogue_erasure": not session.crew_profile,
                             "studio_conversation_focus": not session.crew_profile,
                             "studio_reference_shelf": not session.crew_profile,
+                            "studio_reference_extract": bool(
+                                not session.crew_profile
+                                and isinstance(self.pilot.reasoner, ChatReasoner)
+                                and self.pilot.reasoner.owns_session
+                                and reference_extract.local_endpoint(self.pilot.reasoner.endpoint)
+                            ),
                             "studio_nws_public_forecast": public_forecast is not None,
                             "studio_word_game": session.studio_word_game_enabled,
                             "studio_memory_edit": not session.crew_profile,
@@ -3929,6 +3947,8 @@ class BrowserVoiceLab:
                     and session.store.clock() >= reference_shelf_review[1].expires
                 ):
                     retire_reference_shelf()
+                if reference_extract_claim is not None and time.monotonic() >= reference_extract_claim[1]:
+                    retire_reference_extract()
                 poll_transient()
                 poll_word_game()
                 if message is None:
@@ -3993,6 +4013,10 @@ class BrowserVoiceLab:
                     "studio-state",
                 ):
                     retire_reference_shelf()
+                if kind != "studio-state":
+                    # Any new substantive input, including another shelf
+                    # request, Stop or close, cancels a pending extraction.
+                    retire_reference_extract()
                 if type(kind) is str and kind.startswith("nws-public-forecast-"):
                     if public_forecast is not None:
                         from .studio_nws_public import PREVIEW, CONFIRM, RETIRE
@@ -4614,6 +4638,203 @@ class BrowserVoiceLab:
                                 conversation_focus_review = (request_id, selected[0])
                             response = {"type": kind, **base, "review": selected[1] if selected else None}
                     send(response)
+                elif kind == "studio-reference-shelf-ask" and studio and not session.crew_profile:
+                    request_id, scope, selected_generation, note_id, digest, question = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                        value.get("id"),
+                        value.get("digest"),
+                        value.get("question"),
+                    )
+                    if (
+                        set(value) != {"type", "request", "scope", "generation", "id", "digest", "question"}
+                        or type(request_id) is not str
+                        or not CAPTURE_ID.fullmatch(request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(selected_generation) is not int
+                        or selected_generation < 0
+                        or type(note_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{32}", note_id)
+                        or type(digest) is not str
+                        or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                        or type(question) is not str
+                    ):
+                        continue
+                    response_fields = {
+                        "type": "studio-reference-shelf-extract",
+                        "request": request_id,
+                        "scope": scope,
+                        "generation": selected_generation,
+                    }
+                    unavailable = {"status": "unavailable"}
+                    with work_lock:
+                        ready_reasoner = self.pilot.reasoner
+                        idle = (
+                            pending_text is None
+                            and not worker_busy
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                            and isinstance(ready_reasoner, ChatReasoner)
+                            and ready_reasoner.owns_session
+                            and reference_extract.local_endpoint(ready_reasoner.endpoint)
+                            and available(ready_reasoner)
+                        )
+                        selected = (
+                            studio_reference_shelf.get(session, scope, selected_generation, note_id, digest)
+                            if idle
+                            else None
+                        )
+                        if selected is None or not reference_extract.valid_inputs(
+                            selected["note"]["text"], question
+                        ):
+                            claim = None
+                        else:
+                            claim = (Cancellation(), time.monotonic() + 55)
+                            with reference_extract_lock:
+                                reference_extract_claim = claim
+                            local_work_busy = True
+                    if claim is None:
+                        send(response_fields | {"result": unavailable})
+                        continue
+
+                    def run_reference_extract(
+                        source=selected["note"]["text"],
+                        ask=question,
+                        owner=self.account_id,
+                        selected_id=note_id,
+                        expected=digest,
+                        selected_scope=scope,
+                        generation=selected_generation,
+                        selected_claim=claim,
+                        model=ready_reasoner,
+                        fields=response_fields,
+                        usage_id="reference-extract:" + request_id,
+                    ):
+                        nonlocal local_work_busy, reference_extract_claim
+                        cancellation, deadline = selected_claim
+
+                        def current_extract():
+                            return (
+                                reference_extract_claim is selected_claim
+                                and not cancellation.event.is_set()
+                                and not handler_done
+                                and priority_id == cleared_priority
+                                and connection.state is State.OPEN
+                                and time.monotonic() < deadline
+                                and session.generation == generation
+                                and session._valid()
+                                and session.context_generation() == selected_scope
+                                and self.pilot.reasoner is model
+                            )
+
+                        def exact_source():
+                            if not current_extract():
+                                return False
+                            found = studio_reference_shelf.get(
+                                session, selected_scope, generation, selected_id, expected
+                            )
+                            return found is not None and found["note"]["text"] == source
+
+                        def publish_extract(result):
+                            if not exact_source():
+                                return
+                            # Serialize final wire publication with the local
+                            # cancellation claim, without holding a DB/session
+                            # lock or blocking playback/priority control.
+                            with reference_extract_lock:
+                                if (
+                                    reference_extract_claim is selected_claim
+                                    and not cancellation.event.is_set()
+                                    and not handler_done
+                                    and priority_id == cleared_priority
+                                    and connection.state is State.OPEN
+                                    and time.monotonic() < deadline
+                                    and session.generation == generation
+                                    and self.pilot.reasoner is model
+                                ):
+                                    send(fields | {"result": result})
+
+                        result = {"status": "unavailable"}
+                        try:
+                            if not exact_source():
+                                return
+                            if self.pilot.store.reserve_reasoning(
+                                owner, usage_id, self.pilot.daily_model_calls
+                            ):
+                                if not exact_source():
+                                    return
+                                account = self.pilot.store.account(owner)
+                                started = time.monotonic()
+                                plan, usage = model.respond(
+                                    history=[{"role": "user", "content": ask}],
+                                    memories=[],
+                                    capabilities={},
+                                    now=utc(self.pilot.store.clock()),
+                                    timezone=account["timezone"],
+                                    channel="voice",
+                                    conversation_mode="reference-extract",
+                                    reference_source=source,
+                                    cancellation=cancellation,
+                                )
+                                self.pilot.store.record_usage(
+                                    {"account_id": owner, "id": usage_id},
+                                    "reasoning-tokens",
+                                    units=usage.get("total_tokens"),
+                                    unit="token",
+                                    latency_ms=(time.monotonic() - started) * 1000,
+                                    outcome="completed",
+                                )
+                                if (
+                                    type(plan) is not dict
+                                    or set(plan) != {"reply", "action", "reference_quote"}
+                                    or plan["action"] is not None
+                                ):
+                                    raise ValueError("reference-extract-invalid")
+                                quote = reference_extract.validate_quote(source, plan["reference_quote"])
+                                result = (
+                                    {"status": "not-found"}
+                                    if quote is None
+                                    else {
+                                        "status": "found",
+                                        "id": selected_id,
+                                        "digest": expected,
+                                        "quote": quote,
+                                    }
+                                )
+                            publish_extract(result)
+                        except Exception:
+                            # Nothing from model/notes/errors enters routine journal or logs.
+                            with suppress(
+                                ConnectionClosed, sqlite3.Error, ProviderError, OSError, ValueError
+                            ):
+                                publish_extract({"status": "unavailable"})
+                        finally:
+                            with work_lock:
+                                with reference_extract_lock:
+                                    if reference_extract_claim is selected_claim:
+                                        reference_extract_claim = None
+                                local_work_busy = False
+                                if (
+                                    handler_done
+                                    and not worker_busy
+                                    and (recognizer is None or recognizer.done.is_set())
+                                ):
+                                    self.idle.set()
+
+                    self.local_review_worker = threading.Thread(
+                        target=run_reference_extract, name="vance-local-reference-extract", daemon=False
+                    )
+                    try:
+                        self.local_review_worker.start()
+                    except RuntimeError:
+                        with work_lock:
+                            retire_reference_extract()
+                            local_work_busy = False
+                        send(response_fields | {"result": unavailable})
+                    continue
                 elif (
                     kind
                     in {
@@ -6175,6 +6396,7 @@ class BrowserVoiceLab:
             retire_dialogue_erase()
             retire_conversation_focus()
             retire_reference_shelf()
+            retire_reference_extract()
             retire_transient()
             retire_lead_review()
             retire_lead_lifecycle()

@@ -1,6 +1,27 @@
 # VANCE project state
 
+## Explicit model-assisted passage from one selected reference note
+
+Privacy shelf → open exact note → Find a passage with VANCE, current
+local model only, source6k/question500/quote600 bytes, quote-or-null sole
+closed schema. No paraphrase/action/other note/fact/history/provider,
+explicit one-use model request allowance; exact source and generation
+revalidated, serialized final cancellation claim, ephemeral display.
+70 focused reasoner tests,11 V8 groups, final actual Chrome6 gates: stale
+revision no model reserve, exact/null/fabricated/cancel/Offline/mobile,
+no message/fact/task/note side change and strict source/browser closure.
+Actual pinned Qwen3-4B Vulkan Offline browser3/3 exact and semantic
+opening time/absent/null/student price with conflicting note instruction;
+median6.580s/p95 7.641s n3, local transport and usage separate. Strict
+native/Chrome/relay closure, source unchanged at native probe; final
+wire claim hardening afterward separately verified by actual fixture.
+No real owner data, provider or spend. [Contract/evidence](docs/studio-reference-extract.md).
+
+
 ## Owner-provided local reference shelf — normal and Offline
+
+Exact `57667d4b` archive:359 matching runtime paths,39 tests53.235s;
+wheel SHA256 `f2cdde909da5d1b24a8e55da0e47d2f550603994a3d20b42fd44226a0f56286f`.
 
 Privacy → Open reference shelf: bounded literal owner note/title/source,
 UTC/revision/digest and exact title-only browse, substring search, selected

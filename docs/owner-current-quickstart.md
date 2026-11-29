@@ -7,6 +7,14 @@ an external provider, or a human listening test.
 
 ## Open the assistant
 
+Open one saved reference note, then **Find a passage with VANCE** to ask
+the existing local model to select an exact quotation from that note.
+It uses only the explicitly selected source and question (notes up to 6k
+UTF-8 for this mode), never executes work or automatically imports it into
+conversation. A returned quote is owner-provided, not independently verified;
+no passage returned does not prove the information is absent.
+
+
 In **Privacy → Open reference shelf**, save your own title, source label
 and note for explicit future reading, search, update or delete. Review
 then confirm each saved change. It works in normal and Offline Studio;

@@ -2,6 +2,18 @@
 
 ## Active acceptance gates
 
+[Local selected-note passage](studio-reference-extract.md) explicit exact
+owner question/selected revision, owned loopback Qwen quote/null-only,
+no model tools/other context/work, final claim serialization. 70 related
+reasoner tests/11 V8; actual final Chrome6 stages stale/no reserve,
+forged/null/cancellation/Offline/390px and strict closure. Actual pinned
+native3/3 exact and semantic synthetic cases, median6.580s/p95 7.641s,
+no external/spend; final publication fence covered by final fixture.
+
+
+Exact `57667d4b` archive:359 matching runtime paths,39 tests53.235s;
+wheel SHA256 `f2cdde909da5d1b24a8e55da0e47d2f550603994a3d20b42fd44226a0f56286f`.
+
 [Local reference shelf](studio-reference-shelf.md) exact owner-provided
 unverified source/title/body, explicit normal/Offline review/save/replace/
 delete, title-only or exact substring and selected revision read. 5 host,
