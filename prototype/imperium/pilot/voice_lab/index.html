@@ -320,6 +320,10 @@
               <label class="stacked-label">Expressive voice <select id="stock-voice" aria-label="Expressive local stock voice"></select></label>
               <div class="controls"><button id="stock-voice-preview" type="button">Preview</button><button id="stock-voice-apply" type="button">Use this voice</button><button id="stock-voice-reset" class="text-button" type="button">Reset</button></div>
               <p id="stock-voice-status" class="note" role="status">Choose a public local English voice. Your wording style stays the same.</p>
+              <div id="smooth-playback-option" hidden>
+                <label class="toggle"><input id="smooth-playback" type="checkbox" disabled aria-describedby="smooth-playback-status"><span>Smooth playback <small>Wait for each phrase · this session only</small></span></label>
+                <p id="smooth-playback-status" class="note" role="status">Off · stream audio when available.</p>
+              </div>
               <div id="marius-volume-option" hidden>
                 <label class="toggle"><input id="marius-volume-balance" type="checkbox" disabled><span>Balanced Marius volume <small>Optional · buffered speech</small></span></label>
                 <p id="marius-volume-status" class="note" role="status">Off. Full clips can be made louder without system volume changes, but audio may start later.</p>

@@ -1,5 +1,12 @@
 # VANCE working agreement
 
+- Smooth playback is explicit session-only owner normal/Offline compatible
+  local expressive preference; default stream unchanged. Capture per reply/
+  work narration, existing exact full buffered media ranges; no model/
+  authority/ACK/fallback policy change or promise faster/no acoustic gaps.
+  Respect Stop/mute/End, preserve independent voice/profile/locale/speed.
+
+
 - Pocket local speech reader handoff allows up to150ms only for a known
   consumer-retired previous reader; live contention is still fail-fast,
   re-evaluate current generation before reserve and dispatch. No retries,

@@ -13,7 +13,7 @@ let preroll=[], turnStart=0, endSpeech=0, lastVoice=0, samples=[], sample=null, 
 let preferredVoice=null,confirmedVoice=null;
 let localeSaved=null,localeFingerprint=null;
 let stockVoiceState=null,stockPreview=null,stockSelectionPending=false;
-let mariusBalanced=false;
+let mariusBalanced=false,smoothPlayback=false;
 let neuralKey=null,neuralPending=null,neuralPlayback=null,neuralStream=null,neuralStreaming=false;
 let studioLocalReview=false,studioReminderAvailable=false,studioMemoryAvailable=false,studioMemoryEditAvailable=false,studioReadConnectionControls=false,studioOwnerOffline=false,studioCompanyActive=null,studioActionId=null;
 let studioLeadQueueAvailable=false;
@@ -345,8 +345,8 @@ function playWorkInstalled(target,message,voice,now){
 }
 function playWorkPocket(target,message,grant,fallbackVoice,requestedAt){
   const owned={controller:null,stream:null,audio:null},turnSample=sample,end=codepoints(message);
-  const balanced=mariusBalanceFor(target.voice?.stock_voice_id);
-  workMedia=owned;
+  const balanced=mariusBalanceFor(target.voice?.stock_voice_id),smooth=smoothPlaybackFor(target.voice?.stock_voice_id);
+  workMedia=owned;syncSmoothPlayback();
   let started=false,settled=false;
   const live=()=>workMedia===owned&&workProgressTarget===target&&target.generation===generation&&target.eligible&&
     connected&&!closed&&crewContactCurrent()&&!companyMuted&&!browserMute&&priorityPending===null&&!pending&&
@@ -361,10 +361,11 @@ function playWorkPocket(target,message,grant,fallbackVoice,requestedAt){
     owned.controller?.abort();owned.stream?.stop();releaseNeural(owned.audio);
     if(current&&!started&&mayFallback&&fallbackVoice)playWorkInstalled(target,message,fallbackVoice,performance.now());
     else if(current&&failed)status('Work update is available as text.');
+    syncSmoothPlayback();
   }
   function completed(){if(live()&&started&&turnSample){turnSample.work_speech_complete=true;metrics();}finish();}
   if(turnSample){turnSample.work_check_to_synthesis_request_ms=elapsed(requestedAt,target.preparedAt);metrics();}
-  if(neuralStreaming&&!balanced&&target.speed===1&&window.VancePcmSpeech?.ready()){
+  if(neuralStreaming&&!balanced&&!smooth&&target.speed===1&&window.VancePcmSpeech?.ready()){
     owned.stream=window.VancePcmSpeech.start({key:neuralKey,generation:target.generation,start:0,end,workGrant:grant,live,
       onStart:markStarted,onSignal:()=>{},onDone:completed,onFailure:mayFallback=>finish(mayFallback,true)});
     if(owned.stream)return;
@@ -781,6 +782,7 @@ function resetMariusBalance(){
   if(changed&&(waitClip||waitPrepare))retireWaitClip();
 }
 function syncMariusControls(){
+  if(typeof syncSmoothPlayback==='function')syncSmoothPlayback();
   const option=el('marius-volume-option'),control=el('marius-volume-balance');if(!option||!control)return;
   const allowed=!!stockVoiceState&&stockVoiceState.active==='pocket-marius'&&studioLocalReview&&studioCompanyActive===false&&!!window.VanceBufferedStockGain?.adjustBlob&&!closed;
   if(!allowed&&mariusBalanced)resetMariusBalance();
@@ -793,6 +795,21 @@ function changeMariusBalance(){
   mariusBalanced=control.checked===true;
   if(waitClip||waitPrepare)retireWaitClip();
   syncMariusControls();
+}
+// The preference is local RAM only. Snapshot it at the start of an
+// eligible reply/work narration; never change media route mid-range.
+function smoothPlaybackAvailable(voiceId=stockVoiceState?.active){
+  return !!(connected&&!closed&&studioLocalReview&&studioCompanyActive===false&&!companyMuted&&!browserMute&&priorityPending===null&&neuralKey&&neuralStreaming&&stockVoiceState?.active===voiceId&&stockVoiceState?.saved===voiceId&&stockVoiceState?.voices.some(item=>item.id===voiceId)&&voiceLocalePlan(localeSaved||{},voices,el('voice').value).pocket);
+}
+function smoothPlaybackFor(voiceId){return smoothPlayback===true&&smoothPlaybackAvailable(voiceId)&&el('neural').checked&&el('speak').checked;}
+function syncSmoothPlayback(){
+  const option=el('smooth-playback-option'),control=el('smooth-playback');if(!option||!control)return;
+  const allowed=smoothPlaybackAvailable();option.hidden=!allowed;control.checked=smoothPlayback;control.disabled=!allowed||!el('neural').checked||!el('speak').checked||!stockCanUse()||!!stockPreview;
+  el('smooth-playback-status').textContent=smoothPlayback?'On · compatible local replies and work updates wait for each complete phrase before playing. First audio and gaps between phrases may take longer.':'Off · stream compatible local audio when available. Enable to wait for each complete phrase instead; first audio may take longer.';
+}
+function changeSmoothPlayback(){
+  const control=el('smooth-playback');if(!control||control.disabled||!smoothPlaybackAvailable()||!el('neural').checked||!el('speak').checked||!stockCanUse()||stockPreview){syncSmoothPlayback();return;}
+  smoothPlayback=control.checked===true;syncSmoothPlayback();
 }
 function stockCanUse(){return !!stockVoiceState&&connected&&!closed&&!companyMuted&&!browserMute&&!voiceReviewRequired&&priorityPending===null&&!stockSelectionPending&&!pending&&!stream&&!micStarting&&!replyIsPlaying()&&!workAudioActive()&&!speechSynthesis.speaking&&crewContactCurrent();}
 function stopStockPreview(){
@@ -979,7 +996,7 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
   updateWaitVoice(voiceSettings);
   const epoch=++playEpoch,turnSample=sample,clock=sample&&sampleClocks.get(sample);
   const locale=voiceLocalePlan(voiceSettings,voices,el('voice').value),voice=locale.voice;
-  const balanced=mariusBalanceFor(voiceSettings.stock_voice_id);
+  const balanced=mariusBalanceFor(voiceSettings.stock_voice_id),smooth=smoothPlaybackFor(voiceSettings.stock_voice_id);
   const wantsNeural=!!neuralKey&&el('neural').checked;
   const aliasPlan=pronunciationProtocol?literalAliasPlan(text,aliasSpans):null;
   let invalidAliases=pronunciationProtocol&&(aliasPlan===null||(!applyPronunciations&&aliasPlan.length!==0));
@@ -1053,7 +1070,7 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
   function playNeural(chunk){
     // Preserve the existing speed/accent/pronunciation delivery paths. The
     // incremental worklet has an exact 24 kHz clock and does not alter speed.
-    const streaming=neuralStreaming&&!balanced&&(voiceSettings.speed||1)===1&&delivery.speed_factor!==.9&&window.VancePcmSpeech?.ready();
+    const streaming=neuralStreaming&&!balanced&&!smooth&&(voiceSettings.speed||1)===1&&delivery.speed_factor!==.9&&window.VancePcmSpeech?.ready();
     if(!streaming){playBufferedNeural(chunk);return;}
     const begin=chunk.boundaries[0],end=chunk.boundaries.at(-1),turn=generation;
     const live=()=>epoch===playEpoch&&turn===generation&&connected&&crewContactCurrent();
@@ -1079,12 +1096,12 @@ function speak(text,voiceSettings,delivery={},request=null,applyPronunciations=f
         stopSpeaking();status('Expressive speech stopped. The reply is available as text.');
       },
     });
-    if(object)neuralStream=object;else if(live())playBufferedNeural(chunk);
+    if(object){neuralStream=object;syncSmoothPlayback();}else if(live())playBufferedNeural(chunk);
   }
   async function playBufferedNeural(chunk){
     const begin=chunk.boundaries[0],end=chunk.boundaries.at(-1),turn=generation;
     const controller=new AbortController();
-    neuralPending=controller;
+    neuralPending=controller;syncSmoothPlayback();
     markRequested();
     const live=()=>epoch===playEpoch&&turn===generation&&connected&&crewContactCurrent();
     let object=null,started=false,settled=false,mayFallback=false;
@@ -2053,7 +2070,7 @@ ws.onmessage=({data})=>{
 function retireSession(notify=false,message='Private session ended. Open a new private session to continue.'){
   if(closed)return;
   companyGamePanel?.end();studioWordGameAvailable=false;wordGameStopPending=null;
-  closed=true;stopSpeaking(notify);connected=false;recognitionAvailable=false;shutdownMic();suspendSpeech();
+  closed=true;smoothPlayback=false;stopSpeaking(notify);connected=false;recognitionAvailable=false;shutdownMic();suspendSpeech();
   stockVoiceSnapshot(null);
   studioMessage({type:'connection-ended'});studioLocalReview=false;studioReminderAvailable=false;studioMemoryAvailable=false;studioMemoryEditAvailable=false;studioConversationActivityAvailable=false;studioRecentDialogueAvailable=false;studioDialogueErasureAvailable=false;studioConversationFocusAvailable=false;studioNwsPublicForecastAvailable=false;studioTasksCreateAvailable=false;studioTodoCreateAvailable=false;studioCalendarEntryAvailable=false;studioCalendarZone=null;studioReadConnectionControls=false;studioLeadQueueAvailable=false;studioBriefingAvailable=false;studioOwnerOffline=false;transcriptShadowEnabled=false;studioActionId=null;studioActionReview=null;token='';neuralKey=null;neuralStreaming=false;stopNeuralSpeech();window.VancePcmSpeech?.shutdown();reply='';presentedReply=null;currentDialogueOwnerLine=null;heard=0;sample=null;samples=[];availability=null;clearActivity();clearTranscriptReview();metrics();companyPreference(null);
   el('thread').replaceChildren();el('text').value='';el('partial').textContent='';
@@ -2112,10 +2129,10 @@ el('patience').oninput=()=>{explicitPatience=true;extraSilence=0;invalidateEnd()
 el('barge').onchange=()=>{if(!el('barge').checked&&wireCapture?.watch)shutdownMic();else beginWatch();};
 el('priority').onclick=()=>requestPriorityMute();
 function disableWorkSpeech(){if(workProgressTarget)workProgressTarget.eligible=false;stopWorkSpeech();}
-el('speak').onchange=()=>{speechRequested=el('speak').checked;if(!speechRequested){retireWaitClip();if(replyIsPlaying())stopSpeaking();disableWorkSpeech();}else prepareNeuralStream();syncChatReplyMode();};
+el('speak').onchange=()=>{speechRequested=el('speak').checked;if(!speechRequested){retireWaitClip();if(replyIsPlaying())stopSpeaking();disableWorkSpeech();}else prepareNeuralStream();syncSmoothPlayback();syncChatReplyMode();};
 if(el('studio-reply-mode-toggle'))el('studio-reply-mode-toggle').onclick=toggleChatReplyMode;
 el('speak-work').onchange=()=>{if(!el('speak-work').checked)disableWorkSpeech();};
-el('neural').onchange=()=>{retireWaitClip();if(replyIsPlaying())stopSpeaking();if(workMedia)disableWorkSpeech();el('speak').disabled=closed||companyMuted||(!voices.length&&!(neuralKey&&el('neural').checked));prepareNeuralStream();syncChatReplyMode();};
+el('neural').onchange=()=>{retireWaitClip();if(replyIsPlaying())stopSpeaking();if(workMedia)disableWorkSpeech();el('speak').disabled=closed||companyMuted||(!voices.length&&!(neuralKey&&el('neural').checked));prepareNeuralStream();syncSmoothPlayback();syncChatReplyMode();};
 if(el('speak-wait'))el('speak-wait').onchange=prepareWaitClip;
 el('voice').onchange=()=>{const voice=voices.find(v=>v.voiceURI===el('voice').value);if(voice&&connected)send({type:'voice-select',voice_id:voice.voiceURI,language:voice.lang});};
 el('studio-locale-language').onchange=()=>localeControls(true);
@@ -2125,6 +2142,7 @@ el('studio-locale-apply').onclick=()=>applyLocale(false);
 el('studio-locale-reset').onclick=()=>applyLocale(true);
 el('stock-voice-preview').onclick=()=>previewStockVoice();
 if(el('marius-volume-balance'))el('marius-volume-balance').onchange=changeMariusBalance;
+if(el('smooth-playback'))el('smooth-playback').onchange=changeSmoothPlayback;
 el('setup-stock-preview').onclick=()=>previewStockVoice(true);
 el('stock-voice-apply').onclick=()=>applyStockVoice(el('stock-voice').value);
 el('stock-voice-reset').onclick=()=>applyStockVoice('pocket-george');

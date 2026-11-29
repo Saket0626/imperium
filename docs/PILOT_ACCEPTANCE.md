@@ -2,6 +2,15 @@
 
 ## Active acceptance gates
 
+[Optional Smooth playback](studio-smooth-playback.md) normal/Offline owner
+session choice, exact buffered phrase and full playback ACK, no authority
+change/default change. Five actual fixture Chrome stages/4 V8 groups and 28 related host/media regression tests (42.448s);
+actual Chrome2 work stages one exact local reminder after review, one
+buffered bound work narration complete/no work stream; native 2 paired phrases, stream underrun3.461/4.240s,
+smooth exact complete WAV before play, signal onset7.985/10.084s vs stream
+2.858/1.860s; slower explicit trade-off. Strict process/relay/Chrome
+closure, exact monitored source hashes, no physical listener or spend.
+
 [Actual Pocket Studio timing attribution](pocket-studio-latency-attribution.md):
 four matched native typed turns, browser reply→first PCM1002.90ms median,
 header→first PCM877.30ms, first significant packet→rendered59ms, true

@@ -7,6 +7,13 @@ an external provider, or a human listening test.
 
 ## Open the assistant
 
+If local expressive speech sounds choppy, try **Voice → Smooth playback**
+inside the current normal/Offline session. It waits for each complete
+phrase. Expect significantly slower first audio on this host; the recent
+native pair waited about 8–10 seconds versus 2–3 seconds streamed. Switch
+it off for the usual faster-start streaming route. Your selected voice,
+wording, language and review permissions remain unchanged.
+
 To start over conversationally, open **Privacy → Review fresh start**, then
 choose **Start fresh conversation**. VANCE stops implicitly recalling the
 previous ordinary thread without deleting saved dialogue, independently

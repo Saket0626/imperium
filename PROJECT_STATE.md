@@ -1,5 +1,25 @@
 # VANCE project state
 
+## Explicit smoother phrase playback — keep default streaming
+
+Session-only Voice → Smooth playback waits for each complete existing
+compatible local expressive phrase using the bound buffered route, with
+no new model/render authority, voice/profile/locale/speed unchanged.
+Default remains streaming; no mid-reply changes or automatic fallback
+policy change. Actual Chromium5 stages normal/Offline/390px/Stop/503
+fallback/End/rejoin, 4 deterministic V8 groups and 28 related host/media regression tests (42.448s), source unchanged and
+strict closure. Separate actual Chrome2 work stages: no reminder before
+review, one exact verified local reminder, HTTP200 exact work grant/one
+buffered call completed/zero work stream, unchanged primary journal.
+Actual pinned George paired time/date, opposite route
+order, exact buffered PCM and full played ACK each; stream underrun
+3.461/4.240s, smooth first signal7.985/10.084s versus stream2.858/1.860s.
+Buffers avoid producer starvation within a complete phrase but add
+~5.13/8.22s onset on this small sample; no human quality, acoustic-gap or
+latency-win claim. Native/Chrome/relay closed, exact sources unchanged,
+no external provider, model or spend. [Details](docs/studio-smooth-playback.md).
+
+
 ## Attribute real Studio audio delays before tuning
 
 Four matched actual pinned George clock/date turns (no model) measured
