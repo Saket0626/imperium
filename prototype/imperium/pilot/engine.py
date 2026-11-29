@@ -1006,6 +1006,13 @@ class Pilot:
             privacy.require_canvas_reply_current(db, self.canvas_manager, task["account_id"])
             privacy.require_external_read_reply_current(db, self.external_read_managers, task["account_id"])
         account_id, text = task["account_id"], task["args"]["text"].strip()
+        from .studio_calendar_entry import recognizes as calendar_form
+
+        if calendar_form(text):
+            return self._reply(
+                task,
+                "New Calendar event requires your normal connected Studio session. No event was created.",
+            )
         messages_binding = task["args"].get("messages_binding")
         messages = self.messages.get(account_id)
         recipient = None
@@ -1664,6 +1671,11 @@ class Pilot:
         except ProviderError:
             return False
         args = task["args"]
+        if "calendar_entry" in args:
+            from .studio_calendar_entry import grant_ready
+
+            if not grant_ready(self, task["account_id"]):
+                return False
         if args.get("name") == "tasks.task.create":
             from .studio_tasks_create import dispatch_current
 

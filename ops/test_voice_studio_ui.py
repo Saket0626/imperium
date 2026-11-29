@@ -43,6 +43,7 @@ FILES = {
     "/company-game-panel.js": (UI / "company_game_panel.js", "text/javascript; charset=utf-8"),
     "/lead-followup-panel.js": (UI / "lead-followup-panel.js", "text/javascript; charset=utf-8"),
     "/reminder-entry-panel.js": (UI / "reminder-entry-panel.js", "text/javascript; charset=utf-8"),
+    "/calendar-entry.js": (UI / "calendar-entry.js", "text/javascript; charset=utf-8"),
     "/conversation-activity-panel.js": (UI / "conversation-activity-panel.js", "text/javascript; charset=utf-8"),
     "/nws-public-forecast-panel.js": (UI / "nws-public-forecast-panel.js", "text/javascript; charset=utf-8"),
     "/tasks-create-entry-panel.js": (UI / "tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),

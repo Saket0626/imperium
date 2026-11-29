@@ -21,6 +21,7 @@
   let tasksCreateRecoveryRequest=null,tasksCreateRecoveryBinding=null;
   let remindersEnabled=false, reminderRequest=null, reminderScope=-1, reminderAvailable=false;
   let reminderEntryPanel=null,reminderEntryBinding=null;
+  let calendarEntryPanel=null,calendarEntryBinding=null;
   let tasksCreateEntryPanel=null,tasksCreateEntryBinding=null;
   let tasksCreateDraftCandidate=null,tasksCreateDraftBinding=null;
   let dueReminders=[], savedReminders=[], manageReminders=false, reminderOffset=0, reminderListPending=null, reminderMutation=null;
@@ -283,7 +284,7 @@
   });
   window.addEventListener('pagehide',stopChecks);
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stopChecks();clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();}syncStarters();renderConnectionControls();syncLeadQueueControls();syncBriefingControls();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();conversationActivityPanel?.clear();clearNwsPublicForecast();clearTasksCreateEntry();clearTasksCreateRecovery();}syncReminderEntry();conversationActivityPanel?.sync();syncNwsPublicForecast();syncTasksCreateEntry();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearReminderEntry();conversationActivityPanel?.clear();clearNwsPublicForecast();clearTasksCreateEntry();clearTasksCreateRecovery();clearCalendarEntry();}syncReminderEntry();conversationActivityPanel?.sync();syncNwsPublicForecast();syncTasksCreateEntry();syncCalendarEntry();});
 
   // Account and activity summaries are supplied only by the authenticated
   // host. Never infer connected Google/phone status from artwork or DOM labels.
@@ -309,6 +310,7 @@
     memoryContextReady=false;
     conversationActivityPanel?.clear();
     clearTasksCreateEntry();
+    clearCalendarEntry();
     // A terminal review can contain literal provider data in its collapsed
     // structured result. Retiring presentation must remove that DOM too;
     // this is not an external cancellation or a claim about work state.
@@ -1185,11 +1187,13 @@
     const windowKeys=['calendar_id','start_at','end_at','max_results'];
     const projectKeys=['project_id','max_results'];
     const tasksKeys=['tasklist_id','title',...(Object.hasOwn(args,'due_date')?['due_date']:[])];
+    const calendarKeys=['summary','start','end','timezone','calendar_id','attendees','send_updates'];
     const tasksExact=Object.keys(args).length===tasksKeys.length&&tasksKeys.every(k=>Object.hasOwn(args,k));
-    const ordered=[windowKeys,projectKeys,tasksKeys].find(keys=>Object.keys(args).length===keys.length&&keys.every(k=>Object.hasOwn(args,k)));
+    const calendarExact=Object.keys(args).length===calendarKeys.length&&calendarKeys.every(k=>Object.hasOwn(args,k))&&args.calendar_id==='primary'&&Array.isArray(args.attendees)&&args.attendees.length===0&&args.send_updates==='none';
+    const ordered=[windowKeys,projectKeys,tasksKeys,...(calendarExact?[calendarKeys]:[])].find(keys=>Object.keys(args).length===keys.length&&keys.every(k=>Object.hasOwn(args,k)));
     const entries=ordered?ordered.map(k=>[k,args[k]]):Object.entries(args);
     for(const [key,value] of entries){
-      const labels=tasksExact?{tasklist_id:'Task list ID',title:'Literal title',due_date:'Due date (date only)'}:null;
+      const labels=tasksExact?{tasklist_id:'Task list ID',title:'Literal title',due_date:'Due date (date only)'}:calendarExact?{summary:'Literal event title',start:'Exact start',end:'Exact end',timezone:'Saved time zone',calendar_id:'Calendar',attendees:'Attendees',send_updates:'Invitations / notifications'}:null;
       const line=node('div');line.append(node('dt','',labels?.[key]||key.replace(/_/g,' ')));
       const display=node('dd');
       if(value!==null&&typeof value==='object')display.append(node('pre','',JSON.stringify(value,null,2)));
@@ -1332,6 +1336,17 @@
     const b=reminderEntryLive();if(!b&&reminderEntryPanel?.active())clearReminderEntry();else reminderEntryPanel?.sync();
     const button=$('studio-reminder-new');button.disabled=!b;button.setAttribute('aria-expanded',String(!!reminderEntryPanel?.active()));
   }
+  function calendarEntryLive(){return calendarEntryPanel&&ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&typeof calendarEntryBinding==='function'?calendarEntryBinding():null;}
+  function clearCalendarEntry(){calendarEntryPanel?.retire();text('studio-calendar-entry-status','');$('studio-calendar-entry-open').setAttribute('aria-expanded','false');}
+  function syncCalendarEntry(){
+    const b=calendarEntryLive();$('studio-calendar-entry-control').hidden=!b;$('studio-calendar-entry-open').disabled=!b;
+    if(!b&&calendarEntryPanel?.active())clearCalendarEntry();else calendarEntryPanel?.sync();
+  }
+  button('studio-calendar-entry-open',()=>{
+    const b=calendarEntryLive();if(!b)return;
+    if(calendarEntryPanel.active())clearCalendarEntry();else{text('studio-calendar-entry-status','');calendarEntryPanel.open(b);}
+    syncCalendarEntry();
+  });
   function tasksCreateEntryLive(){return tasksCreateEntryPanel&&ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&typeof tasksCreateEntryBinding==='function'?tasksCreateEntryBinding():null;}
   function tasksCreateDraftLive(){return tasksCreateEntryPanel&&ready&&!ended&&!muted&&!document.hidden&&!$('studio-room').hidden&&typeof tasksCreateDraftBinding==='function'?tasksCreateDraftBinding():null;}
   function clearTasksCreateDraft(){tasksCreateDraftCandidate=null;const root=$('studio-tasks-create-draft');if(root){root.replaceChildren();root.hidden=true;}}
@@ -2564,6 +2579,7 @@
     syncNwsPublicForecast();
     syncTasksCreateEntry();
     syncTasksCreateRecovery();
+    syncCalendarEntry();
   }
   function end(){
     ready=false;ended=true;muted=false;retireStarters();clearReadTargets();localReview=false;remindersEnabled=false;memoryEnabled=false;stopChecks();clearReview();clearReminders();clearSummary('Private session ended.');
@@ -2599,6 +2615,13 @@
       syncReminderEntry();
     },
     clearReminderEntry,
+    setCalendarEntry(check,binding,submit){
+      calendarEntryPanel?.retire();calendarEntryBinding=binding;
+      calendarEntryPanel=window.VanceCalendarEntryPanel?.create({document,root:$('studio-calendar-entry-panel'),check,submit,nonce:connectionNonce,notice:value=>text('studio-calendar-entry-status',value),onState:expanded=>$('studio-calendar-entry-open').setAttribute('aria-expanded',String(expanded)),current:s=>{const b=calendarEntryLive();return !!b&&b.scope===s.scope&&b.generation===s.generation&&b.zone===s.zone;}})||null;
+      syncCalendarEntry();
+    },
+    clearCalendarEntry,
+    calendarEntryNotice(value){text('studio-calendar-entry-status',value);},
     setTasksCreateEntry(requestLists,binding,submit){
       tasksCreateEntryPanel?.retire();tasksCreateEntryBinding=binding;
       tasksCreateEntryPanel=window.VanceTasksCreateEntryPanel?.create({document,root:$('studio-tasks-create-entry-panel'),requestLists,submit,nonce:connectionNonce,notice:value=>text('studio-tasks-create-status',value),onState:expanded=>$('studio-tasks-create-open').setAttribute('aria-expanded',String(expanded)),current:s=>{const b=tasksCreateEntryLive();return !!b&&b.scope===s.scope&&b.generation===s.generation;}})||null;
@@ -2672,6 +2695,7 @@
         clearNwsPublicForecast();
         clearTasksCreateEntry();
         clearTasksCreateRecovery();
+        clearCalendarEntry();
         clearReadTargets();clearLeadQueue();clearBriefingControls();clearTransientRead();
         clearMemory();
         clearConnectionReview();
@@ -2685,6 +2709,7 @@
       else if(value.type==='studio-reminder-list'){readReminderList(value);}
       else if(value.type==='studio-reminder-result'){reminderResult(value);}
       else if(value.type==='studio-reminder-time-check'){reminderEntryPanel?.receive(value);}
+      else if(value.type==='studio-calendar-entry-check'){calendarEntryPanel?.receive(value);}
       else if(value.type==='studio-tasks-create-lists'){tasksCreateEntryPanel?.receive(value);}
       else if(value.type==='studio-memory-list'){readMemory(value);}
       else if(value.type==='studio-conversation-activity'){conversationActivityPanel?.receive(value);}

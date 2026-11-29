@@ -1,5 +1,18 @@
 # VANCE working agreement
 
+- Explicit normal connected owner Studio Calendar form is personal primary
+  create only, literal title, saved IANA zone and exact offset-bearing start/
+  end, explicit fold, reject gap/non-increasing/>7d actual duration, no
+  attendees/notifications. Read-only local time check contains no title,
+  no model/provider; explicit exact owner turn and standard separate review.
+  Verify exact source digest/time/zone/account/event/payload proof plus
+  normal local review/current epoch, saved Calendar scope and Google
+  publication fence at proposal/review/dispatch. Missing marker or changed
+  source/zone refuses. Form literal never enters model reasoning. Unresolved
+  same title/actual UTC instant personal event blocks another operation;
+  original outcome retained. Reuse existing stable Google operation and
+  independent provider GET. No new authorization, live spend or guest scope.
+
 - Explicit self-contained Google Tasks wording requests in normal connected
   owner Studio enter a local model title-only `{title:string|null}` contract,
   no action/list/reply/date field, only current raw owner request and profile,

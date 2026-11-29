@@ -32,7 +32,7 @@ function runScopeMessages(source,result,detail,task) {
     const text=(id,value)=>{$(id).textContent=value};
     const formatDate=value=>String(value),operationLabel=value=>String(value),stateLabel=value=>String(value),profiles={friend:'Friend'};
     let activityTasks=[],detailSelection=null,ready=false,muted=false,ended=false,localReview=false,latestScope=-1,detailRequest=()=>true;
-    let conversationActivityPanel=null;const clearTasksCreateEntry=()=>{},clearNwsPublicForecast=()=>{};
+    let conversationActivityPanel=null;const clearTasksCreateEntry=()=>{},clearNwsPublicForecast=()=>{},clearCalendarEntry=()=>{};
     let latestTurnGeneration=-1,reviewGenerationFloor=-1,memoryContextReady=false,lastProfile=null,lastSpeed=null,currentReview=null,reviewPending=false;
     let remindersEnabled=false,reminderScope=-1,manageReminders=false,memoryEnabled=false,memoryEditEnabled=false,connectionControlsEnabled=false;
     let guideSelection=null,lastDirectory=null,connectionClears=0,refreshes=0,reviewRequests=0;
@@ -117,7 +117,7 @@ export function run(studioSource) {
     const formatDate=value=>String(value),operationLabel=value=>String(value),stateLabel=value=>String(value);
     const exactPayload=value=>node('dl','action-payload',JSON.stringify(value));
     let activityTasks=[],detailSelection=null,ready=true,muted=false,ended=false,localReview=true,latestScope=0,detailRequest=()=>true;
-    let conversationActivityPanel=null;const clearTasksCreateEntry=()=>{},clearNwsPublicForecast=()=>{};
+    let conversationActivityPanel=null;const clearTasksCreateEntry=()=>{},clearNwsPublicForecast=()=>{},clearCalendarEntry=()=>{};
     let latestTurnGeneration=0,reviewGenerationFloor=-1,memoryContextReady=true,lastProfile='friend',lastSpeed=1,currentReview={},reviewPending=false;
     let memoryClears=0,connectionClears=0;const clearMemory=()=>memoryClears++,clearConnectionControls=()=>connectionClears++;
     let leadQueueAvailable=false;const clearLeadQueue=()=>{},syncLeadQueueControls=()=>{};let briefingAvailable=false;const clearBriefingControls=()=>{},syncBriefingControls=()=>{};const clearTransientRead=()=>{},transientOperation=()=>false,beginTransientRead=()=>{},readTransientFrame=()=>{};

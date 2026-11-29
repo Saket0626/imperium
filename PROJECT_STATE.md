@@ -1,5 +1,22 @@
 # VANCE project state
 
+## Exact reviewed Calendar entry with real browser/Google fixture
+
+Activity → New Calendar event: saved IANA zone, exact literal title/time,
+local-only time check, reject DST gaps and require explicit fold choice,
+compact Edit/preview, unsent composer preserved, one genuine owner command
+and standard immutable approval. Primary personal event only, no attendees
+or invitations; no model, provider or queued action during preview. Exact
+host source/timezone/digest and saved scope checked throughout; equivalent
+same UTC unresolved event cannot be submitted again across sessions/zones.
+Actual Chrome final rerun `.vance/studio-calendar-entry-20261129-3/report.json` six
+stages, exact second DST fold, one POST and two GETs, one disposable event,
+zero model/carrier/external HTTP, 390px mobile, strict Chrome11→0. Pure6,
+workflow9, V8 ten + related Contacts/reminder9/Activity6/Tasks entry23/
+recovery15, source integrated255 checks49.439s plus new workflow9.
+[Contract and exact evidence](docs/google-calendar-exact-entry.md). No
+live owner Calendar action or new consent/spend.
+
 ## Activity triage in the actual Studio
 
 All / Needs attention / Verified filters now group the bounded recent

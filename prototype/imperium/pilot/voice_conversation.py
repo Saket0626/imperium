@@ -330,6 +330,15 @@ def respond(
         timings.update(model_ms=0.0, proposal_ms=0.0, tool_ms=None, tool_state="not-dispatched")
         if normalized in _QUIET_CONTROLS or closing:
             timings["suppress_work_progress"] = True
+    from .studio_calendar_entry import recognizes as calendar_form, respond_exact as respond_calendar_form
+
+    if calendar_form(text):
+        if not local_review:
+            return (
+                "New Calendar event requires your normal connected Studio session. No event was created.",
+                None,
+            )
+        return respond_calendar_form(local_session, account, text, event_id, current, timings=timings)
     if getattr(pilot, "owner_offline", False):
         from .offline_owner import respond as offline_respond
 
@@ -344,7 +353,10 @@ def respond(
         task_request = respond_tasks_create(local_session, account, text, event_id, current, timings=timings)
         if task_request is not None:
             return task_request
-        if local_session is not None and getattr(local_session, "_tasks_draft_lane_generation", None) == local_session.generation:
+        if (
+            local_session is not None
+            and getattr(local_session, "_tasks_draft_lane_generation", None) == local_session.generation
+        ):
             from .studio_tasks_draft import respond as respond_task_draft
 
             # The exact next owner date answer was authenticated and pinned

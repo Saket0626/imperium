@@ -2,6 +2,13 @@
 
 ## Active acceptance gates
 
+Exact reviewed [Calendar entry](google-calendar-exact-entry.md) actual
+authenticated Chrome and disposable Google HTTP fixture: DST gap/fold,
+exact saved zone, no model/provider on preview, one POST/two GET/one
+verified event after separate approval, no guest/notification, mobile390,
+strict process closure. Source/zone/grant/approval/uncertain duplicate
+fail-closed tested. Not live owner Calendar evidence; $0.
+
 Activity triage actual Chromium fixture five stages; All/Attention/Verified
 bounded counts, desktop and mobile360, keyboard filter, exact detail recovery
 retirement, stale/private/offline/mute/end and no action/provider/model calls.

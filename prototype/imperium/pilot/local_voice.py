@@ -780,6 +780,8 @@ class LocalVoiceSession:
                     elif text is None or command in _LISTEN_CONTROLS:
                         bind_turn(self.store, db, self.account_id, self.event_id, text or "", channel="voice")
                     else:
+                        from .studio_calendar_entry import recognizes as calendar_form
+
                         followup = None
                         if previous_question is not None and browser_request is not None:
                             from .studio_tasks_draft import resolve_at_intake
@@ -796,7 +798,10 @@ class LocalVoiceSession:
                             )
                         from .studio_tasks_draft import date_answer_lane
 
-                        if (
+                        if calendar_form(text):
+                            # Form title is inert owner data; never parse its contents as a correction.
+                            bind_turn(self.store, db, self.account_id, self.event_id, text, channel="voice")
+                        elif (
                             followup is not None
                             or self.local_review_enabled
                             and self._carrier_live is None
@@ -913,12 +918,7 @@ class LocalVoiceSession:
                     **({"local_review": True} if self.local_review_enabled else {}),
                     **(
                         {"local_session": self}
-                        if self.local_reminders_enabled
-                        or self.owner_offline
-                        or (
-                            self.local_review_enabled
-                            and getattr(self.pilot, "tasks_create_manager", None) is not None
-                        )
+                        if self.local_reminders_enabled or self.owner_offline or self.local_review_enabled
                         else {}
                     ),
                 )
@@ -2126,6 +2126,7 @@ class BrowserVoiceLab:
             "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
             "/lead-followup-panel.js": ("lead-followup-panel.js", "text/javascript; charset=utf-8"),
             "/reminder-entry-panel.js": ("reminder-entry-panel.js", "text/javascript; charset=utf-8"),
+            "/calendar-entry.js": ("calendar-entry.js", "text/javascript; charset=utf-8"),
             "/tasks-create-entry-panel.js": ("tasks-create-entry-panel.js", "text/javascript; charset=utf-8"),
             "/conversation-activity-panel.js": (
                 "conversation-activity-panel.js",
@@ -3446,6 +3447,7 @@ class BrowserVoiceLab:
                 studio and self.local_reminders and not session.crew_profile
             )
             external_execution = bool(session.local_review_enabled and self.external_reviews)
+            session.external_reviews_enabled = external_execution
             from . import (
                 studio_connections,
                 studio_conversation_activity,
@@ -4603,6 +4605,67 @@ class BrowserVoiceLab:
                             and not local_work_busy
                         )
                         view = studio_tasks_create.lists(session, scope, generation) if idle else None
+                        send(
+                            {
+                                "type": kind,
+                                "request": request_id,
+                                "scope": scope,
+                                "generation": generation,
+                                "view": view,
+                            }
+                        )
+                elif kind == "studio-calendar-entry-check" and studio and external_execution:
+                    from . import studio_calendar_entry
+
+                    request_id, scope, generation = (
+                        value.get("request"),
+                        value.get("scope"),
+                        value.get("generation"),
+                    )
+                    if (
+                        set(value)
+                        != {
+                            "type",
+                            "request",
+                            "scope",
+                            "generation",
+                            "start_date",
+                            "start_clock",
+                            "start_choice",
+                            "end_date",
+                            "end_clock",
+                            "end_choice",
+                        }
+                        or type(request_id) is not str
+                        or not re.fullmatch(r"[a-f0-9]{24}", request_id)
+                        or type(scope) is not int
+                        or scope < 0
+                        or type(generation) is not int
+                        or generation < 0
+                    ):
+                        continue
+                    with work_lock, session.lock:
+                        idle = (
+                            pending_text is None
+                            and not listening
+                            and finishing_capture is None
+                            and not local_work_busy
+                        )
+                        view = (
+                            studio_calendar_entry.check(
+                                session,
+                                scope,
+                                generation,
+                                value["start_date"],
+                                value["start_clock"],
+                                value["start_choice"],
+                                value["end_date"],
+                                value["end_clock"],
+                                value["end_choice"],
+                            )
+                            if idle
+                            else None
+                        )
                         send(
                             {
                                 "type": kind,

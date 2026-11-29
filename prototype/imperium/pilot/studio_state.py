@@ -248,6 +248,11 @@ def snapshot(session, *, external_execution=False):
             and not getattr(session, "owner_offline", False)
             and tasks_create_grant_current(session.pilot, session.account_id) is not None
         )
+        from .studio_calendar_entry import available as calendar_entry_available
+
+        calendar_entry_connected = bool(
+            external_execution and visibility == "normal" and calendar_entry_available(session)
+        )
         for task in tasks:
             operation = task["operation"]
             if operation == "tasks.task.create":
@@ -302,6 +307,7 @@ def snapshot(session, *, external_execution=False):
             "tasks_create_available": create_connected,
             "lead_queue_available": visibility == "normal",
             "briefing_controls_available": visibility == "normal",
+            "calendar_entry_available": calendar_entry_connected,
             "external_execution": bool(
                 external_execution
                 and not offline

@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/studio.css">
   <script src="/lead-followup-panel.js" defer></script>
   <script src="/reminder-entry-panel.js" defer></script>
+  <script src="/calendar-entry.js" defer></script>
   <script src="/conversation-activity-panel.js" defer></script>
   <script src="/nws-public-forecast-panel.js" defer></script>
   <script src="/tasks-create-entry-panel.js" defer></script>
@@ -216,6 +217,12 @@
           <section class="side-panel" aria-labelledby="studio-work-heading">
             <p class="eyebrow">ACTIVITY</p><h2 id="studio-work-heading">Recent work</h2>
             <p id="studio-task-note" class="note">Task history has not been supplied by the session.</p>
+            <section id="studio-calendar-entry-control" class="lead-queue-control" hidden aria-labelledby="studio-calendar-entry-heading">
+              <div class="side-heading"><div><p class="eyebrow">REVIEWED WORK</p><h3 id="studio-calendar-entry-heading">Google Calendar · create</h3></div><button id="studio-calendar-entry-open" type="button" aria-expanded="false" aria-controls="studio-calendar-entry-panel" disabled>New Calendar event</button></div>
+              <p class="note">Create one personal event with an exact title and checked local times. No guests or invitations.</p>
+              <p id="studio-calendar-entry-status" class="note" role="status"></p>
+              <section id="studio-calendar-entry-panel" class="reminder-entry-panel calendar-entry-panel" aria-label="New Calendar event exact form" hidden></section>
+            </section>
             <section id="studio-tasks-create-control" class="lead-queue-control" hidden aria-labelledby="studio-tasks-create-heading">
               <div class="side-heading"><div><p class="eyebrow">REVIEWED WORK</p><h3 id="studio-tasks-create-heading">Google Tasks · create</h3></div><button id="studio-tasks-create-open" type="button" aria-expanded="false" aria-controls="studio-tasks-create-entry-panel" disabled>New Google task</button></div>
               <p class="note">Choose a separately write-admitted task list. Read-only access does not authorize creating a task.</p>

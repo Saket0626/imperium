@@ -1249,6 +1249,12 @@ class Store:
                 # Literal titles and protected list IDs are reviewed data, not
                 # model instructions or reusable connection context.
                 content = "I asked Vance to review an exact Google task in Studio."
+            elif (
+                for_reasoning
+                and row["role"] == "user"
+                and content.startswith("Create Google calendar event from exact form ")
+            ):
+                content = "I asked Vance to review an exact Calendar event in Studio."
             elif for_reasoning and row["role"] == "assistant" and is_overview(row["source_text"]):
                 content = HOME_STATUS_REFERENCE if current and current["context"] else JOURNAL_REFERENCE
             elif is_style_preview_reply(row["source_text"], content):
@@ -1264,7 +1270,12 @@ class Store:
                 content = content.removesuffix(_review_footer(row["review_action"]))
             history.append({"role": row["role"], "content": content, "created": row["created"]})
         if current:
-            history.append({k: current[k] for k in ("role", "content", "created")})
+            entry = {k: current[k] for k in ("role", "content", "created")}
+            if for_reasoning and current["content"].startswith(
+                "Create Google calendar event from exact form "
+            ):
+                entry["content"] = "I asked Vance to review an exact Calendar event in Studio."
+            history.append(entry)
         return history[-limit:]
 
     def remember(self, account_id, name, content, source, *, _db=None, owner_explicit=False):
@@ -1982,6 +1993,8 @@ class Store:
                     validate_dispatch(self, self.task(task_id))
                 except ProviderError:
                     return "unavailable"
+            if not self.calendar_entry_current(db, account_id, task_id, arguments):
+                return "unavailable"
             provider = frozen["sms_provider"]
             if provider == "local":
                 return "unavailable"
@@ -2395,6 +2408,7 @@ class Store:
         canvas_revision=None,
         external_read=None,
         tasks_create_binding=None,
+        calendar_entry=None,
         _db=None,
     ):
         """Atomically publish an exact review from an authenticated, still-current channel turn."""
@@ -2427,6 +2441,32 @@ class Store:
                 return None
             if not account or not account[0] or not current():
                 return None
+            from .studio_calendar_entry import (
+                recognizes as calendar_form,
+                source_current as calendar_form_current,
+            )
+            from .studio_calendar_entry import unresolved_same as unresolved_calendar_entry
+
+            form_source = db.execute(
+                "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+                (account_id, event_id),
+            ).fetchone()
+            form_requested = form_source is not None and calendar_form(form_source[0])
+            if form_requested or calendar_entry is not None:
+                if not (
+                    form_requested
+                    and calendar_entry is not None
+                    and local_review is True
+                    and source == "voice"
+                    and messages_binding is None
+                    and calendar_plan is None
+                    and revision_id is None
+                    and calendar_form_current(
+                        db, account_id, event_id, name, args, calendar_entry, self.clock()
+                    )
+                    and not unresolved_calendar_entry(db, account_id, args)
+                ):
+                    return None
             canvas_binding = ({"canvas_revision": canvas_revision} if canvas_revision is not None else {}) | (
                 {"external_read": external_read} if external_read is not None else {}
             )
@@ -2526,6 +2566,7 @@ class Store:
                         else {}
                     ),
                     **({"calendar_plan": calendar_plan} if calendar_plan is not None else {}),
+                    **({"calendar_entry": calendar_entry} if calendar_entry is not None else {}),
                 },
                 source + ":" + event_id,
                 state="proposed",
@@ -2777,6 +2818,47 @@ class Store:
                 if type(metadata) is dict
                 else None
             ),
+        )
+
+    def calendar_entry_current(self, db, account_id, task_id, arguments):
+        """Exact form marker cannot be added to another source, or dropped."""
+        from .studio_calendar_entry import recognizes, source_current
+
+        if arguments.get("name") != "calendar.create" and "calendar_entry" not in arguments:
+            return True
+        sources = db.execute(
+            "SELECT m.event_id,m.content FROM owner_action_links l JOIN messages m "
+            "ON m.account_id=l.account_id AND m.event_id=l.event_id AND m.role='user' "
+            "WHERE l.account_id=? AND l.action_id=?",
+            (account_id, task_id),
+        ).fetchall()
+        forms = [row for row in sources if recognizes(row["content"])]
+        marker = arguments.get("local_review")
+        if not forms and "calendar_entry" not in arguments:
+            if type(marker) is dict and type(marker.get("event_id")) is str:
+                source = db.execute(
+                    "SELECT content FROM messages WHERE account_id=? AND event_id=? AND role='user'",
+                    (account_id, marker["event_id"]),
+                ).fetchone()
+                if source is not None and recognizes(source[0]):
+                    return False
+            return True
+        return (
+            len(forms) == 1
+            and type(marker) is dict
+            and marker.get("event_id") == forms[0]["event_id"]
+            and arguments.get("approval_required") is True
+            and "messages_binding" not in arguments
+            and "calendar_plan" not in arguments
+            and source_current(
+                db,
+                account_id,
+                marker["event_id"],
+                arguments.get("name"),
+                arguments.get("arguments"),
+                arguments.get("calendar_entry"),
+                self.clock(),
+            )
         )
 
     @staticmethod
@@ -3255,6 +3337,7 @@ class Store:
                     or not contact_current(db, task["account_id"], task["args"], self.clock())
                     or not invitees_current(db, task["account_id"], task["id"], task["args"])
                     or not self._mail_literal_valid(db, task["account_id"], task["id"], task["args"])
+                    or not self.calendar_entry_current(db, task["account_id"], task["id"], task["args"])
                 ):
                     return False
             row = db.execute(
