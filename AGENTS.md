@@ -1,5 +1,14 @@
 # VANCE working agreement
 
+- Optional balanced Marius volume is explicit normal-owner session-only,
+  off by default, reset on stock/scope/mute/end. Exact active Marius and
+  matching bound voice only; complete canonical buffered PCM/WAV linear gain
+  (≤4x, RMS/peak/headroom and format bounds, no clipping, duration/offset
+  change, source mutation, system volume or extra synthesis). Opt-in
+  chooses buffered existing path with possible later first audio; streaming
+  PCM unchanged when off, other voices untouched. Recheck playback liveness
+  after async Blob adjustment, no false heard; restore controls after Stop.
+
 - Audio setup distinguishes browser-generated/completed tone from explicit
   user hearing report. No automatic hearing claim, OS mute/volume mutation,
   persistent report or required audio; replay/No sound recovery and optional

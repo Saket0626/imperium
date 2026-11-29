@@ -53,6 +53,11 @@ named product credentials still not configured; media access and free-media
 eligibility unverified, no audio transmitted and zero provider requests.
 No account or billable call attempted.
 
+On the November 29 manual resume, the same local-only command again
+reported both products not configured, media access unverified, no audio
+transmitted and no verified free-media eligibility. No provider request,
+registration, billing or credential change was attempted.
+
 The package passed 81 access, expression, recognition and voice
 analysis checks. Lint, formatting and targeted typing passed.
 

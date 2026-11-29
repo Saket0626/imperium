@@ -110,6 +110,12 @@ does not provide operational or mission guidance.
 
 Wording (Butler, Robotic, Friend), stock voice, local speaking locale, speed
 and pronunciation are independent controls. Preview and reset are explicit.
+If you select and apply **Marius**, Voice offers optional **Balanced Marius
+volume** for the current normal local session. It can make quiet complete
+clips louder with measured peak-safe gain. It does not adjust Windows
+volume or other voices, and uses buffered playback (the first audio may
+start later). Off retains the normal streamed route; private scope, mute,
+voice change or session end turns the option off.
 On the current machine, compare the four actual local expressive voices
 blind from Start Menu **VANCE - Compare expressive voices**, or open
 `.vance/owner-voice-listening-20261128-2/listener/index.html`.

@@ -1,5 +1,33 @@
 # VANCE project state
 
+## Actual optional Marius volume balancing and rejected speech normalization
+
+- Actual24 pinned public Pocket clips: Marius median signed16 RMS437 vs
+  George2704/Alba3723/Anna2952. Nine held-out samples verified complete-WAV
+  constant linear gain +9.63dB median/+6.09dB min, exact lengths/header,
+  no clipping or per-clip Vosk degradation, 18 other-stock bytes exact.
+  Gain-only compute18.3ms median, browser V8 exact five reference WAVs
+  including20s0–5ms; no streaming gain guarantee. [Study](docs/buffered-stock-gain-study.md).
+- Actual normal owner Studio session-only optional Marius balance, default
+  off, exact current voice, existing buffered route, no system changes or
+  extra render. Actual pinned Pocket+Chromium all10 gates after correction:
+  preview RMS700→2500 (148800 samples/helper5.5ms), primary797→2500
+  (66240/1.5ms), stopped1525→2500 (66240/1.9ms); exact full played40
+  chars, Stop heard0, off restores64320-sample native literal stream,
+  other stock and Company retirement/no persisted gain. First actual run
+  found control disabled after Stop; fixed terminal sync and reran, original
+  preserved. No owner hearing or first-audio improvement claim.
+  `.vance/studio-marius-balance-20261128-2/report.json`.
+  Final actual visual rerun11/11 with desktop/390px control and tradeoff
+  visible after Stop, strict12→0. `.vance/studio-marius-balance-20261128-3/report.json`.
+- Isolated exact English time/initialism/decimal normalization candidate
+  tested10 actual matched Alba pairs: critical11/16→12/16, residual19→13,
+  but new critical 01:01 AM readback error; strict reject, no runtime change
+  or invented speech quality. Five source tests and native/bank closure.
+  [Record](docs/spoken-english-normalization-study.md).
+- November29 local-only Hume readiness still both named product keys absent;
+  no media access/free eligibility proof, no provider request or audio.
+
 ## Owner-reported audio recovery and honest setup
 
 - Actual owner report of inaudible showcase voices traced to Windows Chrome

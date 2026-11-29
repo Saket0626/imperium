@@ -17,6 +17,7 @@ const run=new Function('assert',`
   let companyMuted=false,browserMute=false,browserMuteRequest=null,priorityPending=null,voiceReviewRequired=false;
   let stream=null,micStarting=false,transcribing=false,finishing=false,awaitingTranscript=null,wireCapture=null,transcriptReview=null;
   let stockPreview=null,neuralKey='fixture',stockVoiceState={active:'pocket-alba',voices:[{id:'pocket-alba'}]};
+  let mariusBalanced=false;
   let localeSaved={},localeFingerprint='automatic',waitSpeed=1,companyScope=0,voices=[];
   let waitClip=null,waitPrepare=null,waitPlayback=null,generation=1,pending=true,submittedRequest={id:'a'.repeat(24)};
   ${contract}

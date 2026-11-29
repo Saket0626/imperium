@@ -2,6 +2,15 @@
 
 ## Active acceptance gates
 
+[Optional balanced Marius volume](buffered-stock-gain-study.md) is an
+actual local normal owner session-only buffered path with exact complete
+WAV gain, no extra synthesis or system volume changes. Held-out9 gain
+study and actual native/Chromium10 gates passed (Stop recovery corrected).
+Off retains streamed PCM, no human voice quality or Hume/phone claim.
+Combined [spoken normalization](spoken-english-normalization-study.md)
+failed critical exact-time quality, not promoted. Current Nov29 Hume local
+readiness remains unconfigured for both products.
+
 [Sound-check recovery](studio-sound-check.md) now distinguishes browser
 tone completion from a listener's own report. Actual muted Chromium five
 stages and26 responsive views passed; separate [Windows diagnostic](windows-audio-diagnostics.md)

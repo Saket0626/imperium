@@ -2035,6 +2035,7 @@ class BrowserVoiceLab:
             ),
             "/company-game-panel.js": ("company_game_panel.js", "text/javascript; charset=utf-8"),
             "/speech-stream.js": ("speech-stream.js", "text/javascript; charset=utf-8"),
+            "/buffered-stock-gain.js": ("buffered-stock-gain.js", "text/javascript; charset=utf-8"),
             "/speech-worklet.js": ("speech-worklet.js", "text/javascript; charset=utf-8"),
             "/assets/assistant-workspace.jpg": ("assets/assistant-workspace.jpg", "image/jpeg"),
             "/assets/sound-study.jpg": ("assets/sound-study.jpg", "image/jpeg"),
